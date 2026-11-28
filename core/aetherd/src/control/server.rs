@@ -302,13 +302,17 @@ fn serve_rest(
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
 
-    // HEAD as well as GET: the panel asks whether the manual and the licences were installed
-    // beside it (`docs/`) before it links to them
-    if matches!(method, "GET" | "HEAD")
+    if method == "GET"
         && let Some(dir) = ui_dir
-        && serve_file(stream, dir, path, method == "HEAD")
     {
-        return;
+        if serve_file(stream, dir, path) {
+            return;
+        }
+        // a daemon run from a checkout has no `docs/`: the panel's links go to the copy online
+        if let Some(online) = online_copy(path) {
+            let _ = redirect(stream, online);
+            return;
+        }
     }
 
     if method != "POST" {
@@ -357,13 +361,45 @@ fn serve_rest(
     });
 }
 
-/// Serve one file from the panel directory, if the path names one; for a `HEAD`, its headers
-/// alone.
+/// The documents a release installs beside the panel (`docs/`, `tools/stage_docs.py`) that have
+/// a copy online, for a daemon run from a checkout, which has none.
+const DOCS_ONLINE: [(&str, &str); 3] = [
+    (
+        "/docs/manual.pdf",
+        "https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md",
+    ),
+    (
+        "/docs/LICENSE-MIT.txt",
+        "https://github.com/KK4ODA/aether-hf/blob/master/LICENSE-MIT",
+    ),
+    (
+        "/docs/LICENSE-APACHE.txt",
+        "https://github.com/KK4ODA/aether-hf/blob/master/LICENSE-APACHE",
+    ),
+];
+
+/// The online copy of an installed document the path names, if it has one.
+fn online_copy(path: &str) -> Option<&'static str> {
+    let requested = path.split('?').next().unwrap_or("");
+    DOCS_ONLINE
+        .iter()
+        .find(|(installed, _)| *installed == requested)
+        .map(|(_, online)| *online)
+}
+
+fn redirect(mut stream: &TcpStream, to: &str) -> bool {
+    let response = format!(
+        "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(response.as_bytes()).is_ok()
+}
+
+/// Serve one file from the panel directory, if the path names one.
 ///
 /// The path is resolved and then checked to be **inside** the directory it was resolved
 /// against. Without that, `GET /../../etc/shadow` would be served by a process that an
 /// operator has deliberately pointed at a network interface.
-fn serve_file(stream: &TcpStream, dir: &std::path::Path, path: &str, head_only: bool) -> bool {
+fn serve_file(stream: &TcpStream, dir: &std::path::Path, path: &str) -> bool {
     let requested = path.split('?').next().unwrap_or("/");
     let relative = match requested {
         "/" | "" => "index.html",
@@ -391,23 +427,16 @@ fn serve_file(stream: &TcpStream, dir: &std::path::Path, path: &str, head_only: 
         Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     };
-    let head = |length: u64| {
-        format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {length}\r\n\
-             Cache-Control: no-cache\r\nConnection: close\r\n\r\n"
-        )
-    };
-    let mut writer = stream;
-    if head_only {
-        let Ok(meta) = full.metadata() else {
-            return false;
-        };
-        return writer.write_all(head(meta.len()).as_bytes()).is_ok();
-    }
     let Ok(body) = std::fs::read(&full) else {
         return false;
     };
-    writer.write_all(head(body.len() as u64).as_bytes()).is_ok() && writer.write_all(&body).is_ok()
+    let mut writer = stream;
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
+         Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    writer.write_all(head.as_bytes()).is_ok() && writer.write_all(&body).is_ok()
 }
 
 /// A WebSocket session: requests in, replies and events out.
@@ -673,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn the_manual_beside_the_panel_is_shown_and_a_head_finds_it() {
+    fn the_installed_manual_is_shown_and_a_missing_one_is_online() {
         use std::io::{Read, Write};
         let dir = std::env::temp_dir().join(format!("aether-ui-docs-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("docs")).expect("temp dir");
@@ -691,31 +720,43 @@ mod tests {
             handle,
         )
         .expect("start");
-        let ask = |method: &str, path: &str| {
+        let get = |path: &str| {
             let mut stream = TcpStream::connect(server.address).expect("connect");
             stream
-                .write_all(format!("{method} {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
+                .write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
                 .expect("write");
             let mut text = String::new();
             let _ = stream.read_to_string(&mut text);
             text
         };
 
-        let manual = ask("GET", "/docs/manual.pdf");
+        // installed: shown by the browser, not downloaded
+        let manual = get("/docs/manual.pdf");
         assert!(manual.starts_with("HTTP/1.1 200"), "{manual}");
         assert!(manual.contains("Content-Type: application/pdf"), "{manual}");
         assert!(manual.ends_with("%PDF-1.4 manual"), "{manual}");
-
-        let licence = ask("GET", "/docs/LICENSE-MIT.txt");
+        let licence = get("/docs/LICENSE-MIT.txt");
         assert!(licence.contains("Content-Type: text/plain"), "{licence}");
 
-        // a HEAD says the file is there and how long, and sends none of it
-        let found = ask("HEAD", "/docs/manual.pdf");
-        assert!(found.starts_with("HTTP/1.1 200"), "{found}");
-        assert!(found.contains("Content-Length: 15"), "{found}");
-        assert!(found.ends_with("\r\n\r\n"), "{found}");
-        let absent = ask("HEAD", "/docs/THIRD-PARTY-LICENSES.txt");
-        assert!(absent.starts_with("HTTP/1.1 404"), "{absent}");
+        // not installed (a checkout): the copy online, where there is one
+        let apache = get("/docs/LICENSE-APACHE.txt");
+        assert!(apache.starts_with("HTTP/1.1 302"), "{apache}");
+        assert!(
+            apache.contains(
+                "Location: https://github.com/KK4ODA/aether-hf/blob/master/LICENSE-APACHE"
+            ),
+            "{apache}"
+        );
+        std::fs::remove_file(dir.join("docs/manual.pdf")).expect("remove");
+        let online = get("/docs/manual.pdf?x=1");
+        assert!(
+            online.contains(
+                "Location: https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md"
+            ),
+            "{online}"
+        );
+        let crates = get("/docs/THIRD-PARTY-LICENSES.txt");
+        assert!(crates.starts_with("HTTP/1.1 404"), "{crates}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

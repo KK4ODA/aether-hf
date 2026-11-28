@@ -8833,37 +8833,9 @@ function splash() {
   }, dwell);
 }
 
-// ── the manual and the licenses installed beside the panel ──────────
-//
-// A release puts the manual's PDF and the license texts in the panel's folder (`docs/`,
-// tools/stage_docs.py), so the Help tab opens them with no Internet: the daemon serves them,
-// and under the desktop shell a link opens in the browser. A link with `data-installed`
-// opens that copy when the daemon has it and keeps its online one otherwise (a checkout);
-// an element with `data-installed-only` is shown only when its copy is there.
-
-async function preferInstalled() {
-  const marked = document.querySelectorAll("[data-installed], [data-installed-only]");
-  await Promise.all([...marked].map(async (el) => {
-    const path = el.dataset.installed ?? el.dataset.installedOnly;
-    let there = false;
-    try {
-      there = (await fetch(path, { method: "HEAD", cache: "no-store" })).ok;
-    } catch {
-      // the daemon is not answering: the online copy stays
-    }
-    if (el.dataset.installedOnly !== undefined) {
-      el.hidden = !there;
-    } else if (there) {
-      el.href = path;
-      if (el.dataset.installedTitle) el.title = el.dataset.installedTitle;
-    }
-  }));
-}
-
 splash();
 wire();
 setLink(false);
-preferInstalled();
 connect();
 // under the splash, once the first status has laid the tab out
 setTimeout(openWindow, 1500);

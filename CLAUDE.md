@@ -3772,10 +3772,12 @@ the text of a licence it offers from `LICENSE-APACHE`, `tools/licences/MPL-2.0.t
 `LICENSE-MIT` with its authors; CI's `app` job on Linux fails when a crate has no text). The daemon
 and desktop jobs download that artifact into `app/ui/docs`, so the installers (Tauri's `../ui/`
 resource) and the gateway tarballs carry it, and `publish` renames the same PDF to
-`Aether-Manual-<v>.pdf`. The daemon serves `.pdf`/`.txt` with their types and answers `HEAD`; the
-panel's `preferInstalled` points every `data-installed` link at the local copy when a `HEAD`
-finds it (About's **Manual** and **License**, *Where to read more*), and the shell's Help menu has
-*Operator's manual* (`installed_manual`, the online Markdown when there is none). No "I agree"
+`Aether-Manual-<v>.pdf`. The panel links `docs/…` plainly (About's **Manual** and **License**,
+*Where to read more*); the daemon serves `.pdf`/`.txt` with their types, and when a checkout has
+no `docs/` sends the manual and the two licences to their copies on GitHub (`DOCS_ONLINE`, a 302).
+A first build probed with `HEAD` from the panel, and `panel_check.mjs` failed on the 404s a
+checkout logs. The shell's Help menu has *Operator's manual* (`installed_manual`, the online
+Markdown when there is none). No "I agree"
 page in the installers, by the author's choice: MIT and Apache ask nothing of a user; what they
 ask of a distributor is the texts, which this ships.
 
