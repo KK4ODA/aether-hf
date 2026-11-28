@@ -218,6 +218,13 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test --release
 
+      # every installer carries the licence of every crate the binaries are built from
+      # (tools/stage_docs.py, at release): a new dependency that ships no licence text this
+      # tool can find or hold is caught here, not at the release
+      - name: Every crate's licence has a text
+        if: runner.os == 'Linux'
+        run: python tools/third_party_licenses.py > /dev/null
+
       # every script of the panel is an ES module (app.js imports scopes.js, which the
       # undocked signal window shares) but theme.js, a plain script that parses either way;
       # parsed as a module whatever the runner's Node version would guess from the extension

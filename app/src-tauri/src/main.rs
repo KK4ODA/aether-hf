@@ -314,14 +314,17 @@ fn action_of(payload: &str) -> Option<String> {
     value.get("action")?.as_str().map(str::to_owned)
 }
 
-/// The Help menu: updates, going back, and where things are.
+/// The Help menu: the manual, updates, going back, and where things are.
 fn install_menu(app: &tauri::App) -> tauri::Result<()> {
+    let manual = MenuItemBuilder::with_id("open-manual", "Operator's manual").build(app)?;
     let check = MenuItemBuilder::with_id("check-updates", "Check for updates…").build(app)?;
     let restore =
         MenuItemBuilder::with_id("restore-previous", "Restore the previous version…").build(app)?;
     let logs = MenuItemBuilder::with_id("open-logs", "Open the configuration folder").build(app)?;
     let releases = MenuItemBuilder::with_id("open-releases", "Releases on GitHub").build(app)?;
     let help = SubmenuBuilder::new(app, "Help")
+        .item(&manual)
+        .separator()
         .item(&check)
         .item(&restore)
         .separator()
@@ -331,6 +334,20 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
     let menu = MenuBuilder::new(app).item(&help).build()?;
     app.set_menu(menu)?;
     app.on_menu_event(move |app, event| match event.id().as_ref() {
+        // the PDF installed with the panel, in the system's viewer: it opens with the modem
+        // stopped and with no Internet; a build without one (a checkout) opens it online
+        "open-manual" => {
+            let resources = app.state::<Launch>().resources.clone();
+            let _ = match installed_manual(resources.as_deref()) {
+                Some(path) => app
+                    .opener()
+                    .open_path(path.display().to_string(), None::<&str>),
+                None => app.opener().open_url(
+                    format!("{}/blob/master/docs/manual/manual.md", update::REPOSITORY),
+                    None::<&str>,
+                ),
+            };
+        }
         "check-updates" => {
             tauri::async_runtime::spawn(update::check(app.clone(), false));
         }
@@ -713,6 +730,22 @@ fn ui_dir(resources: Option<&std::path::Path>) -> Option<PathBuf> {
         .and_then(|found| found.canonicalize().ok())
 }
 
+/// The operator's manual installed beside the panel (`tools/stage_docs.py`), if this build
+/// carries one: a checkout's `app/ui` has none until it is staged.
+fn installed_manual(resources: Option<&std::path::Path>) -> Option<PathBuf> {
+    let manual = ui_dir(resources)?.join("docs").join("manual.pdf");
+    manual.is_file().then(|| plain_path(manual))
+}
+
+/// A canonical Windows path without the `\\?\` that `canonicalize` puts in front, which the
+/// program a file opens in may not take. Network paths (`\\?\UNC\…`) are left as they are.
+fn plain_path(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with(r"UNC\") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// Where the operator's configuration lives.
 fn config_path() -> Result<PathBuf, String> {
     if let Ok(from_environment) = std::env::var("AETHER_CONFIG") {
@@ -928,7 +961,22 @@ fn ask_to_stop() {
 
 #[cfg(test)]
 mod tests {
-    use super::RESTART_SAID;
+    use super::{RESTART_SAID, plain_path};
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_canonical_windows_path_opens_without_its_prefix() {
+        let installed =
+            PathBuf::from(r"\\?\C:\Users\n1call\AppData\Local\Aether HF\ui\docs\manual.pdf");
+        assert_eq!(
+            plain_path(installed),
+            PathBuf::from(r"C:\Users\n1call\AppData\Local\Aether HF\ui\docs\manual.pdf")
+        );
+        let shared = PathBuf::from(r"\\?\UNC\server\share\manual.pdf");
+        assert_eq!(plain_path(shared.clone()), shared);
+        let linux = PathBuf::from("/usr/lib/Aether HF/ui/docs/manual.pdf");
+        assert_eq!(plain_path(linux.clone()), linux);
+    }
 
     #[test]
     fn the_restart_an_adopted_daemon_asks_for_is_read_in_the_daemons_own_words() {

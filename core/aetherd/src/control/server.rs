@@ -302,9 +302,11 @@ fn serve_rest(
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
 
-    if method == "GET"
+    // HEAD as well as GET: the panel asks whether the manual and the licences were installed
+    // beside it (`docs/`) before it links to them
+    if matches!(method, "GET" | "HEAD")
         && let Some(dir) = ui_dir
-        && serve_file(stream, dir, path)
+        && serve_file(stream, dir, path, method == "HEAD")
     {
         return;
     }
@@ -355,12 +357,13 @@ fn serve_rest(
     });
 }
 
-/// Serve one file from the panel directory, if the path names one.
+/// Serve one file from the panel directory, if the path names one; for a `HEAD`, its headers
+/// alone.
 ///
 /// The path is resolved and then checked to be **inside** the directory it was resolved
 /// against. Without that, `GET /../../etc/shadow` would be served by a process that an
 /// operator has deliberately pointed at a network interface.
-fn serve_file(stream: &TcpStream, dir: &std::path::Path, path: &str) -> bool {
+fn serve_file(stream: &TcpStream, dir: &std::path::Path, path: &str, head_only: bool) -> bool {
     let requested = path.split('?').next().unwrap_or("/");
     let relative = match requested {
         "/" | "" => "index.html",
@@ -375,9 +378,6 @@ fn serve_file(stream: &TcpStream, dir: &std::path::Path, path: &str) -> bool {
     if !full.starts_with(dir) || !full.is_file() {
         return false;
     }
-    let Ok(body) = std::fs::read(&full) else {
-        return false;
-    };
     let content_type = match full.extension().and_then(|e| e.to_str()) {
         Some("html") => "text/html; charset=utf-8",
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
@@ -386,15 +386,28 @@ fn serve_file(stream: &TcpStream, dir: &std::path::Path, path: &str) -> bool {
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("ico") => "image/x-icon",
+        // the manual and the licences (`docs/`), shown by the browser rather than downloaded
+        Some("pdf") => "application/pdf",
+        Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     };
+    let head = |length: u64| {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {length}\r\n\
+             Cache-Control: no-cache\r\nConnection: close\r\n\r\n"
+        )
+    };
     let mut writer = stream;
-    let head = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
-         Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    writer.write_all(head.as_bytes()).is_ok() && writer.write_all(&body).is_ok()
+    if head_only {
+        let Ok(meta) = full.metadata() else {
+            return false;
+        };
+        return writer.write_all(head(meta.len()).as_bytes()).is_ok();
+    }
+    let Ok(body) = std::fs::read(&full) else {
+        return false;
+    };
+    writer.write_all(head(body.len() as u64).as_bytes()).is_ok() && writer.write_all(&body).is_ok()
 }
 
 /// A WebSocket session: requests in, replies and events out.
@@ -656,6 +669,54 @@ mod tests {
         assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
 
         let _ = std::fs::remove_file(&secret);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_manual_beside_the_panel_is_shown_and_a_head_finds_it() {
+        use std::io::{Read, Write};
+        let dir = std::env::temp_dir().join(format!("aether-ui-docs-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs")).expect("temp dir");
+        std::fs::write(dir.join("index.html"), b"<h1>panel</h1>").expect("write");
+        std::fs::write(dir.join("docs/manual.pdf"), b"%PDF-1.4 manual").expect("write");
+        std::fs::write(dir.join("docs/LICENSE-MIT.txt"), b"MIT License").expect("write");
+
+        let (handle, _control) = channel();
+        let server = ControlServer::start(
+            &ControlConfig {
+                bind: "127.0.0.1:0".to_owned(),
+                token: None,
+                ui_dir: Some(dir.clone()),
+            },
+            handle,
+        )
+        .expect("start");
+        let ask = |method: &str, path: &str| {
+            let mut stream = TcpStream::connect(server.address).expect("connect");
+            stream
+                .write_all(format!("{method} {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
+                .expect("write");
+            let mut text = String::new();
+            let _ = stream.read_to_string(&mut text);
+            text
+        };
+
+        let manual = ask("GET", "/docs/manual.pdf");
+        assert!(manual.starts_with("HTTP/1.1 200"), "{manual}");
+        assert!(manual.contains("Content-Type: application/pdf"), "{manual}");
+        assert!(manual.ends_with("%PDF-1.4 manual"), "{manual}");
+
+        let licence = ask("GET", "/docs/LICENSE-MIT.txt");
+        assert!(licence.contains("Content-Type: text/plain"), "{licence}");
+
+        // a HEAD says the file is there and how long, and sends none of it
+        let found = ask("HEAD", "/docs/manual.pdf");
+        assert!(found.starts_with("HTTP/1.1 200"), "{found}");
+        assert!(found.contains("Content-Length: 15"), "{found}");
+        assert!(found.ends_with("\r\n\r\n"), "{found}");
+        let absent = ask("HEAD", "/docs/THIRD-PARTY-LICENSES.txt");
+        assert!(absent.starts_with("HTTP/1.1 404"), "{absent}");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

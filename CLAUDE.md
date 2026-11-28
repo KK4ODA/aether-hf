@@ -3762,6 +3762,23 @@ probe waits in `held_for_busy` while a fresh answer (2 s, 0.5 s past the station
 says the radio transmits; a keying that cannot ask says so once. Owed: the FTDX10 and the TS-480
 by hand, the operator on the microphone as a beacon falls due.
 
+**The manual and the licences inside every build (2026-11-28, the author: "the manual should be
+searchable … so the user would have access offline").** The release's `docs` job runs
+`tools/stage_docs.py`, which writes `app/ui/docs/` (git-ignored): `manual.pdf`, `LICENSE-MIT.txt`,
+`LICENSE-APACHE.txt` and `THIRD-PARTY-LICENSES.txt` (`tools/third_party_licenses.py`: every crate
+the daemon and the shell are built from, normal and build dependencies on every platform, its own
+licence files verbatim; a crate with none takes a same-repository, same-licence sibling's, else
+the text of a licence it offers from `LICENSE-APACHE`, `tools/licences/MPL-2.0.txt` or
+`LICENSE-MIT` with its authors; CI's `app` job on Linux fails when a crate has no text). The daemon
+and desktop jobs download that artifact into `app/ui/docs`, so the installers (Tauri's `../ui/`
+resource) and the gateway tarballs carry it, and `publish` renames the same PDF to
+`Aether-Manual-<v>.pdf`. The daemon serves `.pdf`/`.txt` with their types and answers `HEAD`; the
+panel's `preferInstalled` points every `data-installed` link at the local copy when a `HEAD`
+finds it (About's **Manual** and **License**, *Where to read more*), and the shell's Help menu has
+*Operator's manual* (`installed_manual`, the online Markdown when there is none). No "I agree"
+page in the installers, by the author's choice: MIT and Apache ask nothing of a user; what they
+ask of a distributor is the texts, which this ships.
+
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
 tag a release by its commit hash when master has moved past it.

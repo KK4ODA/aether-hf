@@ -131,10 +131,39 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "$channel $version (tag $tag, publish=$publish)"
 
+  # ── the manual and the licences, inside every build ────────────────────────────────
+  # The operator's manual as a PDF and the licence texts (this project's, and every crate's
+  # the binaries are built from), staged into the panel's folder: every installer bundles it
+  # and every gateway tarball copies it, so the panel and the Help menu open them with no
+  # Internet. Built once, here, where Inter draws the schematics as they were drawn, and the
+  # same PDF goes on the release page. A manual that fails to build holds no release back
+  # (stage_docs.py says so and goes on); the licences do.
+  docs:
+    name: docs
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Inter
+        run: sudo apt-get update -q && sudo apt-get install -y -q fonts-inter || true
+
+      - name: Stage the manual and the licences
+        run: python3 tools/stage_docs.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docs
+          path: app/ui/docs/
+          retention-days: 3
+
   # ── the daemon on its own, for gateways ────────────────────────────────────────────
   daemon:
     name: daemon · ${{ matrix.triple }}
-    needs: plan
+    needs: [plan, docs]
     strategy:
       fail-fast: false
       matrix:
@@ -153,6 +182,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: The manual and the licences, into the panel's folder
+        uses: actions/download-artifact@v8
+        with:
+          name: docs
+          path: app/ui/docs
 
       - name: Install the Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -209,7 +244,7 @@ jobs:
   # ── the desktop application ────────────────────────────────────────────────────────
   desktop:
     name: desktop · ${{ matrix.triple }}
-    needs: plan
+    needs: [plan, docs]
     strategy:
       fail-fast: false
       matrix:
@@ -231,6 +266,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+
+      # the bundler takes the panel's folder whole (`resources` in tauri.conf.json)
+      - name: The manual and the licences, into the panel's folder
+        uses: actions/download-artifact@v8
+        with:
+          name: docs
+          path: app/ui/docs
 
       - name: Install the Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -354,7 +396,7 @@ jobs:
   # ── the release itself ─────────────────────────────────────────────────────────────
   publish:
     name: publish · ${{ needs.plan.outputs.channel }}
-    needs: [plan, daemon, desktop, sbom, gate]
+    needs: [plan, docs, daemon, desktop, sbom, gate]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -392,16 +434,19 @@ jobs:
         run: python tools/protocol_notice.py --tag "$TAG" --notes notes.md
 
       # The operator's manual of this release, as a PDF beside its installers (the manual's
-      # "Printing the manual"). Chrome is on the runner, and Inter draws the schematics as they
-      # were drawn. A manual that fails to build holds no release back: the run says so, and the
-      # release goes out without it.
+      # "Printing the manual"): the copy the `docs` job put inside them, under the release's
+      # name. The licence texts came in the same artifact; they are inside every installer
+      # and tarball, and the repository has them, so the release page does not list them.
       - name: The manual
-        continue-on-error: true
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q fonts-inter || true
-          python3 tools/manual/build.py pdf "dist/Aether-Manual-${VERSION}.pdf"
-          printf '\nThe operator'"'"'s manual for this release is `Aether-Manual-%s.pdf`, below.\n' \
-            "$VERSION" >> notes.md
+          rm -f dist/LICENSE-MIT.txt dist/LICENSE-APACHE.txt dist/THIRD-PARTY-LICENSES.txt
+          if [[ -f dist/manual.pdf ]]; then
+            mv dist/manual.pdf "dist/Aether-Manual-${VERSION}.pdf"
+            printf '\nThe operator'"'"'s manual for this release is `Aether-Manual-%s.pdf`, below.\n' \
+              "$VERSION" >> notes.md
+          else
+            echo "::warning::the manual did not build: this release goes out without it"
+          fi
 
       - name: Checksums
         working-directory: dist

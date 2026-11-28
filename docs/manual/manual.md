@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.32.0 |
+| **Version** | 1.33.0 |
 | **Updated** | 2026-11-28 |
 | **Describes** | Aether HF 0.2.0-beta.183 |
 | **Licence** | CC BY 4.0 |
@@ -95,16 +95,23 @@ Two numbers at the top of this manual tell you what you are reading:
 - **Describes** is the Aether release the manual is written for. It moves with every release.
 
 The copy in the repository follows the application as it is being built, so it can describe
-something one release ahead of yours. Releases after 0.2.0-beta.159 also carry their own copy as
-a PDF file, named `Aether-Manual-<release>.pdf`, beside the installers. Use that one if you want
-the manual for exactly the version you installed.
+something one release ahead of yours. The manual for exactly the version you installed comes
+with it:
+
+- **Installed with Aether.** Releases after 0.2.0-beta.183 install this manual as a PDF beside
+  the program. Open it from the **Help** tab (**About**, **Manual**) or from the desktop
+  application's **Help** menu (**Operator's manual**). It needs no Internet, and **Ctrl+F**
+  searches it.
+- **On the release page.** Releases after 0.2.0-beta.159 carry the same PDF, named
+  `Aether-Manual-<release>.pdf`, beside the installers.
 
 To see which version you have, open the **Help** tab: **About** shows it.
 
 ### Printing the manual
 
-- **Download the PDF** from the release page ([Installing Aether](#4-installing-aether)). It is
-  Letter size, with a cover, the contents and page numbers, and prints on A4 too.
+- **Print the PDF** installed with Aether (**Help**, **Operator's manual**), or download it from
+  the release page ([Installing Aether](#4-installing-aether)). It is Letter size, with a cover,
+  the contents and page numbers, and prints on A4 too.
 - **Make it yourself** from a copy of the repository: `python tools/manual/build.py pdf`. It
   needs Python 3.12 or later and Google Chrome, Chromium or Microsoft Edge. Without one of them,
   `python tools/manual/build.py html` writes a web page you can open in any browser and print
@@ -974,11 +981,17 @@ that offer them: RadioPost and RadioPost Gateway do (`radiopost.log`, `gateway.l
 
 - **About** shows the version, the modem, the update channel and the latest release, and where
   this station keeps its settings, logs and recordings.
+- **Manual** opens this manual, the PDF installed with Aether, in your browser. It needs no
+  Internet, and **Ctrl+F** searches it.
+- **License** opens Aether's licences: MIT or Apache 2.0, at your choice, with no warranty. You
+  agree to nothing to use Aether; the licences say what you may do when you copy or change it.
+  **Third-party** lists the open-source parts Aether is built from, each with its own licence.
 - **Check for Updates** asks the release channel for a newer version. The updates window shows
   what it finds and installs it when you say. On Windows the installer waits for Aether to close,
   closes it if it must (the modem stops first, ending any session properly), and puts aside a file
   something else still holds.
-- The desktop application's **Help** menu has *Check for updates…*, *Restore the previous
+- The desktop application's **Help** menu has *Operator's manual* (the installed PDF, in your
+  PDF viewer, even with the modem stopped), *Check for updates…*, *Restore the previous
   version…*, *Open the configuration folder* and *Releases on GitHub*. Restoring an older version
   puts back the settings file that version can read, and keeps the newer one beside it. Restore
   works on Windows and with the Linux AppImage.
@@ -1844,7 +1857,9 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
   and commit them with the manual.
 - **The links to RadioPost's manual** are checked by `python tools/manual/build.py xref`, both ways.
   Run it when either manual moves.
-- **The PDF** is built by `python tools/manual/build.py pdf` and attached to every release.
+- **The PDF** is built by `python tools/manual/build.py pdf`. At a release, `tools/stage_docs.py`
+  puts it in the panel's folder with the licence texts, so every installer and gateway tarball
+  carries it, and the same PDF is attached to the release.
 
 ## Change log
 
@@ -1905,3 +1920,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.30.0 | 2026-11-26 | Setup step 5's **Scans channels** is for VarAC's Frequency Scanner too: *On (RMS Trimode with more than one channel, or VarAC's scanner)*. Ticked, Aether tells VarAC a call may be coming as soon as one starts to arrive, and VarAC's scanner stays on that frequency ([VarAC's Frequency Scanner](#varacs-frequency-scanner)). |
 | 1.31.0 | 2026-11-27 | The header's programs chip ([The header](#the-header)): a program on more than one connection is said once in the tooltip, with how many, such as *(2 connections)*. KK4ODA-1's tooltip had said the RadioPost client's sentence twice. |
 | 1.32.0 | 2026-11-28 | Beacons ([Probes, beacons and the Test session](#18-probes-beacons-and-the-test-session)): a beacon says whether calls to its callsign are answered now and where the station is (your grid from Setup step 1, or a program's choice); a program's beacon goes as its own callsign, within its window, on its dial. **Field log** (Setup step 1): the grid goes into your beacons. **Beacon** (Session tab): with the radio on CAT, rigctld or FLRig, a beacon, a call or a probe waits while the radio is transmitting. |
+| 1.33.0 | 2026-11-28 | The manual is installed with Aether as a PDF, searchable and readable with no Internet ([Which version this is](#which-version-this-is)): the Help tab's **About** has **Manual** and **License** (Aether's licences and the third-party ones), and the desktop application's **Help** menu has **Operator's manual** ([Help and updates](#13-help-and-updates)). |

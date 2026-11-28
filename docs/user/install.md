@@ -244,7 +244,9 @@ sha256sum -c SHA256SUMS --ignore-missing
 ```
 
 The `.spdx.json` file on each release lists every component the release was built from and
-its licence.
+its licence. Every installer and gateway tarball also carries the licence texts themselves,
+Aether's and every component's, in `ui/docs/` beside the operator's manual (the Help tab's
+**About**, **License**).
 
 ---
 
