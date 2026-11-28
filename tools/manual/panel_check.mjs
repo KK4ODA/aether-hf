@@ -299,6 +299,36 @@ const CHECKS = [
     })()`,
   },
   {
+    // KK4ODA, 2026-11-28: the header's "2300 Hz" read as the beacon's width; the beacon itself
+    // goes on the tone floor's rung 0, 400 Hz wide, and says so beside the button
+    scene: "a beacon just sent",
+    define: {timeline: "idle",
+             after: [`document.getElementById("tab-session").click()`]},
+    what: "a beacon sent: beside the Beacon button for a while, its rung and width",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const note = $("beacon-sent");
+      if (!note) return ["no note beside the Beacon button"];
+      await sleep(6000);
+      if (!note.hidden) out.push("the note shows a beacon sent before the page opened");
+      window.__screens.beaconSent = Date.now();
+      await sleep(6000);
+      if (note.hidden) return out.concat(["the note does not show the beacon just sent"]);
+      if (note.textContent !== "Beacon sent · rung 0 · 400 Hz") out.push("the note reads '" + note.textContent + "'");
+      if (!note.title.includes("tone-24")) out.push("its tooltip does not name the kind: '" + note.title + "'");
+      const box = note.getBoundingClientRect(), button = $("btn-beacon").getBoundingClientRect();
+      if (box.left < button.right) out.push("the note is not to the right of the Beacon button");
+      if (box.right > innerWidth || box.width === 0) out.push("the note is not on screen");
+      if (Math.abs((box.top + box.bottom) / 2 - (button.top + button.bottom) / 2) > 8)
+        out.push("the note is not on the Beacon button's row");
+      if (!$("beacon-note").textContent.includes("rung 0 · 400 Hz")) out.push("the beacon line reads '" + $("beacon-note").textContent + "'");
+      await sleep(15000);
+      if (!note.hidden) out.push("the note is still there 15 s later");
+      return out;
+    })()`,
+  },
+  {
     // a scene of the check's own, not a screenshot (ADR-0137)
     scene: "sound card in another port",
     define: {timeline: "idle", audioCard: {

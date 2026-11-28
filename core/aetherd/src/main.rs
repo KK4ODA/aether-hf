@@ -1831,16 +1831,20 @@ fn publish_beacons(
                 &state_name(station),
             );
         }
-        control.publish(&Event::new(
-            "beacon-sent",
-            json!({
-                "ref": report.reference,
-                "callsign": report.callsign,
-                "sent": report.sent,
-                "dial_hz": report.dial_hz,
-                "reason": report.reason,
-            }),
-        ));
+        let mut event = json!({
+            "ref": report.reference,
+            "callsign": report.callsign,
+            "sent": report.sent,
+            "dial_hz": report.dial_hz,
+            "reason": report.reason,
+        });
+        // how it went: the rung, its kind and the width it took on the air
+        if let (Some(form), Some(fields)) = (&report.form, event.as_object_mut()) {
+            if let Some(more) = form.json().as_object() {
+                fields.extend(more.clone());
+            }
+        }
+        control.publish(&Event::new("beacon-sent", event));
     }
 }
 

@@ -914,6 +914,17 @@ h3 {
   display: none;
 }
 
+/* the beacon just sent, beside the Beacon button for a few seconds: its rung and width */
+.note.beacon-sent {
+  align-self: center;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.note.beacon-sent[hidden] {
+  display: none;
+}
+
 #probe-result[data-state="ok"],
 #test-result[data-state="ok"] {
   color: var(--text);

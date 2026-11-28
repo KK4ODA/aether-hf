@@ -164,6 +164,16 @@ impl ToneKind {
             / self.data_symbol_samples as f64
     }
 
+    /// The width the frame's tones span, in hertz: the sync blocks' sixteen tones 25 Hz apart
+    /// (400 Hz), or the data's tones at its own spacing when they spread wider (the fast
+    /// kinds' 800 and 1600 Hz, ADR-0014).
+    #[must_use]
+    pub fn span_hz(&self) -> f64 {
+        let sync = TONE.tones as f64 * spacing_hz();
+        let data = self.data_tones as f64 * TONE.fs / self.data_symbol_samples as f64;
+        sync.max(data)
+    }
+
     /// Coded bits a data symbol carries: four on sixteen tones, two on the narrow middle
     /// kinds' four (ADR-0015).
     #[must_use]

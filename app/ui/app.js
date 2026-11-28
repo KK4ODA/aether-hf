@@ -734,9 +734,41 @@ function applyClosing(status) {
   $("closing-note").textContent = note;
 }
 
+// A beacon just sent, said beside the Beacon button for a few seconds: its rung and the width it
+// took. The bandwidth the header shows is the station's, which the beacon states; an operator
+// took it for the beacon's own and looked for a way to change it (2026-11-28).
+const BEACON_SENT_SHOWN_MS = 15000;
+let beaconSentSeen = null;
+let beaconSentTimer = null;
+
+function beaconFormWords(form) {
+  return form ? `rung ${form.rung} · ${Math.round(form.width_hz)} Hz` : "";
+}
+
+function showBeaconSent(beacon) {
+  const flash = $("beacon-sent");
+  const sent = beacon?.last_sent_ms ?? null;
+  // the first status after loading says what went before: not news
+  const fresh = beaconSentSeen !== null && sent !== null && sent !== beaconSentSeen;
+  if (beaconSentSeen === null || sent !== beaconSentSeen) beaconSentSeen = sent ?? 0;
+  if (!fresh) return;
+  flash.textContent = beacon.form
+    ? `Beacon sent · ${beaconFormWords(beacon.form)}`
+    : "Beacon sent";
+  flash.title = beacon.form
+    ? `The beacon went on the tone floor's rung ${beacon.form.rung} (${beacon.form.kind}), `
+      + `${Math.round(beacon.form.width_hz)} Hz wide, at either bandwidth. The bandwidth it `
+      + "states is the one the station runs"
+    : "The beacon went on the air";
+  flash.hidden = false;
+  clearTimeout(beaconSentTimer);
+  beaconSentTimer = setTimeout(() => { flash.hidden = true; }, BEACON_SENT_SHOWN_MS);
+}
+
 // The beacon's line under the call buttons: the repeat and when the next is due, and when the
 // last one went — ND1J asked where a beacon sent could be seen.
 function applyBeacon(beacon) {
+  showBeaconSent(beacon);
   const select = $("beacon-every");
   const every = beacon?.every_s ? Math.round(beacon.every_s / 60) : 0;
   if (document.activeElement !== select) {
@@ -767,7 +799,8 @@ function applyBeacon(beacon) {
     );
   }
   if (beacon?.last_sent_ms) {
-    parts.push(`last beacon sent ${clock(beacon.last_sent_ms)} (${relative(beacon.last_sent_ms)})`);
+    const form = beacon.form ? `, ${beaconFormWords(beacon.form)}` : "";
+    parts.push(`last beacon sent ${clock(beacon.last_sent_ms)} (${relative(beacon.last_sent_ms)})${form}`);
   }
   if (beacon?.skipped) parts.push(`${beacon.skipped} skipped for a busy channel or station`);
   $("beacon-note").textContent = parts.join(" · ");
@@ -2061,7 +2094,13 @@ function renderHeard() {
           : `Runs ${bw} Hz, as this station does`,
     );
     const mode = modeTable[station.mode];
-    cell(String(station.mode), "num", mode ? mode.name : "");
+    // the rung of the last frame heard and the width it took: a beacon's is the tone floor's
+    // 400 Hz whatever the station runs
+    cell(
+      String(station.mode),
+      "num",
+      mode ? `${mode.name}${mode.width_hz ? `, ${Math.round(mode.width_hz)} Hz wide on the air` : ""}` : "",
+    );
     const act = document.createElement("span");
     act.className = "act";
     act.dataset.activity = station.activity;

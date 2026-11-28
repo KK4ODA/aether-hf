@@ -64,6 +64,14 @@ not go is said in the log with its reason. `status.beacon.queued` says what wait
 `capabilities.beacon` is `{"program": true, "answers": true, "position": true}`, so RadioPost's
 adapter can tell this Aether from an earlier one, which ignores the new members.
 
+**Amended 2026-11-28 (beta.184): what went.** A beacon that went also carries `rung`, `kind` and
+`width_hz` (`BeaconForm`): rung 0, `tone-24`, 400 Hz at either bandwidth, since every beacon goes
+on the tone floor. `status.beacon.form` says the same before one goes, the `beacon` log line names
+both the form and the bandwidth the beacon states, and the panel shows *Beacon sent · rung 0 ·
+400 Hz* beside its buttons for 15 seconds. KK4ODA, on the air the day beta.183 shipped, read the
+listening station's 2300 Hz as the beacon's width and looked for a way to change it. Each rung in
+`capabilities.modes` gains `width_hz` (`Rung::span_hz`).
+
 ## 3. Alternatives considered
 
 - **Aether's own repeating beacon (`beacon.every`) for programs.** It is the station's, one at a

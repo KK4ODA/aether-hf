@@ -42,6 +42,9 @@ pub struct RungInfo {
     pub payload_bytes: usize,
     /// One frame's length, seconds.
     pub duration_s: f64,
+    /// The width one of its frames takes on the air, hertz: the tones' span or the OFDM
+    /// carriers' (a beacon's 400 Hz on the tone floor, whatever bandwidth the station runs).
+    pub width_hz: f64,
 }
 
 /// What the station knows of a block of captured audio that the air does not.

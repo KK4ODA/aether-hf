@@ -799,7 +799,7 @@ function world(scene) {
     test,
     beacon: {waiting: false, waiting_for_clear: false, every_s: null, next_in_s: null,
              last_sent_ms: configured ? NOW - 488 * MS : null, sent: configured ? 1 : 0,
-             skipped: 0},
+             skipped: 0, form: {rung: 0, kind: "tone-24", width_hz: 400}},
     identifier: {enabled: true, setting: false, forced: configured, callsign,
                  reason: configured ? "Required for US callsigns (§97.119)" : null,
                  sent_as: callsign, wpm: 20, sent_wpm: 20, max_wpm: configured ? 20 : null,
@@ -997,6 +997,8 @@ function pageWorld(D) {
     out.uptime_s = 2200 + S.t;
     // a check may hold another DISCONNECT (panel_check.mjs): the next session's, with its time
     if (S.held !== undefined && out.host) out.host.disconnect_held_ms = S.held;
+    // a check may send a beacon (panel_check.mjs): the time it went
+    if (S.beaconSent !== undefined) out.beacon = {...out.beacon, last_sent_ms: S.beaconSent};
     return out;
   }
 

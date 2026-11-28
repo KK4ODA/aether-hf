@@ -38,7 +38,7 @@ pub use bandwidth::{
 };
 pub use beacons::{
     BEACON_ELSEWHERE, BEACON_EVERY_MAX_S, BEACON_EVERY_MIN_S, BEACON_WITHIN_MAX_S, BeaconAsk,
-    BeaconPlace, BeaconReport,
+    BeaconForm, BeaconPlace, BeaconReport,
 };
 pub use claims::{CLAIMED, Claim, Claimed, NOT_HELD};
 pub use datagrams::{
@@ -10803,9 +10803,9 @@ mod tests {
         assert_eq!(station.stats.beacons_sent, 1, "the first goes at once");
         let events = station.take_events();
         assert!(
-            events
-                .iter()
-                .any(|e| e == "beacon:sent; the next in 10 min"),
+            events.iter().any(|e| e
+                == "beacon:sent; the next in 10 min, as rung 0, tone-24, 400 Hz \
+                               wide; it says this station runs 2300 Hz"),
             "the beacon that went out was not said: {events:?}"
         );
         assert_eq!(station.beacon_status()["sent"], 1);
@@ -11270,6 +11270,27 @@ mod tests {
             NullPtt::default(),
             1,
         )
+    }
+
+    #[test]
+    fn a_beacon_goes_400_hz_wide_on_the_tone_floor_at_either_bandwidth() {
+        // the bandwidth a beacon states is the station's; what goes on the air is the same
+        for params in [
+            aether_phy::waveform::WIDE_2300,
+            aether_phy::waveform::NARROW_500,
+        ] {
+            let station = caller_on(params);
+            assert_eq!(
+                station.beacon_form(),
+                BeaconForm {
+                    rung: 0,
+                    kind: "tone-24".into(),
+                    width_hz: 400.0,
+                },
+                "{} Hz",
+                params.bandwidth.hz()
+            );
+        }
     }
 
     #[test]
@@ -11959,7 +11980,18 @@ mod tests {
                 sent: true,
                 dial_hz: None,
                 reason: None,
+                // every beacon on the tone floor's first rung, 400 Hz wide, though the station
+                // runs 2300 Hz and the beacon says so
+                form: Some(BeaconForm {
+                    rung: 0,
+                    kind: "tone-24".into(),
+                    width_hz: 400.0,
+                }),
             }]
+        );
+        assert_eq!(
+            air.a.beacon_status()["form"],
+            serde_json::json!({"rung": 0, "kind": "tone-24", "width_hz": 400.0})
         );
         let heard = beacons_heard(&mut air.b);
         assert_eq!(heard.len(), 1, "one beacon heard");

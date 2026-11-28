@@ -101,6 +101,45 @@ pub struct BeaconReport {
     pub dial_hz: Option<u64>,
     /// Why not, when it did not.
     pub reason: Option<String>,
+    /// How it went on the air, when it did.
+    pub form: Option<BeaconForm>,
+}
+
+/// How a beacon goes on the air: the rung, its kind's name and the width it takes. Every
+/// beacon goes on the tone floor (ADR-0016), 400 Hz wide at either bandwidth, while the
+/// bandwidth the beacon states is the one the station runs (2026-11-28: an operator read the
+/// station's "2300 Hz" as the beacon's width and looked for a way to change it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BeaconForm {
+    /// The rung of the air's ladder.
+    pub rung: usize,
+    /// The rung's name (`tone-24`).
+    pub kind: String,
+    /// The width its frame takes, hertz.
+    pub width_hz: f64,
+}
+
+impl BeaconForm {
+    /// Its part of a status or an event: `rung`, `kind`, `width_hz`.
+    #[must_use]
+    pub fn json(&self) -> Value {
+        json!({
+            "rung": self.rung,
+            "kind": self.kind,
+            "width_hz": self.width_hz.round(),
+        })
+    }
+
+    /// In words: "rung 0, tone-24, 400 Hz wide".
+    #[must_use]
+    pub fn words(&self) -> String {
+        format!(
+            "rung {}, {}, {} Hz wide",
+            self.rung,
+            self.kind,
+            self.width_hz.round()
+        )
+    }
 }
 
 /// A beacon taken and not yet gone: at most one at a time.
@@ -410,13 +449,30 @@ impl<P: Ptt> Station<P> {
         if self.beacons.reports.len() >= REPORTS_KEPT {
             self.beacons.reports.remove(0);
         }
+        let form = sent.then(|| self.beacon_form());
         self.beacons.reports.push(BeaconReport {
             reference: queued.reference,
             callsign: queued.callsign,
             sent,
             dial_hz,
             reason,
+            form,
         });
+    }
+
+    /// How a beacon goes on the air now: the tone floor's rung that carries it (the engine's
+    /// `robust_mode`, as [`Self::beacon_frame`] takes it), its name and its width.
+    #[must_use]
+    pub fn beacon_form(&self) -> BeaconForm {
+        let rung = self.engine.robust_mode(true);
+        let info = self.air.ladder().into_iter().nth(rung);
+        BeaconForm {
+            rung,
+            kind: info
+                .as_ref()
+                .map_or_else(String::new, |info| info.name.clone()),
+            width_hz: info.map_or(0.0, |info| info.width_hz),
+        }
     }
 
     /// What became of the beacons since the last time this was asked.
@@ -583,6 +639,12 @@ impl<P: Ptt> Station<P> {
             ),
             None => "sent".to_owned(),
         };
+        // what went, apart from the bandwidth the beacon states: the station's
+        let detail = format!(
+            "{detail}, as {}; it says this station runs {} Hz",
+            self.beacon_form().words(),
+            self.air.info().bandwidth_hz
+        );
         self.note("beacon", &detail);
     }
 
@@ -613,6 +675,9 @@ impl<P: Ptt> Station<P> {
                 "dial_hz": queued.dial_hz,
                 "within_s": queued.until_s.map(|until| (until - now).max(0.0)),
             })),
+            // how a beacon goes on the air: the tone floor's rung, 400 Hz wide at either
+            // bandwidth, whatever bandwidth it states
+            "form": self.beacon_form().json(),
             "every_s": self.beacons.every_s,
             "next_in_s": self.beacons.every_s.map(|_| (self.beacons.next_s - now).max(0.0)),
             "last_sent_ms": self.beacons.last_sent_ms,

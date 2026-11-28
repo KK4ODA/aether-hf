@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.33.0 |
+| **Version** | 1.34.0 |
 | **Updated** | 2026-11-28 |
 | **Describes** | Aether HF 0.2.0-beta.183 |
 | **Licence** | CC BY 4.0 |
@@ -747,7 +747,11 @@ Type the other station's callsign, with its SSID if it uses one. Then:
   60 minutes while you are at the station. A beacon waits for a clear channel and for any session
   to finish, and the repeat stops when the modem restarts. Aether never beacons under automatic
   control. With the radio on CAT, rigctld or FLRig, a beacon, a call or a probe also waits while
-  the radio says it is transmitting: you on the microphone. The Log says so.
+  the radio says it is transmitting: you on the microphone. The Log says so. When a beacon goes,
+  *Beacon sent · rung 0 · 400 Hz* shows beside the buttons for 15 seconds. Every beacon goes on
+  the tone floor's first rung, 400 Hz wide, whatever bandwidth the station runs. The bandwidth
+  in the header and in Setup step 4 is the station's, which the beacon states to those who hear
+  it, so that their calls go in a bandwidth it answers.
 - **Test session**: a measured contact ([The Test session](#the-test-session)). The same button
   stops it.
 
@@ -871,7 +875,9 @@ What each reading means is in [What the readings mean](#27-what-the-readings-mea
 - **Stations heard**: every station whose frame carried a callsign (a beacon, a call, a probe, an
   answer, a KISS frame, or the other end of a session), one line per callsign, the 200 most recent.
   Filters: *All*, *Beacons*, *Worked*. Click a heading to sort.
-  - **Hz** is the bandwidth the station runs, amber when it is not yours.
+  - **Hz** is the bandwidth the station runs, amber when it is not yours. It is not the width of
+    its beacon: every beacon is 400 Hz wide on the tone floor.
+  - **Mode** is the rung of the last frame heard; its tooltip names it and gives its width.
   - **Call** puts the callsign on the Session tab. **Sessions** shows your sessions with it.
 - **Sessions**: one line per session, newest first, the 500 most recent: when, how long, who
   called, what crossed each way, the fastest rung each way, how each station heard the other, and
@@ -1921,3 +1927,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.31.0 | 2026-11-27 | The header's programs chip ([The header](#the-header)): a program on more than one connection is said once in the tooltip, with how many, such as *(2 connections)*. KK4ODA-1's tooltip had said the RadioPost client's sentence twice. |
 | 1.32.0 | 2026-11-28 | Beacons ([Probes, beacons and the Test session](#18-probes-beacons-and-the-test-session)): a beacon says whether calls to its callsign are answered now and where the station is (your grid from Setup step 1, or a program's choice); a program's beacon goes as its own callsign, within its window, on its dial. **Field log** (Setup step 1): the grid goes into your beacons. **Beacon** (Session tab): with the radio on CAT, rigctld or FLRig, a beacon, a call or a probe waits while the radio is transmitting. |
 | 1.33.0 | 2026-11-28 | The manual is installed with Aether as a PDF, searchable and readable with no Internet ([Which version this is](#which-version-this-is)): the Help tab's **About** has **Manual** and **License** (Aether's licences and the third-party ones), and the desktop application's **Help** menu has **Operator's manual** ([Help and updates](#13-help-and-updates)). |
+| 1.34.0 | 2026-11-28 | **Beacon** (Session tab): *Beacon sent · rung 0 · 400 Hz* beside the buttons for 15 seconds when a beacon goes, and the line under them says the same. Every beacon is 400 Hz wide on the tone floor; the bandwidth the station runs, which the beacon states, is another number ([Probes, beacons and the Test session](#18-probes-beacons-and-the-test-session)). The Stations list's **Mode** tooltip gives the width of the last frame heard. |

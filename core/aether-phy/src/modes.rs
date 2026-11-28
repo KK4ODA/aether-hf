@@ -322,6 +322,17 @@ impl Rung {
         }
     }
 
+    /// The width a frame of the rung takes on the air, in hertz: what its tones span, or the
+    /// OFDM carriers. An operator reading "2300 Hz" for the station took it for the width of
+    /// its beacon, which goes on the tone floor's 400 Hz at either bandwidth (2026-11-28).
+    #[must_use]
+    pub fn span_hz(&self) -> f64 {
+        match self {
+            Self::Tone(kind) => kind.span_hz(),
+            Self::Ofdm(_, layout) => layout.waveform.occupied_bandwidth_hz(),
+        }
+    }
+
     /// Payload bits per second of frame air time.
     #[must_use]
     pub fn net_bps(&self) -> f64 {
@@ -650,6 +661,23 @@ mod tests {
         assert_eq!(NARROW.n_modes(), 13);
         assert_eq!(WIDE.control_mode(), CONTROL_MODE);
         assert_eq!(NARROW.layout_for(false), NARROW_SHORT);
+    }
+
+    #[test]
+    fn each_rung_says_the_width_it_takes_on_the_air() {
+        let width = |air: &AirInterface, rung: usize| air.rung(rung).span_hz().round() as i64;
+        // the floor's kinds on both airs: sixteen tones 25 Hz apart, where a beacon goes
+        for air in [&WIDE, &NARROW] {
+            assert_eq!((width(air, 0), width(air, 1)), (400, 400));
+        }
+        // the fast kinds at 50 and 100 Bd (ADR-0014), the four tones 100 Hz apart (ADR-0015)
+        assert_eq!((width(&WIDE, 2), width(&WIDE, 5)), (800, 1600));
+        assert_eq!(width(&NARROW, 4), 400);
+        // the OFDM carriers: each air's own
+        let wide_ofdm = width(&WIDE, WIDE.floor_modes());
+        let narrow_ofdm = width(&NARROW, NARROW.floor_modes());
+        assert!((2200..=2300).contains(&wide_ofdm), "{wide_ofdm}");
+        assert!((450..=500).contains(&narrow_ofdm), "{narrow_ofdm}");
     }
 
     #[test]

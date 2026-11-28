@@ -160,6 +160,7 @@ impl Air for HfAir {
                 name: rung.name(),
                 payload_bytes: rung.payload_bytes(),
                 duration_s: rung.duration_s(),
+                width_hz: rung.span_hz(),
             })
             .collect()
     }

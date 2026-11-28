@@ -3760,7 +3760,7 @@ TX0/TX1/TX2, Kenwood `IF;` P7 ten characters before the end, Icom `1C 00`, rigct
 (`Asked.transmit`, `Readings.transmitting`, `radio_reads::TRANSMIT_EVERY_S`); a beacon, a call or a
 probe waits in `held_for_busy` while a fresh answer (2 s, 0.5 s past the station's own release)
 says the radio transmits; a keying that cannot ask says so once. Owed: the FTDX10 and the TS-480
-by hand, the operator on the microphone as a beacon falls due.
+by hand, the operator on the microphone as a beacon falls due. **What went** (beta.184): `beacon-sent` carries `rung`, `kind` and `width_hz` (`BeaconForm`, `Station::beacon_form`: rung 0, tone-24, 400 Hz on both airs), `status.beacon.form` says it beforehand, `capabilities.modes[].width_hz` is each rung's (`Rung::span_hz`, `ToneKind::span_hz`), and the panel shows *Beacon sent · rung 0 · 400 Hz* beside the Beacon button for 15 s (`#beacon-sent`, a `panel_check.mjs` check): an operator read the listening station's 2300 Hz as the beacon's width.
 
 **The manual and the licences inside every build (2026-11-28, the author: "the manual should be
 searchable … so the user would have access offline").** The release's `docs` job runs

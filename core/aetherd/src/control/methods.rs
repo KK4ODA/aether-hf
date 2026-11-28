@@ -2858,6 +2858,9 @@ pub fn capabilities(params: aether_phy::waveform::WaveformParams) -> Value {
                 "name": rung.name(),
                 "payload_bytes": rung.payload_bytes(),
                 "net_bit_rate": rung.net_bps(),
+                // the width a frame of it takes on the air: a tone kind's span, the OFDM
+                // carriers'
+                "width_hz": rung.span_hz().round(),
                 "floor": rung.is_floor(),
                 "threshold_db": thresholds[index],
             })
