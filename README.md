@@ -457,6 +457,13 @@ cover everything else it does.
   that cuts the signal shows at a glance, and a banner says when the receive audio clips.
 * A **key watchdog** (30 s by default), whole bursts handed to the sound card at once, and the
   key released by the sound card's own clock, not a guess.
+* **Every release checked** over CAT, rigctld or FLRig: the radio is asked whether it left
+  transmit and the release sent again if not, since a Yaesu or a Kenwood answers nothing to it
+  and RF in the CAT cable can garble it. A radio still transmitting after three releases is said
+  in the Fault banner and released every 2 s until it receives
+  ([ADR-0143](docs/adr/0143-a-release-is-checked-and-the-power-setting-read.md)).
+* The **power setting** of a Kenwood or a Yaesu on CAT is read, and a banner says when it is
+  above the power Setup gives for the station.
 * **A sound card that comes back**: one missing at start or unplugged mid-run is tried again
   every second (every 10 s after a minute) and taken back when it returns; meanwhile nothing
   keys, the key is let go, and the panel and any external program are told. On Windows a USB
@@ -565,8 +572,9 @@ cover everything else it does.
 * **Banners** across every tab, in Compact and Mini too: the session (and whose it is, when a
   program's), the identifier still owed after a call nobody answered, setup still needed,
   unsaved changes, a station in another bandwidth, protocol or SSID (with buttons that fix it), a
-  program's disconnect held, clipped receive audio, a sound card back in another USB port, and
-  faults; an **×** puts one away until there is something new. A **chime** when a session comes
+  program's disconnect held, clipped receive audio, the radio set above Setup's power, a sound
+  card back in another USB port, and faults (a radio still transmitting after its release among
+  them); an **×** puts one away until there is something new. A **chime** when a session comes
   up and when it ends.
 * A chip naming the **programs using the station** and whether each is answering, with the
   callsigns each answers for in its tooltip.

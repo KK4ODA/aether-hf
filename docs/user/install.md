@@ -89,7 +89,13 @@ transmits the microphone. Help › About's *Radio control* says which radio answ
 command; `source = "mic"` under `[ptt]` keys a Kenwood's microphone instead. With CAT, the
 port's RTS and DTR lines stay off, so an interface that keys from one of them on the same port
 (a Digirig) does not key the radio. When CAT works, the dial appears in the
-header; when it does not, a banner names the port and what the radio answered.
+header; when it does not, a banner names the port and what the radio answered. Over CAT,
+`rigctld` or FLRig, Aether asks the radio after every release whether it left transmit, and
+sends the release again if it has not: a radio still transmitting after three releases shows
+in the Fault banner and gets the release every 2 s until it receives. RF in the CAT cable is
+the usual cause, so turn the power down for data and put ferrites on the cables. A Kenwood or a
+Yaesu on CAT also says its power setting, and a banner says when it is above *Power* in Setup
+step 1.
 
 **Closing the window stops the modem.** When that would interrupt something — a session,
 a Test session, a call, a probe, a transmission — the application asks first and names
