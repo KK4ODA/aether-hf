@@ -623,7 +623,17 @@ impl AudioIo for ResilientCard {
     }
 
     fn guard_onset(&mut self, guard: OnsetGuard) {
-        self.io_mut().guard_onset(guard);
+        // the station places the guard on this clock, which runs `carried.played` ahead of
+        // the open card's own count: everything the station ran before this card opened.
+        // Handed on unchanged, a reopened card judged a sample that far past the onset,
+        // against a limit long gone, and emptied whatever was queued then. A guard placed
+        // before this card opened has no sample on it to judge, and silence holds nothing
+        // to a slot.
+        if let Some(card) = &mut self.card {
+            if let Some(at) = guard.at.checked_sub(self.carried.played) {
+                card.guard_onset(OnsetGuard { at, ..guard });
+            }
+        }
     }
 
     fn take_onset_drop(&mut self) -> Option<f64> {
@@ -815,9 +825,11 @@ mod tests {
         );
     }
 
-    /// A card that plays into a counter and fails when told to.
+    /// A card that plays into a counter, keeps the onset guards it is handed, and fails when
+    /// told to.
     struct FakeCard {
         failed: Arc<Mutex<Option<String>>>,
+        guards: Arc<Mutex<Vec<OnsetGuard>>>,
         played: u64,
         name: String,
     }
@@ -843,6 +855,9 @@ mod tests {
             0
         }
         fn clear(&mut self) {}
+        fn guard_onset(&mut self, guard: OnsetGuard) {
+            self.guards.lock().expect("lock").push(guard);
+        }
     }
 
     impl LiveCard for FakeCard {
@@ -860,6 +875,7 @@ mod tests {
         devices: Arc<Mutex<(Vec<String>, Vec<String>)>>,
         failed: Arc<Mutex<Option<String>>>,
         opened: Arc<Mutex<Vec<AudioConfig>>>,
+        guards: Arc<Mutex<Vec<OnsetGuard>>>,
     }
 
     impl Opener for FakeMachine {
@@ -878,6 +894,7 @@ mod tests {
             *self.failed.lock().expect("lock") = None;
             Ok(Box::new(FakeCard {
                 failed: Arc::clone(&self.failed),
+                guards: Arc::clone(&self.guards),
                 played: 0,
                 name: format!("{:?}", config.output),
             }))
@@ -915,6 +932,9 @@ mod tests {
         fn time(&self) -> Box<dyn Fn() -> Instant> {
             let now = Arc::clone(&self.0);
             Box::new(move || *now.lock().expect("lock"))
+        }
+        fn now(&self) -> Instant {
+            *self.0.lock().expect("lock")
         }
     }
 
@@ -963,6 +983,37 @@ mod tests {
         assert_eq!(
             opened[1].input.as_deref(),
             Some("Microphone (2- USB Audio CODEC)")
+        );
+    }
+
+    #[test]
+    fn a_reopened_card_is_handed_the_onset_guard_on_its_own_count() {
+        let machine = FakeMachine::default();
+        *machine.devices.lock().expect("lock") = digirig("");
+        let clock = FakeClock::new();
+        let mut card = card_on(&machine, &clock);
+        card.playback(&[0.5; 1000]);
+        // the stream fails, and a second later the card opens again: the station's clock
+        // has 49 000 samples the new card never played
+        *machine.failed.lock().expect("lock") = Some("device not available".into());
+        card.capture();
+        clock.advance(retry_interval(Duration::ZERO));
+        card.capture();
+        assert!(card.state().fault.is_none(), "{:?}", card.state());
+        card.playback(&[0.5; 500]);
+        assert_eq!(card.played(), 49_500);
+        // the station places the first radiating sample 100 samples on, by the clock it reads;
+        // the card judges it 100 samples past what it has played itself
+        let by = clock.now();
+        card.guard_onset(OnsetGuard {
+            at: card.played() + 100,
+            by,
+        });
+        // a guard placed before the card came back has no sample on this card to judge
+        card.guard_onset(OnsetGuard { at: 48_999, by });
+        assert_eq!(
+            *machine.guards.lock().expect("lock"),
+            vec![OnsetGuard { at: 600, by }]
         );
     }
 

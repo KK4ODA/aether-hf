@@ -52,7 +52,11 @@ its stream reports `DeviceNotAvailable` (`SoundCard::failure`; cpal maps WASAPI'
 §2.1, every second for the first minute and every 10 s after (§6) (`card::retry_interval`): a cable pushed
 back in, the same codec in another port, or a rate fixed in Windows' Sound settings all come back
 without a restart. The playback clock and the loss counters run on across a reopen (the closed
-card's are carried), so the station's account of them never steps back.
+card's are carried), so the station's account of them never steps back. A position the station
+hands back on that clock, the onset guard of ADR-0071 §6, is moved onto the open card's own count
+(less what was carried) before the card judges it; one placed before the card opened is dropped.
+Until 2026-11-28 it went to the card unchanged, so after a reopen the card judged a sample as far
+past the onset as the station had run before, and at start as far as the open had taken.
 
 ### 2.3 Nothing is keyed without a sound card
 
