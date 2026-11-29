@@ -1015,11 +1015,33 @@ impl Silence {
     /// A silent card at the modem's sample rate.
     #[must_use]
     pub fn new(rate: u32) -> Self {
+        Self::starting_at(rate, Instant::now())
+    }
+
+    /// A silent card whose clock starts at `started`. For an owner that keeps the time
+    /// itself: [`crate::card::ResilientCard`] runs its silence on its own clock, which a test
+    /// holds still.
+    #[must_use]
+    pub fn starting_at(rate: u32, started: Instant) -> Self {
         Self {
             rate: f64::from(rate),
-            started: std::time::Instant::now(),
+            started,
             delivered: 0,
         }
+    }
+
+    /// What would have played by `now`.
+    #[must_use]
+    pub fn played_at(&self, now: Instant) -> u64 {
+        (now.saturating_duration_since(self.started).as_secs_f64() * self.rate) as u64
+    }
+
+    /// What has come due since the last capture, at `now`.
+    pub fn capture_at(&mut self, now: Instant) -> Vec<f32> {
+        let due = self.played_at(now);
+        let owed = usize::try_from(due.saturating_sub(self.delivered)).unwrap_or(0);
+        self.delivered = due;
+        vec![0.0; owed]
     }
 }
 
@@ -1027,10 +1049,7 @@ impl AudioIo for Silence {
     fn capture(&mut self) -> Vec<f32> {
         // however long has really passed, that many samples — no more, so the modem
         // does not race ahead of the clock, and no fewer, so it does not stall
-        let due = (self.started.elapsed().as_secs_f64() * self.rate) as u64;
-        let owed = usize::try_from(due.saturating_sub(self.delivered)).unwrap_or(0);
-        self.delivered = due;
-        vec![0.0; owed]
+        self.capture_at(Instant::now())
     }
 
     fn playback(&mut self, _samples: &[f32]) {}
@@ -1045,7 +1064,7 @@ impl AudioIo for Silence {
 
     fn played(&self) -> u64 {
         // what would have played by now: the same clock the capture side runs on
-        (self.started.elapsed().as_secs_f64() * self.rate) as u64
+        self.played_at(Instant::now())
     }
 
     fn set_playing(&mut self, _playing: bool) {}

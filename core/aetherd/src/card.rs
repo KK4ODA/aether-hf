@@ -349,6 +349,8 @@ pub struct ResilientCard {
     next_try: Instant,
     /// When the open card last delivered audio.
     last_audio: Instant,
+    /// The time the card and its silence run on: the machine's, or one a test holds.
+    clock: Box<dyn Fn() -> Instant>,
 }
 
 impl std::fmt::Debug for ResilientCard {
@@ -369,9 +371,20 @@ impl ResilientCard {
     /// A card opened by `opener`, tried at once.
     #[must_use]
     pub fn with_opener(config: AudioConfig, opener: Box<dyn Opener>) -> Self {
-        let now = Instant::now();
+        Self::with_clock(config, opener, Box::new(Instant::now))
+    }
+
+    /// A card opened by `opener`, tried at once, on `clock`'s time. A test's clock stands
+    /// still between the steps it takes, so the playback count and the retries are exact
+    /// whatever the speed of the machine running it.
+    fn with_clock(
+        config: AudioConfig,
+        opener: Box<dyn Opener>,
+        clock: Box<dyn Fn() -> Instant>,
+    ) -> Self {
+        let now = clock();
         let mut card = Self {
-            silence: Silence::new(config.sample_rate),
+            silence: Silence::starting_at(config.sample_rate, now),
             config,
             opener,
             card: None,
@@ -381,6 +394,7 @@ impl ResilientCard {
             failed_at: now,
             next_try: now,
             last_audio: now,
+            clock,
         };
         card.try_open(now);
         card
@@ -438,7 +452,10 @@ impl ResilientCard {
         match opened {
             Ok((card, resolved)) => {
                 // the silence's time goes into the clock before the card's starts
-                self.carried.played += self.silence.played().saturating_sub(self.silence_from);
+                self.carried.played += self
+                    .silence
+                    .played_at(now)
+                    .saturating_sub(self.silence_from);
                 self.state = CardState {
                     generation: self.state.generation + 1,
                     fault: None,
@@ -479,9 +496,9 @@ impl ResilientCard {
                 playback: add_playback(self.carried.playback, card.playback_skips()),
             };
         }
-        self.silence_from = self.silence.played();
+        self.silence_from = self.silence.played_at(now);
         // the silence's capture clock starts now, not when the daemon did
-        self.silence.capture();
+        self.silence.capture_at(now);
         self.failed_at = now;
         self.next_try = now + retry_interval(Duration::ZERO);
         self.state = CardState {
@@ -533,7 +550,9 @@ impl ResilientCard {
         if self.card.is_some() {
             0
         } else {
-            self.silence.played().saturating_sub(self.silence_from)
+            self.silence
+                .played_at((self.clock)())
+                .saturating_sub(self.silence_from)
         }
     }
 }
@@ -541,8 +560,12 @@ impl ResilientCard {
 impl AudioIo for ResilientCard {
     fn capture(&mut self) -> Vec<f32> {
         // a card that fails here has delivered its last; one that opens delivers next pass
-        let samples = self.io_mut().capture();
-        self.watch(Instant::now(), !samples.is_empty());
+        let now = (self.clock)();
+        let samples = match &mut self.card {
+            Some(card) => card.capture(),
+            None => self.silence.capture_at(now),
+        };
+        self.watch(now, !samples.is_empty());
         samples
     }
 
@@ -876,11 +899,35 @@ mod tests {
         }
     }
 
+    /// A clock the test moves by hand. On the wall clock a count depended on the runner's
+    /// speed: CI's Windows runner of 2026-11-28 (run 46187407982) took 62 µs between the
+    /// silence's start and the first open, and the card's clock began at 3 samples, not 0.
+    #[derive(Clone)]
+    struct FakeClock(Arc<Mutex<Instant>>);
+
+    impl FakeClock {
+        fn new() -> Self {
+            Self(Arc::new(Mutex::new(Instant::now())))
+        }
+        fn advance(&self, by: Duration) {
+            *self.0.lock().expect("lock") += by;
+        }
+        fn time(&self) -> Box<dyn Fn() -> Instant> {
+            let now = Arc::clone(&self.0);
+            Box::new(move || *now.lock().expect("lock"))
+        }
+    }
+
+    fn card_on(machine: &FakeMachine, clock: &FakeClock) -> ResilientCard {
+        ResilientCard::with_clock(configured(), Box::new(machine.clone()), clock.time())
+    }
+
     #[test]
     fn a_card_unplugged_runs_on_silence_and_comes_back_in_another_port_without_a_restart() {
         let machine = FakeMachine::default();
         *machine.devices.lock().expect("lock") = digirig("");
-        let mut card = ResilientCard::with_opener(configured(), Box::new(machine.clone()));
+        let clock = FakeClock::new();
+        let mut card = card_on(&machine, &clock);
         assert!(card.state().fault.is_none(), "{:?}", card.state());
         card.playback(&[0.5; 1000]);
         assert_eq!(card.played(), 1000);
@@ -892,11 +939,16 @@ mod tests {
         card.capture();
         assert_eq!(card.state().fault.as_deref(), Some("device not available"));
         assert!(card.state().generation > generation);
-        assert!(card.played() >= 1000, "the clock never steps back");
+        assert_eq!(card.played(), 1000, "the clock never steps back");
+        clock.advance(retry_interval(Duration::ZERO));
+        assert_eq!(
+            card.played(),
+            49_000,
+            "a second of silence is a second on the clock"
+        );
 
         // plugged into another port: found under its new number at the next try
         *machine.devices.lock().expect("lock") = digirig("2- ");
-        card.next_try = Instant::now();
         card.capture();
         let state = card.state();
         assert!(state.fault.is_none(), "{state:?}");
@@ -905,7 +957,7 @@ mod tests {
             Some("Speakers (2- USB Audio CODEC)")
         );
         assert_eq!(state.moved.len(), 2);
-        assert!(card.played() >= 1000);
+        assert_eq!(card.played(), 49_000, "the silence's second carried across");
         let opened = machine.opened.lock().expect("lock");
         assert_eq!(opened.len(), 2);
         assert_eq!(
@@ -917,17 +969,24 @@ mod tests {
     #[test]
     fn a_card_missing_at_start_is_tried_again_and_opened_when_it_appears() {
         let machine = FakeMachine::default();
-        let mut card = ResilientCard::with_opener(configured(), Box::new(machine.clone()));
+        let clock = FakeClock::new();
+        let mut card = card_on(&machine, &clock);
         let fault = card.state().fault.clone().expect("no card yet");
         assert!(fault.contains("not on this computer"), "{fault}");
         // not before it is due
         *machine.devices.lock().expect("lock") = digirig("");
+        clock.advance(retry_interval(Duration::ZERO).saturating_sub(Duration::from_millis(1)));
         card.capture();
         assert!(card.state().fault.is_some());
-        card.next_try = Instant::now();
+        clock.advance(Duration::from_millis(1));
         card.capture();
         assert!(card.state().fault.is_none(), "{:?}", card.state());
         assert!(card.state().moved.is_empty(), "{:?}", card.state().moved);
+        assert_eq!(
+            card.played(),
+            48_000,
+            "the second on silence is on the clock"
+        );
     }
 
     #[test]
