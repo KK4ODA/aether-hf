@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn the_file_compiled_in_reads() {
         let presets = parse(FILE).expect("presets.json");
-        assert!(!presets.is_empty());
+        assert_ne!(presets.len(), 0, "presets.json holds no presets");
         assert_eq!(all().len(), presets.len());
     }
 
