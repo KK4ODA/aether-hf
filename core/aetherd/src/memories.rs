@@ -2,8 +2,10 @@
 //! beside the configuration, so the panel's dial list is the operator's own and survives
 //! a reinstall like the stations heard do.
 //!
-//! The list starts as the frequency plan's proposals (`docs/user/frequency-plan.md`), one
-//! dial per band with the plan's wording, and becomes whatever the operator makes of it:
+//! The list starts as the frequency plan's proposals (`docs/user/frequency-plan.md`): a
+//! gateway dial on each band, inside the segment where §97.221(b) lets a station run under
+//! automatic control, and a P2P dial outside it where the band plan leaves room, each named
+//! for which it is. It becomes whatever the operator makes of it:
 //! `frequencies.set` on the control API replaces it whole. A radio keyed over CAT or
 //! `rigctld` can be tuned to an entry with `frequency.set`; a serial line cannot tune
 //! anything, and the list is still a list.
@@ -47,19 +49,33 @@ const HIGHEST_HZ: u64 = 1_300_000_000;
 const NAME_CHARS: usize = 60;
 
 /// The frequency plan's proposals: the dials `docs/user/frequency-plan.md` suggests, marked
-/// as proposals because nothing here is a standard yet.
+/// as proposals because nothing here is a standard yet. A gateway dial is inside a §97.221(b)
+/// segment, so a station may be left on it under automatic control. A P2P dial is outside
+/// those segments, so attended contacts keep off the gateways; under automatic control the
+/// rules refuse it (except on 6 m, which is all one segment). 30 m, 17 m and 12 m have no P2P
+/// dial: outside their segments the band plan's data area is all FT8, FT4, JS8, WSPR and
+/// PSK31. On 80 m only the 500 Hz signal fits.
 #[must_use]
 pub fn defaults() -> Vec<Memory> {
     let plan = [
-        (3_590_000, "80 m — Aether calling (proposed)"),
-        (7_101_000, "40 m — Aether calling (proposed)"),
-        (10_141_000, "30 m — Aether calling at 500 Hz (proposed)"),
-        (14_107_000, "20 m — Aether calling (proposed)"),
-        (18_107_000, "17 m — Aether calling (proposed)"),
-        (21_094_000, "15 m — Aether calling (proposed)"),
-        (24_926_000, "12 m — Aether calling (proposed)"),
-        (28_126_000, "10 m — Aether calling (proposed)"),
-        (50_690_000, "6 m — Aether calling (proposed)"),
+        (3_582_500, "80 m P2P at 500 Hz, attended (proposed)"),
+        (3_590_000, "80 m gateway, automatic control (proposed)"),
+        (7_082_000, "40 m P2P, attended (proposed)"),
+        (7_101_000, "40 m gateway, automatic control (proposed)"),
+        (
+            10_141_000,
+            "30 m gateway at 500 Hz, automatic control (proposed)",
+        ),
+        (14_090_000, "20 m P2P, attended (proposed)"),
+        (14_107_000, "20 m gateway, automatic control (proposed)"),
+        (18_107_000, "17 m gateway, automatic control (proposed)"),
+        (21_084_000, "15 m P2P, attended (proposed)"),
+        (21_094_000, "15 m gateway, automatic control (proposed)"),
+        (24_926_000, "12 m gateway, automatic control (proposed)"),
+        (28_110_000, "10 m P2P, attended (proposed)"),
+        (28_126_000, "10 m gateway, automatic control (proposed)"),
+        (50_690_000, "6 m gateway, automatic control (proposed)"),
+        (50_710_000, "6 m P2P, attended (proposed)"),
     ];
     plan.iter()
         .map(|&(hz, name)| Memory {
@@ -67,6 +83,30 @@ pub fn defaults() -> Vec<Memory> {
             name: name.to_owned(),
         })
         .collect()
+}
+
+/// The names the proposals went by before they were split into gateway and P2P dials
+/// (beta.185 and earlier). An entry still at one of them, on its own dial, is the operator's
+/// untouched proposal and takes the new name; one the operator renamed keeps its name.
+const NAMED_BEFORE: [(u64, &str); 9] = [
+    (3_590_000, "80 m — Aether calling (proposed)"),
+    (7_101_000, "40 m — Aether calling (proposed)"),
+    (10_141_000, "30 m — Aether calling at 500 Hz (proposed)"),
+    (14_107_000, "20 m — Aether calling (proposed)"),
+    (18_107_000, "17 m — Aether calling (proposed)"),
+    (21_094_000, "15 m — Aether calling (proposed)"),
+    (24_926_000, "12 m — Aether calling (proposed)"),
+    (28_126_000, "10 m — Aether calling (proposed)"),
+    (50_690_000, "6 m — Aether calling (proposed)"),
+];
+
+/// The proposal's present name for an entry still named as it was shipped before.
+fn renamed(hz: u64, name: &str) -> Option<String> {
+    NAMED_BEFORE
+        .iter()
+        .find(|&&(old_hz, old_name)| old_hz == hz && old_name == name)
+        .and_then(|_| defaults().into_iter().find(|m| m.hz == hz))
+        .map(|m| m.name)
 }
 
 /// The list, and where it lives.
@@ -138,7 +178,8 @@ impl Memories {
     fn tidy(&mut self) {
         let mut tidy: Vec<Memory> = Vec::new();
         for entry in self.entries.drain(..) {
-            let name = entry.name.trim().to_owned();
+            let trimmed = entry.name.trim();
+            let name = renamed(entry.hz, trimmed).unwrap_or_else(|| trimmed.to_owned());
             if let Some(existing) = tidy.iter_mut().find(|m| m.hz == entry.hz) {
                 existing.name = name;
             } else {
@@ -183,9 +224,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("frequencies.json");
         let mut list = Memories::open(Some(path.clone()));
-        assert_eq!(list.entries().len(), 9);
-        assert_eq!(list.entries()[3].hz, 14_107_000);
-        assert_eq!(list.entries()[8].hz, 50_690_000, "6 m, the last proposal");
+        assert_eq!(
+            list.entries(),
+            defaults().as_slice(),
+            "the plan's proposals, by dial"
+        );
+        let gateways = list
+            .entries()
+            .iter()
+            .filter(|m| {
+                m.name.contains(" gateway") && m.name.ends_with(", automatic control (proposed)")
+            })
+            .count();
+        let p2p = list
+            .entries()
+            .iter()
+            .filter(|m| m.name.contains(" P2P") && m.name.ends_with(", attended (proposed)"))
+            .count();
+        assert_eq!((gateways, p2p), (9, 6), "every proposal says which it is");
+        assert!(
+            list.entries()
+                .iter()
+                .all(|m| m.name.chars().count() <= NAME_CHARS)
+        );
         assert!(
             !path.exists(),
             "nothing is written until the operator edits"
@@ -246,8 +307,11 @@ mod tests {
         let dials: Vec<u64> = list.entries().iter().map(|m| m.hz).collect();
         assert_eq!(
             dials,
-            [7_101_000, 14_107_000, 50_690_000],
-            "6 m joins, 80 m does not return"
+            [
+                3_582_500, 7_082_000, 7_101_000, 14_090_000, 14_107_000, 21_084_000, 28_110_000,
+                50_690_000, 50_710_000
+            ],
+            "6 m and the P2P dials join, 80 m's gateway dial does not return"
         );
         // removed now, it stays removed
         let without: Vec<Memory> = list
@@ -260,6 +324,73 @@ mod tests {
         list.save().expect("written");
         let again = Memories::open(Some(path.clone()));
         assert!(again.entries().iter().all(|m| m.hz != 50_690_000));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_list_from_before_the_p2p_dials_gains_them_once_and_names_its_proposals_anew() {
+        // beta.185 and earlier offered the nine dials under one name each; this operator
+        // renamed 40 m and removed 20 m
+        let dir = std::env::temp_dir().join(format!("aether-memories-p2p-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("frequencies.json");
+        let old = r#"{"schema": 1, "memories": [
+            {"hz": 3590000, "name": "80 m — Aether calling (proposed)"},
+            {"hz": 7101000, "name": "40 m net"},
+            {"hz": 10141000, "name": "30 m — Aether calling at 500 Hz (proposed)"},
+            {"hz": 18107000, "name": "17 m — Aether calling (proposed)"},
+            {"hz": 21094000, "name": "15 m — Aether calling (proposed)"},
+            {"hz": 24926000, "name": "12 m — Aether calling (proposed)"},
+            {"hz": 28126000, "name": "10 m — Aether calling (proposed)"},
+            {"hz": 50690000, "name": "6 m — Aether calling (proposed)"}],
+            "offered": [3590000, 7101000, 10141000, 14107000, 18107000, 21094000, 24926000,
+                        28126000, 50690000]}"#;
+        std::fs::write(&path, old).expect("written");
+        let mut list = Memories::open(Some(path.clone()));
+        let name = |hz: u64| {
+            list.entries()
+                .iter()
+                .find(|m| m.hz == hz)
+                .map(|m| m.name.clone())
+        };
+        assert_eq!(
+            name(3_590_000).as_deref(),
+            Some("80 m gateway, automatic control (proposed)")
+        );
+        assert_eq!(
+            name(7_101_000).as_deref(),
+            Some("40 m net"),
+            "the operator's name stays"
+        );
+        assert_eq!(name(14_107_000), None, "removed, it stays removed");
+        assert_eq!(
+            name(7_082_000).as_deref(),
+            Some("40 m P2P, attended (proposed)")
+        );
+        assert_eq!(list.entries().len(), 8 + 6, "the six P2P dials join");
+        // removed now, a P2P dial stays removed
+        let without: Vec<Memory> = list
+            .entries()
+            .iter()
+            .filter(|m| m.hz != 7_082_000)
+            .cloned()
+            .collect();
+        list.replace(without).expect("valid");
+        list.save().expect("written");
+        let again = Memories::open(Some(path.clone()));
+        assert!(again.entries().iter().all(|m| m.hz != 7_082_000));
+        assert_eq!(again.entries().len(), 13);
+        // a list handed over by name (a profile, the panel) is named anew the same way
+        list.replace(vec![Memory {
+            hz: 14_107_000,
+            name: " 20 m — Aether calling (proposed) ".into(),
+        }])
+        .expect("valid");
+        assert_eq!(
+            list.entries()[0].name,
+            "20 m gateway, automatic control (proposed)"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

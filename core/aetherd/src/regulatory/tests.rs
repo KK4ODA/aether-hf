@@ -757,3 +757,69 @@ fn the_six_metre_band_plan_puts_data_in_its_non_voice_area() {
     );
     assert!(dials.iter().any(|d| d.band == "6 m"), "{dials:?}");
 }
+
+// ── the dial list's proposals ────────────────────────────────────────
+
+#[test]
+fn every_proposed_dial_carries_its_air_where_its_name_says() {
+    // A gateway dial carries every transmission of its air under automatic control; a P2P
+    // dial carries them under local control, inside the band plan's data area, and off 6 m
+    // is refused under automatic control (it is outside every §97.221(b) segment). A General
+    // operator, the default 50 Hz margin, the band plan consulted.
+    let policy = us();
+    for proposal in crate::memories::defaults() {
+        let name = &proposal.name;
+        let dial = proposal.hz as f64;
+        let bandwidth = if name.contains("at 500 Hz") {
+            500
+        } else {
+            2300
+        };
+        let air = occupancy::air(bandwidth).expect("measured");
+        let mut sent: Vec<Edges> = air.rungs.iter().map(|r| r.edges).collect();
+        sent.push(air.control(true));
+        sent.push(air.control(false));
+        let gateway = name.contains(" gateway") && name.ends_with(", automatic control (proposed)");
+        assert!(
+            gateway || (name.contains(" P2P") && name.ends_with(", attended (proposed)")),
+            "{name}"
+        );
+        let (control, direction) = if gateway {
+            (ControlMode::Automatic, Direction::Respond)
+        } else {
+            (ControlMode::Local, Direction::Originate)
+        };
+        let s = Situation {
+            margin_hz: 50.0,
+            band_plan: true,
+            ..station(dial, control, LicenseClass::General, Sideband::Usb)
+        };
+        for edges in &sent {
+            let tx = Transmission {
+                what: format!("the {bandwidth} Hz air"),
+                kind: EmissionKind::Data,
+                audio: *edges,
+                direction,
+            };
+            let d = policy.evaluate(&s, &tx);
+            assert_eq!(d.verdict, Verdict::Legal, "{name}: {} {}", d.code, d.detail);
+        }
+        if !gateway && dial < 50e6 {
+            let s = Situation {
+                control: Some(ControlMode::Automatic),
+                ..s
+            };
+            let widest = Transmission {
+                what: "the widest rung".into(),
+                kind: EmissionKind::Data,
+                audio: air.rungs.last().expect("a rung").edges,
+                direction: Direction::Respond,
+            };
+            assert_eq!(
+                policy.evaluate(&s, &widest).verdict,
+                Verdict::Blocked,
+                "{name}"
+            );
+        }
+    }
+}

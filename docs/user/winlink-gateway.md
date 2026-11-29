@@ -80,7 +80,9 @@ The gateway runs with nobody at it, so it is under **automatic control** (§97.2
 step 1). Every Aether signal measures more than 500 Hz, so an automatic station transmits only
 inside the §97.221(b) sub-bands; anywhere else the rules badge says *TX blocked* and nothing goes
 out ([fcc-regulatory-controls.md](fcc-regulatory-controls.md), *Automatic control*). The dial list
-on the Session tab proposes one dial on each band inside them ([frequency-plan.md](frequency-plan.md)):
+on the Session tab proposes one gateway dial on each band inside them, named *gateway, automatic
+control* ([frequency-plan.md](frequency-plan.md)). Its *P2P, attended* dials are outside them, for
+contacts with an operator at each end, and the rules refuse them here:
 
 | Band | Sub-band | Dial (USB) |
 |---|---|---|

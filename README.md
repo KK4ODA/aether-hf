@@ -699,7 +699,9 @@ cover everything else it does.
 * **The rules:** nothing is transmitted until Setup step 1 says which rules the station runs
   under, how it is controlled and the licence class. The operator stays responsible.
 * **Where to operate:** [`docs/user/frequency-plan.md`](docs/user/frequency-plan.md) proposes a
-  calling frequency on every band from 80 m to 6 m; the panel offers them as dial memories.
+  gateway dial on every band from 80 m to 6 m, inside the automatic-control segments, and a P2P
+  dial outside them where the band plan has room; the panel offers both, named for which they
+  are, as dial memories.
 * **Gateway:** the `aetherd-…` archive and [`docs/user/gateway-kit.md`](docs/user/gateway-kit.md).
   A Winlink gateway on Windows — RMS Trimode at home, Winlink Express in the field — is set up
   step by step in [`docs/user/winlink-gateway.md`](docs/user/winlink-gateway.md). Set Trimode's

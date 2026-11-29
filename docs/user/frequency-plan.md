@@ -53,16 +53,29 @@ Concretely:
 
 ---
 
-## 3. Suggested calling frequencies
+## 3. Suggested frequencies
 
-These are proposals. They are **dial frequencies for upper sideband**, with the modem's
-widest signal occupying 240–2760 Hz above the dial (the 500 Hz air's 1140–1850 Hz; measured,
-[fcc-regulatory-controls.md](fcc-regulatory-controls.md)), and every one of them is chosen so that
-the whole signal sits inside the segment the FCC allows an **automatically controlled digital
-station** (47 CFR §97.221(b)) — because a station left listening for calls with nobody at
-it is under automatic control the moment it answers one, and a frequency that is legal to
-leave the station on is legal to sit at as well. Those segments are inside the RTTY/data
-segments of the Region 2 band plan; check your own national plan, which may differ.
+These are proposals, in two lists. They are **dial frequencies for upper sideband**. The
+modem's widest signal occupies 240–2760 Hz above the dial, the 500 Hz air's 1140–1850 Hz
+(measured, [fcc-regulatory-controls.md](fcc-regulatory-controls.md)).
+
+* **Gateway dials** sit inside the segments where the FCC lets a digital station run under
+  **automatic control** (47 CFR §97.221(b)). A gateway belongs on one of these, and so does any
+  station left listening for calls with nobody at it: it is under automatic control the moment
+  it answers one.
+* **P2P dials** are for contacts with both operators at their radios. Each sits inside the band
+  plan's data area and outside every §97.221(b) segment, so attended contacts keep off the
+  gateways. Each is also clear of FT8, FT4, JS8, WSPR, PSK31 and VarAC's calling frequencies.
+  Under automatic control the rules refuse them, except on 6 m, which is all one segment: set
+  Setup step 1's *Control* to *Local* to use them.
+
+The panel offers every dial of both lists in the Session tab's dial list, each named for its list:
+*40 m gateway, automatic control (proposed)*, *40 m P2P, attended (proposed)*. A radio keyed
+over CAT, `rigctld` or FLRig is tuned to a dial when you pick it from the list. All of them are
+inside the RTTY/data segments of the Region 2 band plan; check your own national plan, which may
+differ.
+
+### Gateway dials
 
 | Band | §97.221(b) segment | Suggested dial (USB) | Signal occupies | Notes |
 |---|---|---|---|---|
@@ -70,16 +83,37 @@ segments of the Region 2 band plan; check your own national plan, which may diff
 | 40 m | 7.100–7.105 MHz | **7.101 MHz** | 7.1012–7.1038 | The segment is 5 kHz wide: a dial from 7.0998 to 7.1022 MHz fits the widest signal with the default 50 Hz margin, and 7.101 is its middle. Away from FT8 (7.074) and JS8 (7.078). |
 | 30 m | 10.140–10.150 MHz | **10.141 MHz** at 500 Hz | 10.1421–10.1429 | The IARU plans mark 30 m for narrow modes of 500 Hz or less, so 10.141 is a 500 Hz dial (`[radio] bandwidth = 500`). 2.3 kHz signals are nonetheless in use on the band, Winlink gateways among them; what your own plan and licence allow is yours to check. |
 | 20 m | 14.0950–14.0995 and 14.1005–14.112 MHz | **14.107 MHz** | 14.1072–14.1098 | The band most likely to be usable for a first contact. The gap at 14.0995–14.1005 protects the International Beacon Project on 14.100; stay above it. |
-| 17 m | 18.105–18.110 MHz | **18.107 MHz** | 18.1072–18.1098 | 18.106 or lower runs into JS8 (18.104); 18.108 spills past 18.110. |
+| 17 m | 18.105–18.110 MHz | **18.107 MHz** | 18.1072–18.1098 | 18.106 or lower runs into JS8 (18.104); 18.108 spills past 18.110. VarAC's calling dial is 18.107 too: the segment has no room apart from it, so listen first. |
 | 15 m | 21.090–21.100 MHz | **21.094 MHz** | 21.0942–21.0968 | |
-| 12 m | 24.925–24.930 MHz | **24.926 MHz** | 24.9262–24.9288 | JS8 (24.922) ends just below the segment. |
+| 12 m | 24.925–24.930 MHz | **24.926 MHz** | 24.9262–24.9288 | JS8 (24.922) ends just below the segment. VarAC calls on 24.927, inside this signal: listen first. |
 | 10 m | 28.120–28.189 MHz | **28.126 MHz** | 28.1262–28.1288 | Wide open when the band is open at all. Keep clear of FT4 at 28.180. |
 | 6 m | all of 6 m where data goes, 50.1–54.0 MHz | **50.690 MHz** | 50.6902–50.6928 | Inside the band plan's non-voice area (50.6–50.8 MHz), clear of the 50.62 MHz digital (packet) calling frequency and below the radio-control channels at 50.8–51.0. FM packet channel plans vary by area: listen first. Every class from Technician up holds 6 m. |
 
 Segments from the ARRL's summary of §97.221 ([arrl.org/link-remote-control](http://www.arrl.org/link-remote-control)),
 checked against the e-CFR text of 2026-09-23; verify against the current text of the rule
-before relying on it. The panel offers every one of these dials in the Session tab's dial list
-(a radio keyed over CAT, `rigctld` or FLRig is tuned to it when you pick it from the list).
+before relying on it.
+
+### P2P dials
+
+| Band | Data area outside §97.221(b) | Suggested dial (USB) | Signal occupies | Notes |
+|---|---|---|---|---|
+| 80 m | 3.570–3.585 MHz | **3.5825 MHz** at 500 Hz | 3.58364–3.58435 | Only a 500 Hz signal fits. Below it are PSK31 (3.580), JS8 (3.578), FT4 (3.575), FT8 (3.573) and WSPR (3.5686). A 2300 Hz contact on 80 m has no room outside the gateway segment: it shares 3.585–3.600 with the gateways, so listen first. |
+| 40 m | 7.080–7.100 and 7.105–7.125 MHz | **7.082 MHz** | 7.0822–7.0848 | Just above JS8 (7.078). The project's testers have used it for P2P since September 2026. RTTY contests also run in 7.080–7.100. |
+| 30 m | none | none | | 10.130–10.140 holds JS8 (10.130), VarAC (10.133), FT8 (10.136), WSPR (10.1387) and FT4 (10.140). Use the gateway dial, at 500 Hz. |
+| 20 m | 14.070–14.095 MHz | **14.090 MHz** | 14.0902–14.0928 | Above PSK31 (14.070), FT8 (14.074), JS8 (14.078) and FT4 (14.080), in the RTTY area. VarAC (14.105) is in the gateway segment above. |
+| 17 m | none | none | | 18.100–18.105 holds FT8 (18.100), and FT4 and JS8 (18.104). |
+| 15 m | 21.070–21.090 and 21.100–21.110 MHz | **21.084 MHz** | 21.0842–21.0868 | Above JS8 (21.078). VarAC (21.105) is above the gateway segment. |
+| 12 m | none | none | | 24.920–24.925 holds PSK31 (24.920), JS8 (24.922) and WSPR (24.9246). |
+| 10 m | 28.070–28.120 MHz | **28.110 MHz** | 28.1102–28.1128 | Above VarAC (28.105), below the gateway segment at 28.120. |
+| 6 m | none: all of 6 m is one segment | **50.710 MHz** | 50.7102–50.7128 | In the non-voice area (50.6–50.8 MHz), 20 kHz above the gateway dial. Legal under automatic control too. |
+
+Data areas from the ARRL band plan ([arrl.org/band-plan](https://www.arrl.org/band-plan), read
+2026-11-29), as `core/aetherd/data/regulatory/us-fcc-part97.json` holds them. The other modes'
+dials are the printable guide's (`tools/make_frequency_guide.py`), and VarAC's are its own
+published calling frequencies ([varac-hamradio.com](https://www.varac-hamradio.com/), read
+2026-11-29). A test (`every_proposed_dial_carries_its_air_where_its_name_says`) holds every dial
+of both lists to the rules: each gateway dial carries every transmission of its air under
+automatic control, each P2P dial under local control inside the band plan's data area.
 
 **Before you transmit on any of these, listen.** The busy detector will refuse to start a
 session on an occupied channel, but it cannot tell you that the frequency is somebody's net
@@ -168,9 +202,10 @@ to reach you: it answers a call to its callsign whether or not you are in the ro
 program attached, only once the program says `LISTEN ON`, `CQ` or `CHAT ON`), and with
 `[record] auto = true` it records each session, from connect to disconnect, with the
 standing `[record] notes` and — under CAT, `rigctld` or FLRig keying — the dial frequency written
-into the sidecar. Park it on one of the frequencies in §3 and it is where the rules allow it
-to answer. Debug mode (Setup step 5, on by default) also sends every session a program runs
-through it, audio included, to the Aether project; turn it off there if you would rather not.
+into the sidecar. Park it on one of the gateway dials in §3 and it is where the rules allow it
+to answer. A P2P dial is not: the rules refuse it under automatic control. Debug mode (Setup
+step 5, on by default) also sends every session a program runs through it, audio included, to the
+Aether project; turn it off there if you would rather not.
 
 If you are running a gateway, find the rule that applies to you before you leave it running.
 The software will not know.

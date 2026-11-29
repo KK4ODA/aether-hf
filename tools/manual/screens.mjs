@@ -177,16 +177,22 @@ const DEVICES = {
 };
 
 const MEMORIES = [
-  [3_590_000, "80 m — Aether calling (proposed)"],
-  [7_101_000, "40 m — Aether calling (proposed)"],
+  [3_582_500, "80 m P2P at 500 Hz, attended (proposed)"],
+  [3_590_000, "80 m gateway, automatic control (proposed)"],
+  [7_082_000, "40 m P2P, attended (proposed)"],
+  [7_101_000, "40 m gateway, automatic control (proposed)"],
   [7_103_500, "Club net, Sundays 8 pm"],
-  [10_141_000, "30 m — Aether calling at 500 Hz (proposed)"],
-  [14_107_000, "20 m — Aether calling (proposed)"],
-  [18_107_000, "17 m — Aether calling (proposed)"],
-  [21_094_000, "15 m — Aether calling (proposed)"],
-  [24_926_000, "12 m — Aether calling (proposed)"],
-  [28_126_000, "10 m — Aether calling (proposed)"],
-  [50_690_000, "6 m — Aether calling (proposed)"],
+  [10_141_000, "30 m gateway at 500 Hz, automatic control (proposed)"],
+  [14_090_000, "20 m P2P, attended (proposed)"],
+  [14_107_000, "20 m gateway, automatic control (proposed)"],
+  [18_107_000, "17 m gateway, automatic control (proposed)"],
+  [21_084_000, "15 m P2P, attended (proposed)"],
+  [21_094_000, "15 m gateway, automatic control (proposed)"],
+  [24_926_000, "12 m gateway, automatic control (proposed)"],
+  [28_110_000, "10 m P2P, attended (proposed)"],
+  [28_126_000, "10 m gateway, automatic control (proposed)"],
+  [50_690_000, "6 m gateway, automatic control (proposed)"],
+  [50_710_000, "6 m P2P, attended (proposed)"],
 ].map(([hz, name]) => ({hz, name}));
 
 const PROFILES = {

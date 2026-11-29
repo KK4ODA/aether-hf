@@ -406,12 +406,14 @@ def story(s: dict) -> list:
     ]
 
     out += [
-        p("4. Aether's suggested calling dials", "h1"),
+        p("4. Aether's suggested gateway dials", "h1"),
         p(
             "<b>Proposals, not standards.</b> Nobody can assign a frequency to a mode by "
-            "writing it down; these become real only if operators agree to use them. Each one "
-            "is chosen so the whole signal sits inside the 97.221(b) segment above, which "
-            "means a station may legally be left on it."
+            "writing it down; these become real only if operators agree to use them. Each "
+            "gateway dial is chosen so the whole signal sits inside the 97.221(b) segment "
+            "above, which means a station may legally be left on it. Contacts with both "
+            "operators present have dials of their own (section 6), so they keep off the "
+            "gateways."
         ),
         table(
             [
@@ -420,9 +422,21 @@ def story(s: dict) -> list:
                 ["40 m", "7.101", "2.3 kHz", "7.1012 - 7.1038", "FT8 at 7.074, JS8 at 7.078"],
                 ["30 m", "10.141", "500 Hz", "10.1421 - 10.1429", "see the caution below"],
                 ["20 m", "14.107", "2.3 kHz", "14.1072 - 14.1098", "the beacon project on 14.100"],
-                ["17 m", "18.107", "2.3 kHz", "18.1072 - 18.1098", "JS8 at 18.104"],
+                [
+                    "17 m",
+                    "18.107",
+                    "2.3 kHz",
+                    "18.1072 - 18.1098",
+                    "JS8 at 18.104; VarAC calls on 18.107",
+                ],
                 ["15 m", "21.094", "2.3 kHz", "21.0942 - 21.0968", ""],
-                ["12 m", "24.926", "2.3 kHz", "24.9262 - 24.9288", "JS8 at 24.922"],
+                [
+                    "12 m",
+                    "24.926",
+                    "2.3 kHz",
+                    "24.9262 - 24.9288",
+                    "JS8 at 24.922; VarAC calls on 24.927",
+                ],
                 ["10 m", "28.126", "2.3 kHz", "28.1262 - 28.1288", "FT4 at 28.180"],
                 ["6 m", "50.690", "2.3 kHz", "50.6902 - 50.6928", "packet calling at 50.620"],
             ],
@@ -478,35 +492,38 @@ def story(s: dict) -> list:
     ]
 
     out += [
-        p("6. Finding a quiet spot for an attended contact", "h1"),
+        p("6. Aether's suggested P2P dials", "h1"),
         p(
-            "When both operators are present, you have the whole data segment from table 1 and "
-            "no obligation to sit in the gateway sub-bands. At 500 Hz you need almost no room, "
-            "so there is usually somewhere clear. Sensible places to start looking, remembering "
-            "that the signal lands about 1.5 kHz above the dial:"
+            "For contacts with both operators at their radios. Each dial sits inside the band "
+            "plan's data area and outside every 97.221(b) segment, so attended contacts keep "
+            "off the gateways, and clear of FT8, FT4, JS8, WSPR, PSK31 and VarAC's calling "
+            "dials. Under automatic control the rules refuse them, except on 6 m: set Control "
+            "to Local in Setup, step 1."
         ),
         table(
             [
-                ["Band", "Try around", "Why"],
+                ["Band", "Dial (USB)", "Bandwidth", "Signal occupies", "Note"],
                 [
-                    "40 m",
-                    "7.052 - 7.065",
-                    "Below the gateway sub-band, above FT4 at 7.0475, below PSK at 7.070.",
+                    "80 m",
+                    "3.5825",
+                    "500 Hz",
+                    "3.58364 - 3.58435",
+                    "Only 500 Hz fits below the gateway segment; at 2.3 kHz, share 3.585 - 3.600.",
                 ],
-                [
-                    "30 m",
-                    "10.144 - 10.149",
-                    "Above the PSK31 and FT4 windows, still inside the segment.",
-                ],
-                [
-                    "20 m",
-                    "14.105 - 14.112",
-                    "Inside the upper 97.221(b) block, clear of the beacon gap.",
-                ],
-                ["80 m", "3.585 - 3.600", "The segment itself is usually quiet enough at night."],
+                ["40 m", "7.082", "2.3 kHz", "7.0822 - 7.0848", "Just above JS8 at 7.078."],
+                ["20 m", "14.090", "2.3 kHz", "14.0902 - 14.0928", "Above FT4 at 14.080."],
+                ["15 m", "21.084", "2.3 kHz", "21.0842 - 21.0868", "Above JS8 at 21.078."],
+                ["10 m", "28.110", "2.3 kHz", "28.1102 - 28.1128", "Above VarAC at 28.105."],
+                ["6 m", "50.710", "2.3 kHz", "50.7102 - 50.7128", "20 kHz above the gateway dial."],
             ],
-            [0.62 * inch, 1.25 * inch, width - 1.87 * inch],
+            [0.52 * inch, 0.72 * inch, 0.84 * inch, 1.28 * inch, width - 3.36 * inch],
             s,
+        ),
+        p(
+            "30 m, 17 m and 12 m have no P2P dial: outside their 97.221(b) segments the band "
+            "plan's data area is taken by FT8, FT4, JS8, WSPR and PSK31. On those bands use the "
+            "gateway dial (30 m at 500 Hz) and listen first.",
+            "note",
         ),
         p(
             "These are starting points, not assignments. <b>Listen first, across the whole "

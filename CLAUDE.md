@@ -504,6 +504,20 @@ a new one without a tooltip is not done (CONTRIBUTING §8, MAINTAINING rule 11).
 callsign note says an SSID or a `/` suffix is fine and a host program's MYCALL is
 answered to; the 500 Hz option no longer names 30 m (2.3 kHz signals are used there too).
 
+**Gateway and P2P dials (2026-11-29, the author's choice of six P2P dials).** The dial list's
+proposals (`memories::defaults`) are two kinds, named for which: nine *gateway, automatic control*
+dials inside the §97.221(b) segments (the old *Aether calling* ones) and six *P2P, attended* dials
+outside every segment, inside the ARRL band plan's data area and clear of FT8, FT4, JS8, WSPR,
+PSK31 and VarAC's published calling dials: 3.5825 (500 Hz only), 7.082, 14.090, 21.084, 28.110,
+50.710 MHz. 30, 17 and 12 m have no room for one. A list from before gains them once through
+`offered`, and an entry still named as an old proposal on its own dial takes the new name
+(`NAMED_BEFORE`, in `tidy`, so a profile's list too). A test in `regulatory/tests.rs`
+(`every_proposed_dial_carries_its_air_where_its_name_says`) holds every proposal to the rules; the
+frequency plan §3,
+the printable guide (`tools/make_frequency_guide.py` §4 and §6) and `screens.mjs` carry copies.
+VarAC's own calling dials sit on the 17 m and 12 m gateway dials (18.107, 24.927): the segments
+have no room apart from them.
+
 **P9-1's tool (2026-09-16 evening):** `tools/channel_cable.py` runs the model's `HfChannel` in
 real time between virtual audio cables (48 kHz audio ↔ 8 kHz complex baseband around
 1500 Hz, a 0–3.4 kHz passband, the SNR against `--signal-dbfs` or `--auto-level`, noise on

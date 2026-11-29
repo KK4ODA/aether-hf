@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.36.0 |
+| **Version** | 1.37.0 |
 | **Updated** | 2026-11-29 |
 | **Describes** | Aether HF 0.2.0-beta.185 |
 | **Licence** | CC BY 4.0 |
@@ -715,10 +715,15 @@ The Session tab is where you operate ([Figure 6](#6-the-window-at-a-glance)). It
   there. Over CAT, rigctld or FLRig it is read once a second while the station is idle, so a knob
   turned at the radio shows within a second or so.
 - **The dial list**: remembered frequencies, starting from the
-  [frequency plan](../user/frequency-plan.md)'s proposals. **Picking one tunes the radio there**
-  when it is keyed over CAT, rigctld or FLRig. The list is held still during a session, a call, a
-  probe, a Test or a transmission. **Add** keeps a dial with a name; **Remove** drops the chosen
-  one. When the radio's own dial matches an entry, the list follows it.
+  [frequency plan](../user/frequency-plan.md)'s proposals in two kinds, each named for its kind.
+  A *gateway, automatic control* dial on every band from 80 m to 6 m is where a gateway, or a
+  station left listening with nobody at it, may sit. A *P2P, attended* dial on 80, 40, 20, 15, 10
+  and 6 m is for a contact with an operator at each end: it keeps off the gateways, and under
+  automatic control the rules refuse it, except on 6 m. 80 m's P2P dial is for 500 Hz only.
+  **Picking one tunes the radio there** when it is keyed over CAT, rigctld or FLRig. The list is
+  held still during a session, a call, a probe, a Test or a transmission. **Add** keeps a dial
+  with a name; **Remove** drops the chosen one. When the radio's own dial matches an entry, the
+  list follows it.
 - **Dial is at**: shown when the radio cannot report its dial. Type where it is and press **Set**.
   The rules judge every transmission against it until you change it.
 - **Scanning**: shown while a program, such as RadioPost Gateway, has Aether scan its channels.
@@ -1052,7 +1057,8 @@ has gone.
 ## 14. Making a contact, step by step
 
 1. **Agree** a frequency, a time and a bandwidth with the other operator, and check you both run
-   versions with the same link protocol.
+   versions with the same link protocol. The dial list's *P2P, attended* dials are proposed for
+   contacts like this one.
 2. **Tune** the radio there: pick it from the dial list, or tune by hand. If the radio cannot
    report its dial, set **Dial is at**.
 3. **Check the rules badge** says *Legal*. If it says *TX blocked*, click it to see why.
@@ -1466,7 +1472,8 @@ screen by screen.
 An Aether gateway runs RMS Trimode beside Aether; a station in the field runs Winlink Express with
 Aether. Set the gateway's Aether to *Automatic* control (Setup step 1) when nobody is at its radio.
 Under automatic control Aether answers calls only for a program that holds the callsign called and
-is listening, and transmits only where automatic control of data is allowed.
+is listening, and transmits only where automatic control of data is allowed: the dial list's
+*gateway, automatic control* dials.
 
 RMS Trimode scans: every few seconds it stops listening for half a second, as it does with VARA.
 Aether tells it of a call only while it listens. A call answered in that half second is told once
@@ -1961,3 +1968,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.34.0 | 2026-11-28 | **Beacon** (Session tab): *Beacon sent · rung 0 · 400 Hz* beside the buttons for 15 seconds when a beacon goes, and the line under them says the same. Every beacon is 400 Hz wide on the tone floor; the bandwidth the station runs, which the beacon states, is another number ([Probes, beacons and the Test session](#18-probes-beacons-and-the-test-session)). The Stations list's **Mode** tooltip gives the width of the last frame heard. |
 | 1.35.0 | 2026-11-29 | Releases checked (ADR-0143, [Step 2. Radio interface](#step-2-radio-interface)): keyed over CAT, rigctld or FLRig, Aether asks the radio after every release whether it left transmit and sends the release again if not; a radio still transmitting after three shows in the Fault banner and gets the release every 2 s. The power setting ([Step 1](#step-1-callsign-and-rules), [Banners](#banners)): with a Kenwood or a Yaesu on CAT, the **Power** banner says when the radio is set above **Power** in Setup step 1. |
 | 1.36.0 | 2026-11-29 | Presets ([Profiles](#profiles)): the Profile bar's **More** has **New from a preset…**, and **New profile…** has **Start from**. Seven presets for Winlink Express, RMS Trimode, VarAC and RadioPost make a profile of your station with only that program's settings changed. |
+| 1.37.0 | 2026-11-29 | The dial list's proposals in two kinds ([Radio dial](#radio-dial)): a *gateway, automatic control* dial on every band, where a gateway may sit, and a *P2P, attended* dial on 80 m (500 Hz), 40, 20, 15, 10 and 6 m, outside the automatic-control segments. A list from an earlier version gains the P2P dials once, and its proposals still under their old name *Aether calling* take the new one. |

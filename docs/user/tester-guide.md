@@ -122,7 +122,9 @@ Pat's configuration, with Aether keying the radio. To find the Aether gateways, 
   decode it. Both stations need Aether, and the same link protocol (keep updated).
 * **Where:** inside the data segments, away from FT8 and the other weak-signal frequencies;
   [frequency-plan.md](frequency-plan.md) proposes frequencies per band, and the Session tab's
-  dial list has them. Aether listens before it transmits and waits for a clear channel.
+  dial list has them. For a contact with an operator at each end, pick a *P2P, attended* dial;
+  the *gateway, automatic control* dials are where gateways sit. Aether listens before it
+  transmits and waits for a clear channel.
 * **Identify**: a US callsign sends its Morse ID at the end of every session, whatever Setup
   says, without its SSID (`KK4ODA-1` goes out as `KK4ODA`). Any other callsign sends it if
   Setup step 4's *On* box beside *Identify by* is ticked. *Identify by* can send the ID in the
