@@ -712,15 +712,20 @@
                 <button id="profile-import" class="quiet" title="Bring in a profile from an .aetherprofile file; it is checked and listed, and loaded only when you say">Import…</button>
                 <button id="profile-export" class="quiet" title="Save this profile as an .aetherprofile file to back up or carry to another computer">Export…</button>
               </div>
-              <details class="menu" id="profile-more" title="New, rename, duplicate">
-                <summary id="profile-more-summary" title="More: new, rename, duplicate">More ▾</summary>
+              <details class="menu" id="profile-more" title="New, from a preset, rename, duplicate">
+                <summary id="profile-more-summary" title="More: new, from a preset, rename, duplicate">More ▾</summary>
                 <div class="menu-list" id="profile-menu" title="The less-used profile actions">
                   <button id="profile-new" title="Start a new profile from the defaults, keeping your callsign and operator details">New profile…</button>
+                  <button id="profile-from-preset" title="Start a new profile from one of Aether's presets for Winlink Express, RMS Trimode, VarAC or RadioPost: your station as it is, with the settings that program needs">New from a preset…</button>
                   <button id="profile-rename" title="Give this profile another name">Rename…</button>
                   <button id="profile-duplicate" title="Copy this profile under a new name, without switching to it">Duplicate…</button>
                 </div>
               </details>
               <input id="profile-file" type="file" accept=".aetherprofile,application/json" title="The profile file to import" aria-label="Profile file to import" hidden />
+            </div>
+            <div class="tool-row inset-row" id="profile-preset-row" title="What the new profile starts from" hidden>
+              <label for="profile-preset" title="What the new profile starts from: the defaults, or your station with a preset's settings over it">Start from</label>
+              <select id="profile-preset" title="The defaults keep only your callsign and operator details; a preset keeps your whole station (devices, levels, rules, dials) and sets what its program needs"></select>
             </div>
             <div class="tool-row inset-row" id="profile-name-form" title="Name the profile" hidden>
               <label for="profile-name" id="profile-name-label" title="What the profile is called">Name</label>

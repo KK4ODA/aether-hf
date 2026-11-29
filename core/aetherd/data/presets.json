@@ -1,0 +1,124 @@
+{
+  "format": "aether-hf-presets",
+  "schema": 1,
+  "presets": [
+    {
+      "id": "winlink-express-p2p-2300",
+      "name": "Winlink Express P2P 2300 Hz",
+      "program": "Winlink Express",
+      "description": "Peer-to-peer mail with Winlink Express at 2300 Hz. Winlink Express connects to Aether as its VARA HF TNC on 127.0.0.1:8300 and keys the radio itself. Setup step 5 can point Winlink Express at Aether for you.",
+      "changes": {
+        "host.enabled": true,
+        "host.bind": "127.0.0.1:8300",
+        "host.scans": false,
+        "kiss.enabled": false,
+        "ptt.kind": "host",
+        "ptt.lead_ms": 150,
+        "radio.bandwidth": 2300,
+        "radio.wait_for_clear": true,
+        "radio.identify_by": "morse",
+        "regulatory.control": "local"
+      }
+    },
+    {
+      "id": "winlink-express-p2p-500",
+      "name": "Winlink Express P2P 500 Hz",
+      "program": "Winlink Express",
+      "description": "Peer-to-peer mail with Winlink Express at 500 Hz, for a crowded band or a weak path. Winlink Express connects to Aether as its VARA HF TNC on 127.0.0.1:8300 and keys the radio itself. Setup step 5 can point Winlink Express at Aether for you.",
+      "changes": {
+        "host.enabled": true,
+        "host.bind": "127.0.0.1:8300",
+        "host.scans": false,
+        "kiss.enabled": false,
+        "ptt.kind": "host",
+        "ptt.lead_ms": 150,
+        "radio.bandwidth": 500,
+        "radio.wait_for_clear": true,
+        "radio.identify_by": "morse",
+        "regulatory.control": "local"
+      }
+    },
+    {
+      "id": "rms-trimode-gateway",
+      "name": "RMS Trimode gateway",
+      "program": "RMS Trimode",
+      "description": "A Winlink gateway run by RMS Trimode, under automatic control. Trimode connects to Aether as its VARA HF TNC on 127.0.0.1:8300 and keys the radio. Scans channels is on, for a Trimode that scans more than one channel: clear it in Setup step 5 for one. Setup step 5 can point Trimode at Aether for you.",
+      "changes": {
+        "host.enabled": true,
+        "host.bind": "127.0.0.1:8300",
+        "host.scans": true,
+        "kiss.enabled": false,
+        "ptt.kind": "host",
+        "ptt.lead_ms": 150,
+        "radio.bandwidth": 2300,
+        "radio.wait_for_clear": true,
+        "radio.identify_by": "morse",
+        "regulatory.control": "automatic"
+      }
+    },
+    {
+      "id": "varac",
+      "name": "VarAC default",
+      "program": "VarAC",
+      "description": "Chat, beacons and file transfer with VarAC. VarAC connects to Aether's host port, 127.0.0.1:8300, and KISS port, and keys the radio itself. Setup step 5 can write VarAC's own profile for Aether and keep this one up to date.",
+      "changes": {
+        "host.enabled": true,
+        "host.bind": "127.0.0.1:8300",
+        "host.scans": false,
+        "kiss.enabled": true,
+        "ptt.kind": "host",
+        "ptt.lead_ms": 150,
+        "radio.bandwidth": 2300,
+        "radio.wait_for_clear": true,
+        "radio.identify_by": "morse",
+        "regulatory.control": "local"
+      }
+    },
+    {
+      "id": "radiopost-p2p-500",
+      "name": "RadioPost P2P 500 Hz",
+      "program": "RadioPost",
+      "description": "Peer-to-peer mail with RadioPost at 500 Hz. RadioPost drives Aether over its control port, and Aether keys the radio the way Setup step 2 says: CAT, a serial line, a CM108 interface or rigctld.",
+      "aether_keys": true,
+      "changes": {
+        "host.enabled": false,
+        "kiss.enabled": false,
+        "radio.bandwidth": 500,
+        "radio.wait_for_clear": true,
+        "radio.identify_by": "morse",
+        "regulatory.control": "local"
+      }
+    },
+    {
+      "id": "radiopost-gateway-2300",
+      "name": "RadioPost gateway 2300 Hz",
+      "program": "RadioPost Gateway",
+      "description": "A RadioPost mail gateway at 2300 Hz under automatic control, identifying in its data signal. RadioPost Gateway drives Aether over its control port, and Aether keys the radio the way Setup step 2 says: CAT, a serial line, a CM108 interface or rigctld.",
+      "aether_keys": true,
+      "changes": {
+        "host.enabled": false,
+        "kiss.enabled": false,
+        "radio.bandwidth": 2300,
+        "radio.wait_for_clear": true,
+        "radio.identify_by": "data",
+        "regulatory.control": "automatic"
+      }
+    },
+    {
+      "id": "radiopost-gateway-shared-rigctld",
+      "name": "RadioPost gateway sharing the radio (rigctld)",
+      "program": "RadioPost Gateway",
+      "description": "A RadioPost gateway at 2300 Hz that shares one radio with another modem, Mercury for one: both reach the radio through rigctld on 127.0.0.1:4532, which keys it for whichever is sending. Start rigctld for the radio before Aether.",
+      "changes": {
+        "host.enabled": false,
+        "kiss.enabled": false,
+        "ptt.kind": "rigctld",
+        "ptt.address": "127.0.0.1:4532",
+        "radio.bandwidth": 2300,
+        "radio.wait_for_clear": true,
+        "radio.identify_by": "data",
+        "regulatory.control": "automatic"
+      }
+    }
+  ]
+}

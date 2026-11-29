@@ -60,6 +60,9 @@ pub fn dispatch<P: Ptt>(
     if crate::control::varac::handles(method) {
         return crate::control::varac::dispatch(station, daemon, method, params, id);
     }
+    if method == "profile.presets" {
+        return Response::ok(id, json!({ "presets": crate::presets::all() }));
+    }
     if method == "config.schema" {
         return Response::ok(
             id,
@@ -288,17 +291,46 @@ fn load<P: Ptt>(
     commit(station, daemon, &profile, &id)
 }
 
-/// `profile.create`: a new profile of the defaults, keeping only who the station is, made
-/// active. What *New profile* does.
+/// `profile.create`: a new profile, made active. What *New profile* does: of the defaults,
+/// keeping only who the station is, or, with `preset`, the running station with the
+/// preset's settings over it ([`crate::presets`]), so its devices, levels, rules and dials
+/// stay the operator's.
 fn create<P: Ptt>(
     station: &mut Station<P>,
     daemon: &mut DaemonState,
     params: &Value,
 ) -> Result<Value, ApiError> {
     let name = name_param(params)?;
-    let profile = Profile::fresh(name, &daemon.config, &crate::profile::now());
+    let Some(preset_id) = text_param(params, "preset") else {
+        let profile = Profile::fresh(name, &daemon.config, &crate::profile::now());
+        let entry = daemon.profiles.write(&profile, None).map_err(|e| api(&e))?;
+        return commit(station, daemon, &profile, &entry.id);
+    };
+    let Some(preset) = crate::presets::find(preset_id) else {
+        return Err(ApiError::new(
+            "not_found",
+            format!("This version has no preset called {preset_id:?}."),
+            false,
+        ));
+    };
+    let (config, _) = preset
+        .over(&daemon.config)
+        .map_err(|e| ApiError::new("refused", e.to_string(), false))?;
+    let profile = Profile::capture(
+        name,
+        &config,
+        daemon.memories.entries(),
+        Some(&inventory(daemon)),
+        &crate::profile::now(),
+    );
     let entry = daemon.profiles.write(&profile, None).map_err(|e| api(&e))?;
-    commit(station, daemon, &profile, &entry.id)
+    let mut result = commit(station, daemon, &profile, &entry.id)?;
+    result["preset"] = json!({
+        "id": preset.id,
+        "name": preset.name,
+        "note": preset.keying_note(&config),
+    });
+    Ok(result)
 }
 
 /// `profile.rename`.
@@ -622,6 +654,93 @@ mod tests {
         );
         let no_name = call(&mut station, &mut daemon, "profile.create", json!({}));
         assert_eq!(no_name.error.expect("refused").code, "bad_params");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_presets_are_listed_and_one_makes_a_profile_of_the_station_over_it() {
+        let mut station = station();
+        let (mut daemon, dir) = daemon("preset");
+        daemon.config.operator.grid = "EM73tv".into();
+        let listed = ok(call(
+            &mut station,
+            &mut daemon,
+            "profile.presets",
+            json!({}),
+        ));
+        let presets = listed["presets"].as_array().expect("presets");
+        assert_eq!(presets.len(), crate::presets::all().len());
+        assert!(
+            presets
+                .iter()
+                .all(|p| p["id"].is_string() && p["changes"].is_object())
+        );
+        assert!(!is_mutating("profile.presets"));
+
+        let created = ok(call(
+            &mut station,
+            &mut daemon,
+            "profile.create",
+            json!({ "name": "Mail at 500", "preset": "winlink-express-p2p-500" }),
+        ));
+        assert_eq!(created["loaded"]["name"], "Mail at 500");
+        assert_eq!(created["preset"]["id"], "winlink-express-p2p-500");
+        assert!(created["preset"]["note"].is_null(), "Winlink Express keys");
+        // what the preset says
+        assert_eq!(daemon.config.radio.bandwidth, 500);
+        assert!(daemon.config.host.enabled);
+        assert!(matches!(
+            daemon.config.ptt,
+            crate::config::PttConfig::Host { .. }
+        ));
+        // and the station it was made over, kept
+        assert_eq!(daemon.config.callsign, "KK4ODA");
+        assert_eq!(daemon.config.operator.grid, "EM73tv");
+        assert_eq!(
+            daemon.config.audio.input.as_deref(),
+            Some("USB Audio CODEC")
+        );
+        assert_eq!(
+            daemon.config.radio.max_mode, 9,
+            "not in the preset, so the station's"
+        );
+        let changed = created["report"]["changed"].as_array().expect("changed");
+        assert!(changed.iter().any(|k| k == "radio.bandwidth"));
+        assert!(
+            !changed
+                .iter()
+                .any(|k| k == "callsign" || k == "audio.input")
+        );
+        assert_eq!(daemon.profiles.active(), created["loaded"]["id"].as_str());
+        assert_eq!(
+            daemon
+                .profiles
+                .dirty(&daemon.config, daemon.memories.entries()),
+            Some(false)
+        );
+
+        // one that has Aether key, over a station keyed by the program, says what is left
+        let gateway = ok(call(
+            &mut station,
+            &mut daemon,
+            "profile.create",
+            json!({ "name": "Gateway", "preset": "radiopost-gateway-2300" }),
+        ));
+        assert!(
+            gateway["preset"]["note"]
+                .as_str()
+                .is_some_and(|n| n.contains("Setup step 2"))
+        );
+        assert_eq!(daemon.config.regulatory.control, "automatic");
+
+        let unknown = call(
+            &mut station,
+            &mut daemon,
+            "profile.create",
+            json!({ "name": "Nope", "preset": "no-such-preset" }),
+        );
+        assert_eq!(unknown.error.expect("refused").code, "not_found");
+        assert_eq!(daemon.profiles.find("Nope"), None, "nothing written");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

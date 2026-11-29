@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.35.0 |
+| **Version** | 1.36.0 |
 | **Updated** | 2026-11-29 |
 | **Describes** | Aether HF 0.2.0-beta.185 |
 | **Licence** | CC BY 4.0 |
@@ -451,7 +451,28 @@ who keys the radio.
 - **Export…** writes an `.aetherprofile` file, to back up or to carry to another computer.
   **Import…** brings one in. A sound card the other computer does not have shows as *not on this
   computer* until you choose one.
-- **More** has New profile, Rename and Duplicate.
+- **More** has New profile, New from a preset, Rename and Duplicate.
+- **New from a preset…** starts a profile from a preset that comes with Aether. **New
+  profile…** offers the same list under *Start from*, with *The defaults* first.
+
+A profile made from a preset is your station as it is (callsign, sound card, keying port,
+levels, rules and dials) with only what one program needs changed: the port it uses, who keys
+the radio, the bandwidth and the control. The name starts as the preset's; type another.
+
+| Preset | For | What it sets |
+|---|---|---|
+| Winlink Express P2P 2300 Hz | Winlink Express | The external programs port on 127.0.0.1:8300, keyed by the program, 2300 Hz, local control |
+| Winlink Express P2P 500 Hz | Winlink Express | The same at 500 Hz |
+| RMS Trimode gateway | RMS Trimode | The external programs port on 127.0.0.1:8300, **Scans channels** on (clear it for a Trimode on one channel), keyed by the program, 2300 Hz, automatic control |
+| VarAC default | VarAC | The external programs port and the KISS port, keyed by VarAC, 2300 Hz, local control |
+| RadioPost P2P 500 Hz | RadioPost | Neither external port, keyed by Aether as step 2 says, 500 Hz, local control |
+| RadioPost gateway 2300 Hz | RadioPost Gateway | Neither external port, keyed by Aether as step 2 says, 2300 Hz, automatic control, identifying in the data signal |
+| RadioPost gateway sharing the radio (rigctld) | RadioPost Gateway beside another modem | Keyed through rigctld on 127.0.0.1:4532, 2300 Hz, automatic control, identifying in the data signal |
+
+A RadioPost preset over a station that keys nothing yet, or leaves the key to an external
+program, says so after it is made: choose how Aether keys the radio in step 2 and save. A
+preset does not change the program: to point Winlink Express, Trimode or VarAC at Aether too,
+use step 5's *Winlink programs* or *VarAC* rows.
 
 What belongs to this computer stays out of a profile: the update channel, debug mode, the KISS
 port's address, the window's port, the log file, the recordings folder and the waterfall's
@@ -1939,3 +1960,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.33.0 | 2026-11-28 | The manual is installed with Aether as a PDF, searchable and readable with no Internet ([Which version this is](#which-version-this-is)): the Help tab's **About** has **Manual** and **License** (Aether's licences and the third-party ones), and the desktop application's **Help** menu has **Operator's manual** ([Help and updates](#13-help-and-updates)). |
 | 1.34.0 | 2026-11-28 | **Beacon** (Session tab): *Beacon sent · rung 0 · 400 Hz* beside the buttons for 15 seconds when a beacon goes, and the line under them says the same. Every beacon is 400 Hz wide on the tone floor; the bandwidth the station runs, which the beacon states, is another number ([Probes, beacons and the Test session](#18-probes-beacons-and-the-test-session)). The Stations list's **Mode** tooltip gives the width of the last frame heard. |
 | 1.35.0 | 2026-11-29 | Releases checked (ADR-0143, [Step 2. Radio interface](#step-2-radio-interface)): keyed over CAT, rigctld or FLRig, Aether asks the radio after every release whether it left transmit and sends the release again if not; a radio still transmitting after three shows in the Fault banner and gets the release every 2 s. The power setting ([Step 1](#step-1-callsign-and-rules), [Banners](#banners)): with a Kenwood or a Yaesu on CAT, the **Power** banner says when the radio is set above **Power** in Setup step 1. |
+| 1.36.0 | 2026-11-29 | Presets ([Profiles](#profiles)): the Profile bar's **More** has **New from a preset…**, and **New profile…** has **Start from**. Seven presets for Winlink Express, RMS Trimode, VarAC and RadioPost make a profile of your station with only that program's settings changed. |

@@ -58,6 +58,9 @@ const OCCUPANCY = JSON.parse(readFileSync(join(ROOT, "core", "aetherd", "data", 
   "utf8"));
 const RULES = JSON.parse(readFileSync(join(ROOT, "core", "aetherd", "data", "regulatory",
   "us-fcc-part97.json"), "utf8"));
+// the presets the daemon compiles in, as `profile.presets` answers them
+const PRESETS = JSON.parse(readFileSync(join(ROOT, "core", "aetherd", "data", "presets.json"),
+  "utf8")).presets;
 
 /// Where a station's widest transmission reaches at a bandwidth, audio hertz, by the wider of
 /// the two readings of §97.3(a)(8), as the daemon's `transmit_hz` and the rules measure it.
@@ -888,6 +891,7 @@ function world(scene) {
          profiles: [{id: "default", name: "Default",
                      path: `${DATA_DIR}\\profiles\\default.aetherprofile`, modified: null}],
          dir: `${DATA_DIR}\\profiles`, extension: "aetherprofile"},
+    presets: PRESETS,
     heard: configured ? heardList() : [],
     sessions: configured ? sessionList() : [],
     varac: scene.varac ?? null,
@@ -1083,6 +1087,8 @@ function pageWorld(D) {
         return {config: D.config, path: D.configPath, live_keys: []};
       case "profile.list":
         return D.profiles;
+      case "profile.presets":
+        return {presets: D.presets};
       case "identifier.check": {
         const call = String(params.callsign ?? "").toUpperCase();
         const us = /^(A[A-L]|[KNW])/.test(call) && call !== "N0CALL";

@@ -4428,6 +4428,11 @@ async function applied(answer) {
 let profiles = { active: null, name: null, dirty: null, list: [], dir: "" };
 // what the name form is for once OK is pressed: "save-as", "new", "rename" or "duplicate"
 let profilePurpose = null;
+// the presets a new profile can start from (`profile.presets`): the daemon's, read once a
+// connection; an older daemon has none, and the form offers the defaults alone
+let profilePresets = [];
+// the name the form filled in from a preset, so one the operator typed is never replaced
+let profilePresetName = "";
 // the profile whose × was pressed, while the confirmation asks
 let profileToDelete = null;
 // what to do once the unsaved-changes question is answered
@@ -4443,6 +4448,11 @@ function noteProfile(text, state) {
 }
 
 async function loadProfiles() {
+  try {
+    profilePresets = (await call("profile.presets")).presets ?? [];
+  } catch {
+    profilePresets = [];
+  }
   try {
     applyProfiles(await call("profile.list"));
   } catch (error) {
@@ -4506,6 +4516,7 @@ function renderProfiles() {
   $("profile-duplicate").disabled = !hasActive;
   $("profile-export").disabled = !connected;
   for (const id of ["profile-save-as", "profile-import", "profile-new"]) $(id).disabled = !connected;
+  $("profile-from-preset").disabled = !connected || profilePresets.length === 0;
 }
 
 /// One row of the profile list: the name, which switches the station to it, and an × that
@@ -4646,8 +4657,9 @@ async function answerProfileConfirm(go) {
   }
 }
 
-/// The form for a name, with what OK will do.
-function openProfileForm(purpose) {
+/// The form for a name, with what OK will do; a new profile's also says what it starts
+/// from, the preset `presetId` names or the defaults.
+function openProfileForm(purpose, presetId) {
   profilePurpose = purpose;
   $("profile-more").open = false;
   closeProfileConfirm();
@@ -4655,7 +4667,7 @@ function openProfileForm(purpose) {
   const name = $("profile-name");
   const labels = {
     "save-as": ["Save as", "A name for the new profile", "OK"],
-    new: ["New profile", "A name for the new profile — it starts from the defaults", "Create"],
+    new: ["New profile", "A name for the new profile", "Create"],
     rename: ["Rename to", "The profile's new name", "Rename"],
     duplicate: ["Copy as", "A name for the copy", "Copy"],
   };
@@ -4665,18 +4677,69 @@ function openProfileForm(purpose) {
   name.title = hint;
   name.value = purpose === "rename" ? (profiles.name ?? "") : "";
   if (purpose === "duplicate" && profiles.name) name.value = `${profiles.name} copy`;
+  profilePresetName = "";
+  const starts = purpose === "new" && profilePresets.length > 0;
+  $("profile-preset-row").hidden = !starts;
+  if (starts) fillProfilePresets(presetId);
+  pickProfilePreset();
   form.hidden = false;
   name.focus();
   name.select();
 }
 
+/// The new profile's *Start from* list: the defaults, then the daemon's presets.
+function fillProfilePresets(selected) {
+  const select = $("profile-preset");
+  select.replaceChildren();
+  const plain = document.createElement("option");
+  plain.value = "";
+  plain.textContent = "The defaults";
+  plain.title = "The defaults, keeping only your callsign and operator details";
+  select.append(plain);
+  for (const preset of profilePresets) {
+    const option = document.createElement("option");
+    option.value = preset.id;
+    option.textContent = preset.name;
+    option.title = preset.description;
+    select.append(option);
+  }
+  select.value = profilePresets.some((p) => p.id === selected) ? selected : "";
+}
+
+/// The preset the new-profile form starts from, when it is open on one.
+function chosenProfilePreset() {
+  if (profilePurpose !== "new" || $("profile-preset-row").hidden) return null;
+  return profilePresets.find((p) => p.id === $("profile-preset").value) ?? null;
+}
+
+/// Say what the chosen start is, in the list's tooltip, and name the profile after a preset
+/// until a name is typed.
+function pickProfilePreset() {
+  const preset = chosenProfilePreset();
+  $("profile-preset").title = preset
+    ? `${preset.description} Your callsign, devices, levels, rules and dials stay as they are.`
+    : "The defaults keep only your callsign and operator details; a preset keeps your whole station (devices, levels, rules, dials) and sets what its program needs";
+  const name = $("profile-name");
+  if (profilePurpose === "new") {
+    name.title = preset
+      ? `A name for the new profile: your station with the ${preset.name} preset's settings`
+      : "A name for the new profile: it starts from the defaults";
+    if (name.value.trim() === "" || name.value === profilePresetName) {
+      name.value = preset ? preset.name : "";
+      profilePresetName = name.value;
+    }
+  }
+}
+
 function closeProfileForm() {
   $("profile-name-form").hidden = true;
+  $("profile-preset-row").hidden = true;
   profilePurpose = null;
 }
 
 async function profileFormOk() {
   const purpose = profilePurpose;
+  const preset = chosenProfilePreset();
   const name = $("profile-name").value.trim();
   if (!name) {
     $("profile-name").focus();
@@ -4702,6 +4765,16 @@ async function profileFormOk() {
       );
       log(`profile saved as ${name}`);
       if (setupAnswer) await finishSetupSave(setupAnswer);
+    } else if (purpose === "new" && preset) {
+      // the station as it stood, to say what the preset changed
+      const before = liveConfig ? structuredClone(liveConfig) : null;
+      const answer = await call("profile.create", { name, preset: preset.id });
+      await afterProfileLoad(
+        answer,
+        `New profile ${name}: your station with the ${preset.name} preset's settings, for ${preset.program}.`,
+        before,
+      );
+      log(`profile ${name} made from the ${preset.id} preset`);
     } else if (purpose === "new") {
       const answer = await call("profile.create", { name });
       await afterProfileLoad(answer, `New profile ${name}: the defaults, with your callsign and operator details.`);
@@ -4744,8 +4817,14 @@ async function afterProfileLoad(answer, lead, before) {
   if (profileMissing.length) {
     parts.push(`Not on this computer: ${describeMissing(profileMissing)}. Choose a device under Modem devices and save.`);
   }
+  // what a preset could not set for the operator: the keying, when Aether keys
+  const presetNote = answer.preset?.note ?? "";
+  if (presetNote) parts.push(presetNote);
   parts.push(await applied(report));
-  noteProfile(parts.join(" "), profileMissing.length || (report.invalid ?? []).length ? "warn" : undefined);
+  noteProfile(
+    parts.join(" "),
+    profileMissing.length || (report.invalid ?? []).length || presetNote ? "warn" : undefined,
+  );
   log(`profile ${answer.loaded?.name ?? profiles.name ?? ""} loaded (${(report.changed ?? []).length} settings changed)${changes ? `: ${changes}` : ""}`);
   loadMemories();
   refreshStatus();
@@ -7679,6 +7758,10 @@ function wire() {
   $("profile-save").addEventListener("click", saveProfile);
   $("profile-save-as").addEventListener("click", () => openProfileForm("save-as"));
   $("profile-new").addEventListener("click", () => withProfileSaved("starting a new one", () => openProfileForm("new")));
+  $("profile-from-preset").addEventListener("click", () =>
+    withProfileSaved("starting a new one", () => openProfileForm("new", profilePresets[0]?.id)),
+  );
+  $("profile-preset").addEventListener("change", pickProfilePreset);
   $("profile-rename").addEventListener("click", () => openProfileForm("rename"));
   $("profile-duplicate").addEventListener("click", () => openProfileForm("duplicate"));
   $("profile-export").addEventListener("click", exportProfile);

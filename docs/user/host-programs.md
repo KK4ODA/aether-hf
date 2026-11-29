@@ -7,7 +7,9 @@ to other Aether stations — the compatibility is in the software, not the signa
 There are two ways to set up the radio — and a third, [sharing it through `rigctld` or
 FLRig](#sharing-the-radio-through-rigctld-or-flrig), for a program that tunes through either. Pick one
 per program, and save each as its own **profile** (Setup's Profile bar, *Save as…*) so switching
-is one click.
+is one click. *More*, *New from a preset…* makes one for Winlink Express, RMS Trimode or VarAC
+with the program keying the radio: your station as it is, with the external programs port on
+127.0.0.1:8300 and the program's bandwidth and control.
 
 | | The host program owns the radio | Aether owns the radio |
 |---|---|---|

@@ -222,7 +222,11 @@ folder, the update channel, debug mode, the KISS port's address) is never in the
 behind it named when there is one, and the modem stays receive-only until you choose.
 A profile written by an older version loads with defaults for what it does not have; one
 written by a newer version says so rather than loading half of itself. **More** holds the
-rest: a new profile from the defaults, rename, duplicate. The **×** beside a profile in the
+rest: a new profile from the defaults or from a preset, rename, duplicate. Aether comes
+with presets for Winlink Express P2P (2300 and 500 Hz), an RMS Trimode gateway, VarAC and
+RadioPost (P2P, a gateway, a gateway sharing the radio through rigctld). A profile made
+from one is your station as it is, with only that program's settings changed: the ports it
+uses, who keys the radio, the bandwidth and the control. The **×** beside a profile in the
 list deletes it once you confirm; the one in use, and the last one, cannot be deleted.
 
 ---

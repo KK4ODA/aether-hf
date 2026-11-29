@@ -31,6 +31,7 @@ pub mod kiss;
 pub mod log;
 pub mod memories;
 pub mod polled;
+pub mod presets;
 pub mod profile;
 pub mod ptt;
 pub mod record;

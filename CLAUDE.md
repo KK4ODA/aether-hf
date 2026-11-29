@@ -3809,6 +3809,29 @@ that ignores releases, about 2.3 s), `a_power_setting_above_setups_is_said_once_
 `panel_check.mjs`'s *power above Setup's* and *radio stuck in transmit*. Owed on the air: the
 TS-480HX and the FTDX10.
 
+**Presets for a new profile (2026-11-29, the author: ship the profiles on this computer as
+built-in presets).** A shipped profile cannot be a `.aetherprofile`: loading one resets every
+portable setting it does not name to its default, so it would carry the author's callsign,
+codec, COM port and levels or blank the operator's. `core/aetherd/data/presets.json` (compiled
+in, `crate::presets`) holds seven presets made from the author's eight profiles in
+`%APPDATA%\aether-hf\profiles` (*Default* left out: it is the defaults), each a few dotted
+`changes` as `config.merge` takes them: Winlink Express P2P 2300 and 500 Hz, RMS Trimode gateway
+(`host.scans` on), *VarAC default* (`varac::AETHER_PROFILE`, so `varac.setup` keeps it up to
+date), RadioPost P2P 500 Hz, RadioPost gateway 2300 Hz, RadioPost gateway sharing the radio
+through rigctld. Left out of every preset, as the operator's: callsign, `operator.*`, `audio.*`,
+the keying port, `regulatory.*` but `control` (so VarAC's preset keeps the rules on, where
+`varac::aether_changes` turns them off), memories, `radio.compress` (the author's profiles had it
+on; the default is off for a documented reason), `busy_threshold_db`, `host.trace`, and the
+author's port 8700 (presets use 8300). A preset with `aether_keys` names no keying; one that
+names a kind names its fields. `profile.presets` lists them; `profile.create {name, preset}`
+makes the running station with the preset merged over it (`Preset::over`, captured with the
+station's dials and device hints) and answers `preset.note` when Aether should key but the
+station keys nothing or by an external program (`keying_note`). Panel: More's **New from a
+preset…** and **New profile…**'s *Start from* row (`profile-preset-row`, `fillProfilePresets`,
+`pickProfilePreset`; the description is the list's tooltip); `panel_check.mjs`'s first check,
+the stand-in reading the same JSON. Tests in `presets.rs` hold each key to the registry
+(portable, typed, in bounds) and each preset to merging into a station and loading back as it.
+
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
 tag a release by its commit hash when master has moved past it.

@@ -40,8 +40,69 @@ const HELD_COMPACT = `(async () => {
   return out;
 })()`;
 
+/// A new profile from a preset (2026-11-29): *New from a preset…* opens the name form on the
+/// first preset with its name filled in, a typed name is kept when the preset changes, *New
+/// profile…* starts from the defaults, and OK asks `profile.create` with the preset's id.
+const FROM_PRESET = `(async () => {
+  const out = [], $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sent = [];
+  const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (text) {
+    sent.push(JSON.parse(text));
+    return send.call(this, text);
+  };
+  const row = $("profile-preset-row"), select = $("profile-preset"), name = $("profile-name");
+  const button = $("profile-from-preset");
+  if (!button) return ["the More menu has no New from a preset"];
+  if (button.disabled) out.push("New from a preset is greyed with presets to offer");
+  if (!button.title) out.push("New from a preset has no tooltip");
+  button.click();
+  await sleep(300);
+  if (row.hidden || $("profile-name-form").hidden) out.push("the form is not open");
+  const options = [...select.options];
+  if (options.length < 2 || options[0].value !== "")
+    out.push("Start from lists " + options.map((o) => o.textContent).join(", "));
+  if (options.some((o) => !o.title)) out.push("a Start from option has no tooltip");
+  const first = options[1], second = options[2];
+  if (select.value !== first.value) out.push("the form opened on '" + select.value + "', not the first preset");
+  if (name.value !== first.textContent) out.push("the name reads '" + name.value + "', not the preset's");
+  if (!select.title.startsWith(first.title)) out.push("the list's tooltip is not the preset's description");
+  select.value = second.value;
+  select.dispatchEvent(new Event("change"));
+  if (name.value !== second.textContent) out.push("the name did not follow the preset: '" + name.value + "'");
+  name.value = "Mail from the truck";
+  select.value = first.value;
+  select.dispatchEvent(new Event("change"));
+  if (name.value !== "Mail from the truck") out.push("a typed name was replaced by '" + name.value + "'");
+  $("profile-name-ok").click();
+  await sleep(500);
+  const create = sent.find((r) => r.method === "profile.create");
+  if (!create) out.push("OK sent no profile.create");
+  else if (create.params.preset !== first.value || create.params.name !== "Mail from the truck")
+    out.push("profile.create was asked " + JSON.stringify(create.params));
+  if (!row.hidden) out.push("Start from stays open after OK");
+  $("profile-new").click();
+  await sleep(300);
+  if (row.hidden) out.push("New profile has no Start from");
+  if (select.value !== "") out.push("New profile starts from '" + select.value + "', not the defaults");
+  if (name.value !== "") out.push("New profile's name reads '" + name.value + "'");
+  $("profile-name-cancel").click();
+  $("profile-save-as").click();
+  await sleep(300);
+  if (!row.hidden) out.push("Save as shows Start from");
+  $("profile-name-cancel").click();
+  WebSocket.prototype.send = send;
+  return out;
+})()`;
+
 /// Problems found by an expression run in the page: each returns a list of sentences.
 const CHECKS = [
+  {
+    scene: "setup",
+    what: "a new profile from a preset: the form, the name it offers, and what OK asks the modem",
+    page: FROM_PRESET,
+  },
   {
     scene: "varac",
     what: "Scans channels: greyed while External programs is off, and a tick is a change to save",
