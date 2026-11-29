@@ -350,6 +350,7 @@ impl crate::ptt::Ptt for ChannelRig {
             dial_hz: if asked.dial { self.dial() } else { None },
             settings: Vec::new(),
             transmitting: None,
+            power_w: None,
         });
     }
 

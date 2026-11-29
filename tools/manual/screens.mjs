@@ -842,6 +842,10 @@ function world(scene) {
     // the sound card's state (ADR-0137): a check's own scene sets these, no screenshot does
     audio_fault: scene.audioFault ?? null,
     audio_card: scene.audioCard ?? null,
+    // a radio still transmitting after its release, and its power setting against Setup's
+    // (ADR-0143): the banners figure shows the power, a check's own scene the rest
+    radio_stuck: scene.radioStuck ?? null,
+    power: scene.power ?? null,
     config_note: null,
     upload: {state: "idle", name: null, sent: 0, total: 0, error: null, link: null, to: null},
     debug: {on: true, answered: !scene.debugAsk, ask: Boolean(scene.debugAsk), waiting: [],

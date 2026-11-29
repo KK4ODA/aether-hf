@@ -3781,6 +3781,34 @@ Markdown when there is none). No "I agree"
 page in the installers, by the author's choice: MIT and Apache ask nothing of a user; what they
 ask of a distributor is the texts, which this ships.
 
+**A release is checked; the power setting read (2026-11-29, ADR-0143; the author's go after the
+mobile's sessions of 2026-11-28).** KK4ODA-2's TS-480HX on Kenwood CAT (`TX1;`/`RX;`, COM9,
+38 400 Bd), its first full sessions keyed that way, at 200 W into a mobile antenna with 65 W in
+Setup: 8 of 51 releases left the radio in transmit (the receive audio 21–53 dB down after them,
+until a later key and release or a restart, whose port opening sends `RX;`), while CAT answered
+every read. A Kenwood or a Yaesu answers nothing to its release, and the log's *ptt: released*
+is the station's state (`main.rs`, `station.transmitting()`), not the radio's. Then ADR-0141's
+hold kept a call's tries waiting, silent, 57 s and 36 s: the "lock-up". Now the keying thread
+(`ThreadedPtt`, its loop in `Keyer`) checks every release that went out on a backend that
+`reads_transmit` (`ReleaseCheck`, sans clock): asked `RELEASE_SETTLE` (50 ms) after, sent again
+while the radio says it transmits or gives no answer, `RELEASE_TRIES` (3) in all; past those a
+radio that said it transmits is stuck, released every `RELEASE_AGAIN` (2 s) until it receives
+and read for nothing else; a radio that has not yet answered the question gets one question a
+release; a release that could not be sent (the port) is tried every 2 s too (`owed`). The run
+loop never waits for it. Notes (`Ptt::take_notes`) go to the log under `release` (warn);
+`status.radio_stuck` (`Ptt::stuck_transmitting`) is said first in the panel's Fault banner, with
+no ×. The power: `Ptt::power_w` (Kenwood and Yaesu `PC;`, exactly three digits, anything else
+no reading; not Icom, not rigctld), asked in the background every 5 s while idle
+(`Asked.power`, `Readings.power_w`, `radio_reads::POWER_EVERY_S`), compared with `[operator]
+power_w` (Setup step 1's **Power**, the author's choice over a limit of its own; `power_over`,
+half a watt of slack), said under `power` once per pair and when it comes back, `status.power`
+(`radio_w`, `setup_w`, `over`) and the panel's `#power-banner` (× until either changes,
+`aether.powerDismissed`). The status literal in `control/methods.rs` is at `json!`'s recursion
+limit: a new field goes after it. Tests: `ptt::release_tests` (the keying thread against a stand-in
+that ignores releases, about 2.3 s), `a_power_setting_above_setups_is_said_once_and_shown`,
+`panel_check.mjs`'s *power above Setup's* and *radio stuck in transmit*. Owed on the air: the
+TS-480HX and the FTDX10.
+
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
 tag a release by its commit hash when master has moved past it.

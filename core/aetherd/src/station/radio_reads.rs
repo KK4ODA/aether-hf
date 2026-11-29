@@ -24,6 +24,13 @@
 //! by itself waits while the radio says it is transmitting, so that it is not keyed over the
 //! operator on the microphone. A keying line, a GPIO pin, VOX or a host program cannot be asked;
 //! the station says so once, at the first such transmission.
+//!
+//! The radio's power setting is read every five seconds while the station is idle, where the
+//! keying can ask (a Kenwood's or a Yaesu's `PC;`, ADR-0143), and a setting above the power
+//! Setup step 1 gives for the station is said in the log and on the panel: KK4ODA-2's TS-480HX
+//! ran 200 W into a mobile antenna on 2026-11-28 with 65 W in Setup, and RF in its CAT cable
+//! garbled the releases. What the keying thread had to say of a release — one the radio took
+//! only when sent again — goes into the log here too.
 
 use super::{State, Station};
 use crate::ptt::{Asked, Ptt, Readings};
@@ -46,6 +53,17 @@ pub const TRANSMIT_FRESH_S: f64 = 2.0;
 /// An answer taken this soon after the station's own release may still be its own transmission
 /// ending, the radio's relays and its CAT a little behind the audio.
 pub const OWN_RELEASE_S: f64 = 0.5;
+/// How often the radio's power setting is asked for, seconds (ADR-0143).
+pub const POWER_EVERY_S: f64 = 5.0;
+/// A power setting this far above Setup's is still Setup's: a radio steps its power in watts.
+pub const POWER_SLACK_W: f64 = 0.5;
+
+/// Whether a power setting of `radio_w` is above Setup's `setup_w`: never when Setup gives
+/// none (ADR-0143).
+#[must_use]
+pub fn power_over(radio_w: f64, setup_w: Option<f64>) -> bool {
+    setup_w.is_some_and(|setup| setup > 0.0 && radio_w > setup + POWER_SLACK_W)
+}
 
 /// When a reading due at `due` and taken at `now` is next due: on its own beat, so passes that
 /// do not fall on it do not slow it (a 0.25 s beat on 0.1 s passes is not every 0.3 s), or a
@@ -73,6 +91,12 @@ pub(super) struct RadioReads {
     pub(super) radio_on_air: Option<(f64, bool)>,
     /// Whether the station has said its keying cannot ask the radio.
     pub(super) said_unasked: bool,
+    next_power: f64,
+    /// The radio's last power setting, watts (ADR-0143).
+    pub(super) power_w: Option<f64>,
+    /// The power setting and Setup's power the log last spoke of: said again when either
+    /// changes while the radio is above Setup's.
+    power_said: Option<(f64, Option<f64>)>,
 }
 
 impl<P: Ptt> Station<P> {
@@ -82,6 +106,10 @@ impl<P: Ptt> Station<P> {
         for readings in self.ptt.inner_mut().take_readings() {
             let at = now - readings.at.elapsed().as_secs_f64();
             self.keep_readings(at, &readings);
+        }
+        // a release the radio took only when sent again, or not at all (ADR-0143)
+        for note in self.ptt.inner_mut().take_notes() {
+            self.note("release", &note);
         }
         if self.transmitting {
             return;
@@ -112,6 +140,7 @@ impl<P: Ptt> Station<P> {
                 && now >= reads.next_meter,
             dial: self.ptt.can_tune() && now >= reads.next_dial,
             settings: recording && now >= reads.next_settings,
+            power: self.ptt.inner().reads_power() && now >= reads.next_power,
         };
         if !asked.any() {
             return;
@@ -129,6 +158,61 @@ impl<P: Ptt> Station<P> {
         }
         if asked.transmit {
             reads.next_transmit = next_due(reads.next_transmit, now, TRANSMIT_EVERY_S);
+        }
+        if asked.power {
+            reads.next_power = next_due(reads.next_power, now, POWER_EVERY_S);
+        }
+    }
+
+    /// The radio's power setting against Setup's (ADR-0143): `null` until the radio has
+    /// said; `over` when it is above the power Setup step 1 gives for the station.
+    pub fn power_status(&self) -> serde_json::Value {
+        let Some(radio_w) = self.radio_reads.power_w else {
+            return serde_json::Value::Null;
+        };
+        let setup_w = self.config.operator.power_w;
+        serde_json::json!({
+            "radio_w": radio_w,
+            "setup_w": setup_w,
+            "over": power_over(radio_w, setup_w),
+        })
+    }
+
+    /// Why the radio is still transmitting after the station released it, while it is: the
+    /// keying thread sends the release again every two seconds meanwhile (ADR-0143).
+    pub fn radio_stuck(&self) -> Option<String> {
+        self.ptt.inner().stuck_transmitting()
+    }
+
+    /// A power setting read: kept, and said in the log when it goes above Setup's power, when
+    /// either changes while it is above, and when it comes back within.
+    fn note_power(&mut self, radio_w: f64) {
+        self.radio_reads.power_w = Some(radio_w);
+        let setup_w = self.config.operator.power_w;
+        let now = (radio_w, setup_w);
+        let was = self.radio_reads.power_said;
+        let was_over = was.is_some_and(|(w, s)| power_over(w, s));
+        if power_over(radio_w, setup_w) {
+            if was != Some(now) {
+                self.radio_reads.power_said = Some(now);
+                self.note(
+                    "power",
+                    &format!(
+                        "the radio is set to {radio_w:.0} W, more than the {:.0} W Setup step 1 \
+                         gives for this station: turn the radio's power down, or correct Power \
+                         in Setup",
+                        setup_w.unwrap_or_default()
+                    ),
+                );
+            }
+        } else {
+            if was_over {
+                self.note(
+                    "power",
+                    &format!("the radio is set to {radio_w:.0} W again, within Setup's power"),
+                );
+            }
+            self.radio_reads.power_said = Some(now);
         }
     }
 
@@ -159,6 +243,9 @@ impl<P: Ptt> Station<P> {
 
     /// A background reading, taken at `at` on the station's clock.
     fn keep_readings(&mut self, at: f64, readings: &Readings) {
+        if let Some(watts) = readings.power_w.filter(|_| readings.asked.power) {
+            self.note_power(watts);
+        }
         if readings.asked.transmit {
             // an unanswered question forgets nothing: the answer before it ages out
             if let Some(on_air) = readings.transmitting {

@@ -2475,7 +2475,7 @@ fn status_object<P: Ptt>(
     sent_recent: &[crate::station::Delivery],
 ) -> Value {
     let engine = station.engine();
-    json!({
+    let mut status = json!({
         "frequency_hz": frequency_hz,
         "state": match station.state() {
             aether_link::State::Idle => "idle",
@@ -2564,7 +2564,13 @@ fn status_object<P: Ptt>(
         // program holds it (ADR-0107) — and why not, for the panel
         "answering": station.answering(),
         "not_answering": station.not_answering_because(),
-    })
+    });
+    // the radio still transmitting after its release, while it is, and its power setting
+    // against Setup's, where the keying can ask (ADR-0143); outside the literal, which is at
+    // json!'s recursion limit
+    status["radio_stuck"] = json!(station.radio_stuck());
+    status["power"] = station.power_status();
+    status
 }
 
 /// The recording methods: start, stop, and the operator's notes for the next one.

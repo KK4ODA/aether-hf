@@ -136,6 +136,36 @@ pub trait Ptt: Send {
         false
     }
 
+    /// The radio's power setting in watts, when this backend has a way to ask: Kenwood's and
+    /// Yaesu's `PC;` (ADR-0143). What the radio is set to deliver, not what it puts out.
+    fn power_w(&mut self) -> Option<f64> {
+        None
+    }
+
+    /// Whether [`Self::power_w`] has a way to ask.
+    fn reads_power(&self) -> bool {
+        false
+    }
+
+    /// What the backend has to say for the log since it was last asked, oldest first: a
+    /// release the radio did not take at the first command, or one that took only when tried
+    /// again later (ADR-0143).
+    fn take_notes(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The command that releases the radio, as the log names it: `RX;`, `TX0;`.
+    fn release_command(&self) -> String {
+        "the release".to_owned()
+    }
+
+    /// Why the radio is still transmitting after the station released it, while it is: it
+    /// said so after [`RELEASE_TRIES`] releases, and the release goes again every
+    /// [`RELEASE_AGAIN`] until the radio says it receives (ADR-0143).
+    fn stuck_transmitting(&self) -> Option<String> {
+        None
+    }
+
     /// Ask for what `asked` names in the background; the answers come from
     /// [`Self::take_readings`]. A backend on the run loop's own thread has no background and
     /// ignores it: only one on a thread of its own ([`ThreadedPtt`]) reads the radio this way.
@@ -172,13 +202,15 @@ pub struct Asked {
     pub settings: bool,
     /// Whether the radio is transmitting (ADR-0141).
     pub transmit: bool,
+    /// The radio's power setting (ADR-0143).
+    pub power: bool,
 }
 
 impl Asked {
     /// Whether it asks for anything.
     #[must_use]
     pub fn any(self) -> bool {
-        self.meter || self.dial || self.settings || self.transmit
+        self.meter || self.dial || self.settings || self.transmit || self.power
     }
 }
 
@@ -197,6 +229,8 @@ pub struct Readings {
     pub settings: Vec<(&'static str, String)>,
     /// Whether the radio was transmitting, by its own word.
     pub transmitting: Option<bool>,
+    /// The radio's power setting, watts.
+    pub power_w: Option<f64>,
 }
 
 impl Readings {
@@ -222,6 +256,7 @@ impl Readings {
         } else {
             Vec::new()
         };
+        let power_w = if asked.power { radio.power_w() } else { None };
         Self {
             at,
             asked,
@@ -229,6 +264,7 @@ impl Readings {
             dial_hz,
             settings,
             transmitting,
+            power_w,
         }
     }
 
@@ -241,6 +277,7 @@ impl Readings {
             dial_hz: None,
             settings: Vec::new(),
             transmitting: None,
+            power_w: None,
         }
     }
 }
@@ -290,6 +327,26 @@ impl<P: Ptt + ?Sized> Ptt for Box<P> {
         (**self).reads_transmit()
     }
 
+    fn power_w(&mut self) -> Option<f64> {
+        (**self).power_w()
+    }
+
+    fn reads_power(&self) -> bool {
+        (**self).reads_power()
+    }
+
+    fn take_notes(&mut self) -> Vec<String> {
+        (**self).take_notes()
+    }
+
+    fn stuck_transmitting(&self) -> Option<String> {
+        (**self).stuck_transmitting()
+    }
+
+    fn release_command(&self) -> String {
+        (**self).release_command()
+    }
+
     fn request_readings(&mut self, asked: Asked) {
         (**self).request_readings(asked);
     }
@@ -312,7 +369,152 @@ const TUNE_BOUND: std::time::Duration = std::time::Duration::from_millis(2500);
 /// How often the keying thread, with nothing of the run loop's to do, looks for a background
 /// reading to take: the reading waits at most this long, a key not at all.
 const READINGS_LOOK: std::time::Duration = std::time::Duration::from_millis(20);
+/// How often the keying thread tries again, on its own, a release that failed or that the
+/// radio did not take (ADR-0143): a radio left transmitting is the one failure not to leave as
+/// it is.
+pub const RELEASE_AGAIN: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long a radio is given to leave transmit after a release before it is asked whether it
+/// did (ADR-0143): one just out of transmit can miss a question asked at once (an FTDX10, 5 ms
+/// after its release, ADR-0129 §13).
+pub const RELEASE_SETTLE: std::time::Duration = std::time::Duration::from_millis(50);
+/// The releases sent, a settle apart, before a radio that still says it is transmitting is
+/// reported and the release goes every [`RELEASE_AGAIN`] instead (ADR-0143).
+pub const RELEASE_TRIES: u32 = 3;
 
+/// A release being checked on the keying thread (ADR-0143). A Kenwood and a Yaesu answer
+/// nothing to their release (`RX;`, `TX0;`), so a command lost on the way — RF in the CAT
+/// cable garbles it — left the radio transmitting while the station believed it released
+/// (KK4ODA-2's TS-480 at 200 W, 2026-11-28: 8 of 51 releases). The radio is asked, the
+/// release sent again while it says it is transmitting or gives no answer, [`RELEASE_TRIES`]
+/// in all a settle apart, then every [`RELEASE_AGAIN`] while it still says so. Sans clock:
+/// the keying thread hands it the time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReleaseCheck {
+    /// When the first release was sent.
+    first: std::time::Instant,
+    /// When to ask next.
+    next: std::time::Instant,
+    /// The releases sent so far.
+    sent: u32,
+    /// The releases to send a settle apart: [`RELEASE_TRIES`], or one for a radio that has
+    /// not yet answered the question in this run.
+    tries: u32,
+    /// Whether the radio has said it was transmitting since the first.
+    said_transmitting: bool,
+    /// Whether it was reported still transmitting after the tries.
+    stuck: bool,
+}
+
+/// What a [`ReleaseCheck`] says to do with the radio's answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReleaseStep {
+    /// The release took, or the radio never said otherwise: the check is over. With a note
+    /// for the log when it took only when sent again.
+    Done(Option<String>),
+    /// Send the release again; ask after [`ReleaseCheck::due`]. With a note for the log the
+    /// first time the radio is reported still transmitting.
+    Again(Option<String>),
+}
+
+impl ReleaseCheck {
+    /// A release just sent at `now`; `answers` says whether the radio has answered the
+    /// question in this run, so that one that never does costs one question a release.
+    #[must_use]
+    pub fn new(now: std::time::Instant, answers: bool) -> Self {
+        Self {
+            first: now,
+            next: now + RELEASE_SETTLE,
+            sent: 1,
+            tries: if answers { RELEASE_TRIES } else { 1 },
+            said_transmitting: false,
+            stuck: false,
+        }
+    }
+
+    /// When the radio is to be asked.
+    #[must_use]
+    pub fn due(&self) -> std::time::Instant {
+        self.next
+    }
+
+    /// Whether it was reported still transmitting and the release goes every
+    /// [`RELEASE_AGAIN`].
+    #[must_use]
+    pub fn stuck(&self) -> bool {
+        self.stuck
+    }
+
+    /// The radio's answer, asked at `now`: whether it is transmitting, or `None` for no
+    /// answer. `release` names the command, for the notes.
+    pub fn answer(
+        &mut self,
+        now: std::time::Instant,
+        transmitting: Option<bool>,
+        release: &str,
+    ) -> ReleaseStep {
+        let after = now.saturating_duration_since(self.first).as_secs_f64();
+        if transmitting == Some(false) {
+            let note = (self.sent > 1).then(|| {
+                if self.stuck {
+                    format!(
+                        "the radio left transmit at last, {after:.0} s after it was released, \
+                         at the {} release ({release})",
+                        ordinal(self.sent)
+                    )
+                } else {
+                    format!(
+                        "the radio was still transmitting after the release ({release}), and \
+                         left transmit when it was sent again ({} sent): RF in the CAT cable \
+                         garbles a command",
+                        self.sent
+                    )
+                }
+            });
+            return ReleaseStep::Done(note);
+        }
+        self.said_transmitting |= transmitting == Some(true);
+        if transmitting.is_some() {
+            // it answers: it gets every try, whatever was known of it before
+            self.tries = RELEASE_TRIES;
+        }
+        if self.sent < self.tries {
+            self.sent += 1;
+            self.next = now + RELEASE_SETTLE;
+            return ReleaseStep::Again(None);
+        }
+        if !self.said_transmitting {
+            // no answer to any of them: nothing is known, as before the check
+            return ReleaseStep::Done(None);
+        }
+        self.sent += 1;
+        self.next = now + RELEASE_AGAIN;
+        let note = (!self.stuck).then(|| {
+            format!(
+                "the radio still says it is transmitting after {} releases ({release}): the \
+                 release goes again every {:.0} s until it receives. RF in the CAT cable, a PTT \
+                 line or VOX can hold a radio in transmit",
+                self.sent - 1,
+                RELEASE_AGAIN.as_secs_f64()
+            )
+        });
+        self.stuck = true;
+        ReleaseStep::Again(note)
+    }
+}
+
+/// `2nd`, `3rd`, `11th`: a count in words for the log.
+fn ordinal(n: u32) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
+}
+
+#[derive(Clone, Copy)]
 enum Request {
     Key,
     Unkey,
@@ -352,6 +554,11 @@ pub struct ThreadedPtt {
     can_tune: bool,
     reads_meter: bool,
     reads_transmit: bool,
+    reads_power: bool,
+    /// What the backend had to say for the log, gathered by the keying thread (ADR-0143).
+    notes: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// Why the radio is still transmitting after its release, while it is (ADR-0143).
+    stuck_transmitting: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     requests: std::sync::mpsc::Sender<Request>,
     replies: std::sync::mpsc::Receiver<Reply>,
     /// Requests sent whose replies have not been taken.
@@ -376,10 +583,112 @@ impl std::fmt::Debug for ThreadedPtt {
     }
 }
 
+/// The keying thread's side: the backend, and what it has to do between the run loop's requests.
+struct Keyer<P: Ptt> {
+    inner: P,
+    /// Whether the radio is keyed, or may be: no background reading is taken then.
+    keyed: bool,
+    /// A release that failed, tried again every [`RELEASE_AGAIN`] while the run loop asks for
+    /// nothing: when next, and how many tries so far.
+    owed: Option<(std::time::Instant, u32)>,
+    /// A release that went out, the radio asked whether it took (ADR-0143).
+    check: Option<ReleaseCheck>,
+    /// Whether the radio has answered the question in this run.
+    answers: bool,
+    said: std::sync::Arc<std::sync::Mutex<String>>,
+    noted: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    held: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    /// The release's command, for the notes.
+    release_said: String,
+}
+
+impl<P: Ptt> Keyer<P> {
+    /// A request of the run loop's, carried out.
+    fn serve(&mut self, request: Request) -> Reply {
+        let reply = match request {
+            Request::Key => {
+                let done = self.inner.key();
+                self.keyed = self.keyed || done.is_ok();
+                if done.is_ok() {
+                    // keyed again: this transmission's own release follows
+                    self.owed = None;
+                    self.check = None;
+                    ThreadedPtt::hold(&self.held, None);
+                }
+                Reply::Done(done)
+            }
+            Request::Unkey => {
+                let done = self.inner.unkey();
+                // a release that failed may have left the radio keyed: it is tried again on
+                // this thread until one takes; one that went out is checked, when the radio can
+                // be asked (ADR-0143)
+                self.keyed = done.is_err();
+                let now = std::time::Instant::now();
+                self.owed = self.keyed.then(|| (now + RELEASE_AGAIN, 1));
+                self.check = (done.is_ok() && self.inner.reads_transmit())
+                    .then(|| ReleaseCheck::new(now, self.answers));
+                Reply::Done(done)
+            }
+            Request::Read => Reply::Read(self.inner.frequency_hz()),
+            Request::Tune(hz) => Reply::Done(self.inner.set_frequency_hz(hz)),
+        };
+        self.tell();
+        reply
+    }
+
+    /// A release owed or being checked, when one is due: whether there was one.
+    fn release_step(&mut self) -> bool {
+        let now = std::time::Instant::now();
+        if let Some((due, tries)) = self.owed {
+            if now >= due {
+                self.owed = ThreadedPtt::release_again(&mut self.inner, tries, &self.noted);
+                self.keyed = self.owed.is_some();
+                self.tell();
+                return true;
+            }
+        }
+        if let Some(mut watch) = self.check {
+            if now >= watch.due() {
+                let on_air = self.inner.radio_transmitting();
+                self.answers |= on_air.is_some();
+                self.check = ThreadedPtt::checked(
+                    &mut self.inner,
+                    &mut watch,
+                    on_air,
+                    &self.release_said,
+                    &self.noted,
+                    &self.held,
+                );
+                // a radio still transmitting is read for nothing else
+                self.keyed = self.check.is_some_and(|c| c.stuck());
+                self.tell();
+                return true;
+            }
+        }
+        false
+    }
+
+    /// A background reading, or none while the radio is keyed.
+    fn read(&mut self, question: Asked) -> Readings {
+        let readings = if self.keyed {
+            Readings::none()
+        } else {
+            Readings::take(&mut self.inner, question)
+        };
+        self.answers |= readings.transmitting.is_some();
+        self.tell();
+        readings
+    }
+
+    fn tell(&mut self) {
+        ThreadedPtt::tell(&self.said, &self.noted, &mut self.inner);
+    }
+}
+
 impl ThreadedPtt {
     /// Move `inner` to a thread of its own.
     #[must_use]
-    pub fn spawn<P: Ptt + 'static>(mut inner: P) -> Self {
+    pub fn spawn<P: Ptt + 'static>(inner: P) -> Self {
         use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
 
         let describe = std::sync::Arc::new(std::sync::Mutex::new(inner.describe()));
@@ -387,30 +696,44 @@ impl ThreadedPtt {
         let can_tune = inner.can_tune();
         let reads_meter = inner.reads_meter();
         let reads_transmit = inner.reads_transmit();
+        let reads_power = inner.reads_power();
+        let notes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let noted = std::sync::Arc::clone(&notes);
+        let stuck_transmitting = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+        let held = std::sync::Arc::clone(&stuck_transmitting);
+        let release_said = inner.release_command();
         let (requests, work) = std::sync::mpsc::channel::<Request>();
         let (answer, replies) = std::sync::mpsc::channel::<Reply>();
         let (questions, asked) = std::sync::mpsc::channel::<Asked>();
         let (answered, answers) = std::sync::mpsc::channel::<Readings>();
+        let mut keyer = Keyer {
+            inner,
+            keyed: false,
+            owed: None,
+            check: None,
+            answers: false,
+            said,
+            noted,
+            held,
+            release_said,
+        };
         let spawned = std::thread::Builder::new()
             .name("keying".into())
             .spawn(move || {
-                let mut keyed = false;
                 loop {
-                    // the run loop's requests first; a background reading only when there is
-                    // none, and none while keyed — the meter reads the transmitter then, and a
-                    // release must not wait behind a question
+                    // the run loop's requests first; then a release owed or being checked;
+                    // a background reading only when there is none, and none while keyed —
+                    // the meter reads the transmitter then, and a release must not wait behind
+                    // a question
                     let request = match work.try_recv() {
                         Ok(request) => request,
                         Err(TryRecvError::Disconnected) => break,
                         Err(TryRecvError::Empty) => {
+                            if keyer.release_step() {
+                                continue;
+                            }
                             if let Ok(question) = asked.try_recv() {
-                                let readings = if keyed {
-                                    Readings::none()
-                                } else {
-                                    Readings::take(&mut inner, question)
-                                };
-                                Self::tell(&said, &inner);
-                                if answered.send(readings).is_err() {
+                                if answered.send(keyer.read(question)).is_err() {
                                     break;
                                 }
                                 continue;
@@ -422,23 +745,7 @@ impl ThreadedPtt {
                             }
                         }
                     };
-                    let reply = match request {
-                        Request::Key => {
-                            let done = inner.key();
-                            keyed = keyed || done.is_ok();
-                            Reply::Done(done)
-                        }
-                        Request::Unkey => {
-                            let done = inner.unkey();
-                            // a release that failed may have left the radio keyed
-                            keyed = done.is_err();
-                            Reply::Done(done)
-                        }
-                        Request::Read => Reply::Read(inner.frequency_hz()),
-                        Request::Tune(hz) => Reply::Done(inner.set_frequency_hz(hz)),
-                    };
-                    Self::tell(&said, &inner);
-                    if answer.send(reply).is_err() {
+                    if answer.send(keyer.serve(request)).is_err() {
                         break;
                     }
                 }
@@ -451,6 +758,9 @@ impl ThreadedPtt {
             can_tune,
             reads_meter,
             reads_transmit,
+            reads_power,
+            notes,
+            stuck_transmitting,
             requests,
             replies,
             pending: 0,
@@ -462,8 +772,12 @@ impl ThreadedPtt {
         }
     }
 
-    /// Keep `said` to what `inner` says it is now.
-    fn tell<P: Ptt>(said: &std::sync::Mutex<String>, inner: &P) {
+    /// Keep `said` to what `inner` says it is now, and `noted` to what it had to say.
+    fn tell<P: Ptt>(
+        said: &std::sync::Mutex<String>,
+        noted: &std::sync::Mutex<Vec<String>>,
+        inner: &mut P,
+    ) {
         let now = inner.describe();
         let mut shown = said
             .lock()
@@ -471,6 +785,80 @@ impl ThreadedPtt {
         if *shown != now {
             *shown = now;
         }
+        drop(shown);
+        let notes = inner.take_notes();
+        if !notes.is_empty() {
+            noted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend(notes);
+        }
+    }
+
+    /// The radio's answer to a release check: the check that goes on, if any, the release sent
+    /// again when it says so, and what it said for the log and the station's status.
+    fn checked<P: Ptt>(
+        inner: &mut P,
+        watch: &mut ReleaseCheck,
+        on_air: Option<bool>,
+        release: &str,
+        noted: &std::sync::Mutex<Vec<String>>,
+        held: &std::sync::Mutex<Option<String>>,
+    ) -> Option<ReleaseCheck> {
+        let note = |text: String| {
+            noted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(text);
+        };
+        match watch.answer(std::time::Instant::now(), on_air, release) {
+            ReleaseStep::Done(said) => {
+                if let Some(text) = said {
+                    note(text);
+                }
+                Self::hold(held, None);
+                None
+            }
+            ReleaseStep::Again(said) => {
+                if let Some(text) = said {
+                    note(text.clone());
+                    Self::hold(held, Some(text));
+                }
+                // a release that could not even be sent is the port failing: tried again all
+                // the same, as a failed one is
+                let _ = inner.unkey();
+                Some(*watch)
+            }
+        }
+    }
+
+    /// Say, or stop saying, that the radio is still transmitting after its release.
+    fn hold(held: &std::sync::Mutex<Option<String>>, why: Option<String>) {
+        *held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = why;
+    }
+
+    /// Try again a release that failed `tries` times: `None` once it takes, said in the log;
+    /// else when to try next.
+    fn release_again<P: Ptt>(
+        inner: &mut P,
+        tries: u32,
+        noted: &std::sync::Mutex<Vec<String>>,
+    ) -> Option<(std::time::Instant, u32)> {
+        if inner.unkey().is_err() {
+            return Some((std::time::Instant::now() + RELEASE_AGAIN, tries + 1));
+        }
+        noted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(format!(
+                "the radio released at last, at the keying thread's try {} after the release \
+                 failed, {:.0} s later",
+                tries + 1,
+                RELEASE_AGAIN.as_secs_f64() * f64::from(tries)
+            ));
+        None
     }
 
     /// Take a reply that has arrived; the dial from a late reading is kept.
@@ -600,6 +988,27 @@ impl Ptt for ThreadedPtt {
     // asked only in the background: the run loop never waits for the answer
     fn reads_transmit(&self) -> bool {
         self.reads_transmit
+    }
+
+    // asked only in the background, as the transmit state is
+    fn reads_power(&self) -> bool {
+        self.reads_power
+    }
+
+    fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(
+            &mut *self
+                .notes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    fn stuck_transmitting(&self) -> Option<String> {
+        self.stuck_transmitting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     fn request_readings(&mut self, asked: Asked) {
@@ -2239,6 +2648,7 @@ mod tests {
             dial: true,
             settings: true,
             transmit: false,
+            power: false,
         };
         let began = std::time::Instant::now();
         ptt.request_readings(all);
@@ -2739,6 +3149,35 @@ impl CatProtocol {
         }
     }
 
+    /// The bytes that ask for the power setting (ADR-0143): `PC;` on a Yaesu and a Kenwood,
+    /// which answer `PC` and the watts in three digits (Kenwood's PC control command
+    /// references: 005 to 100, to 200 on a TS-480HX; the FTDX10 CAT manual: 005 to 100). None
+    /// on an Icom, whose `14 0A` is a share of the radio's own maximum, not watts.
+    #[must_use]
+    pub fn power_query(self) -> Option<Vec<u8>> {
+        match self {
+            Self::Yaesu | Self::Kenwood => Some(b"PC;".to_vec()),
+            Self::Icom { .. } => None,
+        }
+    }
+
+    /// The watts in the radio's answer to [`Self::power_query`]: `PC` and exactly three
+    /// digits. Another form (a radio that puts a band or a mode before the digits) is `None`:
+    /// no reading, never a wrong one.
+    #[must_use]
+    pub fn parse_power(self, reply: &[u8]) -> Option<f64> {
+        if matches!(self, Self::Icom { .. }) {
+            return None;
+        }
+        let text = std::str::from_utf8(reply).ok()?;
+        let start = text.find("PC")? + 2;
+        let digits = text[start..].split(';').next()?;
+        if digits.len() != 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        digits.parse::<f64>().ok()
+    }
+
     /// The bytes that ask for the S-meter: `SM0;` (the main receiver) on a Yaesu and a
     /// Kenwood, CI-V `15 02` on an Icom.
     #[must_use]
@@ -3184,6 +3623,23 @@ impl Ptt for CatPtt {
         true
     }
 
+    fn release_command(&self) -> String {
+        match self.protocol {
+            CatProtocol::Icom { .. } => "CI-V 1C 00 00".to_owned(),
+            protocol => String::from_utf8_lossy(&protocol.keying(false)).into_owned(),
+        }
+    }
+
+    fn power_w(&mut self) -> Option<f64> {
+        let query = self.protocol.power_query()?;
+        let reply = self.ask(&query)?;
+        self.protocol.parse_power(&reply)
+    }
+
+    fn reads_power(&self) -> bool {
+        self.protocol.power_query().is_some()
+    }
+
     fn s_meter(&mut self) -> Option<SMeter> {
         let query = self.protocol.s_meter_query();
         let reply = self.ask(&query)?;
@@ -3610,5 +4066,228 @@ mod gpio_tests {
     fn a_pin_the_codecs_do_not_have_is_refused() {
         let error = GpioPtt::open(None, 9).expect_err("no such pin");
         assert!(error.to_string().contains("1–8"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    //! ADR-0143: a release the radio did not take is sent again, and a power setting is read.
+    use super::{
+        CatProtocol, Ptt, PttError, RELEASE_AGAIN, RELEASE_SETTLE, RELEASE_TRIES, ReleaseCheck,
+        ReleaseStep, ThreadedPtt, ordinal,
+    };
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_release_the_radio_took_is_done_at_once() {
+        let t = Instant::now();
+        let mut check = ReleaseCheck::new(t, true);
+        assert_eq!(check.due(), t + RELEASE_SETTLE);
+        assert_eq!(
+            check.answer(check.due(), Some(false), "RX;"),
+            ReleaseStep::Done(None)
+        );
+    }
+
+    #[test]
+    fn a_release_the_radio_missed_is_sent_again_until_it_takes() {
+        // KK4ODA-2's TS-480 at 200 W, 2026-11-28: RX; lost to RF in the CAT cable
+        let t = Instant::now();
+        let mut check = ReleaseCheck::new(t, true);
+        assert_eq!(check.answer(t, Some(true), "RX;"), ReleaseStep::Again(None));
+        let ReleaseStep::Done(Some(note)) = check.answer(t, Some(false), "RX;") else {
+            panic!("the second release took and nothing was said");
+        };
+        assert!(note.contains("(RX;)") && note.contains("2 sent"), "{note}");
+    }
+
+    #[test]
+    fn a_radio_that_gives_no_answer_gets_the_release_again_and_is_left_as_before() {
+        // a radio just out of transmit can miss the question: a release sent again to a
+        // radio already receiving does nothing, and three unanswered are nothing known
+        let t = Instant::now();
+        let mut check = ReleaseCheck::new(t, true);
+        for _ in 1..RELEASE_TRIES {
+            assert_eq!(check.answer(t, None, "TX0;"), ReleaseStep::Again(None));
+        }
+        assert_eq!(check.answer(t, None, "TX0;"), ReleaseStep::Done(None));
+        // one that has never answered the question costs one question a release
+        let mut check = ReleaseCheck::new(t, false);
+        assert_eq!(check.answer(t, None, "TX0;"), ReleaseStep::Done(None));
+        // and one whose first answer is that it transmits gets every try
+        let mut check = ReleaseCheck::new(t, false);
+        assert_eq!(
+            check.answer(t, Some(true), "TX0;"),
+            ReleaseStep::Again(None)
+        );
+        assert!(!check.stuck());
+    }
+
+    #[test]
+    fn a_radio_still_transmitting_after_the_tries_is_said_and_released_every_two_seconds() {
+        let t = Instant::now();
+        let mut check = ReleaseCheck::new(t, true);
+        for _ in 1..RELEASE_TRIES {
+            assert_eq!(check.answer(t, Some(true), "RX;"), ReleaseStep::Again(None));
+            assert!(!check.stuck());
+        }
+        let ReleaseStep::Again(Some(said)) = check.answer(t, Some(true), "RX;") else {
+            panic!("a radio stuck in transmit was not said");
+        };
+        assert!(said.contains("after 3 releases (RX;)"), "{said}");
+        assert!(check.stuck());
+        assert_eq!(check.due(), t + RELEASE_AGAIN);
+        // said once; then the release goes again on its two-second beat
+        let later = t + RELEASE_AGAIN;
+        assert_eq!(
+            check.answer(later, Some(true), "RX;"),
+            ReleaseStep::Again(None)
+        );
+        // a question the radio did not answer keeps it going: it said it was transmitting
+        assert_eq!(check.answer(later, None, "RX;"), ReleaseStep::Again(None));
+        let ReleaseStep::Done(Some(said)) = check.answer(later + RELEASE_AGAIN, Some(false), "RX;")
+        else {
+            panic!("the release that took at last was not said");
+        };
+        assert!(
+            said.contains("at last") && said.contains("6th release"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn counts_read_as_words() {
+        let words: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 103].map(ordinal).into();
+        assert_eq!(
+            words,
+            [
+                "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "103rd"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_power_setting_is_read_in_watts_where_a_radio_says_it_so() {
+        // Kenwood's PC control command references: PC and three digits, 005 to 200 on a
+        // TS-480HX; the FTDX10 CAT manual: the same, 005 to 100
+        let kenwood = CatProtocol::Kenwood;
+        let yaesu = CatProtocol::Yaesu;
+        assert_eq!(kenwood.power_query(), Some(b"PC;".to_vec()));
+        assert_eq!(kenwood.parse_power(b"PC200;"), Some(200.0));
+        assert_eq!(kenwood.parse_power(b"PC065;"), Some(65.0));
+        assert_eq!(yaesu.parse_power(b"PC100;"), Some(100.0));
+        // another form, a refusal or nothing: no reading, never a wrong one
+        assert_eq!(yaesu.parse_power(b"PC1100;"), None);
+        assert_eq!(kenwood.parse_power(b"PC20;"), None);
+        assert_eq!(kenwood.parse_power(b"?;"), None);
+        assert_eq!(kenwood.parse_power(b""), None);
+        // an Icom's 14 0A is a share of its maximum, not watts
+        let icom = CatProtocol::Icom { address: 0x94 };
+        assert_eq!(icom.power_query(), None);
+        assert_eq!(icom.parse_power(b"PC100;"), None);
+    }
+
+    /// A radio that ignores the next `ignore` releases, saying it transmits until one takes.
+    struct Deaf {
+        ignore: Arc<AtomicU32>,
+        releases: Arc<AtomicU32>,
+        on_air: bool,
+    }
+
+    impl Ptt for Deaf {
+        fn key(&mut self) -> Result<(), PttError> {
+            self.on_air = true;
+            Ok(())
+        }
+
+        fn unkey(&mut self) -> Result<(), PttError> {
+            self.releases.fetch_add(1, Ordering::SeqCst);
+            if self.ignore.load(Ordering::SeqCst) > 0 {
+                self.ignore.fetch_sub(1, Ordering::SeqCst);
+            } else {
+                self.on_air = false;
+            }
+            Ok(())
+        }
+
+        fn describe(&self) -> String {
+            "a radio on CAT".into()
+        }
+
+        fn radio_transmitting(&mut self) -> Option<bool> {
+            Some(self.on_air)
+        }
+
+        fn reads_transmit(&self) -> bool {
+            true
+        }
+
+        fn release_command(&self) -> String {
+            "RX;".into()
+        }
+    }
+
+    /// Wait up to `within` for `done`.
+    fn waits(within: Duration, mut done: impl FnMut() -> bool) -> bool {
+        let end = Instant::now() + within;
+        while Instant::now() < end {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        done()
+    }
+
+    #[test]
+    fn the_keying_thread_sends_a_release_again_until_the_radio_takes_it() {
+        let ignore = Arc::new(AtomicU32::new(1));
+        let releases = Arc::new(AtomicU32::new(0));
+        let mut ptt = ThreadedPtt::spawn(Deaf {
+            ignore: Arc::clone(&ignore),
+            releases: Arc::clone(&releases),
+            on_air: false,
+        });
+        ptt.key().expect("keyed");
+        ptt.unkey().expect("the release went out");
+        let mut notes = Vec::new();
+        assert!(
+            waits(Duration::from_secs(2), || {
+                notes.extend(ptt.take_notes());
+                !notes.is_empty()
+            }),
+            "nothing said of the release sent again"
+        );
+        assert_eq!(releases.load(Ordering::SeqCst), 2, "{notes:?}");
+        assert!(notes[0].contains("2 sent"), "{notes:?}");
+        assert_eq!(ptt.stuck_transmitting(), None);
+
+        // one that ignores every release a settle apart is said stuck, released every two
+        // seconds, and said released once one takes
+        ignore.store(RELEASE_TRIES, Ordering::SeqCst);
+        releases.store(0, Ordering::SeqCst);
+        ptt.key().expect("keyed");
+        ptt.unkey().expect("the release went out");
+        assert!(
+            waits(Duration::from_secs(2), || ptt
+                .stuck_transmitting()
+                .is_some()),
+            "a radio stuck in transmit was not said"
+        );
+        assert_eq!(releases.load(Ordering::SeqCst), RELEASE_TRIES + 1);
+        assert!(
+            waits(RELEASE_AGAIN + Duration::from_secs(2), || ptt
+                .stuck_transmitting()
+                .is_none()),
+            "the release that took was not said"
+        );
+        let said = ptt.take_notes();
+        assert!(
+            said.iter().any(|n| n.contains("after 3 releases")),
+            "{said:?}"
+        );
+        assert!(said.iter().any(|n| n.contains("at last")), "{said:?}");
     }
 }

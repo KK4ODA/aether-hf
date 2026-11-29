@@ -1332,6 +1332,7 @@ mod tests {
                         dial_hz: asked.dial.then_some(dial),
                         settings: Vec::new(),
                         transmitting: None,
+                        power_w: None,
                     }),
             );
             out
@@ -2071,6 +2072,7 @@ mod tests {
             dial_hz: Some(DIALS[0]),
             settings: Vec::new(),
             transmitting: None,
+            power_w: None,
         });
         listen(&mut station, 0.1);
         assert_eq!(

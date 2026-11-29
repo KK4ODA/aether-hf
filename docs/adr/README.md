@@ -147,3 +147,4 @@ context → decision → alternatives considered → consequences.
 | [0140](0140-a-beacon-says-whether-calls-are-answered.md) | A beacon says whether calls to its callsign are answered now | accepted |
 | [0141](0141-the-radios-own-transmitting-holds-what-the-station-starts.md) | The radio's own transmitting holds a beacon, a call or a probe the station starts by itself | accepted; owed on the FTDX10 and the TS-480 |
 | [0142](0142-a-beacon-says-where-its-station-is.md) | A beacon says where its station is, as precisely as its operator chose | accepted |
+| [0143](0143-a-release-is-checked-and-the-power-setting-read.md) | A release is checked and sent again while the radio says it is transmitting; the radio's power setting is read against Setup's | accepted; owed on the TS-480HX and the FTDX10 |

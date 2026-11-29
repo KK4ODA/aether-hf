@@ -354,6 +354,43 @@ const CHECKS = [
     })()`,
   },
   {
+    // ADR-0143: KK4ODA-2's TS-480HX at 200 W with 65 W in Setup, 2026-11-28
+    scene: "power above Setup's",
+    define: {timeline: "idle", power: {radio_w: 200, setup_w: 65, over: true}},
+    what: "the radio set above Setup's power: the banner says both, and its × keeps it away",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const banner = $("power-banner"), x = $("btn-power-dismiss");
+      if (banner.hidden) out.push("the power banner is hidden");
+      const text = $("power-banner-text").textContent;
+      if (!text.includes("set to 200 W, more than the 65 W in Setup step 1"))
+        out.push("the power banner reads '" + text + "'");
+      if (!banner.title || !x.title || x.getAttribute("aria-label") !== "Dismiss")
+        out.push("the banner or its × has no tooltip or name");
+      x.click();
+      await sleep(6000);
+      if (!banner.hidden) out.push("the power banner came back after its × for the same powers");
+      if (!$("fault-banner").hidden) out.push("a fault is shown for a power warning");
+      return out;
+    })()`,
+  },
+  {
+    scene: "radio stuck in transmit",
+    define: {timeline: "idle", radioStuck: "the radio still says it is transmitting after 3 releases (RX;): the release goes again every 2 s until it receives. RF in the CAT cable, a PTT line or VOX can hold a radio in transmit"},
+    what: "a radio still transmitting after its release: said first in the fault banner, with no ×",
+    page: `(() => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const fault = $("fault-banner");
+      if (fault.hidden) out.push("the fault banner is hidden");
+      if (!fault.textContent.startsWith("The radio is still transmitting after Aether released it: the radio still says it is transmitting after 3 releases (RX;)"))
+        out.push("the fault banner reads '" + fault.textContent + "'");
+      if (fault.querySelector("button")) out.push("the fault banner can be put away");
+      if (!$("power-banner").hidden) out.push("a power banner with no power reading");
+      return out;
+    })()`,
+  },
+  {
     scene: "sound card gone",
     define: {timeline: "idle",
       audioFault: "the playback device went away (The requested device is no longer available)",

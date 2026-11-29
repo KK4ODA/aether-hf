@@ -7424,6 +7424,7 @@ function wire() {
   wireVarac();
   wireHostapps();
   wireClipping();
+  wirePower();
   $("radio-cwid-wpm").addEventListener("input", showCwidCap);
   $("radio-identify-by").addEventListener("change", showIdentifyBy);
   $("radio-cwid").addEventListener("change", () => {
@@ -8240,6 +8241,10 @@ let lastMark = null;
 function applyFaults(status) {
   const banner = $("fault-banner");
   const faults = [];
+  if (status.radio_stuck) {
+    // first: a radio left transmitting is the one fault to act on at once (ADR-0143)
+    faults.push(`The radio is still transmitting after Aether released it: ${status.radio_stuck}. If it does not stop, take it out of transmit at the radio.`);
+  }
   if (status.ptt_fault) {
     faults.push(`Keying is unavailable — ${status.ptt_fault}. The modem is receiving only and will not transmit: choose the radio interface in Setup, step 2.`);
   }
@@ -8255,6 +8260,32 @@ function applyFaults(status) {
     ? AUDIO_FAULT_TITLE
     : "Why the modem cannot hear or transmit, or which settings it had to start from, and what to do";
   applyAudioMoved(status.audio_card ?? null);
+  applyPower(status.power ?? null);
+}
+
+// ── the radio's power setting against Setup's (ADR-0143) ─────────────
+// A Kenwood or a Yaesu on CAT says its power setting; above Power in Setup step 1 it is said
+// across every tab. × hides it until the radio's setting or Setup's changes.
+const POWER_DISMISSED_KEY = "aether.powerDismissed";
+
+function applyPower(power) {
+  const banner = $("power-banner");
+  if (!power?.over) {
+    banner.hidden = true;
+    return;
+  }
+  const watts = (w) => `${Math.round(w)} W`;
+  $("power-banner-text").textContent =
+    `The radio is set to ${watts(power.radio_w)}, more than the ${watts(power.setup_w)} in Setup step 1: turn its power down, or correct Power in Setup.`;
+  banner.hidden = readStored(POWER_DISMISSED_KEY) === `${power.radio_w}/${power.setup_w}`;
+  banner.dataset.pair = `${power.radio_w}/${power.setup_w}`;
+}
+
+function wirePower() {
+  $("btn-power-dismiss").addEventListener("click", () => {
+    writeStored(POWER_DISMISSED_KEY, $("power-banner").dataset.pair || null);
+    $("power-banner").hidden = true;
+  });
 }
 
 // what the fault banner says of a missing sound card, behind its tooltip

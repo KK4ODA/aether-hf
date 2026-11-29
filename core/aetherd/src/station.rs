@@ -12163,9 +12163,110 @@ mod tests {
                     dial_hz: None,
                     settings: Vec::new(),
                     transmitting: asked.transmit.then_some(on_air),
+                    power_w: None,
                 })
                 .collect()
         }
+    }
+
+    /// A radio on CAT whose power setting is read (ADR-0143), at the watts its knob is at.
+    #[derive(Debug, Default)]
+    struct PowerKnob {
+        watts: std::sync::Arc<std::sync::atomic::AtomicU32>,
+        asked: Vec<crate::ptt::Asked>,
+    }
+
+    impl Ptt for PowerKnob {
+        fn key(&mut self) -> Result<(), PttError> {
+            Ok(())
+        }
+
+        fn unkey(&mut self) -> Result<(), PttError> {
+            Ok(())
+        }
+
+        fn describe(&self) -> String {
+            "a Kenwood on CAT".into()
+        }
+
+        fn reads_power(&self) -> bool {
+            true
+        }
+
+        fn request_readings(&mut self, asked: crate::ptt::Asked) {
+            self.asked.push(asked);
+        }
+
+        fn take_readings(&mut self) -> Vec<crate::ptt::Readings> {
+            let watts = f64::from(self.watts.load(std::sync::atomic::Ordering::Relaxed));
+            std::mem::take(&mut self.asked)
+                .into_iter()
+                .map(|asked| crate::ptt::Readings {
+                    at: std::time::Instant::now(),
+                    asked,
+                    meter: None,
+                    dial_hz: None,
+                    settings: Vec::new(),
+                    transmitting: None,
+                    power_w: asked.power.then_some(watts),
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn a_power_setting_above_setups_is_said_once_and_shown() {
+        // ADR-0143: KK4ODA-2's TS-480HX at 200 W with 65 W in Setup, 2026-11-28
+        use super::radio_reads::power_over;
+        let watts = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(200));
+        let mut station = Station::new(
+            StationConfig {
+                callsign: "W4ODA".to_owned(),
+                operator: crate::config::OperatorSection {
+                    power_w: Some(65.0),
+                    ..crate::config::OperatorSection::default()
+                },
+                ..StationConfig::default()
+            },
+            PowerKnob {
+                watts: std::sync::Arc::clone(&watts),
+                asked: Vec::new(),
+            },
+            1,
+        );
+        run_alone(&mut station, 12.0, |_| false);
+        let status = station.power_status();
+        assert_eq!(status["radio_w"], 200.0, "{status}");
+        assert_eq!(status["setup_w"], 65.0, "{status}");
+        assert_eq!(status["over"], true, "{status}");
+        let said: Vec<String> = station
+            .take_events()
+            .into_iter()
+            .filter(|e| e.starts_with("power:"))
+            .collect();
+        assert_eq!(said.len(), 1, "said once, read three times: {said:?}");
+        assert!(
+            said[0].contains("set to 200 W, more than the 65 W Setup step 1 gives"),
+            "{said:?}"
+        );
+        // turned down: said, and no longer over
+        watts.store(60, std::sync::atomic::Ordering::Relaxed);
+        run_alone(&mut station, 6.0, |_| false);
+        assert_eq!(station.power_status()["over"], false);
+        assert!(
+            station
+                .take_events()
+                .iter()
+                .any(|e| e.starts_with("power:the radio is set to 60 W again")),
+            "the power coming back was not said"
+        );
+        // a radio steps its power in watts; Setup with no power is never over
+        assert!(!power_over(65.4, Some(65.0)));
+        assert!(power_over(66.0, Some(65.0)));
+        assert!(!power_over(200.0, None));
+        assert!(!power_over(200.0, Some(0.0)));
+        // a keying that cannot ask has no reading to show
+        assert_eq!(idle_station().power_status(), serde_json::Value::Null);
     }
 
     #[test]
@@ -14212,6 +14313,7 @@ mod tests {
                     Vec::new()
                 },
                 transmitting: None,
+                power_w: None,
             });
         }
 

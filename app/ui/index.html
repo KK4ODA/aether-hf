@@ -140,6 +140,11 @@
         <span id="clip-banner-text" title="What is clipping and what to turn">The receive audio is clipping: turn the radio's audio output or the sound card's input down.</span>
         <button type="button" class="banner-x" id="btn-clip-dismiss" aria-label="Dismiss" title="Dismiss: hide this warning until the audio stops clipping and starts again">×</button>
       </div>
+      <!-- the radio's power setting above Setup's (ADR-0143): on every tab, Compact included -->
+      <div class="note warn unsaved-banner" id="power-banner" title="Aether reads the radio's power setting over CAT (a Kenwood's or a Yaesu's) and compares it with Power in Setup step 1, the power this station is meant to run. More power than that into a mobile or nearby antenna puts RF into the CAT and audio cables" role="alert" hidden>
+        <span id="power-banner-text" title="The radio's power setting, and Setup's">The radio is set to more power than Setup step 1 gives.</span>
+        <button type="button" class="banner-x" id="btn-power-dismiss" aria-label="Dismiss" title="Dismiss: hide this warning until the radio's power setting or Setup's changes">×</button>
+      </div>
       <!-- VarAC in one step: offered when VarAC is found, and again when a new version changes what it needs;
            an offer, so Full only: the small views keep their room for what needs acting on now -->
       <div class="note unsaved-banner" id="varac-banner" title="VarAC is on this computer: Aether can add a VarAC profile that runs on Aether, and an Aether profile for VarAC. Setup step 5 does the same" role="status" hidden>

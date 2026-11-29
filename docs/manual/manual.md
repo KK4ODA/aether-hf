@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.34.0 |
-| **Updated** | 2026-11-28 |
+| **Version** | 1.35.0 |
+| **Updated** | 2026-11-29 |
 | **Describes** | Aether HF 0.2.0-beta.184 |
 | **Licence** | CC BY 4.0 |
 
@@ -384,9 +384,10 @@ hides it until there is something new to say.
 | Mismatch | A station called or probed in the other bandwidth, under another of your callsigns, or in another protocol version; or your call went unanswered while the operator was heard under another SSID; or a station called a program's callsign while that program is not running, or called this station while the external program that answers for it is not attached | Follow its buttons: **Setup step 4**, **Check for Updates**, **Answer as it too**, **Call it**, or **×** to hide it until the next one. For a program that is not running or not attached, start it, or check the port it uses |
 | Disconnect held | The external program asked to disconnect after minutes without writing anything, while its message is still going: Winlink Express does this 5 minutes after it sends a message. The transfer goes on, as it can finish within 15 minutes | Nothing, to let it finish. **Disconnect** closes once what is queued has gone; **Abort** closes now; **×** hides it for this disconnect (the session banner still shows the session) |
 | Clipping | More than 0.1 % of the audio heard over the last ten seconds reached full scale | Turn the radio's audio output or the sound card's input down. **×** hides it until the audio stops clipping and clips again |
+| Power | The radio's power setting, read over CAT from a Kenwood or a Yaesu, is above **Power** in Setup step 1 | Turn the radio's power down, or correct **Power**. **×** hides it until the radio's setting or Setup's changes |
 | VarAC | VarAC is on this computer and not set up for Aether, or a new version of Aether changed what its VarAC profile needs | **Set up** or **Update**, then **Switch to VarAC default** if you want; **×** stops this offer ([VarAC in one step](#varac-in-one-step)) |
 | Sound card in another USB port | The radio interface is in another USB port, where Windows names it again with a number, and Aether is using it under that name | **Keep** saves the new name in Setup step 2 (the modem restarts); **×** hides it until the sound card changes. Check the device's settings in Windows ([The computer](#the-computer)) |
-| Fault | The modem cannot hear or transmit (no sound card, a port it cannot open), or it had to start from older settings | Read what it says. Usually Setup step 2. A missing sound card is tried again every few seconds: plug it back in |
+| Fault | The modem cannot hear or transmit (no sound card, a port it cannot open), or it had to start from older settings. Or the radio is still transmitting after Aether released it three times: Aether then sends the release every 2 s until the radio receives | Read what it says. Usually Setup step 2. A missing sound card is tried again every few seconds: plug it back in. A radio that stays in transmit: if it does not stop, take it out of transmit at the radio. RF in the CAT cable is the usual cause: turn the power down, and add ferrites to the cables |
 
 Every banner shows in Compact and Mini too, except the VarAC offer, which waits for Full. There
 a banner's sentence is cut at two lines; point at it to read the whole of it. Aether tells an
@@ -486,7 +487,10 @@ settings.
 - **Field log**: your grid (six characters lets the log work out distances), rig, power in watts
   and antenna. They go into every recording, so a report about the air needs no follow-up. Each
   may be left empty. Your beacons carry the grid too, so anyone listening sees where you are;
-  leave it empty to say nothing.
+  leave it empty to say nothing. With a Kenwood or a Yaesu keyed over CAT, Aether reads the
+  radio's power setting and warns across every tab when it is above **Power**: forgetting to turn
+  a 200 W radio down for data is easy, and that much power into a mobile antenna puts RF into
+  the CAT cable.
 
 What the rules check, and why, is in [The rules](#19-the-rules). Aether keys nothing the rules
 refuse, but you remain the control operator.
@@ -536,6 +540,12 @@ refuse, but you remain the control operator.
 > program can hold a port: close a logger that holds it, or share the radio through rigctld or
 > FLRig. With CAT command, Aether keeps the port's RTS and DTR lines off, so an interface that
 > keys the radio from one of them on the same port, such as a Digirig, does not key it.
+
+Keyed over CAT, rigctld or FLRig, Aether asks the radio after every release whether it has left
+transmit, and sends the release again if it has not. A Yaesu or a Kenwood answers nothing to its
+release, so one lost to RF in the CAT cable used to leave the radio transmitting. A radio still
+transmitting after three releases shows in the Fault banner, and Aether sends the release every
+2 s until it receives. The Log says each release the radio took only when it was sent again.
 
 - **Dial**: what reads the dial and tunes the radio with the radio control chosen: *Aether, over
   CAT*, *Aether, through rigctld* or *through FLRig*, *External program*, or *Typed by hand*. Typed by
@@ -1928,3 +1938,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.32.0 | 2026-11-28 | Beacons ([Probes, beacons and the Test session](#18-probes-beacons-and-the-test-session)): a beacon says whether calls to its callsign are answered now and where the station is (your grid from Setup step 1, or a program's choice); a program's beacon goes as its own callsign, within its window, on its dial. **Field log** (Setup step 1): the grid goes into your beacons. **Beacon** (Session tab): with the radio on CAT, rigctld or FLRig, a beacon, a call or a probe waits while the radio is transmitting. |
 | 1.33.0 | 2026-11-28 | The manual is installed with Aether as a PDF, searchable and readable with no Internet ([Which version this is](#which-version-this-is)): the Help tab's **About** has **Manual** and **License** (Aether's licences and the third-party ones), and the desktop application's **Help** menu has **Operator's manual** ([Help and updates](#13-help-and-updates)). |
 | 1.34.0 | 2026-11-28 | **Beacon** (Session tab): *Beacon sent · rung 0 · 400 Hz* beside the buttons for 15 seconds when a beacon goes, and the line under them says the same. Every beacon is 400 Hz wide on the tone floor; the bandwidth the station runs, which the beacon states, is another number ([Probes, beacons and the Test session](#18-probes-beacons-and-the-test-session)). The Stations list's **Mode** tooltip gives the width of the last frame heard. |
+| 1.35.0 | 2026-11-29 | Releases checked (ADR-0143, [Step 2. Radio interface](#step-2-radio-interface)): keyed over CAT, rigctld or FLRig, Aether asks the radio after every release whether it left transmit and sends the release again if not; a radio still transmitting after three shows in the Fault banner and gets the release every 2 s. The power setting ([Step 1](#step-1-callsign-and-rules), [Banners](#banners)): with a Kenwood or a Yaesu on CAT, the **Power** banner says when the radio is set above **Power** in Setup step 1. |
