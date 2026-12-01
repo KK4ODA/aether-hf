@@ -178,6 +178,37 @@ Not changed: §5 (the rate controller's), §6.1 (Trimode's).
 
 ## 8. On the harness
 
-The criteria are ADR-0135 §6.4's and ADR-0144 §5's, registered before the runs.
+The criteria are ADR-0135 §6.4's and ADR-0144 §5's, registered before the runs. beta.186
+(`c915db5`) against the build with both rules (`5e77def`): 13 scenarios, three draws each (seeds
+s, s+1000, s+2000), the same draws on each build, 39 runs a build.
 
-(Results to follow.)
+* **K1, passed.** No radiated overlap and no broken invariant on the new build. beta.186 broke
+  one twice: `80m-trimode-gateway-client-vanishes-500` s1046 and s2046, *CONNECTED with no PTT ON
+  since the PENDING*.
+* **K2, passed.** No draw that passed on beta.186 failed on the new build. The new build failed
+  `80m-trimode-gateway-client-vanishes-500` s1046, its first call lost; beta.186 failed the same
+  draw (the invariant above), its first call taking 40.9 s. Both rules act only inside a connected
+  session.
+* **K3, missed.** The reply (`host-send 90`) crossed in 9.0, 2.0 and 10.0 s on the new build
+  against 9.0, 10.0 and 9.0 on beta.186 (draws 1201, 2201, 3201): the median 0.0 s sooner, where
+  3 s was asked. In every draw of the new build the mobile's first transmission after the welcome
+  carried the whole 90-byte reply (one 95-byte frame at rung 9 in 1201 and 2201, two 70-byte frames
+  at rung 8 in 3201), and in every draw of beta.186 the second piece went a transmission later, as
+  on the air. In 1201 and 3201 a frame of that whole reply was lost to the fade (−6/+2 dB on
+  Moderate) and went again, an exchange, so the crossing came out the same. In 2201 it decoded,
+  and the reply crossed 8 s sooner.
+* **K4, passed.** Air time over the other twelve scenarios, paired by draw: ×0.929 geometric
+  mean. No scenario's median ratio exceeds ×1.10; the highest is
+  `40m-gateway-three-clients-2300` at ×1.086 (×1.086, ×0.901, ×1.098), whose steps run on the
+  wall clock and whose draws do not repeat (ADR-0135 §5.1).
+* **K5, passed.** The welcome (`host-greeting`) arrived in 79.6, 27.3 and 19.5 s on the new build
+  against 86.8, 21.9 and 35.2 on beta.186: the median 7.2 s sooner. In every draw of the new build
+  home's first answer carried the welcome's two tone frames; in every draw of beta.186 it asked for
+  room. In 2201 the welcome's second frame was lost twice on the new build (−5.3 and −11.3 dB),
+  where beta.186 decoded both at their first copy.
+* The new scenario's whole session: 138.3, 74.1 and 86.3 s of air on beta.186; 133.6, 72.0 and
+  72.0 on the new build.
+
+ADR-0144 passes its criteria. ADR-0135 §6 misses K3 as registered: the rule did what it says in
+three draws of three, and the measure was decided by which frames the fade took. Keeping it, or
+judging it on more draws first, is the author's call.

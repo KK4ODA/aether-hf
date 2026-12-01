@@ -1,6 +1,7 @@
 # ADR-0144: The first grant is counted in the slave's family
 
-**Status:** accepted for building, 2026-12-01 (report 23, the author: "build both"). Model first,
+**Status:** accepted, 2026-12-01 (report 23, the author: "build both"); passed its criteria on
+the harness (§6). Model first,
 then the port and the granted vectors. **No wire change:** the header's slot family bit
 (ADR-0099 §2.2) already says which family the room is counted in, so a station of 0.2.0-beta.186
 reads it as it does now. No configuration key, no schema bump.
@@ -70,3 +71,12 @@ with this one of its own:
 * **K5.** In `80m-trimode-weak-welcome-2300` the greeting (`host-greeting`, from the gateway's
   program being told `CONNECTED` to the whole welcome at the client) arrives at least 3 s sooner,
   the median of the three draws.
+
+## 6. Results
+
+beta.186 (`c915db5`) against the build with this rule and ADR-0135 §6 (`5e77def`), 39 runs a
+build (report 23 §8). K1, K2 and K4 passed. **K5 passed:** the welcome arrived in 79.6, 27.3 and
+19.5 s against 86.8, 21.9 and 35.2, the median 7.2 s sooner. In every draw of the new build the
+gateway's first answer carried the welcome's two tone frames; in every draw of beta.186 it asked
+for room. The one draw that came out slower (2201) lost the welcome's second frame twice to the
+fade, where beta.186 decoded it at its first copy.

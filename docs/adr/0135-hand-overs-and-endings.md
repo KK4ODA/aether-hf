@@ -136,8 +136,9 @@ s+2000), the same draws on each build: `40m-wle-p2p-500`, `40m-winlink-exchange-
 
 ## 6. A reply written in pieces (2026-12-01)
 
-**Status:** accepted for building, 2026-12-01 (report 23, the author: "build both"). Model first,
-then the port and the granted vectors. No wire change, no configuration key, no schema bump.
+**Status:** built, 2026-12-01 (report 23, the author: "build both"); on the harness it did what
+it says in every draw and missed K3 (§6.5), so keeping it is the author's call. Model first, then
+the port and the granted vectors. No wire change, no configuration key, no schema bump.
 
 ### 6.1 Context
 
@@ -181,3 +182,13 @@ four weak-path ones (`80m-lopsided-acks-500`, `80m-asymmetric-500`,
 * **K4.** Over the other twelve scenarios, air time paired by draw: geometric mean ×1.02 or less.
   A scenario whose median ratio exceeds ×1.10 has its slowest draw run twice more on each build;
   it fails K4 only if the slowdown repeats and its trace shows this rule or ADR-0144's acting.
+
+### 6.5 Results
+
+beta.186 (`c915db5`) against the build with this rule and ADR-0144 (`5e77def`), 39 runs a build
+(report 23 §8). K1, K2 and K4 passed (no overlap or broken invariant on the new build, no pass
+lost, air ×0.929 geometric mean, no scenario over ×1.10). **K3 missed:** the reply crossed in
+9.0, 2.0 and 10.0 s against 9.0, 10.0 and 9.0, the median 0.0 s sooner. In all three draws the
+mobile's first transmission after the welcome carried the whole reply, where beta.186 sent the
+second piece a transmission later; in two of them a frame of the whole reply was lost to the fade
+and went again. Whether to keep the rule, or judge it on more draws first, is the author's call.
