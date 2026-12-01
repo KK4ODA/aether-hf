@@ -87,7 +87,10 @@ mirrored. A transmission is lawful when `rf_low − margin ≥ segment_low` and
 `rf_high + margin ≤ segment_high` for a segment the rules allow it in — the margin
 (`edge_margin_hz`, 50 Hz by default, 0–1000) covering the dial's error and the radio's own chain.
 The dial is read from the radio over CAT or `rigctld` just before a transmission (no older than
-2 s, and a reading older than 15 s is not used); a radio that cannot report it has its dial
+2 s, and a reading older than 15 s is not used). While the station transmits, a reading's age is
+counted at the key: the radio is not asked during the station's own transmission, which it keyed
+at that dial (amended 2026-12-01, after KK4ODA-2's tone-floor transmissions of 19.5–25 s had the
+panel call the dial unknown in their last seconds). A radio that cannot report it has its dial
 declared by the operator (`[regulatory] dial_hz`, the Session tab's *Dial is at*). With neither,
 nothing is transmitted.
 

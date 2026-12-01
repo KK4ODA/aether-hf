@@ -918,7 +918,8 @@ struct FrequencyCache {
 const DIAL_FRESH_S: f64 = 2.0;
 
 /// How old a reading may be and still stand for the dial at all, when the radio does not
-/// answer the fresh question.
+/// answer the fresh question. While the station transmits, its age is counted at the key: the
+/// radio is not asked during the station's own transmission, which it keyed at that dial.
 const DIAL_STALE_S: f64 = 15.0;
 
 /// How far the dial must move for the busy detector to learn the band again, Hz
@@ -1163,6 +1164,9 @@ pub struct Station<P: Ptt> {
     keyed_audio: Option<keyed_audio::KeyedAudio>,
     /// When the key last came up, for the receive trace after it (`trace_after_release`).
     released_at: f64,
+    /// When the station last keyed the radio: the dial read before it stands until the release
+    /// (`situation`).
+    keyed_at: f64,
     /// When that trace last wrote a line.
     traced_at: f64,
     /// How long a sample takes to leave the sound card after its callback, as the card
@@ -1397,6 +1401,7 @@ impl<P: Ptt> Station<P> {
             radio_reads: radio_reads::RadioReads::default(),
             keyed_audio: None,
             released_at: f64::NEG_INFINITY,
+            keyed_at: f64::NEG_INFINITY,
             traced_at: f64::NEG_INFINITY,
             device_latency_s: None,
             latency: latency::KeyingLatency::default(),
@@ -3337,6 +3342,24 @@ impl<P: Ptt> Station<P> {
         Ok(())
     }
 
+    /// What the station notes as the key comes up: it transmits, from now (the dial it read
+    /// before stands until the release, `situation`), an answer rendered has gone on the air
+    /// (ADR-0054 §5), and the keyed-audio watch learns what it plays.
+    fn note_keyed(&mut self, now: f64) {
+        self.transmitting = true;
+        self.keyed_at = now;
+        if let Some(kind) = self.answer_rendered.take() {
+            self.gaps.aired(kind, now);
+        }
+        if let Some(watch) = &mut self.keyed_audio {
+            watch.keyed(now);
+            // what it plays, which a radio may send back (ADR-0136)
+            watch.playing(self.playback.iter().copied(), self.air.info().audio_rate);
+        }
+        self.clock.cut_short = false;
+        self.stats.transmissions += 1;
+    }
+
     /// Fill a playback buffer with whatever this station wants to transmit.
     ///
     /// Returns the number of samples that carry signal; the rest of `out` is silence.
@@ -3420,17 +3443,7 @@ impl<P: Ptt> Station<P> {
                     handed: 0,
                     lead: (self.config.key_lead_s * self.air.info().audio_rate as f64) as u64,
                 });
-            self.transmitting = true;
-            if let Some(kind) = self.answer_rendered.take() {
-                self.gaps.aired(kind, now);
-            }
-            if let Some(watch) = &mut self.keyed_audio {
-                watch.keyed(now);
-                // what it plays, which a radio may send back (ADR-0136)
-                watch.playing(self.playback.iter().copied(), self.air.info().audio_rate);
-            }
-            self.clock.cut_short = false;
-            self.stats.transmissions += 1;
+            self.note_keyed(now);
             // deaf until the release: the receiver can move onto the session's station without
             // cutting a frame in two (ADR-0079)
             self.follow_at_key(now);
@@ -5645,7 +5658,8 @@ impl<P: Ptt> Station<P> {
 
     /// The situation the rules judge. The dial is the radio's when it can report it — asked
     /// again first when `fresh` and the last reading is older than [`DIAL_FRESH_S`], and
-    /// only while not transmitting — or the dial the operator entered; unknown otherwise.
+    /// only while not transmitting, a reading recent at the key standing until the release —
+    /// or the dial the operator entered; unknown otherwise.
     fn situation(&mut self, fresh: bool) -> Situation {
         let now = self.now();
         let settings = &self.config.regulatory;
@@ -5663,10 +5677,19 @@ impl<P: Ptt> Station<P> {
                 // the cadence the dial display keeps anyway: at most every ten seconds
                 let _ = self.frequency_hz();
             }
+            // the radio is not asked during the station's own transmission, which it keyed at
+            // the dial it had read: KK4ODA-2's tone-floor transmissions of 19.5–25 s had the
+            // panel say the dial was not known for their last seconds, and the link's ceiling
+            // fall to rung 0 with it (2026-12-01)
+            let as_of = if self.transmitting {
+                self.keyed_at
+            } else {
+                now
+            };
             let recent = self
                 .frequency
                 .read_at_s
-                .is_some_and(|t| now - t <= DIAL_STALE_S);
+                .is_some_and(|t| as_of - t <= DIAL_STALE_S);
             (
                 self.frequency.value.filter(|_| recent).map(|hz| hz as f64),
                 Some(DialSource::Radio),
@@ -14500,6 +14523,85 @@ mod tests {
         assert_eq!(sidecar["radio"]["meter"]["readings"], serde_json::json!([]));
         assert!(sidecar["radio"]["meter"]["scale"].is_null());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_dial_read_before_the_key_stands_for_the_whole_transmission() {
+        // KK4ODA-2, 2026-12-01 22:14–22:17Z: tone-floor transmissions of 19.5–25 s, and the
+        // panel said "the dial frequency is not known yet" in their last seconds. The radio is
+        // not asked while the station transmits, so the reading taken just before the key was
+        // more than 15 s old by then, and the link's ceiling fell to rung 0 with it
+        let mut station = Station::new(
+            StationConfig {
+                callsign: "W4ODA".to_owned(),
+                wait_for_clear: false,
+                regulatory: crate::regulatory::Settings {
+                    dial_hz: None,
+                    ..under_us_rules(7_082_000, crate::regulatory::ControlMode::Local)
+                },
+                ..StationConfig::default()
+            },
+            ReadRadio {
+                dial: 7_082_000,
+                ..ReadRadio::default()
+            },
+            1,
+        );
+        let code = |station: &mut Station<ReadRadio>| {
+            station.regulatory_status()["indicator"]["code"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        listen(&mut station, 2.0);
+        let idle = code(&mut station);
+        assert_ne!(idle, "no_dial", "the radio's dial is read while idle");
+        let ceiling = station.engine.ceiling();
+        assert!(ceiling.is_some_and(|rung| rung > 0), "{ceiling:?}");
+        // twenty seconds keyed, as a header and three tone frames on the floor are
+        let rate = station.air.info().audio_rate;
+        let tone = crate::cwid::CwId {
+            wpm: 1.2 / (20.0 / 3.0),
+            tone_hz: 1500.0,
+            level: 1.0,
+        };
+        station.pending.push_back(Outgoing::Audio {
+            samples: tone.audio("T", rate as f64),
+            silent: false,
+            tone: true,
+        });
+        let tenth = vec![0.0f32; rate / 10];
+        let mut out = vec![0.0f32; rate / 10];
+        let mut keyed = None;
+        while keyed.is_none_or(|at| station.now() - at < 18.0) {
+            station.capture(&tenth).expect("capture");
+            station.playback(&mut out).expect("playback");
+            if station.transmitting() {
+                keyed.get_or_insert(station.now());
+            }
+            assert!(station.now() < 30.0, "the tone went out");
+        }
+        assert!(station.transmitting(), "still keyed 18 s in");
+        assert_eq!(code(&mut station), idle, "18 s into the transmission");
+        assert_eq!(
+            station.engine.ceiling(),
+            ceiling,
+            "the ceiling as before the key"
+        );
+        // after the release the radio is asked again before the reading counts
+        while station.transmitting() {
+            station.capture(&tenth).expect("capture");
+            station.playback(&mut out).expect("playback");
+        }
+        station.capture(&tenth).expect("capture");
+        assert_eq!(code(&mut station), idle, "after the release");
+        assert!(
+            station
+                .frequency
+                .read_at_s
+                .is_some_and(|t| station.now() - t < 1.0),
+            "read again once released"
+        );
     }
 
     /// A radio whose keying command takes `key_s` to answer, as a CAT round trip does.
