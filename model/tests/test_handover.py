@@ -9,7 +9,10 @@
 * **a drain that cannot finish gives up**: a disconnect whose queue could not go within the
   drain at the session's rate leaves it at once;
 * **a hand-over waits for the program's reply**: a program answers 0.17–0.26 s after it is
-  handed data, which used to be after the station had decided its next transmission.
+  handed data, which used to be after the station had decided its next transmission; and a reply
+  written in pieces goes whole (ADR-0135 §6, from the Trimode session of 2026-12-01);
+* **the first grant fits the greeting**: before the slave has said what it has, its room is
+  counted in the family its rate controller will choose (ADR-0144, the same session).
 """
 
 from __future__ import annotations
@@ -280,6 +283,79 @@ def test_the_slaves_program_reply_rides_its_answer() -> None:
     assert waited + 1.0 < hurried, (waited, hurried)
 
 
+def _pieces_delay(quiet_s: float, after: tuple[float, ...]) -> tuple[float, int]:
+    """The slave sends a message; the master's program writes its reply in pieces, ``after[i]``
+    seconds after the simulator hands it the last of the message. How long from the first piece
+    being written to the whole reply's arrival at the slave, and in how many of the master's
+    transmissions the reply went. The simulator hands a frame over as it ends, and the master's
+    slot closes 0.35 s later; the mobile decoded home's last frame 0.13 s after it ended, so the
+    field's writes, 0.24 s and 0.31 s after that, are 0.37 s and 0.434 s here."""
+    a, b = _pair(NARROW, reply_wait_s=0.35, reply_quiet_s=quiet_s)
+    message = bytes(range(200))
+    pieces = [
+        b";FW: W4ODA\r[RMS Express-1.8.6.0-B2FHM$]\r;PR: 43404718\r",
+        b"; DE W4ODA\r",
+        b"FF\r",
+        b";\r",
+        b";\r",
+    ]
+    reply = b"".join(pieces[: len(after)])
+    written: list[float] = []
+    arrived: list[float] = []
+    got = {0: b"", 1: b""}
+
+    def on_deliver(who: int, data: bytes, at: float) -> None:
+        got[who] += data
+        if who == 0 and got[0] == message and not written:
+            for piece, delay in zip(pieces, after, strict=False):
+                written.append(at + delay)
+                sim.send_at(0, at + delay, piece)
+        if who == 1 and got[1] == reply and not arrived:
+            arrived.append(at)
+
+    sim = TwoStationSim(a, b, snr_db=12.0, seed=9, on_deliver=on_deliver)
+    sent = _spy(sim)
+    _connect(sim, a, b)
+    b.send(message)
+    assert _run_until(sim, lambda: bool(arrived), sim.t + 200.0) is not None
+    carrying = [
+        at
+        for who, at, frames in sent
+        if who == 0
+        and at >= written[0]
+        and any(f.container is not Container.CONTROL for f in frames)
+    ]
+    return arrived[0] - written[0], len(carrying)
+
+
+def test_a_reply_written_in_pieces_goes_whole() -> None:
+    """2026-12-01, report 23: the mobile's Winlink Express wrote its reply to Trimode's welcome in
+    two pieces 66 ms apart, 0.24 s and 0.31 s after the welcome reached it. The first write ended
+    the master's hold and it keyed 10 ms later, so ``FF`` went an exchange later. Each piece now
+    holds the master :attr:`GrantConfig.reply_quiet_s` more, never past
+    :attr:`GrantConfig.reply_wait_s`."""
+    quiet, quiet_tx = _pieces_delay(0.1, (0.37, 0.434))
+    hurried, hurried_tx = _pieces_delay(0.0, (0.37, 0.434))
+    assert quiet_tx == 1, quiet_tx
+    assert hurried_tx == 2, hurried_tx
+    assert quiet + 1.0 < hurried, (quiet, hurried)
+
+
+def test_a_reply_in_one_piece_waits_its_quiet_at_most() -> None:
+    """A program that writes its reply at once pays the quiet time, no more."""
+    quiet, quiet_tx = _pieces_delay(0.1, (0.37,))
+    hurried, hurried_tx = _pieces_delay(0.0, (0.37,))
+    assert quiet_tx == hurried_tx == 1
+    assert hurried <= quiet <= hurried + 0.1 + 1e-6, (quiet, hurried)
+
+
+def test_the_hold_never_outlasts_the_reply_wait() -> None:
+    """Pieces that keep coming do not hold the master past :attr:`GrantConfig.reply_wait_s`
+    after its slot closed: a piece written after that goes in a later transmission."""
+    _, carrying = _pieces_delay(0.1, (0.40, 0.48, 0.56, 0.64, 0.72))
+    assert carrying == 2, carrying
+
+
 def test_a_reply_that_does_not_come_costs_little() -> None:
     """A program with nothing to say: the master waits its reply time once, and an answer
     states its own length, so the room it was given and did not use costs nothing."""
@@ -298,3 +374,69 @@ def test_a_reply_that_does_not_come_costs_little() -> None:
         return done - start
 
     assert session(0.35) <= session(0.0) + 3.0
+
+
+# ── the first grant ────────────────────────────────────────────────────
+
+
+def _greeting(
+    air: AirInterface, predicted: bool, master_hears: float, slave_hears: float, size: int = 222
+) -> tuple[float, GrantFrame]:
+    """The called station's program greets as soon as it is told of the call, as Trimode wrote
+    its welcome 0.18 s after ``CONNECTED`` on 2026-12-01. How long from the slave connecting to
+    the whole greeting at the master, and the master's first header. Each station hears the
+    other at its own SNR, as the mobile read home at −3 to −10 dB and home read it at 0 to +4."""
+    a, b = _pair(air, first_grant_predicted=predicted)
+    sim = TwoStationSim(a, b, snr_db=0.0, seed=9)
+    deliver = sim._deliver
+
+    def heard(rx: int, frame: TxFrame, t0: float, t1: float, *, cut: bool = False) -> None:
+        sim.snr_db = master_hears if rx == 0 else slave_hears
+        deliver(rx, frame, t0, t1, cut=cut)
+
+    sim._deliver = heard  # type: ignore[method-assign]
+    sent = _spy(sim)
+    a.connect(b.my_call)
+    t = 0.0
+    while b.state is not State.CONNECTED and t < 120.0:
+        t += 0.05
+        sim.run(until=t)
+    connected = sim.t
+    b.send(bytes(range(256))[:size])
+    done = _run_until(sim, lambda: len(sim.delivered(0)) >= size, sim.t + 300.0)
+    assert done is not None
+    header = next(
+        c
+        for who, at, frames in sent
+        if who == 0 and at > connected and (c := _control(frames)) is not None
+    )
+    return done - connected, header
+
+
+def test_a_greeting_on_the_floor_goes_in_the_first_slot() -> None:
+    """2026-12-01, report 23: the mobile's first header gave home two ordinary frames of room,
+    2.1 s; Trimode's welcome was two tone frames, 10.7 s, so home only asked for room and the
+    welcome waited an exchange, 5.8 s. The master now counts the first room in the family the
+    slave will choose from the reading the header reports."""
+    predicted, header = _greeting(WIDE, True, master_hears=-6.0, slave_hears=2.0)
+    ordinary, before = _greeting(WIDE, False, master_hears=-6.0, slave_hears=2.0)
+    assert header.slot_floor and not before.slot_floor
+    assert predicted + 3.0 < ordinary, (predicted, ordinary)
+
+
+def test_a_strong_path_keeps_the_ordinary_first_grant() -> None:
+    """A slave heard well enough for OFDM gets ordinary room, as before."""
+    predicted, header = _greeting(WIDE, True, master_hears=15.0, slave_hears=15.0)
+    ordinary, _ = _greeting(WIDE, False, master_hears=15.0, slave_hears=15.0)
+    assert not header.slot_floor
+    assert predicted == ordinary
+
+
+def test_a_greeting_longer_than_the_first_grant_costs_nothing_more() -> None:
+    """At 500 Hz the welcome is three tone frames, one more than the first grant. The slave
+    sends two and asks for the third; the master keeps counting its room in tone frames, though
+    the answer that asked carried data and so stated no family."""
+    predicted, header = _greeting(NARROW, True, master_hears=-6.0, slave_hears=2.0)
+    ordinary, _ = _greeting(NARROW, False, master_hears=-6.0, slave_hears=2.0)
+    assert header.slot_floor
+    assert predicted <= ordinary + 1e-6, (predicted, ordinary)

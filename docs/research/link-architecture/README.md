@@ -188,6 +188,12 @@ It is faster than ADR-0068 on bulk and exchange traffic.
    2026-11-23 by decision, with the value in use now said nowhere in Setup; throughput that
    followed the path (500 Hz the better choice at −1 dB); the *Receiving at* line and the Mode
    tile explained; a regression test plan, and seven questions for the author.
+23. [23-trimode-80m-beta186.md](23-trimode-80m-beta186.md): a Winlink check-in through the
+   scanning Trimode gateway on 80 m at 2300 Hz (2026-12-01, both sides with audio and two videos
+   of the mobile's screen): clean slots; an exchange lost to a reply Winlink Express wrote in two
+   pieces (ADR-0135 §6) and one to a first grant too small for a welcome in tone frames
+   (ADR-0144); Trimode not hanging up after `FQ` for 30.3 s, as on 2026-11-07; a disconnect that
+   ran as designed; and the first early `PENDING` seen working on the air.
 
 ## Reproduction
 

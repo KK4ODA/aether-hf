@@ -405,6 +405,12 @@ class GrantConfig:
     for its program after the slave's last data reached it; after its own last data it grants the
     slave's answer one frame of room at the level that covers this, and the slave decides that
     answer at the last moment. 0 turns both off."""
+    reply_quiet_s: float = 0.1
+    """How long the master keeps holding after each piece of its program's reply, never past
+    :attr:`reply_wait_s` (ADR-0135 §6). A program may write its reply in pieces: Winlink Express
+    wrote ``;FW``, its SID and ``;PR`` (57 bytes), then the comment line and ``FF`` (33 bytes),
+    66 ms apart on 2026-12-01, and the first write, which ended the hold, sent ``FF`` an exchange
+    later, 6.7 s. 0 ends the hold at the first write, as before."""
     answer_floor_margin_db: float = 3.0
     """A station asks for the other's control frames on the floor while it hears the other
     less than this above the ordinary control frame's threshold (07-protocol-8.md §7)."""
@@ -451,6 +457,13 @@ class GrantConfig:
     """Offered in the handshake: compression (bit 0) and the bandwidth (bits 1–2)."""
     first_grant: int = 2
     """Data frames granted to the slave before it has said what it has: a gateway greets."""
+    first_grant_predicted: bool = True
+    """The first grant's frames are counted in the family the slave's first data will go in, as
+    its rate controller will choose it from the reading the header reports (ADR-0144). Off, they
+    are ordinary frames until the slave says otherwise: on 2026-12-01 Trimode's welcome was two
+    tone frames, which two ordinary frames' room could not hold, and it waited an exchange, 5.8 s.
+    Unused room costs nothing, since the slave states how much it sends; a header the slave does
+    not hear leaves the master waiting out the larger room."""
     window_doublings: int = 1
     """How far an idle link's open window grows, by doubling, while it stays idle."""
     elide: bool = True
@@ -848,6 +861,8 @@ class GrantedEngine:
         self._reply_waited = False
         self._reply_waiting = False
         """The master has held this slot's end for its program's reply; it is holding it now."""
+        self._reply_until = 0.0
+        """When the hold for the program's reply ends, whatever the program writes."""
         self._sent_now: set[int] = set()
         """The blocks the transmission being built carries."""
         self._measure_ask: tuple[int, int] | None = None
@@ -1144,8 +1159,13 @@ class GrantedEngine:
             self._cause = "send"
             self._try_window()
         if self._reply_waiting and data:
-            # the program answered what it was handed: the master's next transmission carries
-            # it, now (ADR-0135)
+            # the program answers what it was handed: the master's next transmission carries
+            # it, once the program has been quiet a moment, since a reply may come in pieces
+            # (ADR-0135 §6)
+            at = min(self.now + self.cfg.reply_quiet_s, self._reply_until)
+            if at > self.now:
+                self._arm_at("proceed", at)
+                return
             self._reply_waiting = False
             self._disarm("proceed")
             self._proceed()
@@ -2521,7 +2541,8 @@ class GrantedEngine:
         """Hold the master's next transmission :attr:`GrantConfig.reply_wait_s` for its
         program's reply when the slave's last data has just reached it (ADR-0135): the slave
         wants nothing more, this station has nothing to send, nobody is leaving. :meth:`send`
-        ends the wait the moment the reply comes."""
+        shortens the wait to :attr:`GrantConfig.reply_quiet_s` after each piece of the reply
+        (ADR-0135 §6)."""
         if (
             self.cfg.reply_wait_s <= 0
             or self._reply_waited
@@ -2536,7 +2557,8 @@ class GrantedEngine:
             return False
         self._reply_waited = True
         self._reply_waiting = True
-        self._arm_at("proceed", self.now + self.cfg.reply_wait_s)
+        self._reply_until = self.now + self.cfg.reply_wait_s
+        self._arm_at("proceed", self._reply_until)
         return True
 
     def _can_leave(self) -> bool:
@@ -2636,6 +2658,36 @@ class GrantedEngine:
             return False
         return bool(self._tx_queue) or bool(self._unacked()) or self.measuring
 
+    def _slave_sized_floor(self) -> bool:
+        """Whether the slave's slot is counted in tone frames: as its last answer with no data
+        stated, and before it has answered, as its rate controller will choose its first data
+        from the reading this header reports, rounded as the header carries it (ADR-0144). The
+        guess
+        prices an exchange in the control families the two stations will use: the slave's
+        answers in the one this station asks for, this station's headers in the one the slave's
+        reading of the call asks for."""
+        if (
+            self._slave_want is not None
+            or not self.cfg.first_grant_predicted
+            or self._heard_db is None
+            or self.timing.floor_modes <= 0
+        ):
+            return self._slave_floor_only
+        reading = float(max(-31, min(31, round(self._heard_db))))
+        guess = self._rate_controller()
+        heard_there = self.peer_snr_db
+        guess.families = (
+            self._wants_floor(),
+            heard_there is None
+            or heard_there < self._ctl_threshold() + self.cfg.answer_floor_margin_db,
+        )
+        # kept as what this station knows of the slave's family until an answer states it: the
+        # slave's family is learned only from an answer with no data in it, and a first answer
+        # that carries two tone frames of three would otherwise leave the third ordinary room
+        # it cannot use, an exchange more
+        self._slave_floor_only = self.timing.is_floor(guess.safe_first_mode(reading))
+        return self._slave_floor_only
+
     def _grant_size(self, rung: int) -> tuple[int, bool, int]:
         """(data frames granted, open window, window index): the master's policy (§5.2)."""
         frame = self._frame_s(self.timing.is_floor(rung))
@@ -2674,7 +2726,7 @@ class GrantedEngine:
         # the header says which: the slave reckons its room as ``n`` frames of it. Sized in one
         # family and stated in another, five OFDM frames' slot was read as five tone frames,
         # 27 s, and the master's next header went 9 s into it (ADR-0099 §2.2)
-        sized = self.robust_mode(self._slave_floor_only)
+        sized = self.robust_mode(self._slave_sized_floor())
         n, open_window, index = self._grant_size(sized)
         wanted = self._wants_floor() or self._silent >= 2 or any(self._recent_silent)
         elide = self._elide(n, open_window, wanted)

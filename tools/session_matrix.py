@@ -422,8 +422,13 @@ class Host:
         holds: str = "pending",
         busy_hold_s: float = 0.0,
         after_hold_s: float | None = None,
+        greet: int = 0,
     ) -> None:
         self.run, self.station, self.kind = run, station, kind
+        # a gateway's welcome (`greet=N`): N bytes written the moment the program is told
+        # CONNECTED, as Trimode wrote its 222-byte welcome 0.18 s after it on 2026-12-01
+        # (report 23); when it went, on the air clock
+        self.greet, self.greeted_at = greet, None
         # how a VarAC scanner (`varac dials=…`) tells the modem of a move, and what holds it
         self.moves, self.holds = moves, holds
         # the modem's last BUSY line: a VarAC scanner with `holds=busy` stays while it is ON
@@ -612,6 +617,9 @@ class Host:
                 elif line.startswith("CONNECTED"):
                     with self.lock:
                         self.quiet_wall = time.monotonic()
+                    if self.greet and self.greeted_at is None:
+                        self.greeted_at = self.run.air_s()
+                        self.write(incompressible(self.greet, salt=self.greet))
                     if self.kind == "pat" and len(line.split()) < 3:
                         self.problems.append(
                             f"{self.station.who}: {line!r} at {self.run.air_s():.1f} s, which Pat "
@@ -1114,6 +1122,7 @@ def step(run: Run, text: str) -> bool:
             holds=options.get("holds", "pending"),
             busy_hold_s=float(options.get("busy_hold", 0.0)),
             after_hold_s=float(options["after_hold"]) if "after_hold" in options else None,
+            greet=int(options.get("greet", 0)),
         )
         run.wait("host attached", lambda: False, 2, note=False)
         return True
@@ -1219,17 +1228,43 @@ def step(run: Run, text: str) -> bool:
         )
         run.note_call(arg, ha.dialled_at, ha.connected_at)
         return run.connected
+    if word == "host-greeting":
+        # `host-greeting`: the gateway's welcome (`host b trimode greet=N`) reaches the client;
+        # its time is counted from when the gateway's program was told CONNECTED
+        ha, hb = run.hosts["a"], run.hosts["b"]
+        ok = run.wait(
+            "greeting",
+            lambda: ha.received >= hb.greet,
+            float(run.scenario.get("transfer_s", 300)),
+        )
+        took = run.air_s() - (hb.greeted_at if hb.greeted_at is not None else run.air_s())
+        run.transfers.append(f"greeting {hb.greet} B {took:.1f} s" if ok else "greeting lost")
+        run.delivered_ok &= ok
+        return ok
     if word in ("host-send", "host-reply"):
-        # `host-send N [c]`: the client (a unless named) to the gateway; host-reply back
-        size, _, who = arg.partition(" ")
+        # `host-send N [c]`: the client (a unless named) to the gateway; host-reply back.
+        # `think=S`: the program writes S s after the last step ended, and `split=K gap=S`: in
+        # two pieces, the first K bytes and the rest S s later, as Winlink Express wrote its
+        # reply 0.24 s after the welcome reached it, in two pieces 66 ms apart (2026-12-01,
+        # report 23). Both are wall-clock waits: hold such a scenario to the wall clock
+        # (`realtime = true`), where they are air
+        words = arg.split()
+        options = dict(w.split("=", 1) for w in words if "=" in w)
+        size, who = [*(w for w in words if "=" not in w), ""][:2]
         n = int(size)
         tx, rx = (run.hosts[who or "a"], run.hosts["b"])
         if word == "host-reply":
             tx, rx = rx, tx
         before = rx.received
+        if "think" in options:
+            time.sleep(float(options["think"]))
         began = run.air_s()
         run.last_sent = incompressible(n, salt=n + len(run.transfers))
-        tx.write(run.last_sent)
+        first = min(n, int(options.get("split", n)))
+        tx.write(run.last_sent[:first])
+        if first < n:
+            time.sleep(float(options.get("gap", 0.0)))
+            tx.write(run.last_sent[first:])
         ok = run.wait(
             f"{word} {n}",
             lambda: rx.received - before >= n,

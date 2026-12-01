@@ -133,3 +133,51 @@ s+2000), the same draws on each build: `40m-wle-p2p-500`, `40m-winlink-exchange-
   `40m-gateway-three-clients-2300`'s first draw (×1.165) does not repeat on either build (old
   197.3 and 171.4 s, new 199.6 and 171.7 s): its steps run on the wall clock. Its second draw,
   run twice more, went 221.1 and 222.4 s old, 167.9 and 160.7 s new.
+
+## 6. A reply written in pieces (2026-12-01)
+
+**Status:** accepted for building, 2026-12-01 (report 23, the author: "build both"). Model first,
+then the port and the granted vectors. No wire change, no configuration key, no schema bump.
+
+### 6.1 Context
+
+On 2026-12-01 at 22:26Z the mobile (WD5EMA in Winlink Express, the master) was handed
+KK4ODA-1's welcome at 22:26:31.78 and Winlink Express wrote its reply in two pieces: 57 bytes
+(`;FW`, its SID and `;PR`) at 32.016 and 33 bytes (the comment line and `FF`) at 32.083. The master
+was holding its next transmission for the reply (§2.1), and `send` ended the hold at the first
+piece: it keyed at 32.026 with 57 bytes. `FF` went in the next transmission, 22:26:38.6, and
+Trimode's `FQ`, written 0.27 s after `FF` reached it, arrived at 22:26:50.4 where it would have
+arrived at about 22:26:43.7: an exchange on the floor, 6.7 s. The answer slot the first header
+granted (a frame of room, §2.1) would have carried the `FQ`.
+
+### 6.2 Decision
+
+A piece of the reply no longer ends the hold. Each write moves the hold's end to
+`reply_quiet_s` (0.1 s) after it, never past the `reply_wait_s` the hold began with. On
+2026-12-01's timing the master would have keyed at the hold's end, 0.35 s after the slot closed,
+with both pieces. `reply_quiet_s = 0` ends the hold at the first write, as before.
+
+### 6.3 What it costs and removes
+
+A reply written in one piece waits 0.1 s more than it did, once a hand-over; a hand-over on the
+floor takes 4–15 s. A program that takes longer than `reply_wait_s` to finish its reply still
+loses the exchange, as before. Nothing is removed: the rule that ended the hold at the first
+write becomes the case `reply_quiet_s = 0`.
+
+### 6.4 Criteria, registered before the runs
+
+Judged with ADR-0144 on one build against beta.186 (`c915db5`), on the harness, the same draws on
+each build (variants 0, 1 and 2: seeds s, s+1000, s+2000). The scenarios are §5.1's eight,
+four weak-path ones (`80m-lopsided-acks-500`, `80m-asymmetric-500`,
+`80m-trimode-client-vanishes-500`, `80m-trimode-scans-two-bands-500`), and the new
+`80m-trimode-weak-welcome-2300`, which is the session of 2026-12-01: a lopsided 80 m path
+(−6/+2 dB, Moderate), Trimode's welcome written as it hears `CONNECTED`, Winlink Express's reply
+0.22 s after the welcome in two pieces 66 ms apart, held to the wall clock.
+
+* **K1.** No radiated overlap and no broken invariant in any run of the new build.
+* **K2.** No draw that passes on beta.186 fails on the new build.
+* **K3.** In `80m-trimode-weak-welcome-2300` the reply (`host-send 90`) crosses at least 3 s
+  sooner, the median of the three draws.
+* **K4.** Over the other twelve scenarios, air time paired by draw: geometric mean ×1.02 or less.
+  A scenario whose median ratio exceeds ×1.10 has its slowest draw run twice more on each build;
+  it fails K4 only if the slowdown repeats and its trace shows this rule or ADR-0144's acting.

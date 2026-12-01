@@ -839,8 +839,9 @@ deadline. The rules, numbered as in the formal specification
    `GUARD`. Nothing else moves this deadline earlier. When the slave's last data has just been
    delivered here, the slave wants nothing more and neither station has anything to send or is
    leaving, the master holds its next transmission up to 0.35 s for its program's reply, and
-   keys as soon as the reply comes (ADR-0135): a program answers 0.17–0.32 s after it is handed
-   data. The slave's answer counts in `n` its own data frames sent in that very transmission;
+   keys 0.1 s after the last piece of the reply was written, never past the 0.35 s (ADR-0135):
+   a program answers 0.17–0.32 s after it is handed data, and may write its reply in pieces
+   (Winlink Express, two pieces 66 ms apart). The slave's answer counts in `n` its own data frames sent in that very transmission;
    the master grants that count less the ones of them it decoded.
 5. **Attribution by air time.** A slave frame belongs to the slot when it began after the
    master's last transmission ended. An older frame's content is kept (sequence numbers make
@@ -950,8 +951,9 @@ deadline. The rules, numbered as in the formal specification
     have not had answered at 2 300 Hz, to a station not known to run 2 300 Hz, goes on at 500 Hz
     (ADR-0058). The caller is the master once it reads the acceptance: its first header goes in the family the acceptance's SNR asks for, its first
     data at the rung that SNR supports with two usable rungs in hand (§7.1), and its first grant
-    is two frames, so that a gateway can greet; it takes the called station's capabilities from
-    the acceptance. A call from the session's own peer under a new session number ends the
+    is two frames, so that a gateway can greet, counted in the family the called station's rate
+    controller will choose for its first data from the reading the header reports (ADR-0144); it
+    takes the called station's capabilities from the acceptance. A call from the session's own peer under a new session number ends the
     session and is answered as from idle (ADR-0056). When two stations
     call each other at once, the one whose callsign sorts higher keeps calling and ignores the
     other's request, and the other answers it.

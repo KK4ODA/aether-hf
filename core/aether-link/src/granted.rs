@@ -363,6 +363,11 @@ pub struct GrantConfig {
     /// own last data it grants the slave's answer one frame of room at the level that covers
     /// this, and the slave decides that answer at the last moment. 0 turns both off.
     pub reply_wait_s: f64,
+    /// How long the master keeps holding after each piece of its program's reply, never past
+    /// [`Self::reply_wait_s`] (ADR-0135 §6). Winlink Express wrote its reply in two pieces 66 ms
+    /// apart on 2026-12-01, and the first, which ended the hold, sent `FF` an exchange later,
+    /// 6.7 s. 0 ends the hold at the first write, as before.
+    pub reply_quiet_s: f64,
     /// A station asks for the other's control frames on the floor while it hears the other less
     /// than this above the ordinary control frame's threshold (swept 0–3 dB on the review's
     /// campaign: smaller margins win a steady channel at the boundary and lose on fading ones).
@@ -394,6 +399,12 @@ pub struct GrantConfig {
     pub capabilities: u8,
     /// Data frames granted to the slave before it has said what it has: a gateway greets.
     pub first_grant: usize,
+    /// The first grant's frames are counted in the family the slave's first data will go in,
+    /// as its rate controller will choose it from the reading the header reports (ADR-0144).
+    /// Off, they are ordinary frames until the slave says otherwise: on 2026-12-01 Trimode's
+    /// welcome was two tone frames, which two ordinary frames' room could not hold, and it
+    /// waited an exchange, 5.8 s.
+    pub first_grant_predicted: bool,
     /// How far an idle link's open window grows, by doubling, while it stays idle.
     pub window_doublings: usize,
     /// Leave the header out of a transmission it would change nothing in (R7).
@@ -490,6 +501,7 @@ impl Default for GrantConfig {
             disc_drain_s: 60.0,
             leave_repeats: 3,
             reply_wait_s: 0.35,
+            reply_quiet_s: 0.1,
             answer_floor_margin_db: 3.0,
             family_readings: 3,
             link_timeout_s: 45.0,
@@ -503,6 +515,7 @@ impl Default for GrantConfig {
             reencode_hopeless_db: 1.0,
             capabilities: 0,
             first_grant: 2,
+            first_grant_predicted: true,
             window_doublings: 1,
             elide: true,
             header_above_recommendation: true,
@@ -1091,6 +1104,8 @@ pub struct GrantedEngine {
     /// The master has held this slot's end for its program's reply; it is holding it now.
     reply_waited: bool,
     reply_waiting: bool,
+    /// When the hold for the program's reply ends, whatever the program writes.
+    reply_until: f64,
     /// The blocks the transmission being built carries.
     sent_now: Vec<u8>,
     /// A measurement asked for ([`Self::measure`]) and not yet sent: its rung and frames.
@@ -1327,6 +1342,7 @@ impl GrantedEngine {
             want_decoded: 0,
             reply_waited: false,
             reply_waiting: false,
+            reply_until: 0.0,
             sent_now: Vec::new(),
             measure_ask: None,
             measure_out: None,
@@ -1993,8 +2009,14 @@ impl GrantedEngine {
             self.try_window();
         }
         if self.reply_waiting && !data.is_empty() {
-            // the program answered what it was handed: the master's next transmission carries
-            // it, now (ADR-0135)
+            // the program answers what it was handed: the master's next transmission carries
+            // it, once the program has been quiet a moment, since a reply may come in pieces
+            // (ADR-0135 §6)
+            let at = (self.now + self.config.reply_quiet_s).min(self.reply_until);
+            if at > self.now {
+                self.deadlines.set(Timer::Proceed, at);
+                return;
+            }
             self.reply_waiting = false;
             self.deadlines.remove(Timer::Proceed);
             self.proceed();
@@ -2636,14 +2658,22 @@ impl GrantedEngine {
     /// the two gaps (the decode budgets are the families' alike) — and the frames a full
     /// transmission at each rung carries (the model's `_delivery_controller`).
     fn price_controllers(&mut self) {
+        let (floor_s, ordinary_s, gap_s, burst) = self.exchange_prices();
+        self.rate
+            .price_exchanges(floor_s, ordinary_s, gap_s, &burst);
+    }
+
+    /// What an exchange costs beyond its data frames on this air, for a rate controller: a
+    /// control frame each way (floor, ordinary), the two gaps, and how many frames of each rung
+    /// a transmission holds.
+    fn exchange_prices(&self) -> (f64, f64, f64, Vec<usize>) {
         let floor_s = self.ctl_s(true);
         let ordinary_s = self.ctl_s(false);
         let gap_s = self.slot_start(0.0, true, 0, 0.0) + self.after(0.0, true, 0.0);
         let burst: Vec<usize> = (0..self.timing_rungs())
             .map(|m| self.burst_capacity(self.timing.data_frame_s_for(m)))
             .collect();
-        self.rate
-            .price_exchanges(floor_s, ordinary_s, gap_s, &burst);
+        (floor_s, ordinary_s, gap_s, burst)
     }
 
     /// The rungs of this air's table.
@@ -3757,8 +3787,8 @@ impl GrantedEngine {
     /// nothing moving (ADR-0039), and says what it leaves.
     /// Hold the master's next transmission [`GrantConfig::reply_wait_s`] for its program's
     /// reply when the slave's last data has just reached it (ADR-0135): the slave wants nothing
-    /// more, this station has nothing to send, nobody is leaving. [`Self::send`] ends the wait
-    /// the moment the reply comes.
+    /// more, this station has nothing to send, nobody is leaving. [`Self::send`] shortens the
+    /// wait to [`GrantConfig::reply_quiet_s`] after each piece of the reply (ADR-0135 §6).
     fn wait_for_reply(&mut self) -> bool {
         if self.config.reply_wait_s <= 0.0
             || self.reply_waited
@@ -3775,8 +3805,8 @@ impl GrantedEngine {
         }
         self.reply_waited = true;
         self.reply_waiting = true;
-        self.deadlines
-            .set(Timer::Proceed, self.now + self.config.reply_wait_s);
+        self.reply_until = self.now + self.config.reply_wait_s;
+        self.deadlines.set(Timer::Proceed, self.reply_until);
         true
     }
 
@@ -3918,6 +3948,42 @@ impl GrantedEngine {
         !self.tx_queue.is_empty() || !self.unacked().is_empty() || self.measuring()
     }
 
+    /// Whether the slave's slot is counted in tone frames: as its last answer with no data
+    /// stated, and before it has answered, as its rate controller will choose its first data
+    /// from the reading this header reports, rounded as the header carries it (ADR-0144). The
+    /// guess prices an exchange in the control families the two stations will use: the slave's
+    /// answers in the one this station asks for, this station's headers in the one the slave's
+    /// reading of the call asks for (the model's `_slave_sized_floor`).
+    fn slave_sized_floor(&mut self) -> bool {
+        let Some(heard) = self.heard_db else {
+            return self.slave_floor_only;
+        };
+        if self.slave_want.is_some()
+            || !self.config.first_grant_predicted
+            || self.timing.floor_modes == 0
+        {
+            return self.slave_floor_only;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let reading = round_even(heard).clamp(-31, 31) as f64;
+        let mut guess = rate_for(&self.timing)
+            .for_air(wide_air(&self.config))
+            .with_first_try(self.config.first_burst_try)
+            .with_first_try_jump(self.config.first_burst_jump);
+        let (floor_s, ordinary_s, gap_s, burst) = self.exchange_prices();
+        guess.price_exchanges(floor_s, ordinary_s, gap_s, &burst);
+        let slave_asks_floor = self
+            .peer_snr_db
+            .is_none_or(|there| there < self.ctl_threshold() + self.config.answer_floor_margin_db);
+        guess.set_families(self.wants_floor(), slave_asks_floor);
+        // kept as what this station knows of the slave's family until an answer states it: the
+        // slave's family is learned only from an answer with no data in it, and a first answer
+        // that carries two tone frames of three would otherwise leave the third ordinary room it
+        // cannot use, an exchange more
+        self.slave_floor_only = self.timing.is_floor(guess.safe_first_mode(reading));
+        self.slave_floor_only
+    }
+
     /// (data frames granted, open window, window index): the master's policy (§5.2).
     fn grant_size(&self, rung: usize) -> (usize, bool, usize) {
         let frame = self.frame_s(self.timing.is_floor(rung));
@@ -3962,7 +4028,8 @@ impl GrantedEngine {
         // the header says which: the slave reckons its room as `n` frames of it. Sized in one
         // family and stated in another, five OFDM frames' slot was read as five tone frames,
         // 27 s, and the master's next header went 9 s into it (ADR-0099 §2.2)
-        let sized = self.robust_mode(self.slave_floor_only);
+        let slave_floor = self.slave_sized_floor();
+        let sized = self.robust_mode(slave_floor);
         let (mut n, open_window, index) = self.grant_size(sized);
         let wanted =
             self.wants_floor() || self.silent >= 2 || self.recent_silent.iter().any(|&s| s);

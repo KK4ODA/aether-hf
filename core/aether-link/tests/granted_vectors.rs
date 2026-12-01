@@ -121,6 +121,7 @@ fn config(doc: &Value) -> GrantConfig {
         disc_drain_s: num(&doc["disc_drain_s"]),
         leave_repeats: int(&doc["leave_repeats"]),
         reply_wait_s: num(&doc["reply_wait_s"]),
+        reply_quiet_s: num(&doc["reply_quiet_s"]),
         answer_floor_margin_db: num(&doc["answer_floor_margin_db"]),
         family_readings: int(&doc["family_readings"]),
         link_timeout_s: num(&doc["link_timeout_s"]),
@@ -134,6 +135,9 @@ fn config(doc: &Value) -> GrantConfig {
         reencode_hopeless_db: num(&doc["reencode_hopeless_db"]),
         capabilities: u8::try_from(int(&doc["capabilities"])).expect("caps"),
         first_grant: int(&doc["first_grant"]),
+        first_grant_predicted: doc["first_grant_predicted"]
+            .as_bool()
+            .expect("first_grant_predicted"),
         window_doublings: int(&doc["window_doublings"]),
         elide: doc["elide"].as_bool().expect("elide"),
         header_above_recommendation: doc["header_above_recommendation"]

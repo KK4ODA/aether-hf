@@ -1,0 +1,47 @@
+name = "80m-trimode-weak-welcome-2300"
+description = """A Winlink check-in through an RMS Trimode gateway on a lopsided 80 m path, as on
+2026-12-01 22:25Z (report 23: the mobile, WD5EMA in Winlink Express, read KK4ODA-1 at -3 to -10
+dB; KK4ODA-1, Trimode keying its FTDX10, read the mobile at 0 to +4 dB). Trimode writes its
+222-byte welcome as it is told CONNECTED, so the gateway, the slave, has data for the first slot
+it is granted, in tone frames; Winlink Express answers 0.22 s after the welcome reaches it, in two
+pieces 66 ms apart (;FW, its SID and ;PR, then the comment line and FF); the gateway's FQ, and the
+gateway hangs up once the modem says it is sent. Held to the wall clock: the reply's pieces and
+its thinking are wall-clock waits. The transfer column's greeting time is what ADR-0144 shortens,
+the reply's what ADR-0135 §8 does."""
+tags = ["80m", "host", "gateway", "realtime"]
+bandwidth = 2300
+seconds = 600
+seed = 1201
+realtime = true
+
+[stations.a]
+callsign = "WD5EMA"
+host = true
+[stations.b]
+callsign = "KK4ODA-1"
+host = true
+
+[path]
+profile = "moderate"
+cfo_hz = 2.0
+[path.a_to_b]
+snr_db = 2.0
+[path.b_to_a]
+snr_db = -6.0
+
+[script]
+steps = [
+    "host a wle",
+    "host b trimode greet=222",
+    "host-connect",
+    "host-greeting",
+    "host-send 90 split=57 gap=0.066 think=0.22",
+    "host-reply 3",
+    "host-hangup b",
+]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+idle = true
