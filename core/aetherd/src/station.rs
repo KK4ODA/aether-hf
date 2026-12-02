@@ -9825,7 +9825,10 @@ mod tests {
         // linbpq's other modem takes a session
         air.b.listen_for(HOST_PROGRAM, false).expect("claimed");
         air.run(SETUP_ID_WAIT_S + 20.0, |_, b| b.stats.cw_ids > 0);
-        assert_eq!(air.b.stats.cw_ids, 0, "keyed while its program stood it aside");
+        assert_eq!(
+            air.b.stats.cw_ids, 0,
+            "keyed while its program stood it aside"
+        );
         let setup = air.b.identifier_status()["setup"].clone();
         assert_eq!(setup["held_by"], HOST_PROGRAM.id, "{setup}");
         assert!(
@@ -9845,7 +9848,10 @@ mod tests {
         // the other session ends, and linbpq says LISTEN ON again
         air.b.listen_for(HOST_PROGRAM, true).expect("claimed");
         air.run(15.0, |_, b| b.stats.cw_ids > 0);
-        assert_eq!(air.b.stats.cw_ids, 1, "it goes once the program answers again");
+        assert_eq!(
+            air.b.stats.cw_ids, 1,
+            "it goes once the program answers again"
+        );
 
         // held past nine minutes from the answer, it goes whatever the program says
         air.run(5.0, |_, b| b.quiescent());
@@ -9872,7 +9878,10 @@ mod tests {
         air.run(5.0, |_, b| b.quiescent());
         air.b.probe("N0NONE", None).expect("idle");
         air.run(SETUP_ID_WAIT_S + 40.0, |_, b| b.stats.cw_ids > 2);
-        assert_eq!(air.b.stats.cw_ids, 3, "the identifier of its own probe goes as before");
+        assert_eq!(
+            air.b.stats.cw_ids, 3,
+            "the identifier of its own probe goes as before"
+        );
     }
 
     #[test]
