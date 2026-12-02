@@ -7,7 +7,7 @@
 | **Status** | Current |
 | **Version** | 1.39.0 |
 | **Updated** | 2026-12-02 |
-| **Describes** | Aether HF 0.2.0-beta.188 |
+| **Describes** | Aether HF 0.2.0-beta.189 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
