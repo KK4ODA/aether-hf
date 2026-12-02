@@ -105,6 +105,14 @@ run's cost, and pass `confirm: true` only after the author says yes.
   say is reprinted in the same commit with `python tools/manual/onepage.py print` (Chrome or
   Chromium, `$CHROME`), which refuses a second page; `test_manual.py` fails when a source no
   longer matches the SHA-256 in `docs/user/one-page.json`.
+- **Explain the work to the author** (the author's rule, 2026-12-02, as for RadioPost: "I want
+  to be educated about the inner workings"). A reply that reports a change or a finding ends
+  with a short explanation in simple terms: what went wrong or was missing, which parts of
+  Aether take part (the signal on the air, the receiver, the link that decides who transmits
+  when, the rate controller, the daemon, the panel, the radio's keying, a host program such as
+  Winlink Express or VarAC) and what each does there, and what the change makes them do now. It
+  assumes no knowledge of the code: a name from the code is explained the first time it
+  appears, or left out. Numbers and facts stay exact; only the words get simpler.
 
 ## How to write
 
