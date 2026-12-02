@@ -145,12 +145,27 @@ impl core::fmt::Display for AudioError {
                 "this machine has no {name} device. Plug the radio interface in, or name a \
                  device in [audio]; `aetherd --list-devices` shows what is there"
             ),
-            Self::NoDevice(name) => write!(
-                f,
-                "there is no audio device named {name:?}. The name has to match exactly what \
-                 `aetherd --list-devices` prints; if the interface was unplugged, plug it back \
-                 in and start again"
-            ),
+            Self::NoDevice(name) => {
+                write!(
+                    f,
+                    "there is no audio device named {name:?}. The name has to match exactly what \
+                     `aetherd --list-devices` prints; if the interface was unplugged, plug it \
+                     back in and start again"
+                )?;
+                // ALSA lists only a device it can open, so one another program holds is
+                // missing from the list too (cpal opens each to list it): KG9NI's modems
+                // shared a SignaLink that Aether, named at its hardware, could not open
+                if cfg!(target_os = "linux") {
+                    write!(
+                        f,
+                        ". On Linux a device another program holds is not listed either: when \
+                         several modems share the interface, every one of them has to open the \
+                         same shared device (PipeWire or PulseAudio, or `default:CARD=…`, which \
+                         is ALSA's dmix and dsnoop), never `hw:` or `plughw:`"
+                    )?;
+                }
+                Ok(())
+            }
             Self::Unsupported(detail) => write!(
                 f,
                 "{detail}. On Windows: Settings > System > Sound > the device > Advanced, set \
