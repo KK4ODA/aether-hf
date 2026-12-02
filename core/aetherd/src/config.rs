@@ -153,6 +153,40 @@ impl IdentifyBy {
     }
 }
 
+/// What the station does when its radio reads a mode that does not send the modem's audio on
+/// the declared sideband — LSB, CW, AM, FM, RTTY (`[radio] rig_mode`). Only a keying interface
+/// that can ask the radio reads it: CAT, rigctld and `FLRig`. Whatever this says, nothing is
+/// keyed while the radio reads such a mode, and a radio already on the sideband, data or plain,
+/// is left as it is.
+///
+/// A home station left in LSB after a phone contact heard nothing of a mobile's call on USB,
+/// and said nothing of why (the author, 2026-12-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RigModeSetting {
+    /// Set the radio to the sideband's data mode: DATA-U on a Yaesu, USB-D on an Icom, PKTUSB
+    /// through rigctld; USB on a Kenwood, whose `TX1;` picks the data input; USB on a radio
+    /// without a data mode.
+    #[default]
+    Data,
+    /// Set the radio to the plain sideband: USB.
+    Plain,
+    /// Never change the radio: say so, and hold every transmission until it is put right.
+    Check,
+}
+
+impl RigModeSetting {
+    /// The configuration's word for it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Data => "data",
+            Self::Plain => "plain",
+            Self::Check => "check",
+        }
+    }
+}
+
 /// Which input a Kenwood keyed over CAT transmits: DATA SEND (`TX1;`) or SEND (`TX0;`), on
 /// the radios whose references give `TX1;` that meaning (`ptt::kenwood_keying`). A Kenwood
 /// that does not say what it is, a TS-2000 and an Elecraft are keyed with the plain `TX;`
@@ -363,6 +397,11 @@ pub struct RadioSection {
     /// this choice.
     #[serde(default)]
     pub identify_by: IdentifyBy,
+    /// What the station does when the radio reads a mode that does not send its audio on the
+    /// declared sideband: set the data mode (`data`, the default), the plain sideband
+    /// (`plain`), or only say so (`check`). See [`RigModeSetting`].
+    #[serde(default)]
+    pub rig_mode: RigModeSetting,
 }
 
 fn default_cw_wpm() -> f64 {
@@ -435,6 +474,7 @@ impl Default for RadioSection {
             cw_id: false,
             cw_id_wpm: default_cw_wpm(),
             identify_by: IdentifyBy::Morse,
+            rig_mode: RigModeSetting::Data,
         }
     }
 }
@@ -968,7 +1008,7 @@ pub struct Config {
 /// step that changes nothing) so that version starts from the copy kept before the file was
 /// brought forward, and the shell's restore puts that copy back (beta.57), rather than the
 /// station refusing to start.
-pub const SCHEMA_VERSION: u32 = 16;
+pub const SCHEMA_VERSION: u32 = 17;
 
 /// The version a file is when it does not say: the first one shipped.
 pub(crate) const fn first_schema() -> u32 {
@@ -996,6 +1036,7 @@ pub const MIGRATIONS: &[Migration] = &[
     call_tries,
     identify_by,
     scanning_program,
+    rig_mode,
 ];
 
 /// Schema 1 → 2, the tone floor (ADR-0013): `radio.max_mode` numbers the rungs of the air's
@@ -1164,6 +1205,11 @@ fn identify_by(_table: &mut toml::Table) {}
 /// key whose default is the one-channel program every earlier version assumed, and the step is
 /// for going back (`<name>.bak-v15`).
 fn scanning_program(_table: &mut toml::Table) {}
+
+/// Schema 16 → 17, the radio's mode kept on the sideband: nothing moves — `radio.rig_mode` is a
+/// new key whose default sets a radio found off its sideband to the data mode, and the step is
+/// for going back (`<name>.bak-v16`).
+fn rig_mode(_table: &mut toml::Table) {}
 
 /// Whether a callsign is one the FCC assigns: a prefix of one or two letters (K, N, W, or
 /// AA–AL), a digit, and one to three letters; an SSID or a `/` indicator after it is ignored.
@@ -1664,6 +1710,8 @@ pub const LIVE_KEYS: &[&str] = &[
     "radio.cw_id_wpm",
     // declared in the next call or acceptance, as the identifier's length is
     "radio.identify_by",
+    // at the next reading of the radio's mode
+    "radio.rig_mode",
     // read at the next frame that may be a call
     "host.scans",
     "record.auto",
@@ -1871,7 +1919,7 @@ pub const EXAMPLE: &str = r#"# Aether HF station configuration.
 # station on the default sound card, which is a good way to listen before transmitting.
 
 # The shape of this file. Leave it: a newer aetherd uses it to bring the file forward.
-schema_version = 16
+schema_version = 17
 
 # Up to nine characters of letters, digits, - and /: an SSID (KK4ODA-1) or a suffix
 # (KK4ODA/P) is part of it. A host program that names its own callsign is answered to too.
@@ -1964,6 +2012,12 @@ cw_id_wpm = 20.0
 # signal (§97.119(b)(3)), which takes a fraction of a second where Morse takes several. Morse
 # speed applies to Morse only.
 identify_by = "morse"
+# What Aether does when the radio reads a mode that does not send its audio on the sideband
+# ([regulatory] sideband): LSB, CW, AM, FM, RTTY. "data" sets the data mode (DATA-U, USB-D,
+# PKTUSB; USB on a Kenwood or a radio without one), "plain" sets USB, "check" changes nothing.
+# Nothing is keyed in such a mode, and a radio already in USB or its data mode is left alone.
+# Only CAT, rigctld and FLRig can ask the radio. Takes effect at once.
+rig_mode = "data"
 
 [control]
 # The modem's own interface: JSON over WebSocket at ws://<bind>/v1, or POST /v1/<method>.

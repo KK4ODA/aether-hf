@@ -97,6 +97,16 @@ the usual cause, so turn the power down for data and put ferrites on the cables.
 Yaesu on CAT also says its power setting, and a banner says when it is above *Power* in Setup
 step 1.
 
+**The radio's mode.** With CAT, `rigctld` or FLRig, Aether reads the radio's mode every five
+seconds while it is idle and transmits nothing while the radio is in a mode that does not send
+the modem's audio on your sideband: LSB after a phone contact, CW, AM, FM or RTTY. Setup step 2's
+*Radio mode* says what it does then: *Data mode* (the default) sets the radio's data mode on the
+sideband (DATA-U on a Yaesu, USB-D on an Icom, PKTUSB through `rigctld`; USB on a Kenwood or a
+radio without one), *USB* sets plain USB, and *Check only* changes nothing. A radio already in USB
+or its data mode is left as it is. A banner on every tab says when the radio is off its sideband.
+With a serial line, VOX or an external program keying the radio, Aether cannot read its mode:
+check it yourself before leaving a station unattended.
+
 **Closing the window stops the modem.** When that would interrupt something — a session,
 a Test session, a call, a probe, a transmission — the application asks first and names
 it; *Keep running* leaves everything as it was. If you close anyway, the modem ends a

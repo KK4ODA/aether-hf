@@ -411,6 +411,7 @@ const CHECKS = [
       if (!$("btn-audio-moved-dismiss")) out.push("no × to put it away");
       if (!$("btn-audio-keep").title) out.push("Keep has no tooltip");
       if (!$("fault-banner").hidden) out.push("a fault is shown with the card open");
+      if (!$("mode-banner").hidden) out.push("the mode banner shows with the radio in DATA-U");
       return out;
     })()`,
   },
@@ -484,6 +485,43 @@ const CHECKS = [
         out.push("the fault banner reads '" + fault.textContent + "'");
       if (!fault.title.includes("48000 Hz")) out.push("its tooltip does not name Windows' format");
       if (!$("audio-moved-banner").hidden) out.push("the moved banner shows with no card");
+      return out;
+    })()`,
+  },
+  {
+    // the home station of 2026-12-02, left in LSB after a phone contact
+    scene: "radio left in LSB",
+    define: {timeline: "idle", radioMode: {mode: "LSB", data: null, carries: false,
+      sideband: "usb", setting: "data", fixing: true, refused: null, read_s_ago: 1}},
+    what: "a radio in LSB: the banner says Aether is setting it back, Setup step 2 shows its mode",
+    page: `(() => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const banner = $("mode-banner");
+      if (banner.hidden) out.push("the banner is hidden");
+      const text = $("mode-banner-text").textContent;
+      if (text !== "The radio is in LSB: Aether is setting it to USB's data mode. Nothing is transmitted until it is.")
+        out.push("the banner reads '" + text + "'");
+      if (!$("btn-mode-setup").title) out.push("Setup step 2 has no tooltip");
+      if ($("radio-mode-row").hidden) out.push("Radio mode is hidden on a CAT-keyed station");
+      if ($("radio-mode-reading").textContent !== "Radio: LSB")
+        out.push("the reading is '" + $("radio-mode-reading").textContent + "'");
+      if ($("radio-mode").value !== "data") out.push("Radio mode is '" + $("radio-mode").value + "'");
+      return out;
+    })()`,
+  },
+  {
+    scene: "radio that refuses its mode",
+    define: {timeline: "idle", radioMode: {mode: "CW", data: null, carries: false,
+      sideband: "usb", setting: "data", fixing: false,
+      refused: "the radio answered NG (it refused the command)", read_s_ago: 1}},
+    what: "a radio that did not take the change: the banner asks the operator, with the reason in its tooltip",
+    page: `(() => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const text = $("mode-banner-text");
+      if ($("mode-banner").hidden) out.push("the banner is hidden");
+      if (!text.textContent.startsWith("The radio is in CW and did not take Aether's change: set it to USB or its data mode."))
+        out.push("the banner reads '" + text.textContent + "'");
+      if (!text.title.includes("answered NG")) out.push("its tooltip does not say why: '" + text.title + "'");
       return out;
     })()`,
   },

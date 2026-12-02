@@ -68,7 +68,7 @@ pub fn power_over(radio_w: f64, setup_w: Option<f64>) -> bool {
 /// When a reading due at `due` and taken at `now` is next due: on its own beat, so passes that
 /// do not fall on it do not slow it (a 0.25 s beat on 0.1 s passes is not every 0.3 s), or a
 /// whole beat from now when it has fallen behind.
-fn next_due(due: f64, now: f64, every: f64) -> f64 {
+pub(super) fn next_due(due: f64, now: f64, every: f64) -> f64 {
     if due + every > now {
         due + every
     } else {
@@ -132,15 +132,22 @@ impl<P: Ptt> Station<P> {
         }
         let recording = self.recording.is_some();
         let reads = &self.radio_reads;
+        let meter = recording
+            && self.ptt.inner().reads_meter()
+            && reads.meter_misses < METER_GIVE_UP
+            && now >= reads.next_meter;
+        let dial = self.ptt.can_tune() && now >= reads.next_dial;
+        let settings = recording && now >= reads.next_settings;
+        let power = self.ptt.inner().reads_power() && now >= reads.next_power;
+        let (mode, set_mode) = self.mode_questions(now);
         let asked = Asked {
+            meter,
+            dial,
+            settings,
             transmit,
-            meter: recording
-                && self.ptt.inner().reads_meter()
-                && reads.meter_misses < METER_GIVE_UP
-                && now >= reads.next_meter,
-            dial: self.ptt.can_tune() && now >= reads.next_dial,
-            settings: recording && now >= reads.next_settings,
-            power: self.ptt.inner().reads_power() && now >= reads.next_power,
+            power,
+            mode,
+            set_mode,
         };
         if !asked.any() {
             return;
@@ -246,6 +253,7 @@ impl<P: Ptt> Station<P> {
         if let Some(watts) = readings.power_w.filter(|_| readings.asked.power) {
             self.note_power(watts);
         }
+        self.keep_mode(at, readings);
         if readings.asked.transmit {
             // an unanswered question forgets nothing: the answer before it ages out
             if let Some(on_air) = readings.transmitting {

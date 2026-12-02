@@ -1333,6 +1333,8 @@ mod tests {
                         settings: Vec::new(),
                         transmitting: None,
                         power_w: None,
+                        mode: None,
+                        mode_set: None,
                     }),
             );
             out
@@ -2073,6 +2075,8 @@ mod tests {
             settings: Vec::new(),
             transmitting: None,
             power_w: None,
+            mode: None,
+            mode_set: None,
         });
         listen(&mut station, 0.1);
         assert_eq!(

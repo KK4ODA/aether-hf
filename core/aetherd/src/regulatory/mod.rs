@@ -575,6 +575,46 @@ impl Policy {
         )
     }
 
+    /// The refusal of a transmission while the radio reads `mode`, a mode that does not send the
+    /// modem's audio on `sideband`: LSB on a station that sends on USB, CW (keyed, a carrier),
+    /// AM, FM, RTTY. `fixing` says the station is setting the radio back.
+    #[must_use]
+    pub fn radio_mode(
+        &self,
+        s: &Situation,
+        tx: &Transmission,
+        mode: &str,
+        sideband: Sideband,
+        fixing: bool,
+    ) -> Decision {
+        let side = sideband.name().to_uppercase();
+        let what = match Sideband::parse(&mode.to_ascii_lowercase()) {
+            Some(other) if other != sideband => format!(
+                "the signal would go out on the {} sideband, mirrored, where no station on {side} \
+                 hears it, and the rules' reckoning of where it lands would be wrong",
+                if other == Sideband::Lsb {
+                    "lower"
+                } else {
+                    "upper"
+                }
+            ),
+            _ => format!("the radio does not send the modem's audio on {side} in it"),
+        };
+        let next = if fixing {
+            format!("Aether is setting the radio to {side}.")
+        } else {
+            format!(
+                "Set the radio to {side} or its data mode, or let Aether do it (Setup, Radio mode)."
+            )
+        };
+        Draft::new(s, tx, self.reading()).blocked(
+            "radio_mode",
+            "",
+            &format!("TX BLOCKED: the radio is in {mode}, not {side}"),
+            &format!("The radio reads {mode}: {what}. {next}"),
+        )
+    }
+
     /// The refusal of a transmission whose spectrum is not known: nothing is measured for it,
     /// so nothing says where it would land.
     #[must_use]

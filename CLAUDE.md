@@ -3898,6 +3898,27 @@ was tried in the container. `tools/linbpq_bench.py` (`station`, `node`, `othermo
 `docs/research/linbpq/bench/` are the bench; linbpq builds with `make nomqtt` and gcc's
 libbacktrace (the plan's last section).
 
+**The radio's mode (2026-12-02, the author: the home station sat in LSB after a phone contact and
+a session from the mobile failed with nothing to say why; schema 17, `rig_mode`, no wire change).**
+Where the keying interface can ask (CAT, rigctld, FLRig), `station/radio_mode.rs` reads the radio's
+mode every 5 s while idle, in the background with the dial (`Asked.mode`/`set_mode`,
+`Readings.mode`/`mode_set`; `Ptt::rig_mode`, `reads_mode`, `set_rig_mode`, `RigMode`, `ModeWant`):
+Yaesu `MD0;` (C DATA-U, 2 USB, 1 LSB, 8 DATA-L), Kenwood `MD;` and on the TS-890S/990S `OM0;`
+(USB-D/LSB-D; Kenwood is set to USB, since DATA SEND picks the data input), Icom CI-V `04`/`06` and
+`1A 06` (data mode; NG = none), rigctld `m`/`M PKTUSB 0` (falls back to USB), FLRig
+`rig.get_mode`/`rig.get_modes`/`rig.set_mode` by the radio's own names (`mode_from_name`). While
+the radio reads a mode that does not send the audio on `[regulatory] sideband` (LSB, CW, AM, FM,
+RTTY), the gate refuses every transmission (`Policy::radio_mode`, code `radio_mode`, rules or
+none). `[radio] rig_mode` (live, in profiles, Setup step 2's **Radio mode**, shown only for those
+three kinds): `data` (default) sets the sideband's data mode, `plain` USB, `check` nothing; a radio
+already on the sideband, data or plain, is never changed. A refused change is asked again after
+30 s. Log lines say each state once; `status.radio_mode`; the panel's `#mode-banner` on every tab
+(no ×: nothing transmits until it clears); recordings carry `mode` settings. The author's answers:
+always set it back (an operator who works phone on the same radio picks Check only), the target a
+Setup choice, Aether only (RadioPost unchanged). Not tried on a radio: the FTDX10, an Icom's `06`
+without a filter byte, the TS-890S/990S `OM`, Elecraft; a station keyed by RTS or VOX (the mobile's
+TS-480) cannot be read.
+
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
 tag a release by its commit hash when master has moved past it.

@@ -19,6 +19,8 @@
 //! failure this exists to contain, so it must not be able to re-key by asking again. Nothing
 //! here depends on a backend behaving; the latch is enforced on this side of the trait.
 
+use crate::regulatory::Sideband;
+
 /// Anything that went wrong keying a radio.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PttError {
@@ -166,6 +168,34 @@ pub trait Ptt: Send {
         None
     }
 
+    /// The radio's operating mode, when this backend has a way to ask: Yaesu's `MD0;`, a
+    /// Kenwood's `MD;` (`OM0;` on a TS-890S or TS-990S), Icom's CI-V `04` and `1A 06`,
+    /// rigctld's `m`, `FLRig`'s `rig.get_mode`. `None` for no answer, or a mode whose sideband
+    /// the radio's name for it does not say (an Elecraft's DATA).
+    ///
+    /// A radio left in LSB after a phone contact puts the modem's audio below the dial,
+    /// mirrored, and hears a station on USB not at all: on 2026-12-02 the home station sat in
+    /// LSB and a session from the mobile failed with nothing to say why.
+    fn rig_mode(&mut self) -> Option<RigMode> {
+        None
+    }
+
+    /// Whether [`Self::rig_mode`] has a way to ask.
+    fn reads_mode(&self) -> bool {
+        false
+    }
+
+    /// Put the radio in `want`'s sideband, its data variant when asked for and the radio has
+    /// one, and read the mode back.
+    ///
+    /// # Errors
+    /// When this backend has no way to ask, or the radio refused or did not answer.
+    fn set_rig_mode(&mut self, _want: ModeWant) -> Result<RigMode, PttError> {
+        Err(PttError::Backend(
+            "the keying interface has no way to set the radio's mode".into(),
+        ))
+    }
+
     /// Ask for what `asked` names in the background; the answers come from
     /// [`Self::take_readings`]. A backend on the run loop's own thread has no background and
     /// ignores it: only one on a thread of its own ([`ThreadedPtt`]) reads the radio this way.
@@ -187,6 +217,43 @@ pub struct SMeter {
     pub scale: &'static str,
 }
 
+/// A radio's operating mode, by its own name, and what that means for the modem's audio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RigMode {
+    /// The radio's own name for it, or its interface's: `DATA-U`, `USB-D`, `PKTUSB`, `LSB`.
+    pub name: String,
+    /// The side of the dial the audio goes out on. `None` for a mode that does not send the
+    /// audio as a sideband: CW (a Yaesu keyed in CW sends a carrier), AM, FM, FSK, RTTY.
+    pub sideband: Option<Sideband>,
+    /// Whether it is the radio's data variant of the sideband (DATA-U, USB-D, PKTUSB). `None`
+    /// where the radio has none, and on a Kenwood, whose keying command picks the input.
+    pub data: Option<bool>,
+}
+
+impl RigMode {
+    /// Whether the radio sends the modem's audio on `sideband`.
+    #[must_use]
+    pub fn carries(&self, sideband: Sideband) -> bool {
+        self.sideband == Some(sideband)
+    }
+
+    /// Whether it is the mode `want` names: its sideband, and data or plain where the radio
+    /// has both.
+    #[must_use]
+    pub fn is(&self, want: ModeWant) -> bool {
+        self.carries(want.sideband) && self.data.is_none_or(|data| data == want.data)
+    }
+}
+
+/// The mode a station keeps the radio in: the sideband it declares, data or plain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeWant {
+    /// The sideband.
+    pub sideband: Sideband,
+    /// The data variant (DATA-U, USB-D, PKTUSB), where the radio has one.
+    pub data: bool,
+}
+
 /// What a background reading of the radio asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[allow(
@@ -204,13 +271,23 @@ pub struct Asked {
     pub transmit: bool,
     /// The radio's power setting (ADR-0143).
     pub power: bool,
+    /// The operating mode.
+    pub mode: bool,
+    /// Put the radio in this mode, then read it.
+    pub set_mode: Option<ModeWant>,
 }
 
 impl Asked {
     /// Whether it asks for anything.
     #[must_use]
     pub fn any(self) -> bool {
-        self.meter || self.dial || self.settings || self.transmit || self.power
+        self.meter
+            || self.dial
+            || self.settings
+            || self.transmit
+            || self.power
+            || self.mode
+            || self.set_mode.is_some()
     }
 }
 
@@ -231,6 +308,10 @@ pub struct Readings {
     pub transmitting: Option<bool>,
     /// The radio's power setting, watts.
     pub power_w: Option<f64>,
+    /// The operating mode, asked for or read back after it was set.
+    pub mode: Option<RigMode>,
+    /// What came of setting the mode, when it was asked: why not, when it failed.
+    pub mode_set: Option<Result<(), String>>,
 }
 
 impl Readings {
@@ -244,6 +325,15 @@ impl Readings {
             radio.radio_transmitting()
         } else {
             None
+        };
+        // the mode next: nothing the station sends goes on the air in a wrong one
+        let (mode, mode_set) = match asked.set_mode {
+            Some(want) => match radio.set_rig_mode(want) {
+                Ok(mode) => (Some(mode), Some(Ok(()))),
+                Err(e) => (radio.rig_mode(), Some(Err(e.to_string()))),
+            },
+            None if asked.mode => (radio.rig_mode(), None),
+            None => (None, None),
         };
         let meter = if asked.meter { radio.s_meter() } else { None };
         let dial_hz = if asked.dial {
@@ -265,11 +355,14 @@ impl Readings {
             settings,
             transmitting,
             power_w,
+            mode,
+            mode_set,
         }
     }
 
     /// Nothing read, because the radio was keyed: no question was put, so none goes unanswered.
-    fn none() -> Self {
+    #[must_use]
+    pub fn none() -> Self {
         Self {
             at: std::time::Instant::now(),
             asked: Asked::default(),
@@ -278,6 +371,8 @@ impl Readings {
             settings: Vec::new(),
             transmitting: None,
             power_w: None,
+            mode: None,
+            mode_set: None,
         }
     }
 }
@@ -345,6 +440,18 @@ impl<P: Ptt + ?Sized> Ptt for Box<P> {
 
     fn release_command(&self) -> String {
         (**self).release_command()
+    }
+
+    fn rig_mode(&mut self) -> Option<RigMode> {
+        (**self).rig_mode()
+    }
+
+    fn reads_mode(&self) -> bool {
+        (**self).reads_mode()
+    }
+
+    fn set_rig_mode(&mut self, want: ModeWant) -> Result<RigMode, PttError> {
+        (**self).set_rig_mode(want)
     }
 
     fn request_readings(&mut self, asked: Asked) {
@@ -559,6 +666,7 @@ pub struct ThreadedPtt {
     notes: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// Why the radio is still transmitting after its release, while it is (ADR-0143).
     stuck_transmitting: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    reads_mode: bool,
     requests: std::sync::mpsc::Sender<Request>,
     replies: std::sync::mpsc::Receiver<Reply>,
     /// Requests sent whose replies have not been taken.
@@ -702,6 +810,7 @@ impl ThreadedPtt {
         let stuck_transmitting = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
         let held = std::sync::Arc::clone(&stuck_transmitting);
         let release_said = inner.release_command();
+        let reads_mode = inner.reads_mode();
         let (requests, work) = std::sync::mpsc::channel::<Request>();
         let (answer, replies) = std::sync::mpsc::channel::<Reply>();
         let (questions, asked) = std::sync::mpsc::channel::<Asked>();
@@ -761,6 +870,7 @@ impl ThreadedPtt {
             reads_power,
             notes,
             stuck_transmitting,
+            reads_mode,
             requests,
             replies,
             pending: 0,
@@ -1011,6 +1121,11 @@ impl Ptt for ThreadedPtt {
             .clone()
     }
 
+    // read and set only in the background, as the transmit state is
+    fn reads_mode(&self) -> bool {
+        self.reads_mode
+    }
+
     fn request_readings(&mut self, asked: Asked) {
         if !self.asking && asked.any() && self.questions.send(asked).is_ok() {
             self.asking = true;
@@ -1133,6 +1248,8 @@ pub struct RigctldPtt {
     address: String,
     timeout: std::time::Duration,
     stream: Option<std::net::TcpStream>,
+    /// The rig refused `PKTUSB`: its plain sideband is its mode.
+    no_data_mode: bool,
 }
 
 impl RigctldPtt {
@@ -1143,6 +1260,7 @@ impl RigctldPtt {
             address: address.to_owned(),
             timeout,
             stream: None,
+            no_data_mode: false,
         }
     }
 
@@ -1171,26 +1289,37 @@ impl RigctldPtt {
 
     /// Ask a question and take the one-line answer, or nothing.
     fn query(&mut self, line: &str) -> Option<String> {
+        self.query_lines(line, 1)?.pop()
+    }
+
+    /// Ask a question and take its answer of `lines` lines, or nothing: `m` answers the mode
+    /// and the passband, a line each, and a line left unread would be the next question's
+    /// answer.
+    fn query_lines(&mut self, line: &str, lines: usize) -> Option<Vec<String>> {
         use std::io::{BufRead, BufReader, Write};
 
-        let result = (|| -> Result<String, PttError> {
+        let result = (|| -> Result<Vec<String>, PttError> {
             let stream = self.connect()?;
             stream
                 .write_all(line.as_bytes())
                 .map_err(|e| PttError::Backend(format!("write: {e}")))?;
-            let mut reply = String::new();
             let mut reader = BufReader::new(
                 stream
                     .try_clone()
                     .map_err(|e| PttError::Backend(format!("clone: {e}")))?,
             );
-            reader
-                .read_line(&mut reply)
-                .map_err(|e| PttError::Backend(format!("read: {e}")))?;
-            if reply.trim().starts_with("RPRT") {
-                return Err(PttError::Backend(format!("rigctld said {}", reply.trim())));
+            let mut answer = Vec::with_capacity(lines);
+            for _ in 0..lines {
+                let mut reply = String::new();
+                reader
+                    .read_line(&mut reply)
+                    .map_err(|e| PttError::Backend(format!("read: {e}")))?;
+                if reply.trim().starts_with("RPRT") {
+                    return Err(PttError::Backend(format!("rigctld said {}", reply.trim())));
+                }
+                answer.push(reply);
             }
-            Ok(reply)
+            Ok(answer)
         })();
         if result.is_err() {
             self.stream = None;
@@ -1299,6 +1428,50 @@ impl Ptt for RigctldPtt {
     fn reads_transmit(&self) -> bool {
         true
     }
+
+    fn rig_mode(&mut self) -> Option<RigMode> {
+        // `m` is get_mode: Hamlib's name for the mode (`USB`, `PKTUSB`, `LSB`), then the
+        // passband in hertz
+        let lines = self.query_lines("m\n", 2)?;
+        let mut mode = mode_from_name(lines.first()?)?;
+        if self.no_data_mode && mode.sideband.is_some() {
+            mode.data = None;
+        }
+        Some(mode)
+    }
+
+    fn reads_mode(&self) -> bool {
+        true
+    }
+
+    fn set_rig_mode(&mut self, want: ModeWant) -> Result<RigMode, PttError> {
+        // `M` is set_mode, with a passband of 0: the rig's normal one for the mode
+        let name = |data: bool| match (want.sideband, data) {
+            (Sideband::Usb, true) => "PKTUSB",
+            (Sideband::Usb, false) => "USB",
+            (Sideband::Lsb, true) => "PKTLSB",
+            (Sideband::Lsb, false) => "LSB",
+        };
+        if want.data && !self.no_data_mode {
+            match self.command(&format!("M {} 0\n", name(true))) {
+                Ok(()) => {}
+                // a rig whose backend has no data mode refuses it: the plain sideband then
+                Err(PttError::Refused(_)) => {
+                    self.no_data_mode = true;
+                    self.command(&format!("M {} 0\n", name(false)))?;
+                }
+                Err(e) => return Err(e),
+            }
+        } else {
+            self.command(&format!("M {} 0\n", name(false)))?;
+        }
+        self.rig_mode().ok_or_else(|| {
+            PttError::Backend(format!(
+                "rigctld at {} did not say the mode after it was set",
+                self.address
+            ))
+        })
+    }
 }
 
 /// Keying and tuning through `FLRig`'s XML-RPC server, conventionally at `127.0.0.1:12345`.
@@ -1314,6 +1487,8 @@ impl Ptt for RigctldPtt {
 pub struct FlrigPtt {
     address: String,
     timeout: std::time::Duration,
+    /// The radio's modes, by `FLRig`'s names for them (`rig.get_modes`), once asked.
+    modes: Option<Vec<String>>,
 }
 
 impl FlrigPtt {
@@ -1323,12 +1498,46 @@ impl FlrigPtt {
         Self {
             address: address.to_owned(),
             timeout,
+            modes: None,
         }
+    }
+
+    /// The radio's modes by `FLRig`'s names, asked once (`rig.get_modes`); empty when it did
+    /// not say.
+    fn modes(&mut self) -> &[String] {
+        if self.modes.is_none() {
+            let said = self
+                .call_raw("rig.get_modes", None)
+                .map(|xml| xml_strings(&xml))
+                .unwrap_or_default();
+            if said.is_empty() {
+                return &[];
+            }
+            self.modes = Some(said);
+        }
+        self.modes.as_deref().unwrap_or_default()
+    }
+
+    /// The name among the radio's modes that is `sideband`, data or plain, if it has one.
+    fn mode_named(&mut self, sideband: Sideband, data: bool) -> Option<String> {
+        self.modes()
+            .iter()
+            .find(|name| {
+                mode_from_name(name)
+                    .is_some_and(|m| m.sideband == Some(sideband) && m.data == Some(data))
+            })
+            .cloned()
     }
 
     /// One XML-RPC call with at most one parameter, given as the inside of its `<value>`;
     /// the text of the value returned, its type tag taken off.
     fn call(&self, method: &str, param: Option<&str>) -> Result<String, PttError> {
+        self.call_raw(method, param)
+            .map(|reply| xml_value(&reply).unwrap_or_default())
+    }
+
+    /// One XML-RPC call, the whole answer: an array's values are [`xml_strings`]'.
+    fn call_raw(&self, method: &str, param: Option<&str>) -> Result<String, PttError> {
         use std::io::Write;
 
         let address: std::net::SocketAddr = self
@@ -1369,7 +1578,7 @@ impl FlrigPtt {
             let said = xml_text(&reply, "string").unwrap_or_else(|| reply.trim().to_owned());
             return Err(PttError::Refused(format!("FLRig refused {method}: {said}")));
         }
-        Ok(xml_value(&reply).unwrap_or_default())
+        Ok(reply)
     }
 }
 
@@ -1424,6 +1633,23 @@ fn xml_text(xml: &str, tag: &str) -> Option<String> {
     let start = xml.find(&open)? + open.len();
     let end = start + xml[start..].find(&close)?;
     Some(xml[start..end].trim().to_owned())
+}
+
+/// The strings of an XML-RPC answer's values, in order: an array's (`rig.get_modes`), each
+/// `<value>NAME</value>` or `<value><string>NAME</string></value>`.
+fn xml_strings(xml: &str) -> Vec<String> {
+    xml.split("<value>")
+        .skip(1)
+        .filter_map(|rest| {
+            let rest = rest.strip_prefix("<string>").unwrap_or(rest);
+            if rest.starts_with('<') {
+                // an array or another type: its own values follow
+                return None;
+            }
+            let text = rest[..rest.find('<')?].trim();
+            (!text.is_empty()).then(|| text.to_owned())
+        })
+        .collect()
 }
 
 /// The first `<value>` of an XML-RPC answer, its type tag — `<string>`, `<i4>`, `<int>`,
@@ -1493,6 +1719,39 @@ impl Ptt for FlrigPtt {
 
     fn reads_transmit(&self) -> bool {
         true
+    }
+
+    fn rig_mode(&mut self) -> Option<RigMode> {
+        // `rig.get_mode`: the radio's own name for its mode, as FLRig lists them
+        let name = self.call("rig.get_mode", None).ok()?;
+        let mut mode = mode_from_name(&name)?;
+        if let Some(sideband) = mode.sideband {
+            // a radio whose list has no data variant of the sideband has only the plain one
+            if self.mode_named(sideband, true).is_none() {
+                mode.data = None;
+            }
+        }
+        Some(mode)
+    }
+
+    fn reads_mode(&self) -> bool {
+        true
+    }
+
+    fn set_rig_mode(&mut self, want: ModeWant) -> Result<RigMode, PttError> {
+        let name = want
+            .data
+            .then(|| self.mode_named(want.sideband, true))
+            .flatten()
+            .or_else(|| self.mode_named(want.sideband, false))
+            .unwrap_or_else(|| want.sideband.name().to_uppercase());
+        self.call("rig.set_mode", Some(&format!("<string>{name}</string>")))?;
+        self.rig_mode().ok_or_else(|| {
+            PttError::Backend(format!(
+                "FLRig at {} did not say the mode after it was set",
+                self.address
+            ))
+        })
     }
 }
 
@@ -2502,6 +2761,339 @@ mod tests {
         assert_eq!(none.radio_transmitting(), None);
     }
 
+    fn mode(name: &str, sideband: Option<Sideband>, data: Option<bool>) -> RigMode {
+        RigMode {
+            name: name.to_owned(),
+            sideband,
+            data,
+        }
+    }
+
+    const UPPER_DATA: ModeWant = ModeWant {
+        sideband: Sideband::Usb,
+        data: true,
+    };
+    const UPPER: ModeWant = ModeWant {
+        sideband: Sideband::Usb,
+        data: false,
+    };
+
+    #[test]
+    fn a_yaesu_says_its_mode_and_is_told_the_data_mode_or_usb() {
+        // the FTDX10 CAT manual's MD0: the mode's hex digit, C DATA-U, 2 USB, 1 LSB
+        let yaesu = CatProtocol::Yaesu;
+        assert_eq!(yaesu.mode_query(None), b"MD0;");
+        assert!(yaesu.reply_complete(b"MD0;", b"MD0C;"));
+        let usb = Some(Sideband::Usb);
+        let lsb = Some(Sideband::Lsb);
+        assert_eq!(
+            yaesu.parse_mode(None, b"MD0C;"),
+            Some(mode("DATA-U", usb, Some(true)))
+        );
+        assert_eq!(
+            yaesu.parse_mode(None, b"MD02;"),
+            Some(mode("USB", usb, Some(false)))
+        );
+        assert_eq!(
+            yaesu.parse_mode(None, b"MD01;"),
+            Some(mode("LSB", lsb, Some(false)))
+        );
+        assert_eq!(
+            yaesu.parse_mode(None, b"MD08;"),
+            Some(mode("DATA-L", lsb, Some(true)))
+        );
+        // a carrier when keyed, not the modem's audio
+        assert_eq!(
+            yaesu.parse_mode(None, b"MD03;"),
+            Some(mode("CW-U", None, None))
+        );
+        assert_eq!(
+            yaesu.parse_mode(None, b"MD09;"),
+            Some(mode("RTTY-U", None, None))
+        );
+        assert_eq!(
+            yaesu.parse_mode(None, b"MD04;"),
+            Some(mode("FM", None, None))
+        );
+        assert_eq!(yaesu.parse_mode(None, b"?;"), None);
+        assert_eq!(yaesu.parse_mode(None, b"MD0C"), None, "cut short");
+        assert_eq!(yaesu.mode_set(None, UPPER_DATA, None), b"MD0C;");
+        assert_eq!(yaesu.mode_set(None, UPPER, None), b"MD02;");
+        let lower = ModeWant {
+            sideband: Sideband::Lsb,
+            data: true,
+        };
+        assert_eq!(yaesu.mode_set(None, lower, None), b"MD08;");
+        assert_eq!(yaesu.data_mode_query(), None);
+    }
+
+    #[test]
+    fn a_kenwood_says_its_mode_by_md_or_om_and_is_told_usb() {
+        // MD on the TS-480, TS-590S and TS-2000 (1 LSB, 2 USB, 6 FSK), OM0 on the TS-890S and
+        // TS-990S (D USB-D); an Elecraft's MD6 is DATA, whose sideband MD does not say
+        let kenwood = CatProtocol::Kenwood;
+        let usb = Some(Sideband::Usb);
+        assert_eq!(kenwood.mode_query(Some(20)), b"MD;");
+        assert_eq!(kenwood.mode_query(Some(24)), b"OM0;");
+        assert!(kenwood.reply_complete(b"MD;", b"MD1;"));
+        assert_eq!(
+            kenwood.parse_mode(Some(20), b"MD2;"),
+            Some(mode("USB", usb, None))
+        );
+        assert_eq!(
+            kenwood.parse_mode(Some(20), b"MD1;"),
+            Some(mode("LSB", Some(Sideband::Lsb), None))
+        );
+        assert_eq!(
+            kenwood.parse_mode(Some(20), b"MD6;"),
+            Some(mode("FSK", None, None))
+        );
+        assert_eq!(
+            kenwood.parse_mode(Some(17), b"MD6;"),
+            None,
+            "an Elecraft's DATA"
+        );
+        assert_eq!(
+            kenwood.parse_mode(None, b"MD9;"),
+            None,
+            "a radio that has not said"
+        );
+        assert_eq!(
+            kenwood.parse_mode(None, b"MD3;"),
+            Some(mode("CW", None, None))
+        );
+        assert_eq!(
+            kenwood.parse_mode(Some(24), b"OM0D;"),
+            Some(mode("USB-D", usb, None))
+        );
+        assert_eq!(
+            kenwood.parse_mode(Some(24), b"OM0C;"),
+            Some(mode("LSB-D", Some(Sideband::Lsb), None))
+        );
+        // USB whatever is asked: DATA SEND (`TX1;`) picks the data input
+        assert_eq!(kenwood.mode_set(Some(20), UPPER_DATA, None), b"MD2;");
+        let lsb_d = kenwood.parse_mode(Some(24), b"OM0C;");
+        assert_eq!(
+            kenwood.mode_set(Some(24), UPPER_DATA, lsb_d.as_ref()),
+            b"OM0D;"
+        );
+        let lsb = kenwood.parse_mode(Some(24), b"OM01;");
+        assert_eq!(
+            kenwood.mode_set(Some(24), UPPER_DATA, lsb.as_ref()),
+            b"OM02;"
+        );
+    }
+
+    #[test]
+    fn an_icom_says_its_mode_and_data_mode_and_is_told_both() {
+        // CI-V 04 answers the mode and the filter; 1A 06 the data mode (00 off, 01-03 D1-D3)
+        let icom = CatProtocol::Icom { address: 0x94 };
+        assert_eq!(icom.mode_query(None), [0xFE, 0xFE, 0x94, 0xE0, 0x04, 0xFD]);
+        // the command's echo, a transceive broadcast of another mode to 00, then the answer
+        let reply = [
+            0xFE, 0xFE, 0x94, 0xE0, 0x04, 0xFD, 0xFE, 0xFE, 0x00, 0x94, 0x01, 0x01, 0x02, 0xFD,
+            0xFE, 0xFE, 0xE0, 0x94, 0x04, 0x00, 0x01, 0xFD,
+        ];
+        assert!(icom.reply_complete(&icom.mode_query(None), &reply));
+        assert_eq!(
+            icom.parse_mode(None, &reply),
+            Some(mode("LSB", Some(Sideband::Lsb), None))
+        );
+        assert_eq!(
+            icom.parse_mode(None, &[0xFE, 0xFE, 0xE0, 0x94, 0x04, 0x03, 0x01, 0xFD]),
+            Some(mode("CW", None, None))
+        );
+        assert_eq!(
+            icom.parse_mode(None, &[0xFE, 0xFE, 0xE0, 0x94, 0xFA, 0xFD]),
+            None,
+            "NG"
+        );
+        assert_eq!(
+            icom.data_mode_query(),
+            Some(vec![0xFE, 0xFE, 0x94, 0xE0, 0x1A, 0x06, 0xFD])
+        );
+        assert_eq!(
+            icom.parse_data_mode(&[0xFE, 0xFE, 0xE0, 0x94, 0x1A, 0x06, 0x01, 0x01, 0xFD]),
+            Some(true)
+        );
+        assert_eq!(
+            icom.parse_data_mode(&[0xFE, 0xFE, 0xE0, 0x94, 0x1A, 0x06, 0x00, 0x00, 0xFD]),
+            Some(false)
+        );
+        assert_eq!(
+            icom.parse_data_mode(&[0xFE, 0xFE, 0xE0, 0x94, 0xFA, 0xFD]),
+            None,
+            "a radio without a data mode"
+        );
+        assert_eq!(
+            icom.mode_set(None, UPPER_DATA, None),
+            [0xFE, 0xFE, 0x94, 0xE0, 0x06, 0x01, 0xFD]
+        );
+        assert_eq!(
+            icom.data_mode_set(true),
+            Some(vec![0xFE, 0xFE, 0x94, 0xE0, 0x1A, 0x06, 0x01, 0x01, 0xFD])
+        );
+        assert_eq!(
+            icom.data_mode_set(false),
+            Some(vec![0xFE, 0xFE, 0x94, 0xE0, 0x1A, 0x06, 0x00, 0x00, 0xFD])
+        );
+    }
+
+    #[test]
+    fn a_modes_name_says_its_sideband_and_whether_it_is_data() {
+        let usb = Some(Sideband::Usb);
+        let lsb = Some(Sideband::Lsb);
+        let cases = [
+            // Hamlib's names, then FLRig's, which are the radio's own
+            ("USB", usb, Some(false)),
+            ("PKTUSB", usb, Some(true)),
+            ("LSB", lsb, Some(false)),
+            ("PKTLSB", lsb, Some(true)),
+            ("USBD1", usb, Some(true)),
+            ("DATA-U", usb, Some(true)),
+            ("USB-D", usb, Some(true)),
+            ("PKT-U", usb, Some(true)),
+            ("DIGU", usb, Some(true)),
+            ("USER-U", usb, Some(true)),
+            ("DATA-L", lsb, Some(true)),
+            ("LSB-D", lsb, Some(true)),
+            // no sideband of the modem's audio
+            ("CW", None, None),
+            ("CW-U", None, None),
+            ("RTTY-U", None, None),
+            ("PKTFM", None, None),
+            ("DATA-FM", None, None),
+            ("AM", None, None),
+            ("FM-N", None, None),
+            ("ECSSUSB", None, None),
+        ];
+        for (name, sideband, data) in cases {
+            assert_eq!(
+                mode_from_name(name),
+                Some(mode(name, sideband, data)),
+                "{name}"
+            );
+        }
+        // a name that does not say its sideband is not judged
+        for name in ["DATA", "DIG", "PKT", "DATA-R", "IQ", ""] {
+            assert_eq!(mode_from_name(name), None, "{name}");
+        }
+        let lsb_mode = mode_from_name("LSB").expect("LSB");
+        assert!(!lsb_mode.carries(Sideband::Usb));
+        let plain = mode_from_name("USB").expect("USB");
+        assert!(plain.carries(Sideband::Usb));
+        assert!(plain.is(UPPER) && !plain.is(UPPER_DATA));
+    }
+
+    /// A stand-in for `rigctld` that keeps a mode: `m` answers it and a passband, `M` sets it
+    /// when it is one of `modes`, and refuses it (`RPRT -1`, an invalid parameter) otherwise.
+    fn rigctld_modes(modes: &'static [&'static str]) -> std::sync::Arc<std::sync::Mutex<String>> {
+        use std::io::{BufRead, BufReader, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("address").to_string();
+        let state = std::sync::Arc::new(std::sync::Mutex::new(address));
+        let mode = std::sync::Arc::clone(&state);
+        std::thread::spawn(move || {
+            let mut now = "LSB".to_owned();
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let mut writer = stream.try_clone().expect("clone");
+                for line in BufReader::new(stream).lines() {
+                    let Ok(line) = line else { break };
+                    let answer = if line == "m" {
+                        format!("{now}\n2400\n")
+                    } else if let Some(rest) = line.strip_prefix("M ") {
+                        let asked = rest.split_whitespace().next().unwrap_or_default();
+                        if modes.contains(&asked) {
+                            asked.clone_into(&mut now);
+                            *mode.lock().expect("mode") = now.clone();
+                            "RPRT 0\n".to_owned()
+                        } else {
+                            "RPRT -1\n".to_owned()
+                        }
+                    } else {
+                        "RPRT 0\n".to_owned()
+                    };
+                    if writer.write_all(answer.as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        state
+    }
+
+    #[test]
+    fn rigctld_reads_the_mode_and_sets_pktusb_or_usb() {
+        let state = rigctld_modes(&["USB", "LSB", "PKTUSB", "PKTLSB"]);
+        let address = state.lock().expect("address").clone();
+        let mut rig = RigctldPtt::new(&address, std::time::Duration::from_secs(2));
+        assert!(rig.reads_mode());
+        assert_eq!(
+            rig.rig_mode(),
+            Some(mode("LSB", Some(Sideband::Lsb), Some(false)))
+        );
+        // both lines of the answer are read: the next question gets its own
+        assert_eq!(rig.rig_mode().map(|m| m.name), Some("LSB".to_owned()));
+        let set = rig.set_rig_mode(UPPER_DATA).expect("set");
+        assert_eq!(set, mode("PKTUSB", Some(Sideband::Usb), Some(true)));
+        assert_eq!(*state.lock().expect("mode"), "PKTUSB");
+
+        // a rig without a data mode refuses PKTUSB, and takes USB, which is then all it has
+        let state = rigctld_modes(&["USB", "LSB"]);
+        let address = state.lock().expect("address").clone();
+        let mut rig = RigctldPtt::new(&address, std::time::Duration::from_secs(2));
+        let set = rig.set_rig_mode(UPPER_DATA).expect("set");
+        assert_eq!(set, mode("USB", Some(Sideband::Usb), None));
+        assert!(set.is(UPPER_DATA), "the plain sideband is the best it has");
+    }
+
+    #[test]
+    fn flrig_reads_the_mode_and_sets_the_radios_own_data_mode() {
+        let set = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let was_set = std::sync::Arc::clone(&set);
+        let (address, received) = fake_flrig(move |method| match method {
+            // an FTDX10's, as FLRig names them
+            "rig.get_modes" => Some(flrig_value(
+                "<array><data><value>LSB</value><value>USB</value><value>CW-U</value>\
+                 <value>DATA-L</value><value>DATA-U</value><value>FM</value></data></array>",
+            )),
+            "rig.get_mode" => Some(flrig_value(
+                if was_set.load(std::sync::atomic::Ordering::SeqCst) {
+                    "DATA-U"
+                } else {
+                    "LSB"
+                },
+            )),
+            "rig.set_mode" => {
+                was_set.store(true, std::sync::atomic::Ordering::SeqCst);
+                Some(flrig_value("<i4>0</i4>"))
+            }
+            _ => None,
+        });
+        let mut rig = FlrigPtt::new(&address, std::time::Duration::from_secs(2));
+        assert!(rig.reads_mode());
+        assert_eq!(
+            rig.rig_mode(),
+            Some(mode("LSB", Some(Sideband::Lsb), Some(false)))
+        );
+        let now = rig.set_rig_mode(UPPER_DATA).expect("set");
+        assert_eq!(now, mode("DATA-U", Some(Sideband::Usb), Some(true)));
+        assert!(set.load(std::sync::atomic::Ordering::SeqCst));
+        let bodies = received.lock().expect("log").clone();
+        assert!(
+            bodies
+                .iter()
+                .any(|b| b.contains("rig.set_mode") && b.contains("<string>DATA-U</string>")),
+            "{bodies:?}"
+        );
+        // a keying line has no way to ask
+        let mut none = NullPtt::default();
+        assert!(!none.reads_mode());
+        assert!(none.set_rig_mode(UPPER).is_err());
+    }
+
     #[test]
     fn a_yaesu_says_its_agc_mode_filter_and_gains() {
         // the FTDX10 CAT manual's GT, MD, SH, RG, RA and PA: GT's answer is the AGC as it
@@ -2647,8 +3239,7 @@ mod tests {
             meter: true,
             dial: true,
             settings: true,
-            transmit: false,
-            power: false,
+            ..Asked::default()
         };
         let began = std::time::Instant::now();
         ptt.request_readings(all);
@@ -3279,25 +3870,7 @@ impl CatProtocol {
                 "AUTO-MID",
                 "AUTO-SLOW",
             ]),
-            "mode" => pick(&[
-                "",
-                "LSB",
-                "USB",
-                "CW-U",
-                "FM",
-                "AM",
-                "RTTY-L",
-                "CW-L",
-                "DATA-L",
-                "RTTY-U",
-                "DATA-FM",
-                "FM-N",
-                "DATA-U",
-                "AM-N",
-                "PSK",
-                "DATA-FM-N",
-            ])
-            .filter(|m| !m.is_empty()),
+            "mode" => pick(&YAESU_MODES).filter(|m| !m.is_empty()),
             "attenuator" => pick(&["OFF", "6 dB", "12 dB", "18 dB"]),
             "preamp" => pick(&["IPO", "AMP 1", "AMP 2"]),
             // `RG0nnn;`, 000–255
@@ -3309,6 +3882,304 @@ impl CatProtocol {
                 .map(|index| index.to_string()),
             _ => None,
         }
+    }
+
+    /// The bytes that ask for the operating mode: `MD0;` on a Yaesu, `MD;` on a Kenwood
+    /// (`OM0;` on a TS-890S or TS-990S; `id` is its answer to `ID;`), CI-V `04` on an Icom.
+    #[must_use]
+    pub fn mode_query(self, id: Option<u16>) -> Vec<u8> {
+        match self {
+            Self::Yaesu => b"MD0;".to_vec(),
+            Self::Kenwood if kenwood_om(id) => b"OM0;".to_vec(),
+            Self::Kenwood => b"MD;".to_vec(),
+            Self::Icom { address } => vec![0xFE, 0xFE, address, CIV_CONTROLLER, 0x04, 0xFD],
+        }
+    }
+
+    /// The mode in the radio's answer to [`Self::mode_query`]. An Icom's data flag is not in
+    /// it but in its answer to `1A 06` ([`Self::parse_data_mode`]); a Kenwood's is left unsaid,
+    /// since its keying command picks the input (`TX1;`, DATA SEND).
+    #[must_use]
+    pub fn parse_mode(self, id: Option<u16>, reply: &[u8]) -> Option<RigMode> {
+        let mode = |name: &str, sideband: Option<Sideband>, data: Option<bool>| {
+            (!name.is_empty()).then(|| RigMode {
+                name: name.to_owned(),
+                sideband,
+                data,
+            })
+        };
+        match self {
+            Self::Yaesu => {
+                let index = digit_after(reply, "MD0", 16)?;
+                let (sideband, data) = match index {
+                    1 => (Some(Sideband::Lsb), Some(false)),
+                    2 => (Some(Sideband::Usb), Some(false)),
+                    8 => (Some(Sideband::Lsb), Some(true)),
+                    12 => (Some(Sideband::Usb), Some(true)),
+                    _ => (None, None),
+                };
+                mode(YAESU_MODES[index], sideband, data)
+            }
+            Self::Kenwood if kenwood_om(id) => {
+                let index = digit_after(reply, "OM0", 16)?;
+                let sideband = match index {
+                    1 | 12 => Some(Sideband::Lsb),
+                    2 | 13 => Some(Sideband::Usb),
+                    _ => None,
+                };
+                mode(KENWOOD_OM_MODES[index], sideband, None)
+            }
+            Self::Kenwood => {
+                let index = digit_after(reply, "MD", 10)?;
+                if matches!(index, 6 | 9) && !kenwood_proper(id) {
+                    // an Elecraft's DATA, or a radio that has not said what it is
+                    return None;
+                }
+                let sideband = match index {
+                    1 => Some(Sideband::Lsb),
+                    2 => Some(Sideband::Usb),
+                    _ => None,
+                };
+                mode(KENWOOD_MODES[index], sideband, None)
+            }
+            Self::Icom { address } => {
+                let header = [0xFE, 0xFE, CIV_CONTROLLER, address, 0x04];
+                let start = reply.windows(header.len()).position(|w| w == header)?;
+                let code = *reply.get(start + header.len())?;
+                if code == 0xFD {
+                    return None;
+                }
+                let name = ICOM_MODES
+                    .iter()
+                    .find(|&&(c, _)| c == code)
+                    .map_or_else(|| format!("mode {code:02X}"), |&(_, n)| n.to_owned());
+                let sideband = match code {
+                    0x00 => Some(Sideband::Lsb),
+                    0x01 => Some(Sideband::Usb),
+                    _ => None,
+                };
+                mode(&name, sideband, None)
+            }
+        }
+    }
+
+    /// The bytes that ask an Icom whether its data mode is on: CI-V `1A 06`. None for the
+    /// others, whose mode says it.
+    #[must_use]
+    pub fn data_mode_query(self) -> Option<Vec<u8>> {
+        match self {
+            Self::Icom { address } => {
+                Some(vec![0xFE, 0xFE, address, CIV_CONTROLLER, 0x1A, 0x06, 0xFD])
+            }
+            Self::Yaesu | Self::Kenwood => None,
+        }
+    }
+
+    /// Whether an Icom's answer to `1A 06` says its data mode is on (`01`–`03`, D1–D3) or off
+    /// (`00`). `None` for NG: a radio without one.
+    #[must_use]
+    pub fn parse_data_mode(self, reply: &[u8]) -> Option<bool> {
+        let Self::Icom { address } = self else {
+            return None;
+        };
+        let header = [0xFE, 0xFE, CIV_CONTROLLER, address, 0x1A, 0x06];
+        let start = reply.windows(header.len()).position(|w| w == header)?;
+        match *reply.get(start + header.len())? {
+            0x00 => Some(false),
+            0x01..=0x03 => Some(true),
+            _ => None,
+        }
+    }
+
+    /// The command that puts the radio in `want`'s mode, coming from `from`: `MD0C;` (DATA-U),
+    /// `MD02;` (USB), `MD08;` or `MD01;` on a Yaesu; `MD2;` or `MD1;` on a Kenwood, or on one
+    /// that takes `OM0` the data variant when it was in one (`OM0D;`) and `OM02;` when not; CI-V
+    /// `06 01` or `06 00` on an Icom, whose data mode is a command of its own
+    /// ([`Self::data_mode_set`]).
+    #[must_use]
+    pub fn mode_set(self, id: Option<u16>, want: ModeWant, from: Option<&RigMode>) -> Vec<u8> {
+        let upper = want.sideband == Sideband::Usb;
+        match self {
+            Self::Yaesu => {
+                let digit = match (upper, want.data) {
+                    (true, true) => 'C',
+                    (true, false) => '2',
+                    (false, true) => '8',
+                    (false, false) => '1',
+                };
+                format!("MD0{digit};").into_bytes()
+            }
+            Self::Kenwood if kenwood_om(id) => {
+                let data = from.is_some_and(|m| m.name.ends_with("-D"));
+                let digit = match (upper, data) {
+                    (true, true) => 'D',
+                    (true, false) => '2',
+                    (false, true) => 'C',
+                    (false, false) => '1',
+                };
+                format!("OM0{digit};").into_bytes()
+            }
+            Self::Kenwood => {
+                if upper {
+                    b"MD2;".to_vec()
+                } else {
+                    b"MD1;".to_vec()
+                }
+            }
+            Self::Icom { address } => vec![
+                0xFE,
+                0xFE,
+                address,
+                CIV_CONTROLLER,
+                0x06,
+                u8::from(upper),
+                0xFD,
+            ],
+        }
+    }
+
+    /// The command that turns an Icom's data mode on (D1, with the first filter) or off: CI-V
+    /// `1A 06 01 01` or `1A 06 00 00`. None for the others.
+    #[must_use]
+    pub fn data_mode_set(self, data: bool) -> Option<Vec<u8>> {
+        match self {
+            Self::Icom { address } => {
+                let on = u8::from(data);
+                Some(vec![
+                    0xFE,
+                    0xFE,
+                    address,
+                    CIV_CONTROLLER,
+                    0x1A,
+                    0x06,
+                    on,
+                    on,
+                    0xFD,
+                ])
+            }
+            Self::Yaesu | Self::Kenwood => None,
+        }
+    }
+}
+
+/// The digit, in `radix`, that follows `tag` in a radio's answer, when the answer ends there:
+/// `MD0C;` is 12 after `MD0` in hex, `MD2;` is 2 after `MD`.
+fn digit_after(reply: &[u8], tag: &str, radix: u32) -> Option<usize> {
+    let text = std::str::from_utf8(reply).ok()?;
+    let rest = &text[text.find(tag)? + tag.len()..];
+    let mut chars = rest.chars();
+    let digit = chars.next()?.to_digit(radix)?;
+    (chars.next() == Some(';')).then_some(digit as usize)
+}
+
+/// A Yaesu's modes by the hex digit `MD0` answers with and takes, as the FTDX10's CAT manual
+/// names them; the FT-991A, FT-891, FT-710 and FTDX101 use the same digits.
+const YAESU_MODES: [&str; 16] = [
+    "",
+    "LSB",
+    "USB",
+    "CW-U",
+    "FM",
+    "AM",
+    "RTTY-L",
+    "CW-L",
+    "DATA-L",
+    "RTTY-U",
+    "DATA-FM",
+    "FM-N",
+    "DATA-U",
+    "AM-N",
+    "PSK",
+    "DATA-FM-N",
+];
+
+/// A Kenwood's modes by the digit `MD` answers with (the TS-480's, TS-590S's and TS-2000's
+/// references; Elecraft's for 1–5 and 7). 6 and 9 are FSK on a Kenwood and DATA on an
+/// Elecraft, so they are named only for a radio that said it is a Kenwood.
+const KENWOOD_MODES: [&str; 10] = [
+    "", "LSB", "USB", "CW", "FM", "AM", "FSK", "CW-R", "", "FSK-R",
+];
+
+/// The modes of a Kenwood that takes `OM0` (the TS-890S's and TS-990S's references), by its
+/// hex digit.
+const KENWOOD_OM_MODES: [&str; 16] = [
+    "", "LSB", "USB", "CW", "FM", "AM", "FSK", "CW-R", "", "FSK-R", "PSK", "PSK-R", "LSB-D",
+    "USB-D", "FM-D", "AM-D",
+];
+
+/// An Icom's modes by the byte CI-V command `04` answers with and `06` takes (the IC-7300's
+/// CI-V reference, which earlier Icoms share for these).
+const ICOM_MODES: [(u8, &str); 11] = [
+    (0x00, "LSB"),
+    (0x01, "USB"),
+    (0x02, "AM"),
+    (0x03, "CW"),
+    (0x04, "RTTY"),
+    (0x05, "FM"),
+    (0x06, "WFM"),
+    (0x07, "CW-R"),
+    (0x08, "RTTY-R"),
+    (0x17, "DV"),
+    (0x22, "DD"),
+];
+
+/// Whether a radio speaking Kenwood's commands takes `OM0;` for its mode rather than `MD;`: the
+/// TS-990S (022) and the TS-890S (024).
+fn kenwood_om(id: Option<u16>) -> bool {
+    matches!(id, Some(22 | 24))
+}
+
+/// Whether a radio speaking Kenwood's commands said it is a Kenwood, whose `MD6`/`MD9` are FSK.
+fn kenwood_proper(id: Option<u16>) -> bool {
+    id.is_some_and(|id| (19..=24).contains(&id))
+}
+
+/// What a mode's name says of the modem's audio, for an interface that names modes in words:
+/// rigctld's (Hamlib's `USB`, `PKTUSB`, `LSB`, `CW`) and `FLRig`'s, which are the radio's own
+/// (`DATA-U`, `USB-D`, `PKT-U`, `DIGU`, `USER-U`). `None` for a name that does not say its
+/// sideband: an Elecraft's `DATA`, a `DIG` or `PKT` alone, an SDR's `IQ`.
+#[must_use]
+pub fn mode_from_name(name: &str) -> Option<RigMode> {
+    let word: String = name
+        .trim()
+        .to_ascii_uppercase()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    if word.is_empty() {
+        return None;
+    }
+    let mode = |sideband: Option<Sideband>, data: bool| {
+        Some(RigMode {
+            name: name.trim().to_owned(),
+            sideband,
+            data: sideband.map(|_| data),
+        })
+    };
+    // whatever else the name says, these send no sideband of the modem's audio
+    let other = [
+        "CW", "RTTY", "FSK", "AM", "FM", "ECSS", "ISB", "DSB", "PSK", "FAX",
+    ];
+    if other.iter().any(|w| word.contains(w)) {
+        return mode(None, false);
+    }
+    let data = ["DATA", "PKT", "DIG", "USER"]
+        .iter()
+        .any(|w| word.contains(w))
+        || word.contains("USBD")
+        || word.contains("LSBD")
+        || word.starts_with("DUSB")
+        || word.starts_with("DLSB");
+    if word.contains("USB") {
+        mode(Some(Sideband::Usb), data)
+    } else if word.contains("LSB") {
+        mode(Some(Sideband::Lsb), data)
+    } else if data && word.ends_with('U') {
+        mode(Some(Sideband::Usb), true)
+    } else if data && word.ends_with('L') {
+        mode(Some(Sideband::Lsb), true)
+    } else {
+        None
     }
 }
 
@@ -3421,6 +4292,8 @@ pub struct CatPtt {
     input: CatInput,
     /// What a Kenwood said it is.
     identity: Identity,
+    /// The radio refused its data mode once: it has none, and its plain sideband is its mode.
+    no_data_mode: bool,
 }
 
 impl std::fmt::Debug for CatPtt {
@@ -3469,6 +4342,7 @@ impl CatPtt {
             port,
             input,
             identity: Identity::Silent(0),
+            no_data_mode: false,
         };
         ptt.set(false)?;
         ptt.identify();
@@ -3537,6 +4411,40 @@ impl CatPtt {
                 "{}: the radio did not accept the keying command (answer {:02X?}); check the \
                  CI-V address and rate",
                 self.path, got
+            )))
+        }
+    }
+
+    /// Send a command a Yaesu or a Kenwood answers with nothing.
+    fn send(&mut self, command: &[u8]) -> Result<(), PttError> {
+        use std::io::Write as _;
+
+        self.port
+            .write_all(command)
+            .and_then(|()| self.port.flush())
+            .map_err(|e| PttError::Backend(format!("{}: {e}", self.path)))
+    }
+
+    /// Send a command an Icom answers FB (done) or NG (refused) to.
+    fn command(&mut self, command: &[u8], what: &str) -> Result<(), PttError> {
+        let reply = self.ask(command).unwrap_or_default();
+        let refused = match self.protocol {
+            CatProtocol::Icom { address } => reply
+                .windows(6)
+                .any(|w| w == [0xFE, 0xFE, CIV_CONTROLLER, address, 0xFA, 0xFD]),
+            CatProtocol::Yaesu | CatProtocol::Kenwood => false,
+        };
+        if self.protocol.keying_accepted(&reply) {
+            Ok(())
+        } else if refused {
+            Err(PttError::Refused(format!(
+                "{}: the radio refused the {what} (answer {reply:02X?})",
+                self.path
+            )))
+        } else {
+            Err(PttError::Backend(format!(
+                "{}: the radio did not answer the {what} (answer {reply:02X?})",
+                self.path
             )))
         }
     }
@@ -3638,6 +4546,73 @@ impl Ptt for CatPtt {
 
     fn reads_power(&self) -> bool {
         self.protocol.power_query().is_some()
+    }
+
+    fn rig_mode(&mut self) -> Option<RigMode> {
+        let id = self.identity.id();
+        let query = self.protocol.mode_query(id);
+        let reply = self.ask(&query)?;
+        let mut mode = self.protocol.parse_mode(id, &reply)?;
+        if mode.sideband.is_some() {
+            if self.no_data_mode {
+                mode.data = None;
+            } else if let Some(query) = self.protocol.data_mode_query() {
+                mode.data = self
+                    .ask(&query)
+                    .and_then(|reply| self.protocol.parse_data_mode(&reply));
+            }
+        }
+        Some(mode)
+    }
+
+    fn reads_mode(&self) -> bool {
+        true
+    }
+
+    fn set_rig_mode(&mut self, want: ModeWant) -> Result<RigMode, PttError> {
+        let id = self.identity.id();
+        let from = self.rig_mode();
+        if let Some(mode) = from.as_ref().filter(|m| m.is(want)) {
+            return Ok(mode.clone());
+        }
+        let unread = |path: &str| {
+            PttError::Backend(format!(
+                "{path}: the radio did not say its mode after it was set"
+            ))
+        };
+        if let CatProtocol::Icom { .. } = self.protocol {
+            if from.as_ref().is_none_or(|m| !m.carries(want.sideband)) {
+                let command = self.protocol.mode_set(id, want, from.as_ref());
+                self.command(&command, "mode")?;
+            }
+            // the data mode is a command of its own, and a radio without one refuses it
+            if !self.no_data_mode {
+                if let Some(command) = self.protocol.data_mode_set(want.data) {
+                    if let Err(PttError::Refused(_)) = self.command(&command, "data mode") {
+                        self.no_data_mode = true;
+                    }
+                }
+            }
+            return self.rig_mode().ok_or_else(|| unread(&self.path));
+        }
+        let command = self.protocol.mode_set(id, want, from.as_ref());
+        self.send(&command)?;
+        let mut now = self.rig_mode().ok_or_else(|| unread(&self.path))?;
+        if want.data && !now.carries(want.sideband) && self.protocol == CatProtocol::Yaesu {
+            // one without the data variant answers `?;` and stays where it was: its plain
+            // sideband is the best it has
+            let plain = ModeWant {
+                data: false,
+                ..want
+            };
+            self.send(&self.protocol.mode_set(id, plain, from.as_ref()))?;
+            now = self.rig_mode().ok_or_else(|| unread(&self.path))?;
+            if now.carries(want.sideband) {
+                self.no_data_mode = true;
+                now.data = None;
+            }
+        }
+        Ok(now)
     }
 
     fn s_meter(&mut self) -> Option<SMeter> {

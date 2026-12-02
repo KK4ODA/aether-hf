@@ -135,6 +135,12 @@
         <button class="small danger" id="btn-held-abort" title="Close now; what is still queued is not sent">Abort</button>
         <button type="button" class="banner-x" id="btn-held-dismiss" aria-label="Dismiss" title="Dismiss: hide this notice for this disconnect; the session goes on, and the session banner still says so">×</button>
       </div>
+      <!-- the radio in a mode that does not send the modem's audio on the sideband: on every tab,
+           Compact included, since nothing is transmitted until it is set right -->
+      <div class="note warn unsaved-banner" id="mode-banner" title="The radio is in a mode that does not send the modem's audio on the sideband, as after a phone contact in LSB: nothing is transmitted until it reads USB or its data mode. Setup step 2's Radio mode says whether Aether sets it back" role="alert" hidden>
+        <span id="mode-banner-text" title="The radio's mode, and what Aether is doing about it"></span>
+        <button class="small" id="btn-mode-setup" title="Open Setup step 2, where Radio mode is set">Setup step 2</button>
+      </div>
       <!-- the receive audio clips (ADR-0132): on every tab, Compact included -->
       <div class="note warn unsaved-banner" id="clip-banner" title="More than 0.1 % of the audio heard over the last ten seconds reached full scale: the sound card's input is overdriven, and what clips is lost to the receiver" role="alert" hidden>
         <span id="clip-banner-text" title="What is clipping and what to turn">The receive audio is clipping: turn the radio's audio output or the sound card's input down.</span>
@@ -892,6 +898,15 @@
               <div class="row" id="dial-source-row">
                 <span class="label-like" title="What reads the radio's dial and tunes it, with this radio control">Dial</span>
                 <span id="setup-dial" title="What reads the radio's dial and tunes it" role="status" aria-live="polite">—</span>
+              </div>
+              <div class="row" id="radio-mode-row" hidden>
+                <label for="radio-mode" title="What Aether does when the radio is in a mode that does not send its audio on the sideband: LSB, CW, AM, FM or RTTY, as after a phone contact">Radio mode</label>
+                <select id="radio-mode" class="narrow" title="What Aether sets the radio to when it finds it in LSB, CW, AM, FM or RTTY. Data mode: the radio's data mode on the sideband (DATA-U on a Yaesu, USB-D on an Icom, PKTUSB through rigctld; USB on a Kenwood or a radio without one). USB: plain USB. Check only: Aether changes nothing and says so. A radio already in USB or its data mode is left alone, and nothing is transmitted while the radio is in another mode" aria-label="Radio mode">
+                  <option value="data">Data mode</option>
+                  <option value="plain">USB</option>
+                  <option value="check">Check only</option>
+                </select>
+                <span class="sub" id="radio-mode-reading" title="The mode the radio said it is in, read every five seconds while the station is idle" role="status" aria-live="polite"></span>
               </div>
               <p class="note warn" id="rate-note" title="Something to check about the CAT rate" role="alert" hidden></p>
               <p class="note warn" id="hardware-note" title="A device the configuration names that this computer does not have" role="alert" hidden></p>

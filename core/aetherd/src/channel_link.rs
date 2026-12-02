@@ -351,6 +351,8 @@ impl crate::ptt::Ptt for ChannelRig {
             settings: Vec::new(),
             transmitting: None,
             power_w: None,
+            mode: None,
+            mode_set: None,
         });
     }
 

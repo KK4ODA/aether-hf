@@ -211,6 +211,11 @@ pub const RULES: &[Rule] = &[
         ..rule("radio.identify_by")
     },
     Rule {
+        options: &["data", "plain", "check"],
+        why: "a radio left in LSB, CW, AM or FM sends nothing an Aether station hears, and hears               none of them; Aether sets it back to the data mode or USB, or only says so",
+        ..rule("radio.rig_mode")
+    },
+    Rule {
         options: &["2", "6", "8", "10", "15"],
         why: "two tries reach most stations and give the channel back soon; the others call a \
               weak or busy station longer (ADR-0126)",

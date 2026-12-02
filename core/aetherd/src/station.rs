@@ -30,6 +30,7 @@ mod gaps;
 mod host;
 mod keyed_audio;
 mod latency;
+mod radio_mode;
 mod radio_reads;
 mod reserve;
 mod scan;
@@ -150,6 +151,9 @@ pub struct StationConfig {
     /// its steps is not answered. Off, a program cycling `LISTEN` on one channel is treated as
     /// any other.
     pub program_scans: bool,
+    /// What the station does when the radio reads a mode off its sideband (`[radio]
+    /// rig_mode`): set the data mode, the plain sideband, or only say so.
+    pub rig_mode: crate::config::RigModeSetting,
     /// Where session recordings go. `None` means recording is refused.
     pub record_dir: Option<std::path::PathBuf>,
     /// Record every session on its own: start when one connects, stop when it ends. For a
@@ -202,6 +206,7 @@ impl Default for StationConfig {
             keyed_by_host: false,
             external_port: None,
             program_scans: false,
+            rig_mode: crate::config::RigModeSetting::Data,
             record_dir: None,
             record_auto: false,
             record_program_sessions: false,
@@ -1169,6 +1174,8 @@ pub struct Station<P: Ptt> {
     recording_tail: Option<RecordingTail>,
     /// The radio's own readings for the recording running, and the operator's marks in it.
     radio_reads: radio_reads::RadioReads,
+    /// The radio's mode, as last read, and the changes asked of it.
+    rig_mode: radio_mode::ModeWatch,
     /// Whether the radio's audio changes when it is keyed (`keyed_audio.rs`): watched only on
     /// a real radio ([`Self::watch_keyed_audio`]), never on a simulated channel, which carries
     /// audio whether anything is keyed or not.
@@ -1410,6 +1417,7 @@ impl<P: Ptt> Station<P> {
             capture_skips_at: VecDeque::new(),
             recording_tail: None,
             radio_reads: radio_reads::RadioReads::default(),
+            rig_mode: radio_mode::ModeWatch::default(),
             keyed_audio: None,
             released_at: f64::NEG_INFINITY,
             keyed_at: f64::NEG_INFINITY,
@@ -2386,6 +2394,7 @@ impl<P: Ptt> Station<P> {
         self.config.keyed_by_host = matches!(config.ptt, crate::config::PttConfig::Host { .. });
         self.config.external_port = config.external_port();
         self.config.program_scans = config.host.scans;
+        self.config.rig_mode = config.radio.rig_mode;
         self.set_regulatory(config.regulatory_in_force());
         // the identifier: on, off and its speed, from the next session on
         let tone_hz = self
@@ -5948,6 +5957,23 @@ impl<P: Ptt> Station<P> {
         let judged = self.transmission_of(next);
         let wrong = self.foreign_identifier(next);
         let s = self.situation(true);
+        // nothing goes while the radio reads a mode that does not send it on the sideband:
+        // LSB, CW (a carrier), AM, FM (the author's home station, 2026-12-02)
+        if let Some(mode) = self.off_sideband() {
+            let tx = judged
+                .clone()
+                .unwrap_or_else(|_| crate::regulatory::Transmission {
+                    what: "this transmission".to_owned(),
+                    kind: EmissionKind::Data,
+                    audio: Edges::tone(AUDIO_CENTER_HZ, 0.0),
+                    direction: Direction::Originate,
+                });
+            let decision =
+                self.policy
+                    .radio_mode(&s, &tx, &mode.name, self.sideband(), self.fixing_mode());
+            self.refuse(decision, now);
+            return false;
+        }
         let result = match (judged, wrong) {
             // an identifier carries this station's own callsign or nothing (ADR-0127 §2.5)
             (_, Some(call)) => Err(Box::new(self.policy.wrong_identifier(&s, &call))),
@@ -12334,6 +12360,8 @@ mod tests {
                     settings: Vec::new(),
                     transmitting: asked.transmit.then_some(on_air),
                     power_w: None,
+                    mode: None,
+                    mode_set: None,
                 })
                 .collect()
         }
@@ -12379,6 +12407,8 @@ mod tests {
                     settings: Vec::new(),
                     transmitting: None,
                     power_w: asked.power.then_some(watts),
+                    mode: None,
+                    mode_set: None,
                 })
                 .collect()
         }
@@ -14484,6 +14514,8 @@ mod tests {
                 },
                 transmitting: None,
                 power_w: None,
+                mode: None,
+                mode_set: None,
             });
         }
 

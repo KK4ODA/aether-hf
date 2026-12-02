@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.38.0 |
+| **Version** | 1.39.0 |
 | **Updated** | 2026-12-02 |
 | **Describes** | Aether HF 0.2.0-beta.188 |
 | **Licence** | CC BY 4.0 |
@@ -199,7 +199,8 @@ window ([the gateway kit](../user/gateway-kit.md)).
 ### Settings on the radio
 
 - **Mode**: upper sideband for data. Many radios have a DATA-U (or USB-D) mode that takes audio
-  from the rear or USB input: use it.
+  from the rear or USB input: use it. With CAT, rigctld or FLRig, Aether reads the mode and sets a
+  radio left in LSB, CW, AM or FM back (Setup step 2, **Radio mode**).
 - **Filter**: as wide as the signal, or wider. At 2300 Hz that is 2.4 kHz or more. At 500 Hz a
   500 or 600 Hz filter centred on 1500 Hz is enough ([Bandwidth](#17-bandwidth-2300-or-500-hz)).
 - **Speech processor, equaliser and noise reduction**: off for data.
@@ -387,6 +388,7 @@ hides it until there is something new to say.
 | Power | The radio's power setting, read over CAT from a Kenwood or a Yaesu, is above **Power** in Setup step 1 | Turn the radio's power down, or correct **Power**. **×** hides it until the radio's setting or Setup's changes |
 | VarAC | VarAC is on this computer and not set up for Aether, or a new version of Aether changed what its VarAC profile needs | **Set up** or **Update**, then **Switch to VarAC default** if you want; **×** stops this offer ([VarAC in one step](#varac-in-one-step)) |
 | Sound card in another USB port | The radio interface is in another USB port, where Windows names it again with a number, and Aether is using it under that name | **Keep** saves the new name in Setup step 2 (the modem restarts); **×** hides it until the sound card changes. Check the device's settings in Windows ([The computer](#the-computer)) |
+| Radio mode | The radio is in a mode that does not send the modem's audio on your sideband (LSB, CW, AM, FM, RTTY), as after a phone contact. Nothing is transmitted until it reads USB or its data mode | Nothing, when it says Aether is setting the radio back. Otherwise set the radio to USB or its data mode yourself; **Setup step 2** opens **Radio mode** |
 | Fault | The modem cannot hear or transmit (no sound card, a port it cannot open), or it had to start from older settings. Or the radio is still transmitting after Aether released it three times: Aether then sends the release every 2 s until the radio receives | Read what it says. Usually Setup step 2. A missing sound card is tried again every few seconds: plug it back in. A radio that stays in transmit: if it does not stop, take it out of transmit at the radio. RF in the CAT cable is the usual cause: turn the power down, and add ferrites to the cables |
 
 Every banner shows in Compact and Mini too, except the VarAC offer, which waits for Full. There
@@ -518,7 +520,7 @@ refuse, but you remain the control operator.
 
 ### Step 2. Radio interface
 
-![Setup step 2: the preset, the sound card and its transmit level, the radio controlled by CAT command on a Yaesu's Enhanced COM port at 38400 baud, and the Dial line reading Aether, over CAT](screens/setup-radio.png)
+![Setup step 2: the preset, the sound card and its transmit level, the radio controlled by CAT command on a Yaesu's Enhanced COM port at 38400 baud, the Dial line reading Aether, over CAT, and Radio mode at Data mode with the radio reading DATA-U](screens/setup-radio.png)
 
 *Figure 15. Setup step 2, with a Yaesu keyed and tuned over CAT.*
 
@@ -572,6 +574,21 @@ transmitting after three releases shows in the Fault banner, and Aether sends th
   CAT*, *Aether, through rigctld* or *through FLRig*, *External program*, or *Typed by hand*. Typed by
   hand means the radio cannot report its dial: tell Aether where it is with **Dial is at** on the
   Session tab before you transmit, and again after every change of frequency.
+- **Radio mode** (CAT, rigctld and FLRig only): what Aether does when it finds the radio in a mode
+  that does not send its audio on your sideband, such as LSB after a phone contact, or CW, AM or FM.
+  Aether reads the radio's mode every five seconds while it is idle, and shows it beside the box
+  (*Radio: DATA-U*). It never keys the radio in such a mode, and the [Radio mode banner](#banners)
+  says why.
+  - **Data mode** (the default) sets the radio to its data mode on your sideband: DATA-U on a
+    Yaesu, USB-D on an Icom, PKTUSB through rigctld. A radio with no data mode, and a Kenwood, is
+    set to USB.
+  - **USB** sets plain USB.
+  - **Check only** changes nothing: set the radio yourself. Choose it if you work phone on the same
+    radio while Aether runs and want the radio left where you put it.
+
+  A radio already in USB or its data mode is left alone, whatever this says. The Log says what
+  Aether found and what it set. A radio that refuses the change is asked again every half minute,
+  and the banner asks you to set it.
 
 ### Step 3. Receive level
 
@@ -1681,6 +1698,13 @@ an Icom's CI-V address. On a Yaesu, CAT is on the *Enhanced* port and RTS on the
 **The radio keys but no signal goes out.** Check the playback device in step 2. A Yaesu keyed over CAT
 transmits from the DATA input: check the radio's data-input settings.
 
+**Nothing transmits after a phone contact.** The radio is probably still in LSB, and the Radio mode
+banner says so. With **Radio mode** at *Data mode* or *USB* (Setup step 2), Aether sets the radio
+back within a few seconds. With *Check only*, or a radio keyed by a serial line, VOX or an external
+program, Aether cannot change it: set the radio to USB or its data mode yourself. Aether cannot read
+the mode of a radio it reaches only by a serial line or VOX, so check it before you leave a station
+unattended.
+
 **The Log says the radio's receive audio did not change while it was keyed.** Aether keyed the radio,
 but the audio it heard stayed the same as the band, so the radio probably did not transmit. Check the
 radio control in step 2, and the radio's own setting for it (on many radios RTS or DTR keying works only on one
@@ -1974,3 +1998,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.36.0 | 2026-11-29 | Presets ([Profiles](#profiles)): the Profile bar's **More** has **New from a preset…**, and **New profile…** has **Start from**. Seven presets for Winlink Express, RMS Trimode, VarAC and RadioPost make a profile of your station with only that program's settings changed. |
 | 1.37.0 | 2026-11-29 | The dial list's proposals in two kinds ([Radio dial](#radio-dial)): a *gateway, automatic control* dial on every band, where a gateway may sit, and a *P2P, attended* dial on 80 m (500 Hz), 40, 20, 15, 10 and 6 m, outside the automatic-control segments. A list from an earlier version gains the P2P dials once, and its proposals still under their old name *Aether calling* take the new one. |
 | 1.38.0 | 2026-12-02 | [Step 4](#step-4-modem-settings) and [Troubleshooting](#28-troubleshooting): the identifier owed after a call or probe that led to no session waits while the program that answers for the station has stopped answering calls since (ADR-0055 §5), nine minutes at most, and the banner says so. linbpq stops a modem answering while another of its modems has the radio, and on a shared SignaLink the identifier would have keyed over that modem's session. |
+| 1.39.0 | 2026-12-02 | Setup step 2's **Radio mode** ([Step 2. Radio interface](#step-2-radio-interface)): with CAT, rigctld or FLRig, Aether reads the radio's mode, transmits nothing while it is in LSB, CW, AM, FM or RTTY, and sets it back to the data mode (the default) or USB, or only says so (*Check only*). A **Radio mode** banner says so on every tab ([Banners](#banners)). A home station left in LSB after a phone contact had failed a session with nothing to say why. |

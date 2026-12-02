@@ -2465,6 +2465,9 @@ fn status<P: Ptt>(station: &mut Station<P>) -> Value {
     let mut status = status_object(station, frequency_hz, &sent_pending, &sent_recent);
     status["session_rate_bps"] = json!(pace.0);
     status["queue_finish_s"] = json!(pace.1);
+    // the radio's operating mode, where the keying interface can ask: off the sideband, nothing
+    // is keyed and the station sets it back unless told only to check
+    status["radio_mode"] = station.rig_mode_status();
     status
 }
 

@@ -3769,6 +3769,12 @@ function wireDevices() {
   $("ptt-line").addEventListener("change", showKeyingFields);
   $("ptt-gpio").addEventListener("change", writeConfig);
   $("ptt-protocol").addEventListener("change", showKeyingFields);
+  $("reg-sideband").addEventListener("change", labelRadioMode);
+  $("btn-mode-setup").addEventListener("click", () => {
+    selectTab($("tab-setup"));
+    document.querySelector('.step[data-step="2"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("radio-mode").focus({ preventScroll: true });
+  });
   $("dev-in").addEventListener("change", checkRates);
   $("dev-out").addEventListener("change", checkRates);
 }
@@ -3866,6 +3872,8 @@ async function loadConfig() {
   select($("reg-control"), rules.control ?? "");
   select($("reg-license"), rules.license_class ?? "");
   select($("reg-sideband"), rules.sideband ?? "usb");
+  select($("radio-mode"), liveConfig.radio?.rig_mode ?? "data");
+  labelRadioMode();
   $("reg-margin").value = String(rules.edge_margin_hz ?? 50);
   $("reg-band-plan").checked = rules.band_plan !== false;
   $("reg-log-permitted").checked = rules.log_permitted === true;
@@ -3920,7 +3928,7 @@ let setupTouched = false;
 
 const SETUP_STEP_OF = [
   [/^(callsign$|operator\.|regulatory\.(profile|control|license_class|sideband)$)/, 1],
-  [/^(audio\.(input|output)$|ptt\.|panel\.interface$)/, 2],
+  [/^(audio\.(input|output)$|ptt\.|panel\.interface$|radio\.rig_mode$)/, 2],
   [/^(radio\.|regulatory\.(edge_margin_hz|band_plan|log_permitted)$)/, 4],
   [/^(update\.|record\.|host\.|kiss\.)/, 5],
 ];
@@ -3944,6 +3952,7 @@ const SETTING_NAMES = {
   "radio.cw_id": "identifier",
   "radio.cw_id_wpm": "Morse speed",
   "radio.identify_by": "identify by",
+  "radio.rig_mode": "radio mode",
   "regulatory.edge_margin_hz": "band edges",
   "regulatory.band_plan": "band-plan guidance",
   "regulatory.log_permitted": "automatic log",
@@ -4239,7 +4248,16 @@ function showKeyingFields() {
   const cat = onPort && $("ptt-line").value === "cat";
   $("cat-row").hidden = !cat;
   $("civ-fields").hidden = !cat || $("ptt-protocol").value !== "icom";
+  // only CAT, rigctld and FLRig can ask the radio its mode
+  $("radio-mode-row").hidden = !(cat || network);
   showDialSource(chosen, cat);
+}
+
+/// Radio mode's plain choice is the declared sideband's own name: USB, or LSB for a station
+/// that declares LSB.
+function labelRadioMode() {
+  const lower = $("reg-sideband").value === "lsb";
+  $("radio-mode").querySelector('option[value="plain"]').textContent = lower ? "LSB" : "USB";
 }
 
 /// Setup step 2's Dial line: what reads the radio's dial and tunes it with the radio control
@@ -4366,6 +4384,7 @@ function formChanges() {
   // the operator's own setting, never the box a US callsign ticks (ADR-0075)
   changes["radio.cw_id"] = cwidSetting;
   changes["radio.identify_by"] = $("radio-identify-by").value;
+  changes["radio.rig_mode"] = $("radio-mode").value;
   changes["update.channel"] = $("update-channel").value;
   changes["update.check"] = $("update-check").checked;
   changes["record.auto"] = $("record-auto").checked;
@@ -8352,6 +8371,7 @@ function applyFaults(status) {
     : "Why the modem cannot hear or transmit, or which settings it had to start from, and what to do";
   applyAudioMoved(status.audio_card ?? null);
   applyPower(status.power ?? null);
+  applyRadioMode(status.radio_mode ?? null);
 }
 
 // ── the radio's power setting against Setup's (ADR-0143) ─────────────
@@ -8377,6 +8397,27 @@ function wirePower() {
     writeStored(POWER_DISMISSED_KEY, $("power-banner").dataset.pair || null);
     $("power-banner").hidden = true;
   });
+}
+
+/// The radio's mode, where the keying interface can ask it: Setup step 2's reading, and a
+/// banner on every tab while the radio is in a mode that does not send the audio on the
+/// sideband, since nothing is transmitted until it does.
+function applyRadioMode(mode) {
+  const reading = $("radio-mode-reading");
+  reading.textContent = mode ? `Radio: ${mode.mode}` : "";
+  const banner = $("mode-banner");
+  banner.hidden = !mode || mode.carries;
+  if (!mode || mode.carries) return;
+  const side = String(mode.sideband ?? "usb").toUpperCase();
+  const blocked = "Nothing is transmitted until it is.";
+  $("mode-banner-text").textContent = mode.fixing
+    ? `The radio is in ${mode.mode}: Aether is setting it to ${mode.setting === "data" ? `${side}'s data mode` : side}. ${blocked}`
+    : mode.refused
+      ? `The radio is in ${mode.mode} and did not take Aether's change: set it to ${side} or its data mode. ${blocked}`
+      : `The radio is in ${mode.mode}: set it to ${side} or its data mode. ${blocked}`;
+  $("mode-banner-text").title = mode.refused
+    ? `The radio's mode, and why it did not change: ${mode.refused}`
+    : "The radio's mode, and what Aether is doing about it";
 }
 
 // what the fault banner says of a missing sound card, behind its tooltip

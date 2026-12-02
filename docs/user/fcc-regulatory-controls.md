@@ -49,7 +49,10 @@ The voluntary [ARRL band plan](https://www.arrl.org/band-plan) is kept separate:
   automation — ARQ, retries, rate adaptation, acknowledgements — is not "automatic control": the
   control mode is how the *station* is controlled.
 * **License class** — Technician, General, Advanced, Amateur Extra (or Novice). Never assumed.
-* **Sideband** — USB unless your radio sends the modem's audio on LSB.
+* **Sideband** — USB unless your radio sends the modem's audio on LSB. Where the radio can be
+  asked (CAT, `rigctld`, FLRig), Aether also reads its mode and keys nothing while it is in one
+  that does not send the audio on this sideband (LSB, CW, AM, FM, RTTY); Setup step 2's *Radio
+  mode* says whether it sets the radio back. The refusal's code is `radio_mode`.
 
 Setup step 4 has the **band-edge margin** (50 Hz by default: room for your dial's error and the
 radio's own transmit chain), **band-plan guidance** (on by default) and whether to **log every
