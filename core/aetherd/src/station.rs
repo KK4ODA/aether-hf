@@ -871,6 +871,12 @@ struct IdentifierState {
     /// or `acceptance`. An operator whose radio keyed half a minute after a call nobody
     /// answered took it for a fault (2026-11-23, the portable's TX-500).
     setup_what: &'static str,
+    /// When the contact's first setup transmission went: what the identifier held for a
+    /// program that stood the station aside must not outlast (§97.119(a), ADR-0055 §5).
+    setup_first: Option<f64>,
+    /// The log has said the owed identifier is held for a program that stood the station
+    /// aside: said once a hold.
+    held_said: bool,
     /// A session's closing identifier was still to go out at the last pass: a host program
     /// hears `DISCONNECTED` once it has (ADR-0075).
     closing: bool,
@@ -886,6 +892,11 @@ struct IdentifierState {
 /// prelude to — the Test calls at once, an operator within seconds — so the identifier goes at
 /// the end of the session instead.
 pub const SETUP_ID_WAIT_S: f64 = 30.0;
+
+/// The longest the identifier of a contact that went no further than its setup waits, from the
+/// contact's first transmission, for a program that stood the station aside to answer calls
+/// again (ADR-0055 §5): nine minutes, a minute inside §97.119(a)'s ten.
+pub const SETUP_ID_HOLD_MAX_S: f64 = 540.0;
 
 /// A "what if" for the regulatory policy: the station's facts, any of them replaced.
 #[derive(Debug, Clone, Default)]
@@ -2520,12 +2531,21 @@ impl<P: Ptt> Station<P> {
         if !queued && owed.is_none() {
             return serde_json::Value::Null;
         }
-        let in_s = owed.map_or(0.0, |at| (SETUP_ID_WAIT_S - (self.now() - at)).max(0.0));
+        let now = self.now();
+        let in_s = owed.map_or(0.0, |at| (SETUP_ID_WAIT_S - (now - at)).max(0.0));
+        // a program that stood the station aside holds it (ADR-0055 §5): who, and for how long
+        // at most
+        let held = owed.and_then(|at| self.setup_stood_aside(at));
+        let latest_s = held
+            .as_ref()
+            .map(|_| (self.setup_hold_left(now).max(0.0) * 10.0).round() / 10.0);
         serde_json::json!({
             "as": crate::cwid::sent_as(&self.identifier.setup_call),
             "in_s": (in_s * 10.0).round() / 10.0,
             "after": self.identifier.setup_what,
             "waiting": queued,
+            "held_by": held.map(|(id, _)| id),
+            "latest_in_s": latest_s,
         })
     }
 
@@ -4794,6 +4814,10 @@ impl<P: Ptt> Station<P> {
     fn note_setup(&mut self, now: f64, frames: &[aether_link::TxFrame]) {
         if sets_up_contact(frames) && matches!(self.engine.state(), State::Idle | State::Connecting)
         {
+            if self.identifier.setup_at.is_none() {
+                self.identifier.setup_first = Some(now);
+                self.identifier.held_said = false;
+            }
             self.identifier.setup_at = Some(now);
             self.identifier.setup_call.clone_from(&self.engine.my_call);
             self.identifier.setup_what = setup_kind(frames);
@@ -5639,8 +5663,53 @@ impl<P: Ptt> Station<P> {
         {
             return;
         }
+        if let Some((_, app)) = self.setup_stood_aside(at) {
+            let what = self.identifier.setup_what;
+            let left = self.setup_hold_left(now);
+            if left > 0.0 {
+                if !self.identifier.held_said {
+                    self.identifier.held_said = true;
+                    self.note(
+                        "identifier",
+                        &format!(
+                            "held: {app} stopped answering calls after the {what}, so another \
+                             modem may have the radio; it goes when {app} answers again, or in \
+                             {} min at the latest (§97.119)",
+                            (left / 60.0).ceil()
+                        ),
+                    );
+                }
+                return;
+            }
+            self.note(
+                "identifier",
+                &format!(
+                    "going now though {app} still does not answer calls: {} min since the \
+                     {what}, and §97.119 allows ten",
+                    (SETUP_ID_HOLD_MAX_S / 60.0).round()
+                ),
+            );
+        }
         self.identifier.setup_at = None;
         self.pending.push_back(Outgoing::Identifier);
+    }
+
+    /// The program that stood the station aside after the setup transmission at `at`, when one
+    /// has (ADR-0055 §5): it holds the callsign the setup went as and turned its answering off
+    /// since, as linbpq's interlock does when another of its modems takes a session. A program
+    /// that turned it off before — Winlink Express calling out — stood nothing aside.
+    fn setup_stood_aside(&self, at: f64) -> Option<(u64, String)> {
+        self.stood_aside_since(&self.identifier.setup_call, at)
+    }
+
+    /// The seconds the held identifier may still wait (ADR-0055 §5).
+    fn setup_hold_left(&self, now: f64) -> f64 {
+        let first = self
+            .identifier
+            .setup_first
+            .or(self.identifier.setup_at)
+            .unwrap_or(now);
+        SETUP_ID_HOLD_MAX_S - (now - first)
     }
 
     /// Size the engine's transmissions to the key. The engine keeps the identifier's room
@@ -9735,6 +9804,75 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn an_owed_identifier_waits_while_the_program_that_answered_stands_the_station_aside() {
+        // KG9NI's linbpq (2026-12-02): its modems share one radio keyed by its audio, and its
+        // interlock tells every modem but the one in a session LISTEN OFF. On the bench Aether
+        // answered a probe for linbpq, linbpq turned answering off 14 s later for its other
+        // modem's session, and the identifier owed for the answer keyed 16 s into that session.
+        // It waits for the program to answer calls again, and goes at nine minutes whatever
+        // (ADR-0055 §5)
+        let mut air = Air::new(1.0, 0.0005);
+        claim_for_host(&mut air.b, &["KK4XYZ"], true);
+        air.a.probe("KK4XYZ", None).expect("idle");
+        air.run(30.0, |_, b| {
+            b.identifier.setup_at.is_some() && !b.transmitting() && b.pending.is_empty()
+        });
+        assert!(air.b.identifier.setup_at.is_some(), "b answered the probe");
+
+        // linbpq's other modem takes a session
+        air.b.listen_for(HOST_PROGRAM, false).expect("claimed");
+        air.run(SETUP_ID_WAIT_S + 20.0, |_, b| b.stats.cw_ids > 0);
+        assert_eq!(air.b.stats.cw_ids, 0, "keyed while its program stood it aside");
+        let setup = air.b.identifier_status()["setup"].clone();
+        assert_eq!(setup["held_by"], HOST_PROGRAM.id, "{setup}");
+        assert!(
+            setup["latest_in_s"].as_f64().is_some_and(|s| s > 400.0),
+            "{setup}"
+        );
+        let events = air.b.take_events();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e.starts_with("identifier:held: "))
+                .count(),
+            1,
+            "said once: {events:?}"
+        );
+
+        // the other session ends, and linbpq says LISTEN ON again
+        air.b.listen_for(HOST_PROGRAM, true).expect("claimed");
+        air.run(15.0, |_, b| b.stats.cw_ids > 0);
+        assert_eq!(air.b.stats.cw_ids, 1, "it goes once the program answers again");
+
+        // held past nine minutes from the answer, it goes whatever the program says
+        air.run(5.0, |_, b| b.quiescent());
+        air.a.probe("KK4XYZ", None).expect("idle");
+        air.run(30.0, |_, b| {
+            b.identifier.setup_at.is_some() && !b.transmitting() && b.pending.is_empty()
+        });
+        assert!(air.b.identifier.setup_at.is_some(), "b answered again");
+        air.b.listen_for(HOST_PROGRAM, false).expect("claimed");
+        let answered = air.b.identifier.setup_first.expect("a first transmission");
+        air.b.identifier.setup_first = Some(answered - SETUP_ID_HOLD_MAX_S);
+        air.run(SETUP_ID_WAIT_S + 20.0, |_, b| b.stats.cw_ids > 1);
+        assert_eq!(air.b.stats.cw_ids, 2, "nine minutes is the most it waits");
+        let events = air.b.take_events();
+        assert!(
+            events
+                .iter()
+                .any(|e| e.starts_with("identifier:going now though")),
+            "{events:?}"
+        );
+
+        // a program that stopped answering before the station transmitted stood nothing aside:
+        // Winlink Express calling out says LISTEN OFF first
+        air.run(5.0, |_, b| b.quiescent());
+        air.b.probe("N0NONE", None).expect("idle");
+        air.run(SETUP_ID_WAIT_S + 40.0, |_, b| b.stats.cw_ids > 2);
+        assert_eq!(air.b.stats.cw_ids, 3, "the identifier of its own probe goes as before");
     }
 
     #[test]

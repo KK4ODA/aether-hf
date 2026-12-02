@@ -61,3 +61,29 @@ station ends by calling again is not the end of the communication: the identifie
 and the communication's ten minutes keep counting from its first transmission (`session_ended`
 in `aetherd/src/station.rs`). It is identified at the end of the session the call opens. Test:
 `a_station_that_calls_again_is_not_identified_over`.
+
+## 5. Amendment, 2026-12-02: the identifier waits for a program that stood the station aside
+
+KG9NI runs linbpq with several modems on one SignaLink, which transmits whatever audio it is
+played. linbpq's interlock tells every modem but the one in a session `LISTEN OFF`, and
+`LISTEN ON` when the session ends (`docs/research/linbpq/00-plan.md`). On the bench Aether
+answered a probe for linbpq at 14:08:35, linbpq turned its answering off at 14:08:49 because its
+other modem had a session, and the identifier owed for the answer (§2, item 4) keyed at 14:09:05,
+16 s into that session. On a SignaLink it would have transmitted over the other modem.
+
+The rule now: when the program that holds the callsign the setup went as has turned its answering
+off **after** the setup transmission and not on again, the identifier waits for it to answer
+calls again. It goes regardless `SETUP_ID_HOLD_MAX_S` (540 s, nine minutes) after the contact's
+first transmission, a minute inside §97.119(a)'s ten, and the log says so. A program that turned
+its answering off **before** the station transmitted stood nothing aside: Winlink Express calling
+out, a program that never listened, or linbpq's own user attached to the port. Their identifiers
+go after `SETUP_ID_WAIT_S` as before. RMS Trimode turns its answering off for half a second in
+every 3.5 s, so an identifier it holds waits half a second at most.
+
+The status says it (`status.identifier.setup.held_by`, the claim's connection, and
+`latest_in_s`), the panel's banner reads *Identifying as … once the external program answers
+calls again*, and the log says once *held: …* and, at the limit, *going now though …*.
+
+Not changed: an identifier that waits the full nine minutes still keys over the other modem's
+session if that session is longer; the station cannot tell what holds the radio. Test:
+`an_owed_identifier_waits_while_the_program_that_answered_stands_the_station_aside`.

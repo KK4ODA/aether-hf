@@ -529,13 +529,21 @@ function noteSetupIdentifier(status) {
   const dueMs = Date.now() + (setup.in_s ?? 0) * 1000;
   // the same identifier read again keeps its count: a status read late would make it jump
   const same = setupIdentifier && setupIdentifier.as === setup.as && Math.abs(setupIdentifier.dueMs - dueMs) < 1500;
-  setupIdentifier = { ...setup, dueMs: same ? setupIdentifier.dueMs : dueMs };
+  // a program that stood the station aside holds it (ADR-0055 §5): named as the panel names it
+  const holder = setup.held_by == null ? null : (status.claims ?? []).find((c) => c.id === setup.held_by);
+  const heldBy =
+    setup.held_by == null ? null : !holder ? "a program" : holder.kind === "host" ? "the external program" : programName(holder);
+  setupIdentifier = { ...setup, heldBy, dueMs: same ? setupIdentifier.dueMs : dueMs };
 }
 
 function setupIdentifierText() {
   const id = setupIdentifier;
   const why = SETUP_AFTER[id.after] ?? SETUP_AFTER.call;
   if (id.waiting) return `Identifying as ${id.as} once the channel is clear, after ${why}.`;
+  if (id.heldBy) {
+    const minutes = Math.max(1, Math.ceil((id.latest_in_s ?? 0) / 60));
+    return `Identifying as ${id.as} once ${id.heldBy} answers calls again (${minutes} min at most), after ${why}.`;
+  }
   // in steps of five, as the other countdowns move with the status reads: the banner is read
   // aloud by a screen reader each time it changes
   const left = Math.ceil((id.dueMs - Date.now()) / 1000);

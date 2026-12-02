@@ -812,7 +812,7 @@ function world(scene) {
     identifier: {enabled: true, setting: false, forced: configured, callsign,
                  reason: configured ? "Required for US callsigns (§97.119)" : null,
                  sent_as: callsign, wpm: 20, sent_wpm: 20, max_wpm: configured ? 20 : null,
-                 pending: false},
+                 pending: false, setup: scene.setupIdentifier ?? null},
     regulatory: regulatory({configured, bandwidth}),
     datagrams: {queued: 0, limit: 16, sent: 0, heard: 0, incomplete_dropped: 0},
     sent: {pending, recent: SENT.filter((m) => m.state === "delivered")

@@ -196,7 +196,9 @@ locally controlled station's: somebody is at the radio when they are pressed.
     for a clear channel for up to 15 s.
   * Nothing during a session sends one, and neither do calls, acceptances, probes, probe answers,
     beacons or KISS frames.
-  * A call or probe that leads to no session is identified on its own, 30 s after.
+  * A call or probe that leads to no session is identified on its own, 30 s after. When the program
+    that answers for the station has stopped answering calls since, the identifier waits for it to
+    answer again, and goes nine minutes after the first transmission at the latest (ADR-0055 §5).
 * **Who sends it.** A US callsign always does, whatever the *On* box beside *Identify by* says
   in Setup and whatever a host program's `CWID OFF` says. VARA HF forces it for US callsigns too.
   Any other callsign sends it only if the box is ticked; it is off by default. *US* is decided from the callsign

@@ -110,6 +110,11 @@ pub struct Claim {
     /// whose frame began before it was heard partly while the program did not listen, and a
     /// program that scans moves the radio then (ADR-0138).
     pub listening_since: f64,
+    /// When its answering last went off, on the station's clock; never, until it does. A
+    /// program that turns it off after this station answered a probe or a call may have handed
+    /// the radio to another modem: linbpq's interlock says `LISTEN OFF` to every modem but the
+    /// one in a session (ADR-0055 §5).
+    pub deaf_since: f64,
     /// Its last few listening windows, `LISTEN ON` to `LISTEN OFF`, seconds: a program that
     /// turns its answering off and on again on a beat scans (ADR-0138). Not its first, which
     /// began where the program's scan happened to be when it said `LISTEN ON`.
@@ -443,6 +448,7 @@ impl<P: Ptt> Station<P> {
                 callsigns: taken.clone(),
                 listening: false,
                 listening_since: f64::INFINITY,
+                deaf_since: f64::NEG_INFINITY,
                 windows: Vec::new(),
                 first_window_closed: false,
                 since_ms: super::beacons::unix_ms(),
@@ -514,12 +520,15 @@ impl<P: Ptt> Station<P> {
             claim.turns += 1;
             if on {
                 claim.listening_since = now;
-            } else if !claim.first_window_closed {
-                claim.first_window_closed = true;
-            } else if claim.listening_since.is_finite() {
-                claim.windows.push(now - claim.listening_since);
-                if claim.windows.len() > ScanBeat::KEEP {
-                    claim.windows.remove(0);
+            } else {
+                claim.deaf_since = now;
+                if !claim.first_window_closed {
+                    claim.first_window_closed = true;
+                } else if claim.listening_since.is_finite() {
+                    claim.windows.push(now - claim.listening_since);
+                    if claim.windows.len() > ScanBeat::KEEP {
+                        claim.windows.remove(0);
+                    }
                 }
             }
         }
@@ -756,6 +765,16 @@ impl<P: Ptt> Station<P> {
             )),
             _ => Ok(()),
         }
+    }
+
+    /// The program holding `call` when it turned its answering off after `since` and has not
+    /// turned it on again: it has stood this station aside since then, and may have given the
+    /// radio to another modem (ADR-0055 §5). Its claim's connection and its name.
+    pub(super) fn stood_aside_since(&self, call: &str, since: f64) -> Option<(u64, String)> {
+        self.claims
+            .holder(call)
+            .filter(|claim| !claim.listening && claim.deaf_since > since)
+            .map(|claim| (claim.connection.id, claim.app.clone()))
     }
 
     /// Since when the host program attached has listened, if it is listening now (ADR-0138).

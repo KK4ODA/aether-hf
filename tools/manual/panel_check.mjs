@@ -452,6 +452,24 @@ const CHECKS = [
     })()`,
   },
   {
+    // ADR-0055 §5: linbpq's interlock stood the station aside after it answered a probe (KG9NI,
+    // 2026-12-02); the external program attached is the stand-in's claim 4
+    scene: "identifier held for a program",
+    define: {timeline: "idle", external: true,
+      setupIdentifier: {as: "N1CALL", in_s: 0, after: "probe answer", waiting: false,
+                        held_by: 4, latest_in_s: 500}},
+    what: "an identifier held for the external program: the banner names it and the most it waits",
+    page: `(() => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const banner = $("session-banner");
+      if (banner.hidden) out.push("the session banner is hidden");
+      const text = $("session-banner-text").textContent;
+      const wanted = "Identifying as N1CALL once the external program answers calls again (9 min at most), after answering a probe that no call followed.";
+      if (text !== wanted) out.push("the banner reads '" + text + "'");
+      return out;
+    })()`,
+  },
+  {
     scene: "sound card gone",
     define: {timeline: "idle",
       audioFault: "the playback device went away (The requested device is no longer available)",

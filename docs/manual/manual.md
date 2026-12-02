@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.37.0 |
-| **Updated** | 2026-11-29 |
+| **Version** | 1.38.0 |
+| **Updated** | 2026-12-02 |
 | **Describes** | Aether HF 0.2.0-beta.187 |
 | **Licence** | CC BY 4.0 |
 
@@ -645,8 +645,11 @@ quiet leaves the signal inside the sound card's own noise.
     chose here.
   - A call or probe that leads to no session is identified 30 s later, on its own (up to 15 s
     more if the channel is busy). The banner counts it down, *Identifying as N1CALL in 15 s, after
-    a call nobody answered*, and the Log says when it goes. Calls, probes, beacons and KISS
-    frames carry no identifier of their own.
+    a call nobody answered*, and the Log says when it goes. If the program that answers for the
+    station stopped answering calls after Aether answered (linbpq does that when another of its
+    modems has the radio), the identifier waits until the program answers calls again, nine
+    minutes at most: *Identifying as N1CALL once the external program answers calls again (9 min
+    at most)*. Calls, probes, beacons and KISS frames carry no identifier of their own.
   - The US rules cap an automatic Morse identifier at 20 wpm, whatever is set here. The speed is
     marked when the cap applies. A session longer than ten minutes is not identified in between,
     by either method: see [The rules](#19-the-rules).
@@ -1686,7 +1689,8 @@ of its two USB ports, or after a menu setting). Then press **Key 1 s** and watch
 **The radio keys by itself about half a minute after a call.** That is your identifier. A call or
 probe that led to no session is identified 30 s later, on its own, and up to 15 s more if the
 channel is busy. The banner counts it down, and the Log's *identifier* line names it when it goes. A
-US callsign always identifies.
+US callsign always identifies. While the program that answers for the station has stopped answering
+calls since, the identifier waits for it, nine minutes at most.
 
 **The ALC moves even at a low transmit level.** Turn down the radio's USB (rear) data input gain and
 run **Set drive** again.
@@ -1969,3 +1973,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.35.0 | 2026-11-29 | Releases checked (ADR-0143, [Step 2. Radio interface](#step-2-radio-interface)): keyed over CAT, rigctld or FLRig, Aether asks the radio after every release whether it left transmit and sends the release again if not; a radio still transmitting after three shows in the Fault banner and gets the release every 2 s. The power setting ([Step 1](#step-1-callsign-and-rules), [Banners](#banners)): with a Kenwood or a Yaesu on CAT, the **Power** banner says when the radio is set above **Power** in Setup step 1. |
 | 1.36.0 | 2026-11-29 | Presets ([Profiles](#profiles)): the Profile bar's **More** has **New from a preset…**, and **New profile…** has **Start from**. Seven presets for Winlink Express, RMS Trimode, VarAC and RadioPost make a profile of your station with only that program's settings changed. |
 | 1.37.0 | 2026-11-29 | The dial list's proposals in two kinds ([Radio dial](#radio-dial)): a *gateway, automatic control* dial on every band, where a gateway may sit, and a *P2P, attended* dial on 80 m (500 Hz), 40, 20, 15, 10 and 6 m, outside the automatic-control segments. A list from an earlier version gains the P2P dials once, and its proposals still under their old name *Aether calling* take the new one. |
+| 1.38.0 | 2026-12-02 | [Step 4](#step-4-modem-settings) and [Troubleshooting](#28-troubleshooting): the identifier owed after a call or probe that led to no session waits while the program that answers for the station has stopped answering calls since (ADR-0055 §5), nine minutes at most, and the banner says so. linbpq stops a modem answering while another of its modems has the radio, and on a shared SignaLink the identifier would have keyed over that modem's session. |
