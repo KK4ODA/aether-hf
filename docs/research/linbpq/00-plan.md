@@ -139,6 +139,62 @@ passes on any line it does not know while a user is attached. `CLEANTXBUFFER` is
    with a USB codec has run it. A bench entry in `docs/spec/host-interfaces.md` §7.
 7. **KG9NI on the air**, with his logs and Aether's recordings.
 
+## Built and found the same day
+
+The author chose the narrower F2 rule and asked for steps 4 to 6.
+
+**F2, built (ADR-0055 §5).** The identifier owed for a probe answered, or a call accepted that
+came to nothing, waits while the program holding its callsign has turned answering off *after*
+that transmission and not on again. It goes regardless nine minutes after the contact's first
+transmission. A program that turned answering off before the transmission (Winlink Express
+calling out, linbpq's own attached user) holds nothing. The station test
+`an_owed_identifier_waits_while_the_program_that_answered_stands_the_station_aside` fails with
+the hold taken out. Against linbpq: Aether answered a probe at 16:12:25, linbpq sent `LISTEN OFF`
+at 16:12:37 for the other port's session, the log said the identifier was held at 16:12:55, and it
+keyed at 16:13:37.954, 50 ms after linbpq's `LISTEN ON`.
+
+**F3, not built.** Calling as the callsign the program names would change what VarAC puts on the
+air: the bench notes of 2026-09-15 say VarAC leaves the SSID off its own callsign in `CONNECT`,
+where today the claim's SSID callsign goes. And another ham logged into KG9NI's node would call
+out, and be identified in Morse, under his own callsign from KG9NI's transmitter. The guide says
+calls out go as the node's callsign.
+
+**F1, a message.** On Linux, Aether's error for a device it cannot find now says that a device
+another program holds is not listed either, and that every modem sharing the interface has to
+open one shared device. cpal opens every ALSA device to list it, so the listing itself is not
+changed: that would mean another cpal, which carries Aether's audio on Windows and macOS too.
+
+**Sharing through a sound server, tried.** PulseAudio in the container with a stand-in sink and
+source for the SignaLink and an `~/.asoundrc` naming both (`pcm.signalink`, two `type pulse`
+halves, a hint): Aether played and captured through it at 48 kHz in float while `aplay` and
+`arecord` did the same in 16-bit, all four streams on the server at once. Not tried: PipeWire,
+dmix and dsnoop on a real codec.
+
+**The scan (step 4).** `tools/linbpq_bench.py flrig` stands in for flrig; `bench/bpq32-scan.cfg`
+scans 7.101 and 3.590 MHz every 5 s, and `bpq32-scan-ptt.cfg` adds `PTT FLRIG` to Aether's
+`ADDR` line. Daemon A's output time-stamped to the millisecond:
+
+| What | Result |
+|---|---|
+| A scan step | `LISTEN OFF`, `rig.set_vfo`, `LISTEN ON` in the same millisecond (16:02:59.795, 16:03:04.880) |
+| Three probes, no PTT on the `ADDR` line | the dial moved inside 5 of 6 of Aether's transmissions: all three answers (at +5.04, +4.42, +3.74 s) and two of the three identifiers after them |
+| The same with `PTT FLRIG` | inside none of 6; linbpq keyed flrig at each `PTT ON` and held its scan until `PTT OFF` |
+| A session, *Scans channels* off | no step from `PENDING` (16:08:18.670) to `DISCONNECTED` (16:08:51.182) |
+| Three calls, *Scans channels* on | three connected; no step from each `PENDING` to its `DISCONNECTED` |
+| The other port's session | no step, Aether at `LISTEN OFF` throughout, `LISTEN ON` at its end |
+
+**F5, found by the bench.** linbpq's VARA driver never sets the port's PTT state from the modem's
+`PTT ON` (its ARDOP driver does), so its scan holds for a modem's transmission only when linbpq
+keys the radio itself, through a PTT method on the `ADDR` line. A SignaLink keyed by audio gives
+linbpq no such method, and the dial moves under a probe answer or an identifier. `PTT FLRIG` is
+the remedy on linbpq's side. It also keys the radio through flrig beside the VOX, so it needs a
+radio that sends the SignaLink's audio when keyed by CAT. An Aether-side alternative, saying
+`PENDING` before any transmission outside a session, would bend `PENDING` past its published
+meaning; it is not proposed.
+
+Not benched: a scan entry with `VN` (a bandwidth change at every step), a BBS forwarding session,
+and anything with a radio.
+
 ## Questions for KG9NI
 
 * Which Linux distribution and release, and is PipeWire or PulseAudio running?
@@ -170,3 +226,8 @@ python tools/linbpq_bench.py station 8516 connect=KK4ODA-7 until=connected,90 's
 python tools/linbpq_bench.py node 'ATTACH 2|3' 'C KK4ODA-6|45'
 echo "CONNECTED KG9NI-1 KK4ODA-7 2300" > inject.txt
 ```
+
+For the scan, start `python tools/linbpq_bench.py flrig 12345` first and run linbpq from a copy of
+`bpq32-scan.cfg` or `bpq32-scan-ptt.cfg` named `bpq32.cfg`; set `[host] scans` in `a.toml` for the
+runs with *Scans channels* on. The stand-in logs every set with the time, and piping daemon A's
+output through a line stamper gives the host lines the same clock.

@@ -690,6 +690,11 @@ cover everything else it does.
   its usual profile runs it on VARA again. Setup step 5's **VarAC** row does the same when VarAC
   is not in `C:\VarAC`. The manual's
   [VarAC in one step](docs/manual/manual.md#varac-in-one-step) has the details.
+* **linbpq** (G8BPQ's node and BBS on Linux): a VARA port in `bpq32.cfg` pointing at Aether's
+  port, in the same `INTERLOCK` group as the other modems on the radio. Several modems share one
+  sound card only through one sharing layer (PipeWire, PulseAudio, or ALSA's dmix and dsnoop).
+  [`docs/user/linbpq.md`](docs/user/linbpq.md) has the port section, the settings for a node
+  that scans, and the sound card recipe; it is tried on the bench, not yet on the air.
 * **Finding an Aether gateway:** Aether gateways are in Winlink's channel list under the service
   code **`AETHER`**, never under `PUBLIC` (a VARA station could not connect to one). In Winlink
   Express, set *Settings › Winlink Express Setup › Service Codes* to `AETHER` (or

@@ -3,7 +3,7 @@
 
 linbpq (G8BPQ's node and BBS, GPL) talks to a modem over VARA's published TCP interface, and
 interlocks the modems that share a radio by telling all but the busy one ``LISTEN OFF``
-(``docs/research/linbpq/00-plan.md``). This tool is the bench's three hands, standard library
+(``docs/research/linbpq/00-plan.md``). This tool is the bench's four hands, standard library
 only:
 
 * ``station PORT STEP…`` drives a daemon over its control API (``ws://127.0.0.1:PORT/v1``) and
@@ -14,6 +14,10 @@ only:
   port above it) that answers ``OK``, logs what linbpq says, and says the lines written to its
   inject file. ``CONNECTED KG9NI-1 KK4ODA-7 2300`` there puts linbpq in a session on that port,
   which suspends the other ports of its interlock group.
+* ``flrig PORT`` stands in for flrig's XML-RPC server, which linbpq's ``RIGCONTROL FLRIG``
+  steps the radio through while it scans: it keeps a dial, a mode and a PTT, answers in the form
+  linbpq's parser reads, and logs every call with the time to the millisecond, so a step can be
+  set beside the host port's ``LISTEN`` and ``PTT`` lines.
 
 A station step is ``connect=CALL``, ``probe=CALL``, ``send=TEXT`` (``\\r`` for a return),
 ``disconnect``, ``wait=SECONDS`` or ``until=STATE,SECONDS``. A node step is ``LINE|SECONDS``: the
@@ -43,6 +47,11 @@ Event = dict[str, object]
 
 def stamp(t: float | None = None) -> str:
     return time.strftime("%H:%M:%S", time.localtime(t))
+
+
+def stamp_ms(t: float | None = None) -> str:
+    t = time.time() if t is None else t
+    return f"{time.strftime('%H:%M:%S', time.localtime(t))}.{int(t * 1000) % 1000:03d}"
 
 
 class Watched(ControlSocket):
@@ -220,6 +229,108 @@ def run_othermodem(port: int, inject: Path) -> None:
         print(f"{stamp()} command port closed", flush=True)
 
 
+class Rig:
+    """What the flrig stand-in holds: the dial in hertz, the mode, the bandwidth and the PTT."""
+
+    def __init__(self, dial_hz: int) -> None:
+        self.dial_hz = dial_hz
+        self.mode = "USB"
+        self.bandwidth = 3000
+        self.ptt = 0
+
+    def call(self, method: str, value: str) -> str:
+        """Do one method and say its result as the XML of a ``<value>``'s contents.
+
+        linbpq reads a reply holding ``<i4>`` or an empty value as the answer to a set, an
+        ``<array>`` as the bandwidth, a number as the dial in hertz, and other text as the mode.
+        """
+        if method == "rig.set_vfo":
+            self.dial_hz = round(float(value))
+            return ""
+        if method == "rig.set_mode":
+            self.mode = value
+            return ""
+        if method == "rig.set_bandwidth":
+            self.bandwidth = int(float(value or 0))
+            return ""
+        if method == "rig.set_ptt":
+            self.ptt = int(float(value or 0))
+            return ""
+        if method == "rig.set_power":
+            return ""
+        if method == "rig.get_vfo":
+            return str(self.dial_hz)
+        if method == "rig.get_mode":
+            return self.mode
+        if method == "rig.get_bw":
+            return f"<array><data><value>{self.bandwidth}</value><value></value></data></array>"
+        if method == "rig.get_ptt":
+            return f"<i4>{self.ptt}</i4>"
+        return ""
+
+
+def between(text: str, start: str, end: str) -> str:
+    """The text between the first ``start`` and the ``end`` after it, or nothing."""
+    at = text.find(start)
+    if at < 0:
+        return ""
+    at += len(start)
+    stop = text.find(end, at)
+    return text[at:stop] if stop >= 0 else ""
+
+
+def serve_flrig_client(conn: socket.socket, rig: Rig, lock: threading.Lock) -> None:
+    """Answer one connection's requests in turn: linbpq keeps a connection open for all of them."""
+    pending = b""
+    with conn:
+        while True:
+            while b"\r\n\r\n" not in pending:
+                got = conn.recv(4096)
+                if not got:
+                    return
+                pending += got
+            head, _, pending = pending.partition(b"\r\n\r\n")
+            length = 0
+            for line in head.decode(errors="replace").split("\r\n"):
+                name, _, number = line.partition(":")
+                if name.strip().lower() == "content-length":
+                    length = int(number.strip() or 0)
+            while len(pending) < length:
+                got = conn.recv(4096)
+                if not got:
+                    return
+                pending += got
+            body, pending = pending[:length].decode(errors="replace"), pending[length:]
+            method = between(body, "<methodName>", "</methodName>").strip()
+            raw = between(body, "<value>", "</value>")
+            value = between(raw, ">", "<") if raw.startswith("<") else raw
+            with lock:
+                before = rig.dial_hz
+                result = rig.call(method, value.strip())
+                moved = f" (from {before})" if rig.dial_hz != before else ""
+            if not method.startswith("rig.get_"):
+                print(f"{stamp_ms()} {method} {value.strip()}{moved}", flush=True)
+            reply = (
+                '<?xml version="1.0"?>\r\n<methodResponse><params><param>\r\n'
+                f"\t<value>{result}</value>\r\n</param></params></methodResponse>\r\n"
+            )
+            data = reply.encode()
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\nServer: XMLRPC++ 0.8\r\nContent-Type: text/xml\r\n"
+                + f"Content-length: {len(data)}\r\n\r\n".encode()
+                + data
+            )
+
+
+def run_flrig(port: int, dial_hz: int) -> None:
+    rig, lock = Rig(dial_hz), threading.Lock()
+    server = socket.create_server(("127.0.0.1", port))
+    print(f"{stamp_ms()} flrig stand-in on {port}, dial {dial_hz}", flush=True)
+    while True:
+        conn, _ = server.accept()
+        threading.Thread(target=serve_flrig_client, args=(conn, rig, lock), daemon=True).start()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="what", required=True)
@@ -234,8 +345,13 @@ def main() -> None:
     other = sub.add_parser("othermodem", help="another modem on linbpq's interlock group")
     other.add_argument("port", type=int, nargs="?", default=8400)
     other.add_argument("--inject", type=Path, default=Path(os.getcwd()) / "inject.txt")
+    flrig = sub.add_parser("flrig", help="flrig's XML-RPC server, for linbpq's RIGCONTROL")
+    flrig.add_argument("port", type=int, nargs="?", default=12345)
+    flrig.add_argument("--dial", type=int, default=7_101_000, help="the dial at start, Hz")
     args = parser.parse_args()
-    if args.what == "station":
+    if args.what == "flrig":
+        run_flrig(args.port, args.dial)
+    elif args.what == "station":
         run_station(args.port, args.steps)
     elif args.what == "node":
         run_node(args.address, args.user, args.password, args.steps)

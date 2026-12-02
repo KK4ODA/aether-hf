@@ -3882,9 +3882,21 @@ of an `INTERLOCK` group while one has a session) keeps calls and probes unanswer
 setup identifier (ADR-0055 §4) keys 30 s after a probe answer whatever `LISTEN` says, over the
 other modem's session; a call out goes as the claim's callsign, not the user's that `CONNECT`
 names; and the sound card is shared only if every modem opens one layer (PipeWire/Pulse, or
-`default:CARD=CODEC`, plug over dmix/dsnoop), never `hw:`/`plughw:`. The first two wait on the
-author. `tools/linbpq_bench.py` (`station`, `node`, `othermodem`) and `docs/research/linbpq/bench/`
-are the bench; linbpq builds with `make nomqtt` and gcc's libbacktrace (the plan's last section).
+`default:CARD=CODEC`, plug over dmix/dsnoop), never `hw:`/`plughw:`. **Built the same day (the
+author's choice):** the setup identifier waits while the program holding its callsign turned
+answering off *after* the setup transmission, nine minutes at most from the contact's first
+(ADR-0055 §5: `Claim.deaf_since`, `stood_aside_since`, `SETUP_ID_HOLD_MAX_S`,
+`status.identifier.setup.held_by`/`latest_in_s`, the banner, a `panel_check.mjs` check); a call
+out stays under the node's callsign (calling as the user's would change VarAC's SSID-less
+`CONNECT` and put a guest's callsign on the owner's transmitter); the Linux missing-device error
+says a held device is not listed either. The scan bench (`tools/linbpq_bench.py flrig`,
+`bench/bpq32-scan*.cfg`) found linbpq steps the radio with `LISTEN OFF`/set/`LISTEN ON` in one
+millisecond and holds for `PENDING`, but its VARA driver never holds for a modem's `PTT ON`: the
+dial moved inside 5 of 6 of Aether's transmissions until `ADDR … PTT FLRIG` (0 of 6).
+`docs/user/linbpq.md` is the guide; PulseAudio sharing through an `~/.asoundrc` `pcm.signalink`
+was tried in the container. `tools/linbpq_bench.py` (`station`, `node`, `othermodem`, `flrig`) and
+`docs/research/linbpq/bench/` are the bench; linbpq builds with `make nomqtt` and gcc's
+libbacktrace (the plan's last section).
 
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
