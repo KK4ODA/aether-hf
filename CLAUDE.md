@@ -3915,9 +3915,9 @@ already on the sideband, data or plain, is never changed. A refused change is as
 30 s. Log lines say each state once; `status.radio_mode`; the panel's `#mode-banner` on every tab
 (no ×: nothing transmits until it clears); recordings carry `mode` settings. The author's answers:
 always set it back (an operator who works phone on the same radio picks Check only), the target a
-Setup choice, Aether only (RadioPost unchanged). Not tried on a radio: the FTDX10, an Icom's `06`
-without a filter byte, the TS-890S/990S `OM`, Elecraft; a station keyed by RTS or VOX (the mobile's
-TS-480) cannot be read.
+Setup choice, Aether only (RadioPost unchanged). The author's FTDX10 on beta.189 (2026-12-02): it
+works. Not tried on a radio: the mobile's TS-480 (Kenwood `MD;`), an Icom's `06` without a filter
+byte, the TS-890S/990S `OM`, Elecraft; a station keyed by RTS or VOX cannot be read.
 
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
