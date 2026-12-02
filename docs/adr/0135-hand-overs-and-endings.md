@@ -136,8 +136,8 @@ s+2000), the same draws on each build: `40m-wle-p2p-500`, `40m-winlink-exchange-
 
 ## 6. A reply written in pieces (2026-12-01)
 
-**Status:** built, 2026-12-01 (report 23, the author: "build both"); on the harness it did what
-it says in every draw and missed K3 (§6.5), so keeping it is the author's call. Model first, then
+**Status:** accepted, 2026-12-02 (report 23, the author: "build both", then "keep fix 2 and 3"
+once it had done what it says in every draw on the harness and missed K3, §6.5). Model first, then
 the port and the granted vectors. No wire change, no configuration key, no schema bump.
 
 ### 6.1 Context
@@ -191,4 +191,4 @@ lost, air ×0.929 geometric mean, no scenario over ×1.10). **K3 missed:** the r
 9.0, 2.0 and 10.0 s against 9.0, 10.0 and 9.0, the median 0.0 s sooner. In all three draws the
 mobile's first transmission after the welcome carried the whole reply, where beta.186 sent the
 second piece a transmission later; in two of them a frame of the whole reply was lost to the fade
-and went again. Whether to keep the rule, or judge it on more draws first, is the author's call.
+and went again. The author kept the rule without more draws (2026-12-02).

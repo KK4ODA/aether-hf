@@ -210,5 +210,6 @@ s, s+1000, s+2000), the same draws on each build, 39 runs a build.
   72.0 on the new build.
 
 ADR-0144 passes its criteria. ADR-0135 §6 misses K3 as registered: the rule did what it says in
-three draws of three, and the measure was decided by which frames the fade took. Keeping it, or
-judging it on more draws first, is the author's call.
+three draws of three, and the measure was decided by which frames the fade took. The author kept
+both rules (2026-12-02: "keep fix 2 and 3, merge to master and cut a beta"), and 0.2.0-beta.187
+carries them.

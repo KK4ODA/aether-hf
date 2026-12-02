@@ -3846,6 +3846,25 @@ preset…** and **New profile…**'s *Start from* row (`profile-preset-row`, `fi
 the stand-in reading the same JSON. Tests in `presets.rs` hold each key to the registry
 (portable, typed, in bounds) and each preset to merging into a station and loading back as it.
 
+**The Trimode check-in of 2026-12-01 (report 23, ADR-0135 §6, ADR-0144; beta.187).** The mobile
+(`WD5EMA` in Winlink Express) through the scanning Trimode gateway on 80 m at 2300 Hz, both sides
+with audio and two phone videos of the mobile's screen (Dropbox links; `ffmpeg` is in the
+container). Clean slots; the end ran as ADR-0075 has it; Trimode again did not hang up after its
+`FQ` for 30 s (as on 2026-11-07). Two rules of the master changed, no wire change, so only the
+calling station needs the build. **A reply in pieces goes whole:** Winlink Express wrote its
+reply 66 ms apart in two writes and the first ended the master's hold; each write now moves the
+hold to `reply_quiet_s` (0.1 s) after it, never past `reply_wait_s`. **The first grant fits the
+slave's family:** before the slave has answered, its room is counted in the family its rate
+controller will choose from the reading the header reports (`_slave_sized_floor` /
+`slave_sized_floor`, `first_grant_predicted`), kept until an answer with no data states it — the
+master learns the slave's family only from such answers. The harness: `host-send N split=K gap=S
+think=S` (wall-clock waits: `realtime = true`), `host b trimode greet=N` and `host-greeting`, and
+`80m-trimode-weak-welcome-2300`. On 13 scenarios × 3 draws against beta.186 the welcome came a
+median 7.2 s sooner; the reply went whole in every draw but crossed no sooner (a frame of it lost
+to the fade in two draws), so K3 missed and the author kept the rule. A model test that steps a
+simulator must step its own clock: `sim.run(until=sim.t + dt)` never advances an idle
+`TwoStationSim`, and pytest-timeout ends it at 300 s.
+
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
 tag a release by its commit hash when master has moved past it.
