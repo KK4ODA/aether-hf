@@ -1,0 +1,13 @@
+schema_version = 16
+callsign = "KK4ODA-6"
+
+[control]
+enabled = true
+bind = "127.0.0.1:8516"
+
+[record]
+send_to_project = false
+
+[sim]
+connect = "127.0.0.1:8600"
+snr_db = 20.0

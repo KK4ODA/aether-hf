@@ -447,8 +447,8 @@ session* (GitHub issue or email; audio opt-in), `tools/field_ingest.py`, and
 `bench_link --replay <sidecar>` — every volunteer contact becomes a sidecar the bench
 replays; per-class penalties and the SNR estimator get checked on real paths. Human
 items still open: three
-external hams through the wizard, Authenticode signing. **BPQ32 is out of scope by the
-author's decision (2026-10-07): do not plan, bench or document it.** Small: CM108 keying, the panel's
+external hams through the wizard, Authenticode signing. BPQ32 was out of scope from
+2026-10-07; the author reopened it for linbpq on 2026-12-02 (`docs/research/linbpq/`). Small: CM108 keying, the panel's
 SNR history across a reload.
 
 **Betas .21 and .22 (2026-09-16 afternoon).** The author's panel fixes: Setup steps 4 and 5
@@ -1346,7 +1346,7 @@ modem answers only to what `MYCALL` named; VarAC never sends `CLEANTXBUFFER` or 
 Driving the scratch copies from a session: the computer-use grant for "Winlink Express"
 resolves to the *real* install — grant the running scratch copies by exe basename
 (`rms express.exe`), and never print a program's message headers or ini sections (they hold the
-author's address and phone). **BPQ32 is out of scope by the author's decision (2026-10-07).**
+author's address and phone). (BPQ32 was out of scope then; linbpq is in since 2026-12-02.)
 *VarAC's broadcasts over KISS* (the same pair, `[kiss] enabled = true` at 8100/8101,
 `VarahfEnableKissInterface=ON` in each copy's INI): ten type-1 datagrams both ways — to `ALL`, a
 *Broadcast reply* to a callsign with the automatic `<R+13>` SNR report back, one written to the
@@ -3872,6 +3872,19 @@ median 7.2 s sooner; the reply went whole in every draw but crossed no sooner (a
 to the fade in two draws), so K3 missed and the author kept the rule. A model test that steps a
 simulator must step its own clock: `sim.run(until=sim.t + dt)` never advances an idle
 `TwoStationSim`, and pytest-timeout ends it at 300 s.
+
+**linbpq (2026-12-02, KG9NI's request; `docs/research/linbpq/00-plan.md`).** KG9NI runs a linbpq
+BBS whose modems share one SignaLink (VOX-keyed) on VARA-type ports, interlocked and scanning
+through flrig. linbpq's VARA driver (`VARA.c`, GPL: read for its interface, never copied) works
+with the host port on the bench: `MYCALL` with the node's and application callsigns, calls in
+and out (`ATTACH 2`, `C <call>` at the node), and its interlock (`LISTEN OFF` to every other port
+of an `INTERLOCK` group while one has a session) keeps calls and probes unanswered. Found: the
+setup identifier (ADR-0055 §4) keys 30 s after a probe answer whatever `LISTEN` says, over the
+other modem's session; a call out goes as the claim's callsign, not the user's that `CONNECT`
+names; and the sound card is shared only if every modem opens one layer (PipeWire/Pulse, or
+`default:CARD=CODEC`, plug over dmix/dsnoop), never `hw:`/`plughw:`. The first two wait on the
+author. `tools/linbpq_bench.py` (`station`, `node`, `othermodem`) and `docs/research/linbpq/bench/`
+are the bench; linbpq builds with `make nomqtt` and gcc's libbacktrace (the plan's last section).
 
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and

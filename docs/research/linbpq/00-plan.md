@@ -1,0 +1,172 @@
+# linbpq and Aether on a shared radio
+
+Started 2026-12-02, at KG9NI's request and the author's direction. linbpq's VARA driver already
+works with Aether's host port on the bench: calls in and out complete, and the interlock's
+`LISTEN OFF` keeps Aether from answering calls and probes. Two things stand between KG9NI and
+running Aether beside his other modems. The sound card has to be shared through a layer every
+modem opens. And Aether keys a Morse identifier on its own while linbpq has suspended it, which
+on a radio keyed by its audio puts it on the air over the modem that holds the session. A
+third is smaller: a call out from the node goes under the node's callsign, not the user's.
+
+This reverses the decision of 2026-10-07 that put BPQ32 out of scope. linbpq is the same
+program built for Linux.
+
+## KG9NI's station
+
+From his message of 2026-12-01: a Kenwood TS-570DG, a SignaLink USB, flrig controlling the
+radio, and linbpq running a BBS with several modems on VARA-type ports. The modems share the
+SignaLink, linbpq interlocks them, and it scans several frequencies with every modem listening.
+When one modem hears a call, linbpq locks the others out until that session ends. He found that
+Aether "seems to demand exclusive access to the sound device".
+
+A SignaLink keys the radio from its own VOX: any audio played into it transmits. Nothing but
+the interlock keeps two modems from transmitting at once.
+
+## What linbpq's VARA driver does
+
+Read from linbpq at commit `228047d` (version 6.0.26.1, October 2026): `VARA.c` (the driver),
+`WINMOR.c` (the interlock), `HFCommon.c` (the busy check) and `RigControl.c` (the scan).
+linbpq is GPL-3. It was read for its interface and built only in a scratch directory; none of
+its code is in this repository.
+
+* **Connection.** It opens the command port named on the port's `ADDR` line and the data port
+  one above it, and tries again every 10 s while either is down.
+* **Start.** It sends `MYCALL` with the node's callsign and up to four application callsigns,
+  then the port's own lines (`BW2300`, for example), then `LISTEN ON`.
+* **Interlock.** Ports with the same `INTERLOCK` number form a group. When one port has a
+  session (an incoming `CONNECTED`, or a user who has attached the port), linbpq sends
+  `LISTEN OFF` to every other VARA port of the group, and `LISTEN ON` when the session ends.
+  It does not touch the other modems' sound. A WINMOR port is told `CODEC FALSE` instead.
+* **Busy.** A `BUSY ON` from any port of the group holds an outgoing `CONNECT` on every port of
+  the group, for up to `BUSYWAIT` seconds (10 by default).
+* **Scanning.** Before each step of the radio, linbpq asks every port for permission. A VARA
+  port refuses while a `PENDING` stands, for up to six scan intervals. Otherwise it agrees and,
+  unless its modem has said `PTT ON`, is sent `LISTEN OFF`; when linbpq releases the permission
+  after the step, it is sent `LISTEN ON`. A scan entry can also send `BW2300`, `BW500` or
+  `BW2750`, or `LISTEN OFF` to skip the port there. The step itself waits while linbpq's own
+  rig control holds the PTT.
+* **Keying.** `PTT ON` and `PTT OFF` key the radio through linbpq's rig control only when the
+  `ADDR` line names a PTT method. With a SignaLink the modem's audio keys the radio.
+* **Calling out.** A node user types `ATTACH 2`, then `C <call>`. linbpq sends `LISTEN OFF`,
+  then `CONNECT <the user's callsign> <call>`.
+* **Session time limit.** linbpq sends `CLEANTXBUFFER`, then `DISCONNECT`.
+
+## Bench of 2026-12-02
+
+Two daemons of beta.187 joined by `[sim]` at 20 dB: `a.toml` (KK4ODA-5, host port 8300) is the
+node's modem, `b.toml` (KK4ODA-6) the far station. linbpq runs `bpq32.cfg`: node KK4ODA-7, a
+BBS application call KK4ODA-8, a telnet port, port 2 on Aether and port 3 on a stand-in for
+another modem, both in interlock group 1. `tools/linbpq_bench.py` drives the far station
+(`station`), types at the node (`node`) and plays the other modem (`othermodem`). The files are
+in `bench/`.
+
+| Test | Result |
+|---|---|
+| linbpq attaches | `MYCALL KK4ODA-7 KK4ODA-8`, `BW2300`, `LISTEN ON`: each answered `OK`; Aether answers for both callsigns |
+| KK4ODA-6 calls KK4ODA-7 | `PENDING`, then connected; `?` brought the node's command list back; `B` closed the session from the node |
+| `ATTACH 2`, `C KK4ODA-6` at the node | connected, and the far station's line reached the node; the call went as KK4ODA-7 though linbpq asked for KK4ODA |
+| Port 3 reports `CONNECTED`; KK4ODA-6 calls and probes KK4ODA-7 | linbpq sent Aether `LISTEN OFF`; neither the call nor the probe was answered |
+| KK4ODA-6 probes; Aether answers at 14:08:35; port 3 reports `CONNECTED` at 14:08:49 | Aether keyed its Morse identifier at 14:09:05, 16 s into port 3's session |
+
+Not benched yet: the scan, linbpq's `PTT` keying, the session time limit, a BBS forwarding
+session, and anything with a radio.
+
+## Findings
+
+**F1. The sound card.** Aether opens the capture and playback streams of the ALSA device its
+`[audio]` names when it starts, and holds both until it stops: a modem that listens for calls
+has to. It takes only 32-bit float at 48 kHz, so on a USB codec it needs a device behind ALSA's
+plug layer. Named `hw:CARD=CODEC` or `plughw:CARD=CODEC`, it holds the SignaLink alone, and
+whichever modem opens it first locks the others out. Modems can share the SignaLink only if
+every one of them opens the same sharing layer:
+
+* PipeWire or PulseAudio, when the desktop runs one. Every modem opens the sound server.
+* ALSA's dmix (playback) and dsnoop (capture), with no sound server. On a USB codec,
+  `default:CARD=CODEC` is that by default: plug over dmix and dsnoop, in alsa-lib's
+  `cards/USB-Audio.conf`.
+
+Two layers cannot be mixed: dmix opens the hardware, so it fails while PipeWire holds it, and
+the other way round. Three more things bear on it:
+
+* The gateway kit's service unit (`deploy/aetherd.service`) runs aetherd as a system user with
+  `ProtectHome=yes`, which hides a desktop user's PipeWire socket. With PipeWire, aetherd has
+  to run as the desktop's user.
+* While its sound card is down, Aether lists the devices every second to look for it again
+  (`card.rs`), and listing opens each ALSA device for a moment. That can fail another modem's
+  open of the hardware.
+* Checked in the container with ALSA's null device: a name defined in `~/.asoundrc`, with or
+  without a hint, is listed by `aetherd --list-devices` and opens. Not checked: a real
+  SignaLink, PipeWire, dmix and dsnoop.
+
+**F2. The setup identifier breaks the interlock.** A probe answered, or a call accepted that
+came to nothing, is identified on its own 30 s later (ADR-0055 §4, `SETUP_ID_WAIT_S`). Nothing
+holds it for the program's `LISTEN OFF`. On the bench it went 16 s into the other port's
+session. On KG9NI's SignaLink it would key the radio over that session.
+
+**F3. A call out goes under the node's callsign.** linbpq names the logged-in user in
+`CONNECT <user> <call>`, as VARA's published command does. The adapter calls as the named
+callsign only when the program's `MYCALL` holds it, and otherwise as the claim's first
+(`host/server.rs`, ADR-0106). The node's user saw `*** Connected to KK4ODA-6`, and the far
+station saw KK4ODA-7 call.
+
+**F4. Small.** linbpq shows the user `VARA} REGISTERED KK4ODA-7` before a call out connects: it
+passes on any line it does not know while a user is attached. `CLEANTXBUFFER` is answered
+`WRONG`, which linbpq ignores; the `DISCONNECT` after it does the work.
+
+## The approach
+
+1. **Ask KG9NI for his setup** (the questions below). F1 is a configuration question first,
+   and his answers say which layer his other modems use.
+2. **F2, the author's decision.** Recommended: while the program attached has answering off,
+   the setup identifier waits for it to turn it on again, and goes regardless 9 minutes after
+   the transmission it identifies (§97.119(a) allows 10). linbpq turns answering on when the
+   other session ends; RMS Trimode turns it off for half a second at a time, so for Trimode
+   nothing changes. The alternative is to put the identifier at the end of a probe's answer,
+   where no exchange follows; that leaves an accepted call that came to nothing uncovered.
+3. **F3, the author's decision.** Recommended: call as the callsign the program names when no
+   other program holds it, as VARA's `CONNECT` defines, adding it to the program's claim for
+   that call. The closing identifier would then name the user's callsign. The alternative is
+   to keep today's rule and say it in the guide.
+4. **Bench the scan.** A stand-in for flrig's XML-RPC server (`rig.get_vfo`, `rig.set_vfo`,
+   `rig.set_mode`, `rig.get_ptt`) lets linbpq's `RIGCONTROL` scan a list on the bench. Check
+   the `LISTEN` steps, the hold on `PENDING`, a `BW500` entry, and `[host] scans` on and off.
+5. **F1 in code, if KG9NI's setup shows the need.** Candidates: `--list-devices` on Linux names
+   which devices take the hardware alone; the card's retry stops listing every device each
+   second.
+6. **The guide.** `docs/user/linbpq.md`: the port section of `bpq32.cfg`, Aether's settings
+   for a VOX-keyed SignaLink (`[ptt] kind = "none"`, the host port, `[host] scans` for a
+   scanning node), and the sound sharing recipe for each layer, written once a Linux machine
+   with a USB codec has run it. A bench entry in `docs/spec/host-interfaces.md` §7.
+7. **KG9NI on the air**, with his logs and Aether's recordings.
+
+## Questions for KG9NI
+
+* Which Linux distribution and release, and is PipeWire or PulseAudio running?
+* Which modems share the SignaLink, and what sound device does each one open? (For VARA under
+  Wine, the Wine audio driver; for ardopcf, its device arguments.)
+* Does aetherd run as your own user or from the gateway kit's service unit?
+* What did Aether say when it would not share: the panel's banner, or the daemon's first lines
+  at start? And what does `aetherd --list-devices` print?
+* The `bpq32.cfg` sections of the ports in the interlock group, and the `RIGCONTROL` lines.
+* Does linbpq key the radio (a `PTT` method on the `ADDR` lines), or the SignaLink's VOX?
+
+## Reproduction
+
+linbpq builds in a scratch directory from `https://github.com/g8bpq/linbpq` with
+`libconfig-dev libpcap-dev libminiupnpc-dev zlib1g-dev`, MQTT left out, and gcc's own
+libbacktrace:
+
+```
+make nomqtt LIBS="-lminiupnpc -lm -lz -lpthread -lconfig -lpcap -L/usr/lib/gcc/x86_64-linux-gnu/13 -lbacktrace"
+```
+
+(its makefile ends in `sudo setcap`, which a bench needs for no port above 1024: take the line
+out). Then each daemon from its own directory (`aetherd --config a.toml`, `b.toml`), the other
+modem (`python tools/linbpq_bench.py othermodem 8400 --inject inject.txt`), linbpq from the
+directory holding `bpq32.cfg`, and the steps:
+
+```
+python tools/linbpq_bench.py station 8516 connect=KK4ODA-7 until=connected,90 'send=?\r' wait=20 'send=B\r' until=disconnected,90
+python tools/linbpq_bench.py node 'ATTACH 2|3' 'C KK4ODA-6|45'
+echo "CONNECTED KG9NI-1 KK4ODA-7 2300" > inject.txt
+```
