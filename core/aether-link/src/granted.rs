@@ -203,6 +203,15 @@ pub const RATE_KNOWN_AFTER_S: f64 = 30.0;
 /// to last (`call_s`, ADR-0129) is given.
 pub const MAX_CALL_TRIES: usize = 15;
 
+/// A call's own try count is 1 to [`MAX_CALL_TRIES`] (ADR-0126 §12): the daemon brings a host
+/// program's `RETRIES` into that range before it calls.
+fn check_tries(tries: Option<usize>) -> Result<(), &'static str> {
+    match tries {
+        Some(n) if !(1..=MAX_CALL_TRIES).contains(&n) => Err("a call's tries are 1 to 15"),
+        _ => Ok(()),
+    }
+}
+
 /// The reasons a session ends that leave the other station in it: its frames are answered with
 /// a DISC for a link timeout after (ADR-0052).
 const LEFT_UNHEARD: [&str; 4] = [
@@ -1807,7 +1816,7 @@ impl GrantedEngine {
         as_call: Option<&str>,
         heard_db: Option<f64>,
     ) -> Result<(), &'static str> {
-        self.connect_lasting(remote_call, as_call, heard_db, None)
+        self.connect_lasting(remote_call, as_call, heard_db, None, None)
     }
 
     /// Whether a call to a station heard at `heard_db` would open with quick OFDM tries
@@ -1820,20 +1829,24 @@ impl GrantedEngine {
 
     /// [`connect_heard`](Self::connect_heard), with the call's tries to keep starting for at
     /// least `call_s` seconds (ADR-0129): a call to a station that scans its channels makes
-    /// [`tries_lasting`](Self::tries_lasting) tries.
+    /// [`tries_lasting`](Self::tries_lasting) tries. `tries`: this call's own count, 1 to
+    /// [`MAX_CALL_TRIES`], in place of `call_tries`: the count a host program gave with
+    /// `RETRIES` (ADR-0126 §12).
     ///
     /// # Errors
-    /// As [`connect`](Self::connect).
+    /// As [`connect`](Self::connect), and a `tries` outside 1 to [`MAX_CALL_TRIES`].
     pub fn connect_lasting(
         &mut self,
         remote_call: &str,
         as_call: Option<&str>,
         heard_db: Option<f64>,
         call_s: Option<f64>,
+        tries: Option<usize>,
     ) -> Result<(), &'static str> {
         if self.state != State::Idle {
             return Err("already in a session");
         }
+        check_tries(tries)?;
         let remote = remote_call.trim().to_ascii_uppercase();
         if pack_callsign(&remote).is_err() {
             return Err("the callsign cannot be packed");
@@ -1853,7 +1866,7 @@ impl GrantedEngine {
         self.state = State::Connecting;
         self.role = Role::None;
         self.connect_tries = 0;
-        self.call_plan = self.plan_for(heard_db, Some(self.tries_lasting(call_s, heard_db)));
+        self.call_plan = self.plan_for(heard_db, Some(self.tries_lasting(call_s, heard_db, tries)));
         self.left = None;
         self.deadlines.remove(Timer::Leave);
         self.reset_session();
@@ -3068,13 +3081,19 @@ impl GrantedEngine {
     }
 
     /// How many tries a call makes when its tries are to keep starting for at least `call_s`
-    /// seconds (ADR-0129 §2.5): the fewest, from `call_tries` to [`MAX_CALL_TRIES`], whose
-    /// tries before the pause start that far apart, the first to the last, in the plan
-    /// `heard_db` chooses; `call_tries` with no `call_s`, and [`MAX_CALL_TRIES`] when even
-    /// that many do not last so long.
+    /// seconds (ADR-0129 §2.5): the fewest, from `call_tries` (or the call's own `tries`,
+    /// ADR-0126 §12, which the caller keeps within 1 to [`MAX_CALL_TRIES`]) to
+    /// [`MAX_CALL_TRIES`], whose tries before the pause start that far apart, the first to
+    /// the last, in the plan `heard_db` chooses; `call_tries` with no `call_s`, and
+    /// [`MAX_CALL_TRIES`] when even that many do not last so long.
     #[must_use]
-    pub fn tries_lasting(&self, call_s: Option<f64>, heard_db: Option<f64>) -> usize {
-        let least = self.config.call_tries.max(1);
+    pub fn tries_lasting(
+        &self,
+        call_s: Option<f64>,
+        heard_db: Option<f64>,
+        tries: Option<usize>,
+    ) -> usize {
+        let least = tries.unwrap_or(self.config.call_tries).max(1);
         let Some(call_s) = call_s.filter(|&s| s > 0.0) else {
             return least;
         };
@@ -5912,6 +5931,35 @@ mod tests {
 
     /// The wide engine with a reading of 15 dB, as the model's tests seed it: C1 chooses rung 17
     /// (64-QAM 2/3), and `queued` bytes wait to go.
+    #[test]
+    fn a_call_takes_its_own_tries_and_refuses_a_count_outside_its_range() {
+        // ADR-0126 §12, as test_call_timing.py has it: a host program's RETRIES is the call's
+        // own count, in place of call_tries, fewer as well as more
+        let mut engine = GrantedEngine::new("W4ODA", wide(), GrantConfig::default(), 1);
+        for bad in [0, MAX_CALL_TRIES + 1] {
+            assert!(
+                engine
+                    .connect_lasting("KK4XYZ", None, None, None, Some(bad))
+                    .is_err()
+            );
+            assert_eq!(engine.state(), State::Idle);
+        }
+        engine
+            .connect_lasting("KK4XYZ", None, None, None, Some(4))
+            .expect("idle");
+        assert_eq!(engine.call_tries_planned(), 4);
+        engine.abort();
+        engine
+            .connect_lasting("KK4XYZ", None, None, None, Some(1))
+            .expect("idle");
+        assert_eq!(engine.call_tries_planned(), 1);
+        assert_eq!(engine.tries_lasting(Some(1.0), None, Some(4)), 4);
+        assert_eq!(
+            engine.tries_lasting(None, None, None),
+            engine.config.call_tries
+        );
+    }
+
     fn seeded(queued: usize) -> GrantedEngine {
         let mut engine = GrantedEngine::new("W4ODA", wide(), GrantConfig::default(), 1);
         engine.rate.seed(15.0);

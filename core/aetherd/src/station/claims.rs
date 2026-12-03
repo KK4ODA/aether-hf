@@ -877,10 +877,11 @@ impl<P: Ptt> Station<P> {
         as_call: Option<&str>,
         keep_bandwidth: bool,
         call_s: Option<f64>,
+        tries: Option<usize>,
     ) -> Result<(), &'static str> {
         let claim = connection.and_then(|connection| self.claim_of(connection).cloned());
         let Some(claim) = claim else {
-            return self.connect_keeping(remote, as_call, keep_bandwidth, call_s);
+            return self.connect_keeping(remote, as_call, keep_bandwidth, call_s, tries);
         };
         let call = match as_call.map(|call| call.trim().to_ascii_uppercase()) {
             Some(call) => call,
@@ -899,7 +900,7 @@ impl<P: Ptt> Station<P> {
                 },
             );
         }
-        self.connect_keeping(remote, Some(&call), keep_bandwidth, call_s)?;
+        self.connect_keeping(remote, Some(&call), keep_bandwidth, call_s, tries)?;
         self.claims.owner = Some(claim.connection);
         Ok(())
     }

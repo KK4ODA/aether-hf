@@ -1862,9 +1862,9 @@ mod tests {
     fn a_call_asked_to_last_makes_the_tries_it_needs() {
         let (mut station, _) = scanning_station();
         station
-            .connect_keeping("KK4XYZ", None, false, Some(54.0))
+            .connect_keeping("KK4XYZ", None, false, Some(54.0), None)
             .expect("idle");
-        let want = station.engine().tries_lasting(Some(54.0), None);
+        let want = station.engine().tries_lasting(Some(54.0), None, None);
         assert!(want > station.config.link.call_tries);
         assert_eq!(station.engine().call_plan().len(), want);
     }

@@ -329,11 +329,12 @@ def frame_doc(frame: Any, calls: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 INPUTS: dict[str, Callable[..., dict[str, Any]]] = {
-    "connect": lambda remote, as_call=None, heard_db=None, call_s=None: {
+    "connect": lambda remote, as_call=None, heard_db=None, call_s=None, tries=None: {
         "remote": remote,
         "as": as_call,
         **({} if heard_db is None else {"heard": bits(heard_db)}),
         **({} if call_s is None else {"call_s": bits(call_s)}),
+        **({} if tries is None else {"tries": tries}),
     },
     "probe": lambda remote, as_call=None: {"remote": remote, "as": as_call},
     "disconnect": lambda drain_s=None: {"drain_s": bits(drain_s)},
@@ -1509,10 +1510,39 @@ def call_timing() -> list[dict[str, Any]]:
                     {"call_s": s, "heard": h, "tries": a.tries_lasting(s, h)}
                     for s in (None, 0.0, 13.5, 27.0, 40.5, 81.0, 160.0, 1000.0)
                     for h in (None, 15.0, -14.0)
+                ]
+                # a call's own count in place of call_tries (ADR-0126 §12)
+                + [
+                    {"call_s": s, "heard": h, "least": n, "tries": a.tries_lasting(s, h, n)}
+                    for n in (1, 4, 15)
+                    for s in (None, 27.0, 81.0)
+                    for h in (None, -14.0)
                 ],
             }
         )
     return out
+
+
+def call_tries_asked() -> list[Recorder]:
+    """A call's own try count (ADR-0126 §12, a host program's ``RETRIES``): four tries nobody
+    hears where the station's setting is two, one try, and three with the path coming back on
+    the last; then a count that ``call_s`` asks more than."""
+    a, b, ra, rb = _pair(WIDE)
+    sim = TwoStationSim(a, b, snr_db=-60.0, seed=59)
+    a.connect("KK4XYZ", tries=4)
+    _until_idle(sim, a, b, limit=200.0)
+    a.connect("KK4XYZ", heard_db=-14.0, tries=1)
+    _until_idle(sim, a, b, limit=sim.t + 100.0)
+    a.connect("KK4XYZ", tries=3)
+    sim.run(until=sim.t + 30.0)
+    sim.set_snr(6.0)
+    sim.run(until=sim.t + 60.0)
+    a.disconnect()
+    _until_idle(sim, a, b, limit=sim.t + 120.0)
+    a.connect("KK4XYZ", call_s=40.0, tries=2)
+    sim.set_snr(-60.0)
+    _until_idle(sim, a, b, limit=sim.t + 200.0)
+    return [ra, rb]
 
 
 def call_again() -> list[Recorder]:
@@ -1643,6 +1673,8 @@ SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     "call-lasting": call_lasting,
     # hand-overs and endings (ADR-0135); after every session before it, for the same reason
     "hand-overs": hand_overs,
+    # a call's own try count (ADR-0126 §12); last, for the same reason
+    "call-tries-asked": call_tries_asked,
 }
 
 

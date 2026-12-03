@@ -3897,6 +3897,14 @@ dial moved inside 5 of 6 of Aether's transmissions until `ADDR … PTT FLRIG` (0
 was tried in the container. `tools/linbpq_bench.py` (`station`, `node`, `othermodem`, `flrig`) and
 `docs/research/linbpq/bench/` are the bench; linbpq builds with `make nomqtt` and gcc's
 libbacktrace (the plan's last section).
+**KG9NI's node on the air (2026-12-03, issue #20; beta.190):** his linbpq runs Aether beside five
+other modems on one SignaLink through PipeWire. The host interface takes `RETRIES <n>` (ADR-0126
+§12): linbpq sends every port line it does not know to the modem, and the program's calls make `n`
+tries, over 15 taken as 15; `connect` takes `tries` (1–15), the engine's `connect`/`connect_lasting`
+and `tries_lasting` a call's own count (model first, the granted vectors' `call-tries-asked`). The
+guide has his PipeWire recipe (`type pipewire`, `playback_node`/`capture_node`, which set
+`target.object`; checked against PipeWire 1.6.2's `pcm_pipewire.c`) and qpwgraph's activated
+patchbay, which removed every connection it did not list. Not tried here with PipeWire.
 
 **The radio's mode (2026-12-02, the author: the home station sat in LSB after a phone contact and
 a session from the mobile failed with nothing to say why; schema 17, `rig_mode`, no wire change).**

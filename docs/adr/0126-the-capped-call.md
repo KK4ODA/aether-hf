@@ -529,3 +529,27 @@ KK4ODA, a few minutes after a 2300 Hz session with it, had one try in four the s
 not heard lately, whose tone part both bandwidths read. `RadioPost` listeners run 2300 Hz (ADR-0026
 §4), so this is the common case for a 500 Hz P2P call. No wire change; the engine's
 `quick_tries_for` says which plan a reading would choose, and the daemon decides.
+
+## 12. Amendment: a host program's own count of tries (2026-12-03)
+
+KG9NI runs Aether as a port of his linbpq node beside other modems on one radio (issue #20). His
+node's configuration gives each modem port `RETRIES 20`. linbpq's VARA driver sends every line of a
+port's configuration it does not know to the modem as a command, so Aether received `RETRIES 20`,
+answered `WRONG`, and called with Setup's two tries. He set Setup's call tries to 15 to match, and
+asked that the node's own setting decide.
+
+Now the host interface takes `RETRIES <n>`: `OK`, and the program's calls make `n` tries, a count
+over 15 taken as 15 (`MAX_CALL_TRIES`, Setup's largest); `RETRIES 0`, a count that is not a whole
+number, or none, is `WRONG` and changes nothing. A program that never says it calls with Setup's
+call tries, and Setup keeps deciding the calls of the panel, the KISS port and every other program.
+The count goes to the control API's `connect` as `tries` (1 to 15), and the engine plans that call
+from it in place of `call_tries` (`connect`, `tries_lasting`, model first; the granted vectors'
+`call-tries-asked` session and `lasting` rows with `least`). The plan's kinds of try are chosen as
+before (§2.3), a call asked to last (`call_s`, ADR-0129) still makes at least as many as last that
+long, and ADR-0058's move to 500 Hz still comes after four tries.
+
+`RETRIES` is not in VARA's published command list; it is Aether's addition, as `TUNE ?` is. A
+program that never sends it is not affected. A node whose configuration copied `RETRIES 20` from a
+VARA port now calls for about three minutes before its last try (179 to 195 s at either bandwidth,
+by `call_offsets`), where Setup's two tries take about half a minute: the node's operator set that
+count, and it is theirs to lower. No wire change and no configuration key.

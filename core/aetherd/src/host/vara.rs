@@ -174,6 +174,12 @@ pub struct HostState {
     /// has said one, its calls go in the bandwidth the station runs, not the one the station
     /// remembers for the station called (ADR-0102).
     pub bandwidth_asked: Option<u32>,
+    /// How many tries the program's calls make, from its `RETRIES <n>`: 1 to 15, a larger
+    /// count taken as 15, Aether's most. Not in VARA's published command list; linbpq sends
+    /// every line of a port's configuration it does not know to the modem, `RETRIES` among
+    /// them, and its operators set a call's tries there. Unset, a call makes Setup's call
+    /// tries (ADR-0126 §12).
+    pub tries: Option<usize>,
     /// Settings the host asked for that this modem hears and does not act on.
     pub recorded: Recorded,
 }
@@ -213,6 +219,7 @@ impl Default for HostState {
             buffer: 0,
             bandwidth_hz: BANDWIDTH_HZ,
             bandwidth_asked: None,
+            tries: None,
         }
     }
 }
@@ -375,6 +382,7 @@ impl HostState {
                 HostOutcome::ok()
             }
             ("BW2300" | "BW500" | "BW2750", []) => Self::bandwidth(verb),
+            ("RETRIES", [count]) => self.retries(count),
             // the KISS port's channel access, as VARA has it (ADR-0019)
             ("IGNOREKISSDCD", [on @ ("ON" | "OFF")]) => {
                 self.recorded.ignore_kiss_dcd = *on == "ON";
@@ -382,6 +390,25 @@ impl HostState {
             }
             _ => HostOutcome::wrong(),
         }
+    }
+
+    /// `RETRIES <n>`: the program's calls make `n` tries, a count over 15 taken as 15
+    /// (ADR-0126 §12). linbpq sends it from a port's configuration; a count of none, or no
+    /// count, is refused.
+    fn retries(&mut self, count: &str) -> HostOutcome {
+        if count.is_empty() || !count.bytes().all(|b| b.is_ascii_digit()) {
+            return HostOutcome::wrong();
+        }
+        // digits only: a number too long to read is still a count over 15
+        let most = aether_link::MAX_CALL_TRIES;
+        let n = count
+            .parse::<u64>()
+            .map_or(most, |n| usize::try_from(n).map_or(most, |n| n.min(most)));
+        if n == 0 {
+            return HostOutcome::wrong();
+        }
+        self.tries = Some(n);
+        HostOutcome::ok()
     }
 
     /// `CQFRAME <source> <bandwidth>`: a beacon under the name the host gave it (ADR-0024). The
@@ -692,6 +719,32 @@ mod tests {
             vec!["OK"],
             "a tactical suffix is a callsign like any other"
         );
+    }
+
+    #[test]
+    fn retries_sets_the_programs_call_tries_up_to_fifteen() {
+        // KG9NI's linbpq (2026-12-03): a VARA port's `RETRIES 20` reaches the modem as a
+        // command, and its operator sets a call's tries there (ADR-0126 §12)
+        let mut host = state();
+        assert_eq!(host.tries, None);
+        assert_eq!(host.command("RETRIES 4").replies, vec!["OK"]);
+        assert_eq!(host.tries, Some(4));
+        assert_eq!(host.command("retries 1").replies, vec!["OK"]);
+        assert_eq!(host.tries, Some(1));
+        for line in ["RETRIES 20", "RETRIES 99999999999999999999999"] {
+            assert_eq!(host.command(line).replies, vec!["OK"], "{line}");
+            assert_eq!(host.tries, Some(15), "{line}");
+        }
+        for line in [
+            "RETRIES 0",
+            "RETRIES",
+            "RETRIES -3",
+            "RETRIES 2.5",
+            "RETRIES 4 5",
+        ] {
+            assert_eq!(host.command(line).replies, vec!["WRONG"], "{line}");
+            assert_eq!(host.tries, Some(15), "{line} changed nothing");
+        }
     }
 
     #[test]

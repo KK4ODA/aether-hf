@@ -195,6 +195,17 @@ meaning; it is not proposed.
 Not benched: a scan entry with `VN` (a bandwidth change at every step), a BBS forwarding session,
 and anything with a radio.
 
+## RETRIES (2026-12-03)
+
+KG9NI's node gives every modem port `RETRIES 20`, and asked that it decide Aether's calls (issue
+#20). linbpq's VARA driver has no `RETRIES` of its own: `VARA.c:291-292` appends every CONFIG line
+`standardParams` does not know to the modem's init script, so the modem receives it as a command.
+Aether now takes it (ADR-0126 §12): `OK`, and the program's calls make that many tries, over 15
+taken as 15. On the bench (`a.toml` with Setup's two tries, the node's Aether port with
+`RETRIES 3`): linbpq sent `RETRIES 3` after `BW2300` and was answered `OK`; `ATTACH 2`, `C KK4XYZ`
+went to the modem as `connect` with `tries` 3, and three tries keyed (0, 11.4 and 43.1 s), then
+`DISCONNECTED` 56.5 s after the call, and the node told its user "Failure with KK4XYZ".
+
 ## Questions for KG9NI
 
 * Which Linux distribution and release, and is PipeWire or PulseAudio running?

@@ -4,7 +4,9 @@ linbpq (G8BPQ's node and BBS for Linux) talks to Aether through its VARA driver,
 talks to VARA HF: Aether answers on VARA's published host interface. On the bench (two Aether
 daemons joined by a simulated channel, linbpq 6.0.26.1, 2026-12-02) calls in reach the node, a
 node user calls out with `ATTACH` and `C`, and linbpq's interlock keeps Aether quiet while another
-modem has a session. Not yet tried: a real radio, and a BBS forwarding session.
+modem has a session. On the air, KG9NI runs Aether as a port of his node on a TS-570DG and a
+SignaLink shared through PipeWire with five other modems (2026-12-03): the node attaches and its
+calls out go on the air. Not yet tried: a BBS forwarding session.
 
 On the air Aether talks only to other Aether stations. A station calling your node through Aether
 needs Aether too.
@@ -20,6 +22,7 @@ PORT
  CONFIG
  ADDR 127.0.0.1 8300 PTT FLRIG
  BW2300
+ RETRIES 6
 ENDPORT
 ```
 
@@ -34,6 +37,11 @@ ENDPORT
   the same at each step.
 - linbpq gives Aether the node's callsign and up to four application callsigns (`MYCALL`).
   Aether answers to those while linbpq is attached, and Setup step 1's callsign shows them.
+- `RETRIES` is how many tries each call out from the node makes. linbpq passes the line to
+  Aether, which takes 1 to 15; a larger number, such as the `RETRIES 20` of a VARA port, makes 15.
+  Each try is a transmission and a wait for the answer, about 11 to 13 s; 15 tries keep calling for
+  about three minutes. Without the line, the node's calls make Setup step 4's **Call tries**
+  (two by default), which also decides calls from Aether's own panel.
 
 ## Aether's settings
 
@@ -86,7 +94,38 @@ convert for it.
 
 **A sound server (PipeWire or PulseAudio).** Most desktop systems run one. Every modem goes
 through the server, and the server holds the SignaLink. Give the SignaLink a name of its own in
-`~/.asoundrc`, so every ALSA program can pick it whatever the desktop's default device is:
+`~/.asoundrc`, so every ALSA program can pick it whatever the desktop's default device is, then
+pick `signalink` for both of Aether's devices. Run aetherd as your own user: the gateway kit's
+service unit runs it as a system user, which cannot reach your desktop's sound server.
+
+With **PipeWire** (`pactl info` says `Server Name: PulseAudio (on PipeWire …)`), use PipeWire's
+own ALSA plugin (`pipewire-alsa`) and name the SignaLink's two nodes:
+
+```
+pcm.signalink {
+    type pipewire
+    playback_node "alsa_output.usb-Burr-Brown_from_TI_USB_Audio_CODEC-00.analog-stereo"
+    capture_node "alsa_input.usb-Burr-Brown_from_TI_USB_Audio_CODEC-00.analog-mono"
+    channels 2
+    rate 48000
+    hint { show on description "SignaLink, shared through PipeWire" }
+}
+```
+
+`wpctl status` lists the nodes, and `wpctl inspect <id>` prints a node's `node.name`, which is
+what goes in the quotes (`pactl list short sinks` and `pactl list short sources` print the same
+names under `pipewire-pulse`). The ones above are a SignaLink's usual names, not yours. KG9NI's
+station runs this way (PipeWire 1.6.2). On his station the PulseAudio recipe below, through
+`pipewire-pulse`, left Aether's playback connected to nothing while the desktop's default output
+was a headset: Aether keyed, the SignaLink heard no audio, and its VOX never keyed the radio.
+
+A patchbay can undo the connection. qpwgraph's patchbay, when **Activated**, removes within about a
+second any connection it does not list, so a connection made by hand or by `playback_node` comes
+and goes. Add Aether's two outputs and two inputs to the patchbay, or deactivate it. To check,
+start Aether, press **Tuner tone** under **Keying and drive** on the Session tab, and watch the
+SignaLink's transmit lamp.
+
+With **PulseAudio**, use the PulseAudio plugin (`libasound2-plugins` on Debian and Ubuntu):
 
 ```
 pcm.signalink {
@@ -97,15 +136,13 @@ pcm.signalink {
 }
 ```
 
-`pactl list short sinks` and `pactl list short sources` print the two names on your system (the
-ones above are a SignaLink's usual names, not yours). This needs the ALSA plugin for the sound
-server (`libasound2-plugins` on Debian and Ubuntu; PipeWire's `pipewire-alsa` serves it too).
-Then pick `signalink` for both devices. Run aetherd as your own user: the gateway kit's service
-unit runs it as a system user, which cannot reach your desktop's sound server.
+`pactl list short sinks` and `pactl list short sources` print the two names on your system. Tried
+with PulseAudio and a stand-in sink and source (2026-12-02): Aether played and captured through
+`signalink` while `aplay` and `arecord` did the same, both programs on the server at once.
 
-Tried with PulseAudio and a stand-in sink and source (2026-12-02): Aether played and captured
-through `signalink` while `aplay` and `arecord` did the same, both programs on the server at
-once. Not tried with PipeWire, whose `pipewire-pulse` takes the same commands.
+Aether cannot see where the sound server sends its audio. On KG9NI's station it went on
+transmitting into `signalink` with nothing connected to it, and said nothing. If the radio does
+not key, look at the sound server's graph first.
 
 **ALSA alone (no sound server).** `default:CARD=CODEC` is ALSA's own sharing for a USB codec:
 dmix for playback and dsnoop for capture, with format conversion. Every modem has to name it, or
@@ -114,7 +151,12 @@ opens the hardware, so it fails while PipeWire holds it, and the other way round
 
 ## Known limits
 
-- Not tried with a real radio, PipeWire, or dmix and dsnoop on a real codec.
+- Not tried here with a real radio, PipeWire, or dmix and dsnoop on a real codec. KG9NI's station
+  runs a real radio through PipeWire.
+- With five or more modems on one SignaLink through PipeWire, KG9NI's log shows frequent warnings
+  of 10 to 50 ms gaps in the captured audio, and of its clock going back. Aether fills a gap with
+  silence and only reports a clock going back; sessions still connect. Whether audio is lost or
+  only its timestamps jitter is not known yet.
 - A node user who calls out is seen under the node's callsign.
 - `CLEANTXBUFFER`, which linbpq sends at a session's time limit, is not in VARA's published
   command list: Aether answers `WRONG`, linbpq ignores it, and the `DISCONNECT` after it ends the

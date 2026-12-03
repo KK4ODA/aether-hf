@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.39.0 |
-| **Updated** | 2026-12-02 |
+| **Version** | 1.40.0 |
+| **Updated** | 2026-12-03 |
 | **Describes** | Aether HF 0.2.0-beta.189 |
 | **Licence** | CC BY 4.0 |
 
@@ -626,7 +626,9 @@ quiet leaves the signal inside the sound card's own noise.
   15. Two reach most stations and give the frequency back in about 40 s when nobody answers. More
   tries keep calling a weak or busy station longer, and hold the frequency longer: fifteen take
   about three minutes. A call of six or more that four tries at 2300 Hz have not had answered goes
-  on at 500 Hz.
+  on at 500 Hz. An external program can set its own calls' tries with `RETRIES`, as linbpq does
+  from its port's `RETRIES` line: up to 15, a larger count taken as 15. This setting then decides
+  only the other calls.
 - **Busy channel**: *wait for a clear channel before calling*, and how far above the noise counts
   as busy (6 dB by default). With it on, a call, probe or beacon also waits while Aether hears two
   other stations in a session, through the pauses between their transmissions, at least 4 s after
@@ -1999,3 +2001,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.37.0 | 2026-11-29 | The dial list's proposals in two kinds ([Radio dial](#radio-dial)): a *gateway, automatic control* dial on every band, where a gateway may sit, and a *P2P, attended* dial on 80 m (500 Hz), 40, 20, 15, 10 and 6 m, outside the automatic-control segments. A list from an earlier version gains the P2P dials once, and its proposals still under their old name *Aether calling* take the new one. |
 | 1.38.0 | 2026-12-02 | [Step 4](#step-4-modem-settings) and [Troubleshooting](#28-troubleshooting): the identifier owed after a call or probe that led to no session waits while the program that answers for the station has stopped answering calls since (ADR-0055 §5), nine minutes at most, and the banner says so. linbpq stops a modem answering while another of its modems has the radio, and on a shared SignaLink the identifier would have keyed over that modem's session. |
 | 1.39.0 | 2026-12-02 | Setup step 2's **Radio mode** ([Step 2. Radio interface](#step-2-radio-interface)): with CAT, rigctld or FLRig, Aether reads the radio's mode, transmits nothing while it is in LSB, CW, AM, FM or RTTY, and sets it back to the data mode (the default) or USB, or only says so (*Check only*). A **Radio mode** banner says so on every tab ([Banners](#banners)). A home station left in LSB after a phone contact had failed a session with nothing to say why. |
+| 1.40.0 | 2026-12-03 | [Step 4](#step-4-modem-settings): an external program's `RETRIES` sets how many tries its own calls make, up to 15 (ADR-0126 §12); **Call tries** decides the other calls. linbpq sends its port's `RETRIES` line to the modem. |

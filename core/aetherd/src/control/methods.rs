@@ -1600,8 +1600,39 @@ fn connect<P: Ptt>(station: &mut Station<P>, request: &Request) -> Response {
         .unwrap_or(false);
     // a call to a station that scans its channels keeps trying that long (ADR-0129)
     let call_s = params.get("call_s").and_then(Value::as_f64);
+    // the call's own tries, in place of Setup's: a host program's RETRIES (ADR-0126 §12)
+    let tries = match params.get("tries") {
+        None | Some(Value::Null) => None,
+        Some(value) => match value
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| (1..=aether_link::MAX_CALL_TRIES).contains(n))
+        {
+            Some(n) => Some(n),
+            None => {
+                return Response::failed(
+                    id,
+                    ApiError::new(
+                        "bad_params",
+                        format!(
+                            "A call's tries are a whole number from 1 to {}, not {value}.",
+                            aether_link::MAX_CALL_TRIES
+                        ),
+                        false,
+                    ),
+                );
+            }
+        },
+    };
     // a program calls as its own callsigns, and the call is its own (ADR-0106)
-    match station.connect_for(request.connection, remote, as_call, keep_bandwidth, call_s) {
+    match station.connect_for(
+        request.connection,
+        remote,
+        as_call,
+        keep_bandwidth,
+        call_s,
+        tries,
+    ) {
         Ok(()) => Response::ok(
             id,
             json!({
@@ -2957,6 +2988,35 @@ mod tests {
         assert_eq!(decode("Zm9vYmFy").as_deref(), Some(&b"foobar"[..]));
         assert_eq!(decode("Zm9vYmFy\n").as_deref(), Some(&b"foobar"[..]));
         assert!(decode("not base64!").is_none());
+    }
+
+    #[test]
+    fn connect_takes_a_calls_own_tries_from_one_to_fifteen() {
+        // ADR-0126 §12: the host adapter's RETRIES reaches the modem as `tries`
+        let mut station = station();
+        for bad in [json!(0), json!(16), json!(2.5), json!("4"), json!(-1)] {
+            let response = call(
+                &mut station,
+                "connect",
+                json!({"remote": "KK4XYZ", "tries": bad}),
+            );
+            assert!(!response.ok, "{bad}");
+            assert_eq!(response.error.expect("error").code, "bad_params", "{bad}");
+        }
+        let response = call(
+            &mut station,
+            "connect",
+            json!({"remote": "KK4XYZ", "tries": 4}),
+        );
+        assert!(response.ok, "{response:?}");
+        assert_eq!(response.result.expect("result")["tries"], 4);
+        assert!(call(&mut station, "abort", json!({})).ok);
+        let response = call(&mut station, "connect", json!({"remote": "KK4XYZ"}));
+        assert_eq!(
+            response.result.expect("result")["tries"],
+            StationConfig::default().link.call_tries,
+            "without it, Setup's"
+        );
     }
 
     #[test]

@@ -243,6 +243,13 @@ MAX_CALL_TRIES = 15
 to last (``call_s``, ADR-0129) is given."""
 
 
+def _check_tries(tries: int | None) -> None:
+    """A call's own try count is 1 to :data:`MAX_CALL_TRIES` (ADR-0126 §12): the daemon
+    brings a host program's ``RETRIES`` into that range before it calls."""
+    if tries is not None and not 1 <= tries <= MAX_CALL_TRIES:
+        raise ValueError(f"a call's tries are 1 to {MAX_CALL_TRIES}, not {tries}")
+
+
 _MASK64 = (1 << 64) - 1
 
 
@@ -1005,15 +1012,19 @@ class GrantedEngine:
         as_call: str | None = None,
         heard_db: float | None = None,
         call_s: float | None = None,
+        tries: int | None = None,
     ) -> None:
         """Call a station; the caller is the session's master once it reads the acceptance.
         The first try goes once the last slot this station granted can no longer be in use.
         ``heard_db``: the SNR this station last read the one it calls at, if
         lately (the daemon's heard list); it chooses the call's tries (ADR-0126 §2.3).
         ``call_s``: the call's tries keep starting for at least this long (ADR-0129): a call to
-        a station that scans its channels makes :meth:`tries_lasting` tries."""
+        a station that scans its channels makes :meth:`tries_lasting` tries.
+        ``tries``: this call's tries, 1 to :data:`MAX_CALL_TRIES`, in place of ``call_tries``:
+        the count a host program gave with ``RETRIES`` (ADR-0126 §12)."""
         if self.state is not State.IDLE:
             raise RuntimeError("already in a session")
+        _check_tries(tries)
         self._calling_as(as_call)
         remote = remote_call.upper()
         if self._id_owed > 0.0 and remote == self.remote_call:
@@ -1028,7 +1039,7 @@ class GrantedEngine:
         self.state = State.CONNECTING
         self.role = Role.NONE
         self._connect_tries = 0
-        self._call_plan = self._plan_for(heard_db, self.tries_lasting(call_s, heard_db))
+        self._call_plan = self._plan_for(heard_db, self.tries_lasting(call_s, heard_db, tries))
         self._left = None
         self._disarm("leave")
         self._reset_session()
@@ -2016,13 +2027,17 @@ class GrantedEngine:
             return self.cfg.call_pause_s + self.rng.uniform(0.0, self._try_s(plan[-1]))
         return 0.0
 
-    def tries_lasting(self, call_s: float | None, heard_db: float | None = None) -> int:
+    def tries_lasting(
+        self, call_s: float | None, heard_db: float | None = None, tries: int | None = None
+    ) -> int:
         """How many tries a call makes when its tries are to keep starting for at least
-        ``call_s`` seconds (ADR-0129 §2.5): the fewest, from ``call_tries`` to
-        :data:`MAX_CALL_TRIES`, whose tries before the pause start that far apart, the first
-        to the last, in the plan ``heard_db`` chooses; ``call_tries`` with no ``call_s``, and
-        :data:`MAX_CALL_TRIES` when even that many do not last so long."""
-        least = max(1, self.cfg.call_tries)
+        ``call_s`` seconds (ADR-0129 §2.5): the fewest, from ``call_tries`` (or the call's own
+        ``tries``, ADR-0126 §12) to :data:`MAX_CALL_TRIES`, whose tries before the pause start
+        that far apart, the first to the last, in the plan ``heard_db`` chooses; ``call_tries``
+        with no ``call_s``, and :data:`MAX_CALL_TRIES` when even that many do not last so
+        long."""
+        _check_tries(tries)
+        least = max(1, self.cfg.call_tries if tries is None else tries)
         if call_s is None or call_s <= 0.0:
             return least
         for n in range(least, MAX_CALL_TRIES + 1):

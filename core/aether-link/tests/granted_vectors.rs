@@ -543,6 +543,9 @@ fn replay_station(replay: &Replay<'_>, session: &str, doc: &Value) {
                     entry["as"].as_str(),
                     opt(&entry["heard"]),
                     opt(&entry["call_s"]),
+                    entry["tries"]
+                        .as_u64()
+                        .and_then(|n| usize::try_from(n).ok()),
                 )
                 .expect("connect"),
             "probe" => engine
@@ -684,7 +687,11 @@ fn the_port_times_a_call_as_the_model_does() {
             "case {k}: {deferral}"
         );
         for row in case["lasting"].as_array().expect("lasting") {
-            let tries = engine.tries_lasting(opt(&row["call_s"]), opt(&row["heard"]));
+            let tries = engine.tries_lasting(
+                opt(&row["call_s"]),
+                opt(&row["heard"]),
+                row["least"].as_u64().and_then(|n| usize::try_from(n).ok()),
+            );
             assert_eq!(tries, int(&row["tries"]), "case {k}: {row}");
         }
     }

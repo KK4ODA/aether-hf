@@ -135,3 +135,44 @@ def test_a_try_moved_past_a_frame_heard_arriving_moves_at_most_the_deferral() ->
     assert moved is not None
     assert 0.0 < moved - due <= a.call_deferral_s() + 1e-9
     assert a.call_deferral_s() >= longest
+
+
+@pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
+@pytest.mark.parametrize("tries", [1, 4, 15])
+def test_a_call_given_its_own_tries_makes_them_whatever_the_setting(
+    air: AirInterface, tries: int
+) -> None:
+    """ADR-0126 §12: a host program's ``RETRIES`` is the call's own count, in place of
+    ``call_tries``, fewer as well as more."""
+    a, _, sim = _pair(air, call_tries=6)
+    first = len(sim.radiated(0))
+    a.connect("KK4XYZ", tries=tries)
+    assert len(a._call_plan) == tries
+    t = sim.t
+    while a.state is not State.IDLE and t < sim.t + 400.0:
+        t += 0.05
+        sim.run(until=t)
+    assert a.state is State.IDLE
+    tried = sim.radiated(0)[first:]
+    assert len(tried) == tries
+    # the next call is the setting's again
+    a.connect("KK4XYZ")
+    assert len(a._call_plan) == 6
+
+
+def test_a_call_asked_to_last_counts_up_from_its_own_tries() -> None:
+    a, _, _ = _pair(WIDE)
+    assert a.tries_lasting(None, None, 4) == 4
+    assert a.tries_lasting(1.0, None, 4) == 4
+    assert a.tries_lasting(54.0, None, 1) == a.tries_lasting(54.0)
+    assert a.tries_lasting(10_000.0, None, 3) == MAX_CALL_TRIES
+
+
+@pytest.mark.parametrize("tries", [0, -1, MAX_CALL_TRIES + 1])
+def test_a_call_refuses_a_count_outside_its_range(tries: int) -> None:
+    a, _, _ = _pair(WIDE)
+    with pytest.raises(ValueError, match="tries"):
+        a.connect("KK4XYZ", tries=tries)
+    assert a.state is State.IDLE
+    with pytest.raises(ValueError, match="tries"):
+        a.tries_lasting(None, None, tries)

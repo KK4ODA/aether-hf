@@ -1920,7 +1920,7 @@ impl<P: Ptt> Station<P> {
     /// # Errors
     /// If a session is already up, or the callsign is not one of this station's.
     pub fn connect_as(&mut self, remote: &str, as_call: Option<&str>) -> Result<(), &'static str> {
-        self.connect_keeping(remote, as_call, false, None)
+        self.connect_keeping(remote, as_call, false, None, None)
     }
 
     /// Call a station as one of this station's callsigns; with `keep_bandwidth`, in the
@@ -1929,16 +1929,19 @@ impl<P: Ptt> Station<P> {
     /// 2 300 Hz and the call went at 500 Hz, to a gateway remembered at 500 Hz that ran 2 300.
     /// An unanswered call still goes on at 500 Hz after four tries (ADR-0058). With `call_s`,
     /// the call's tries keep starting for at least that long: a call to a station that scans
-    /// its channels (ADR-0129).
+    /// its channels (ADR-0129). With `tries`, 1 to 15, the call makes that many in place of
+    /// Setup's call tries: a host program's `RETRIES` (ADR-0126 §12).
     ///
     /// # Errors
-    /// If a session is already up, or the callsign is not one of this station's.
+    /// If a session is already up, the callsign is not one of this station's, or `tries` is
+    /// outside 1 to 15.
     pub fn connect_keeping(
         &mut self,
         remote: &str,
         as_call: Option<&str>,
         keep_bandwidth: bool,
         call_s: Option<f64>,
+        tries: Option<usize>,
     ) -> Result<(), &'static str> {
         if self.config.answer_only {
             return Err("this station is answer-only: it takes calls and makes none");
@@ -1963,7 +1966,7 @@ impl<P: Ptt> Station<P> {
             heard_db = None;
         }
         self.engine
-            .connect_lasting(remote, as_call, heard_db, call_s)?;
+            .connect_lasting(remote, as_call, heard_db, call_s, tries)?;
         self.call_lasting = call_s.is_some_and(|s| s > 0.0);
         if idle && keep_bandwidth {
             // after the call is placed: it says after how many of its tries it moves
@@ -9792,7 +9795,7 @@ mod tests {
                 .claim(PROGRAM, Some("RadioPost"), &["WD5EMA".to_owned()])
                 .expect("valid");
             air.a
-                .connect_for(Some(PROGRAM), "KK4XYZ", None, false, None)
+                .connect_for(Some(PROGRAM), "KK4XYZ", None, false, None, None)
                 .expect("idle");
             air.run(60.0, |a, b| a.connected() && b.connected());
             assert!(
@@ -9925,7 +9928,7 @@ mod tests {
             .claim(PROGRAM, Some("RadioPost"), &["WD5EMA".to_owned()])
             .expect("valid");
         air.a
-            .connect_for(Some(PROGRAM), "N0NONE", None, false, None)
+            .connect_for(Some(PROGRAM), "N0NONE", None, false, None, None)
             .expect("idle");
         air.run_a_alone(200.0, |a| a.state() == State::Idle);
         assert_eq!(air.a.state(), State::Idle, "the call gave up");
@@ -11893,7 +11896,7 @@ mod tests {
         });
         air.a = caller_on(WIDE_2300);
         air.a
-            .connect_keeping("KK4XYZ", None, false, Some(80.0))
+            .connect_keeping("KK4XYZ", None, false, Some(80.0), None)
             .expect("idle");
         assert!(air.a.engine().call_tries_planned() > super::bandwidth::NARROW_AFTER_TRIES);
         air.run(200.0, |a, _| a.state() == State::Idle);
@@ -11946,7 +11949,7 @@ mod tests {
         air.a.learn_bandwidth("KK4XYZ", 500);
         assert_eq!(air.a.host_bandwidth(Some(2300)), Ok(2300));
         air.a
-            .connect_keeping("KK4XYZ", None, true, None)
+            .connect_keeping("KK4XYZ", None, true, None, None)
             .expect("idle");
         assert_eq!(air.a.bandwidth_hz(), 2300);
         let events = air.a.take_events();
@@ -11987,7 +11990,7 @@ mod tests {
         air.a.engine.set_call_tries(6);
         assert_eq!(air.a.host_bandwidth(Some(2300)), Ok(2300));
         air.a
-            .connect_keeping("KK4XYZ", None, true, None)
+            .connect_keeping("KK4XYZ", None, true, None, None)
             .expect("idle");
         air.run(400.0, |a, b| a.connected() && b.connected());
         assert!(
@@ -13199,8 +13202,14 @@ mod tests {
         assert_eq!(air.b.callsigns(), ["KK4XYZ".to_owned()]);
         // a program calls only as its own callsigns
         assert_eq!(
-            air.b
-                .connect_for(Some(HOST_PROGRAM), "W4ODA", Some("KK4XYZ-10"), false, None),
+            air.b.connect_for(
+                Some(HOST_PROGRAM),
+                "W4ODA",
+                Some("KK4XYZ-10"),
+                false,
+                None,
+                None
+            ),
             Err(NOT_HELD)
         );
     }
@@ -13220,7 +13229,7 @@ mod tests {
             .claim(client, Some("RadioPost client"), &["W4ODA".to_owned()])
             .expect("valid");
         air.a
-            .connect_for(Some(client), "KK4XYZ", None, false, None)
+            .connect_for(Some(client), "KK4XYZ", None, false, None, None)
             .expect("idle");
         air.run(90.0, |a, b| a.connected() && b.connected());
         assert_eq!(air.a.owner(), Some(client));
@@ -13268,7 +13277,7 @@ mod tests {
         // nobody answers: the call keeps going until the program goes
         claim_for_host(&mut air.b, &["KK4XYZ"], false);
         air.a
-            .connect_for(Some(client), "KK4XYZ", None, false, None)
+            .connect_for(Some(client), "KK4XYZ", None, false, None, None)
             .expect("idle");
         air.run(10.0, |_, _| false);
         assert_eq!(air.a.state(), State::Connecting);

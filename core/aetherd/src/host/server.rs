@@ -1843,6 +1843,10 @@ fn apply(
             if host.bandwidth_asked.is_some() {
                 params["keep_bandwidth"] = json!(true);
             }
+            // a program that said RETRIES chose how many tries its call makes (ADR-0126 §12)
+            if let Some(tries) = host.tries {
+                params["tries"] = json!(tries);
+            }
             let response = handle.call(request("connect", params));
             match response {
                 Ok(reply) if reply.ok => Applied::Calling,
@@ -2190,6 +2194,31 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_said_retries_chooses_its_calls_tries() {
+        // ADR-0126 §12: linbpq's `RETRIES 20` is the program's count, capped at 15; a program
+        // that said none leaves its call's tries to Setup (the test above's call has none)
+        let (server, worker, stop, seen) = server();
+        let mut client = Client::connect(&server);
+        assert_eq!(client.expect(|l| l.starts_with("BUFFER")), "BUFFER 0");
+        client.send("MYCALL W4ODA");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
+        client.send("RETRIES 20");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
+        client.send("CONNECT W4ODA KK4XYZ");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
+        std::thread::sleep(Duration::from_millis(200));
+        stop.store(true, Ordering::Relaxed);
+        worker.join().expect("worker");
+        let seen = seen.lock().expect("seen");
+        let (_, call) = seen
+            .iter()
+            .find(|(method, _)| method == "connect")
+            .expect("the call reached the modem");
+        assert_eq!(call["tries"], 15, "{call}");
+        drop(server);
+    }
+
+    #[test]
     fn a_program_that_said_no_bw_leaves_the_bandwidth_of_its_call_to_the_station() {
         // ADR-0102: only a program's BW is a choice of bandwidth. One that said none calls as
         // the panel does, in the bandwidth the station remembers for the station called
@@ -2210,6 +2239,7 @@ mod tests {
             .find(|(method, _)| method == "connect")
             .expect("the call reached the modem");
         assert!(call.get("keep_bandwidth").is_none(), "{call}");
+        assert!(call.get("tries").is_none(), "{call}");
         drop(server);
     }
 
