@@ -3911,6 +3911,13 @@ wrong-dial answer either way, so the rule stays. What costs linbpq calls is the 
 unknown after a session: linbpq waits 15 s after one before stepping again, and a call decoded
 then is refused "has just restarted its scan" (16 of 60 calls on the bench, which calls soon
 after each session). Not changed: the rule is Trimode's.
+**A second program beside linbpq (2026-12-04, KG9NI had to stop linbpq to use RadioPost;
+`00-plan.md`, `bench/share_run.py`):** linbpq's scan stops only for its own calls and sessions and
+does not read `BUSY`, so with it scanning a RadioPost stand-in on the node's Aether connected 0 of
+6 calls (linbpq moved the radio 4–101 ms after each of 36 key releases); with the sysop's `RADIO
+<port> SCANSTOP`, the radio set at flrig and `SCANSTART` after, 6 of 6. The author chose to document
+it (`docs/user/linbpq.md`, *Another program beside linbpq*), Aether unchanged; the other program
+needs a callsign linbpq's `MYCALL` does not claim.
 
 **The radio's mode (2026-12-02, the author: the home station sat in LSB after a phone contact and
 a session from the mobile failed with nothing to say why; schema 17, `rig_mode`, no wire change).**

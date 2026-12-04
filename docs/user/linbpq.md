@@ -79,6 +79,44 @@ linbpq steps the radio through flrig (`RIGCONTROL`, a scan list) and tells each 
 While another modem in the `INTERLOCK` group has a session, linbpq stops scanning and keeps
 Aether at `LISTEN OFF` until it ends.
 
+## Another program beside linbpq
+
+A program on Aether's control API, such as RadioPost, can use the station while linbpq is
+attached. Two things decide whether its calls work.
+
+**linbpq's scan does not stop for it.** linbpq stops scanning for its own calls and sessions only.
+Another program's call or session reaches linbpq as `BUSY ON`, `PTT ON` and `PTT OFF`, and linbpq's
+scan does not read `BUSY`. With `PTT FLRIG` it holds each step until Aether's transmission ends,
+then takes it at once, before the other station's answer can come. On the bench (2026-12-04) the
+far station answered a second program's calls and every answer was missed: none of 6 calls
+connected, and linbpq moved the radio 4 to 101 ms after each of Aether's 36 transmissions.
+
+So before using the other program, stop linbpq's scan. Log into the node as sysop (on the bench, a
+telnet user whose `USER` line has `SYSOP`) and type:
+
+```
+RADIO 2 SCANSTOP
+```
+
+Set the radio to the other program's frequency in flrig. When its session is over, start the scan
+again:
+
+```
+RADIO 2 SCANSTART
+```
+
+`2` is the `PORTNUM` of Aether's port. On the bench, with the scan stopped this way, 6 calls in 6
+connected in 3 to 8 s, and the radio did not move during any session.
+
+**The callsigns linbpq claims are linbpq's.** When linbpq attaches, its `MYCALL` claims the node's
+callsign and those of its applications, and the first program to claim a callsign keeps it.
+Another program needs a callsign linbpq does not claim: the base callsign, for example, when the
+node is `KG9NI-7`. A program that asks for one of linbpq's is refused; RadioPost then says the
+callsign is held by another program.
+
+linbpq's interlock does not know of the other program's session either, so another modem of the
+group can still answer a call during it.
+
 ## Sharing the sound card
 
 Every modem that listens for calls keeps its sound card open the whole time it runs, Aether

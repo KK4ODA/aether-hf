@@ -257,6 +257,44 @@ LINBPQ=/path/to/linbpq .venv/bin/python docs/research/linbpq/bench/pending_run.p
 
 A block whose node daemon hangs at start (once in 13, after the ALSA lines) is run again.
 
+## A second program beside linbpq (2026-12-04)
+
+KG9NI wrote on 2026-12-04 that he has to stop linbpq before RadioPost can use the radio. linbpq's
+scan pauses for its own `PENDING`, for its own sessions (its VARA driver sends the rig control
+`SCANSTOP`, `VARA.c:534`) and, with a PTT method on the `ADDR` line, while it keys. Neither its VARA
+driver's scan permission (`ConnectPending`, `PTTState`) nor `RigControl.c`'s step reads `BUSY`. A call
+or session of another program on the same Aether reaches linbpq only as `BUSY ON` and
+`PTT ON`/`PTT OFF` (ADR-0106), so linbpq goes on stepping the radio.
+
+The bench (`bench/share_run.py`): real linbpq scanning 7.101 and 3.590 MHz at 5 s a channel
+(`ADDR … PTT FLRIG`, the flrig stand-in telling the channel server of each move), the node's Aether
+with **Scans channels** on, and on its control API a stand-in for RadioPost: `hello`, a claim of
+`VE3ZZA`, then six calls of six tries each to VE3ZZB-6, a station fixed on 3.590 MHz (AWGN 10 dB,
+2300 Hz). Each session carries 400 bytes out and 2000 back, then the program disconnects. Daemons
+of `48d0e68` (beta.190 and a tools commit).
+
+| Arm | Calls connected | Connect time | 2000 bytes back after | Moves during sessions |
+|---|---|---|---|---|
+| `scan`: linbpq scans throughout | 0 of 6, each after its six tries | 88–95 s to give up | — | — |
+| `scanstop`: the node's sysop types `RADIO 2 SCANSTOP`, the radio set to 3.590 MHz at flrig, `RADIO 2 SCANSTART` after the session | 6 of 6 | 2.8–8.2 s | 12.5–17.2 s | none |
+
+In the `scan` arm the far station heard 30 of the program's tries and answered several. linbpq,
+keying flrig for each try, had its scan step fall due meanwhile and took it as soon as the key
+dropped: all 36 releases were followed by a move 4–101 ms later, so no answer was heard. Without
+`PTT FLRIG` the step would not wait for the key at all (F5).
+
+`RADIO 2 SCANSTOP` from a telnet session logged in with the `SYSOP` flag answered `Ok`, and so did
+`SCANSTART`; the scan went on between calls. A claim by the second program of linbpq's node or BBS
+callsign (`VE3ZZA-7`, `VE3ZZA-8`) is refused, the holder named as the host program; the base
+callsign, which linbpq does not hold, is taken.
+
+So a second program on the node's Aether works only while linbpq's scan is stopped, and only under
+a callsign linbpq does not claim. Not benched: another modem of the interlock group answering a call
+during the second program's session (linbpq does not know of that session either).
+
+To run it: `LINBPQ=/path/to/linbpq .venv/bin/python docs/research/linbpq/bench/share_run.py RUNS ARM
+DAEMON CALLS`, ARM `scan`, `scanstop` or `callsign`.
+
 ## Questions for KG9NI
 
 * Which Linux distribution and release, and is PipeWire or PulseAudio running?
