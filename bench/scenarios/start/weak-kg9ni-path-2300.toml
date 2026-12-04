@@ -1,0 +1,35 @@
+name = "weak-kg9ni-path-2300"
+description = """KG9NI's two sessions with KK4ODA-1 of 2026-12-04 05:12Z and 05:15Z, 80 m at night, 2300 Hz
+(docs/research/rate-control-4/00-brief.md §1): the gateway heard the caller at about -9 dB, and the
+caller heard the gateway at -10 to -19 dB (its headers' reports). The caller's 450-byte opening went
+as three blocks at rung 5; in the first session one decoded, in the second none in five copies over
+196 s, then pieces at rungs 1 and 0, and no block whole in 373 s. A Moderate path stands in for the
+night's 80 m skip."""
+tags = ["start", "weak"]
+bandwidth = 2300
+seconds = 1500
+seed = 41210
+transfer_s = 600
+connect_within_s = 240
+
+[stations.a]
+callsign = "KG9ZZZ"
+call_tries = 6
+[stations.b]
+callsign = "KK4XYZ"
+
+[path]
+profile = "moderate"
+cfo_hz = 2.0
+[path.a_to_b]
+snr_db = -9.0
+[path.b_to_a]
+snr_db = -15.0
+
+[script]
+steps = ["connect", "message 450", "reply 2000", "disconnect"]
+
+[expect]
+connected = true
+clean_end = true
+idle = true

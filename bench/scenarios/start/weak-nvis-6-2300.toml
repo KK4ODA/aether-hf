@@ -1,0 +1,31 @@
+name = "weak-nvis-6-2300"
+description = """The fourth rate review's weak tier (docs/research/rate-control-4/00-brief.md, K1): a
+RadioPost-shaped exchange at 2300 Hz on 80 m NVIS (two rays 7 ms apart, 1 Hz), both ways at -6 dB. The caller's opening (450
+bytes, as RadioPost's HELLO and its first listing) is the first message step; its transfer time is
+what K1 measures. On the air the opening of such sessions went at rung 5 (tone100-153) and failed
+for minutes (four sessions, 2026-11-12 to 2026-12-04)."""
+tags = ["start", "weak"]
+bandwidth = 2300
+seconds = 1500
+seed = 41209
+transfer_s = 600
+connect_within_s = 240
+
+[stations.a]
+callsign = "W4ODA"
+call_tries = 6
+[stations.b]
+callsign = "KK4XYZ"
+
+[path]
+profile = "nvis"
+snr_db = -6.0
+cfo_hz = 2.0
+
+[script]
+steps = ["connect", "message 450", "reply 2000", "disconnect"]
+
+[expect]
+connected = true
+clean_end = true
+idle = true
