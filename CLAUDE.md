@@ -3905,6 +3905,12 @@ and `tries_lasting` a call's own count (model first, the granted vectors' `call-
 guide has his PipeWire recipe (`type pipewire`, `playback_node`/`capture_node`, which set
 `target.object`; checked against PipeWire 1.6.2's `pcm_pipewire.c`) and qpwgraph's activated
 patchbay, which removed every connection it did not list. Not tried here with PipeWire.
+**The early PENDING near linbpq's step (2026-12-04, `00-plan.md`):** real linbpq scanning two
+channels, 60 calls an arm, ADR-0138's last-quarter withhold on and off: 44 and 46 connected, no
+wrong-dial answer either way, so the rule stays. What costs linbpq calls is the beat taken as
+unknown after a session: linbpq waits 15 s after one before stepping again, and a call decoded
+then is refused "has just restarted its scan" (16 of 60 calls on the bench, which calls soon
+after each session). Not changed: the rule is Trimode's.
 
 **The radio's mode (2026-12-02, the author: the home station sat in LSB after a phone contact and
 a session from the mobile failed with nothing to say why; schema 17, `rig_mode`, no wire change).**

@@ -206,6 +206,57 @@ taken as 15. On the bench (`a.toml` with Setup's two tries, the node's Aether po
 went to the modem as `connect` with `tries` 3, and three tries keyed (0, 11.4 and 43.1 s), then
 `DISCONNECTED` 56.5 s after the call, and the node told its user "Failure with KK4XYZ".
 
+## The early PENDING near a step (2026-12-04)
+
+ADR-0138 holds back the early `PENDING` (said when a frame that may be a call arrives) in the
+last quarter of a scanning program's window, because RMS Trimode steps without asking and a
+late `PENDING` crossed its `LISTEN OFF`. G8BPQ wrote (KG9NI's email of 2026-12-03, quoting him)
+that linbpq asks every port before each step and a VARA port refuses while a `PENDING` stands,
+so for linbpq the rule might only lose calls. It does not: with linbpq it changes nothing that
+120 calls can see.
+
+The bench (`bench/pending_run.py`): real linbpq scanning 7.101 and 3.590 MHz at 5 s a channel
+(`ADDR … PTT FLRIG`, the flrig stand-in telling the channel server of each move), the node's
+Aether with **Scans channels** on, a caller fixed on 7.101 MHz making two-try calls to the node
+(AWGN 15 dB, 2300 Hz) at a random 2–12 s after the last one ended, so the tries meet the scan
+at every phase. Two daemons: beta.190 (`on`), and beta.190 with `|| scan.steps_soon(now)`
+taken out of the early `PENDING`'s condition in `station/host.rs` (`off`). Six ten-call blocks
+an arm, alternated, seeds 101–106 in both (`bench/pending_summary.py`).
+
+| | on (the rule) | off |
+|---|---|---|
+| calls connected | 44 of 60 | 46 of 60 |
+| connect time, median / mean | 9.8 / 15.3 s | 9.9 / 15.4 s |
+| early `PENDING`s | 63 | 65 |
+| of them in the window's last quarter | 0 | 3 |
+| crossed by linbpq's `LISTEN OFF` | 0 | 0 |
+| answers on the wrong dial, dial moved while keyed, overlaps | 0, 0, 0 | 0, 0, 0 |
+
+Two calls in 60 is inside the draws' spread (one arm's count moves by about 3.4 calls). The
+three late `PENDING`s of the `off` arm held linbpq; none crossed a step. Every connected call
+in both arms had an early `PENDING` before it, and 19 in each arm came to nothing
+(`CANCELPENDING`).
+
+What did cost calls is another rule of ADR-0138, the same in both arms. linbpq waits 15.0–15.1 s
+after a session ends before its next step (all 79 measured), and then steps from that moment, so
+Aether takes the beat as unknown and refuses a call it decodes then ("has just restarted its
+scan"). 16 calls an arm met it, 8.9–15.0 s after the session; 9 of the `on` arm's 16 failed
+calls (7 of the `off` arm's 14) had such a refusal. The bench's calls come soon after the last
+session by design, so this overstates how often it happens on the air, where it needs a second
+call within about 25 s of a session's end. The rule is there for Trimode, which restarts its
+scan at a `CANCELPENDING` and steps without asking. Not measured: linbpq with that refusal
+taken out, and the 9 refusals of calls whose frame began before linbpq's last `LISTEN ON`
+("stopped listening while it arrived"), which the wrong-dial case needs.
+
+To run it: build linbpq (*Reproduction* below), build the two daemons, then for each block
+
+```
+LINBPQ=/path/to/linbpq .venv/bin/python docs/research/linbpq/bench/pending_run.py RUNS on-1 AETHERD_ON 10 101
+.venv/bin/python docs/research/linbpq/bench/pending_summary.py RUNS
+```
+
+A block whose node daemon hangs at start (once in 13, after the ALSA lines) is run again.
+
 ## Questions for KG9NI
 
 * Which Linux distribution and release, and is PipeWire or PulseAudio running?
