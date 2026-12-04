@@ -1,5 +1,9 @@
 # The first burst after a call: results
 
+*ADR-0145 (2026-12-04) closed ADR-0128 without adopting it: `first_burst_try`,
+`first_burst_jump`, `tools/first_burst.py` and `model/tests/test_first_burst.py` are
+deleted. They run at `5d15b51`.*
+
 **Status:** 2026-11-16. Results in for ADR-0128 and for its variant J (§8), awaiting the author.
 Both sit behind switches that are off by default. Nothing ships.
 

@@ -359,14 +359,6 @@ pub struct RateController {
     /// By rung, its fading channels' 10 % points over its AWGN one ([`class_penalty_db`]); empty
     /// for a table that has none.
     penalties: Vec<[f64; 3]>,
-    /// ADR-0128 (proposed, off): the first rung by the four channels' mean prior, one frame of the
-    /// first transmission tried at the rung the optimistic prior starts at.
-    first_try: bool,
-    /// ADR-0128's variant J (registered, off; acts only with `first_try`): a decoded first try
-    /// moves the choice to its rung at once.
-    first_try_jump: bool,
-    /// The rung of the first transmission's try, until its outcome comes back.
-    first_try_rung: Option<usize>,
 }
 
 impl RateController {
@@ -424,36 +416,7 @@ impl RateController {
             families: None,
             ofdm_failed: false,
             penalties: class_penalty_db(n).to_vec(),
-            first_try: false,
-            first_try_jump: false,
-            first_try_rung: None,
         }
-    }
-
-    /// The same controller with ADR-0128's first burst on or off (the model's `first_try`).
-    #[must_use]
-    pub const fn with_first_try(mut self, on: bool) -> Self {
-        self.first_try = on;
-        self
-    }
-
-    /// How many full transmissions at `mode` the next try of it waits.
-    #[must_use]
-    pub fn try_wait(&self, mode: usize) -> usize {
-        self.wait(mode)
-    }
-
-    /// The same controller with ADR-0128's variant J on or off (the model's `first_try_jump`).
-    #[must_use]
-    pub const fn with_first_try_jump(mut self, on: bool) -> Self {
-        self.first_try_jump = on;
-        self
-    }
-
-    /// Whether ADR-0128's first burst is on.
-    #[must_use]
-    pub const fn first_try(&self) -> bool {
-        self.first_try
     }
 
     /// The same controller with the guess's settings for its air (ADR-0111): on the 2 300 Hz air
@@ -784,9 +747,7 @@ impl RateController {
                 self.judge_try(mode);
             }
         }
-        if let Some(tried) = self.first_try_rung {
-            self.end_first_try(tried, frames);
-        } else if let Some(probe) = self.probing {
+        if let Some(probe) = self.probing {
             self.probe_tries += 1;
             self.try_frames += frames.iter().filter(|f| f.mode == probe).count();
             if self.try_over() {
@@ -807,7 +768,6 @@ impl RateController {
 
     const fn cancel_try(&mut self) {
         self.probing = None;
-        self.first_try_rung = None;
         self.probe_tries = 0;
         self.try_frames = 0;
     }
@@ -952,8 +912,10 @@ impl RateController {
         self.modes[best.map_or(0, |(i, _)| i)]
     }
 
-    /// ADR-0128's first rung: the best by the four channels' mean prior at `snr_db`, never above
-    /// [`first_mode`](Self::first_mode)'s (the model's `safe_first_mode`).
+    /// The best rung by the four channels' mean prior at `snr_db`, never above
+    /// [`first_mode`](Self::first_mode)'s: what the master sizes a slave's first room by
+    /// (ADR-0144). ADR-0128 proposed it as every session's first rung; ADR-0145 closed that, and
+    /// a session starts at `first_mode` (the model's `safe_first_mode`).
     #[must_use]
     pub fn safe_first_mode(&self, snr_db: f64) -> usize {
         let mut best: Option<(usize, f64)> = None;
@@ -976,66 +938,14 @@ impl RateController {
         self.modes[best.map_or(0, |(i, _)| i)].min(self.first_mode(snr_db))
     }
 
-    /// The rung of the first transmission's try (ADR-0128): the fastest usable rung of `safe`'s
-    /// family above it and no faster than `bold`; across the floor's edge, none (the model's
-    /// `first_try_mode`).
-    #[must_use]
-    pub fn first_try_mode(&self, safe: usize, bold: usize) -> Option<usize> {
-        let floor = safe < self.floor_modes;
-        (0..self.modes.len())
-            .filter(|&i| {
-                let m = self.modes[i];
-                safe < m && m <= bold && (m < self.floor_modes) == floor && self.usable(i)
-            })
-            .map(|i| self.modes[i])
-            .next_back()
-    }
-
-    /// The first transmission's try decided by its one frame (ADR-0128): decoded, the try ends
-    /// and the climb on clean frames goes on; lost, its next try waits twice as long; not sent,
-    /// no verdict (the model's `_end_first_try`).
-    fn end_first_try(&mut self, tried: usize, frames: &[FrameOutcome]) {
-        let mut at = frames.iter().filter(|f| f.mode == tried).peekable();
-        let sent = at.peek().is_some();
-        let decoded = at.any(|f| f.decoded);
-        self.cancel_try();
-        if !sent {
-            return;
-        }
-        if decoded {
-            self.probe_wait[tried] = Some(self.probe_every);
-            if self.first_try_jump
-                && let Some(index) = self.modes.iter().position(|&m| m == tried)
-                && self.usable(index)
-            {
-                self.index = index;
-            }
-        } else {
-            let wait = self.wait(tried);
-            self.probe_wait[tried] = Some(self.probe_wait_max.min(2 * wait));
-            self.since_probe[tried] = Some(0.0);
-        }
-    }
-
     /// Start from the connect frame's reading, before anything has been observed.
     pub fn seed(&mut self, snr_db: f64) {
         if self.smoothed_snr_db.is_some() {
             return;
         }
         self.smoothed_snr_db = Some(snr_db);
-        if !self.first_try {
-            let first = self.first_mode(snr_db);
-            self.index = self.modes.iter().position(|&m| m == first).unwrap_or(0);
-            return;
-        }
-        let bold = self.first_mode(snr_db);
-        let safe = self.safe_first_mode(snr_db);
-        self.index = self.modes.iter().position(|&m| m == safe).unwrap_or(0);
-        if let Some(tried) = self.first_try_mode(safe, bold) {
-            self.probing = Some(tried);
-            self.first_try_rung = Some(tried);
-            self.since_probe[tried] = Some(0.0);
-        }
+        let first = self.first_mode(snr_db);
+        self.index = self.modes.iter().position(|&m| m == first).unwrap_or(0);
     }
 }
 

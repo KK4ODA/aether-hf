@@ -1,5 +1,9 @@
 # The first burst after a call: start safe, try the bold rung with one frame — the plan
 
+*ADR-0145 (2026-12-04) closed ADR-0128 without adopting it: `first_burst_try`,
+`first_burst_jump`, `tools/first_burst.py` and `model/tests/test_first_burst.py` are
+deleted. They run at `5d15b51`.*
+
 **Status:** registered 2026-11-16, before any run. ADR-0128 (proposed). The author approved this one
 change to the rate controller as an exception to the rule of no more patches; no review follows it.
 Nothing here becomes the default or ships until the author has read `01-results.md`.

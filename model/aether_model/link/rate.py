@@ -435,15 +435,6 @@ class RateController:
     alone (:meth:`_clean_climb`)."""
     _ofdm_failed: bool = False
     """The last OFDM frames observed delivered nothing (:meth:`_judge_family`)."""
-    first_try: bool = False
-    """ADR-0128 (proposed, off): the session's first rung by the four channels' mean prior, with one
-    frame of the first transmission tried at the rung the optimistic prior would have started at
-    (:meth:`seed`, :meth:`_end_first_try`)."""
-    first_try_jump: bool = False
-    """ADR-0128's variant J (registered, off; acts only with :attr:`first_try`): a decoded first try
-    moves the choice to its rung at once (:meth:`_end_first_try`)."""
-    _first_try: int | None = None
-    """The rung of the first transmission's try (ADR-0128), until its outcome comes back."""
 
     def __post_init__(self) -> None:
         self._index = min(self._index, len(self.modes) - 1)
@@ -510,9 +501,7 @@ class RateController:
             # the Test's measurement): news of it, as a try would be
             if mode > here:
                 self._judge_try(mode)
-        if self._first_try is not None:
-            self._end_first_try(frames)
-        elif self._probing is not None:
+        if self._probing is not None:
             self._probe_tries += 1
             self._try_frames += sum(1 for f in frames if f.mode == self._probing)
             if self._try_over():
@@ -600,7 +589,6 @@ class RateController:
 
     def _cancel_try(self) -> None:
         self._probing = None
-        self._first_try = None
         self._probe_tries = 0
         self._try_frames = 0
 
@@ -732,60 +720,18 @@ class RateController:
         return self.modes[best]
 
     def safe_first_mode(self, snr_db: float) -> int:
-        """ADR-0128's first rung: the best by the four channels' mean prior at ``snr_db``, never
-        above :meth:`first_mode`'s."""
+        """The best rung by the four channels' mean prior at ``snr_db``, never above
+        :meth:`first_mode`'s: what the master sizes a slave's first room by (ADR-0144). ADR-0128
+        proposed it as every session's first rung; ADR-0145 closed that, and a session starts at
+        :meth:`first_mode`."""
         margin = self.prior_margin_db
         self.prior_margin_db = None
         safe = self.first_mode(snr_db)
         self.prior_margin_db = margin
         return min(safe, self.first_mode(snr_db))
 
-    def first_try_mode(self, safe: int, bold: int) -> int | None:
-        """The rung of the first transmission's try (ADR-0128): the fastest usable rung of
-        ``safe``'s family above it and no faster than ``bold``. One family a transmission — a try
-        across the floor's edge takes the transmission, which is the bold start again — so across
-        the edge there is none."""
-        floor = safe < self.floor_modes
-        above = [
-            m
-            for i, m in enumerate(self.modes)
-            if safe < m <= bold and (m < self.floor_modes) == floor and self._usable(i)
-        ]
-        return above[-1] if above else None
-
-    def _end_first_try(self, frames: list[FrameOutcome]) -> None:
-        """The first transmission's try decided by its one frame (ADR-0128): decoded, the try ends
-        and the climb on clean frames goes on from the first rung; lost, its next try waits twice
-        as long, as a failed try's. Not sent, no verdict. With :attr:`first_try_jump` (variant J), a
-        decoded try moves the choice to its rung, the echo allowing; the decision that follows
-        every transmission is C1's own."""
-        mode = self._first_try
-        assert mode is not None
-        at = [f for f in frames if f.mode == mode]
-        self._cancel_try()
-        if not at:
-            return
-        if any(f.decoded for f in at):
-            self._probe_wait[mode] = self.probe_every
-            index = self.modes.index(mode)
-            if self.first_try_jump and self._usable(index):
-                self._index = index
-        else:
-            wait = self._probe_wait.get(mode, self.probe_every)
-            self._probe_wait[mode] = min(self.probe_wait_max, 2 * wait)
-            self._since_probe[mode] = 0.0
-
     def seed(self, snr_db: float, *, lower_bound: bool = False) -> None:
         if self._smoothed is not None:
             return
         self._smoothed = self.snr_db = snr_db
-        if not self.first_try:
-            self._index = self.modes.index(self.first_mode(snr_db))
-            return
-        bold = self.first_mode(snr_db)
-        safe = self.safe_first_mode(snr_db)
-        self._index = self.modes.index(safe)
-        tried = self.first_try_mode(safe, bold)
-        if tried is not None:
-            self._probing = self._first_try = tried
-            self._since_probe[tried] = 0.0
+        self._index = self.modes.index(self.first_mode(snr_db))

@@ -436,14 +436,6 @@ class GrantConfig:
     """Silence ends a session after this many exchanges of the size in use, 45 s at least."""
     rate: dict[str, float | int | None] = field(default_factory=dict)
     """Overrides of the rate controller's settings (:class:`RateController`), for benches."""
-    first_burst_try: bool = False
-    """ADR-0128 (proposed, off): the session's first data transmission at the four channels' mean
-    prior's rung, with one frame tried at the rung today's prior would start at
-    (:attr:`RateController.first_try`)."""
-    first_burst_jump: bool = False
-    """ADR-0128's variant J (registered, off; acts only with :attr:`first_burst_try`): when the
-    first transmission's one bold frame decodes, the choice moves to its rung at once
-    (:attr:`RateController.first_try_jump`)."""
     initial_mode: int = 0
     """The rung this station's data goes at before its rate controller has a reading."""
     max_mode: int = 19
@@ -465,8 +457,9 @@ class GrantConfig:
     first_grant: int = 2
     """Data frames granted to the slave before it has said what it has: a gateway greets."""
     first_grant_predicted: bool = True
-    """The first grant's frames are counted in the family the slave's first data will go in, as
-    its rate controller will choose it from the reading the header reports (ADR-0144). Off, they
+    """The first grant's frames are counted in the family of the rung the four channels' mean
+    prior gives the reading the header reports: the slave's own first rung or a more robust one,
+    so the room errs toward tone frames, which an OFDM answer fits (ADR-0144, ADR-0145). Off, they
     are ordinary frames until the slave says otherwise: on 2026-12-01 Trimode's welcome was two
     tone frames, which two ordinary frames' room could not hold, and it waited an exchange, 5.8 s.
     Unused room costs nothing, since the slave states how much it sends; a header the slave does
@@ -1853,8 +1846,6 @@ class GrantedEngine:
             capacity={m: data_capacity(c) for m, c in capacity.items()},
             frame_air_s=frame_s,
             penalties=dict(CLASS_PENALTY_DB.get(len(table), {})),
-            first_try=self.cfg.first_burst_try,
-            first_try_jump=self.cfg.first_burst_jump,
             **{**floor, **priced, **self._air_guess(), **self.cfg.rate},  # type: ignore[arg-type]
         )
 
@@ -2675,12 +2666,12 @@ class GrantedEngine:
 
     def _slave_sized_floor(self) -> bool:
         """Whether the slave's slot is counted in tone frames: as its last answer with no data
-        stated, and before it has answered, as its rate controller will choose its first data
-        from the reading this header reports, rounded as the header carries it (ADR-0144). The
-        guess
-        prices an exchange in the control families the two stations will use: the slave's
-        answers in the one this station asks for, this station's headers in the one the slave's
-        reading of the call asks for."""
+        stated, and before it has answered, by the rung the four channels' mean prior gives the
+        reading this header reports, rounded as the header carries it (ADR-0144). That rung is
+        the slave's own first rung or a more robust one, so the room errs toward tone frames,
+        which an OFDM answer fits (ADR-0145). The guess prices an exchange in the control
+        families the two stations will use: the slave's answers in the one this station asks
+        for, this station's headers in the one the slave's reading of the call asks for."""
         if (
             self._slave_want is not None
             or not self.cfg.first_grant_predicted

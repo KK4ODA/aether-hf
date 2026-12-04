@@ -661,31 +661,21 @@ mod controller_traces {
             &echo_limit,
         )
         .for_air(trace["wide"].as_bool().expect("wide"));
-        // ADR-0128 (proposed, off): a trace that says so runs with it, and holds the port's
-        // penalty tables to the model's
-        if trace
-            .get("first_try")
-            .is_some_and(|v| v.as_bool() == Some(true))
-        {
-            c = c.with_first_try(true).with_first_try_jump(
-                trace
-                    .get("first_try_jump")
-                    .is_some_and(|v| v.as_bool() == Some(true)),
-            );
-            let penalties = trace["penalties"].as_array().expect("penalties");
-            let table = aether_link::rate::class_penalty_db(thresholds.len());
+        // the four channels' penalty tables, by which the master sizes a slave's first room
+        // (ADR-0144), held to the model's
+        let penalties = trace["penalties"].as_array().expect("penalties");
+        let table = aether_link::rate::class_penalty_db(thresholds.len());
+        assert_eq!(
+            penalties.len(),
+            table.len(),
+            "trace {n}: the penalty table's rungs"
+        );
+        for (mode, row) in penalties.iter().enumerate() {
             assert_eq!(
-                penalties.len(),
-                table.len(),
-                "trace {n}: the penalty table's rungs"
+                floats(row),
+                table[mode].to_vec(),
+                "trace {n}: rung {mode}'s penalties"
             );
-            for (mode, row) in penalties.iter().enumerate() {
-                assert_eq!(
-                    floats(row),
-                    table[mode].to_vec(),
-                    "trace {n}: rung {mode}'s penalties"
-                );
-            }
         }
         let control = floats(&trace["control_s"]);
         if let [floor, ordinary] = control[..] {
@@ -696,7 +686,15 @@ mod controller_traces {
                 &ints(&trace["burst_frames"]),
             );
         }
-        let _ = n;
+        // the rung those tables give each reading, before any input moves the controller
+        for pair in trace["safe_first"].as_array().expect("safe first") {
+            let (reading, want) = (num(&pair[0]), int(&pair[1]));
+            assert_eq!(
+                c.safe_first_mode(reading),
+                want,
+                "trace {n}: the mean prior's rung at {reading} dB"
+            );
+        }
         c
     }
 
@@ -722,16 +720,6 @@ mod controller_traces {
             "{at}: smoothed SNR"
         );
         assert!(close_opt(ctl.echo(), opt(&op["echo"])), "{at}: echo");
-        if let Some(waits) = op.get("waits") {
-            assert_eq!(
-                ctl.modes()
-                    .iter()
-                    .map(|&m| ctl.try_wait(m))
-                    .collect::<Vec<_>>(),
-                ints(waits),
-                "{at}: the tries' waits"
-            );
-        }
         let want = floats(&op["estimates"]);
         let values = floats(&op["values"]);
         for (k, &mode) in ctl.modes().iter().enumerate() {

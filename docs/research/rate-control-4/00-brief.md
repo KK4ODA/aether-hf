@@ -8,6 +8,10 @@ before any run, prototypes beside the shipping code, and what a change removes s
 adds. On 2026-11-17 the author ruled that the controller waits for the air: no review until the
 same common-case loss shows in several on-air sessions. Four sessions now show one.*
 
+**Closed the same day, with no change (ADR-0145).** Gate 0's echo verdict fell to KK4ODA-1's
+audio of KG9NI's frames (`01-evidence.md` §7), no harness path reproduces his, and no candidate was
+registered. The review reopens on two-sided recordings with audio of a weak 2300 Hz path.
+
 ## 1. The loss, four times on the air
 
 Each session is a RadioPost caller at 2300 Hz on a weak path. Its opening message is cut into

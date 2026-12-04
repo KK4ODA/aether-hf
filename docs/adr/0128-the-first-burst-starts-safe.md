@@ -1,6 +1,8 @@
 # ADR-0128: The first burst after a call starts safe and tries the bold rung with one frame
 
-**Status:** proposed, 2026-11-16 — **results in, awaiting the author.** It fails the registered
+**Status:** closed, not adopted, 2026-12-04 (ADR-0145): its switch, its variant and their tool,
+test and vectors are deleted; they run at `5d15b51`. Before that: proposed, 2026-11-16, results
+in, awaiting the author. It fails the registered
 criteria (F2, F3, F4; `docs/research/first-burst/01-results.md`). It is behind
 `GrantConfig.first_burst_try`, off by default, and nothing ships. An exception the author approved to
 the rule of no more patches to the rate controller; no review follows it. **A variant (J)**, moving

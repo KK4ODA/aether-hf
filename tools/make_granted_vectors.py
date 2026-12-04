@@ -152,11 +152,6 @@ def config_doc(c: GrantConfig) -> dict[str, Any]:
         "on_time_to_lower": c.on_time_to_lower,
         "need_ease_after": c.need_ease_after,
     }
-    if c.first_burst_try:
-        # ADR-0128 (proposed, off): said only when on, so the sessions before it stay as they were
-        doc["first_burst_try"] = True
-    if c.first_burst_jump:
-        doc["first_burst_jump"] = True
     return doc
 
 
@@ -475,28 +470,6 @@ def fading_field(
             fading=_fading(air, channel, seed),
             **_station_model(rng, a.timing),
         )
-        _exchange(sim, a, b, _message(rng, size), _message(rng, size // 4))
-        return [ra, rb]
-
-    return run
-
-
-def first_burst(
-    air: AirInterface,
-    channel: str | None,
-    snr: float,
-    seed: int,
-    size: int,
-    jump: bool = False,
-) -> Callable[[], list[Recorder]]:
-    """ADR-0128 (proposed, off by default) on: each station's first data transmission at the
-    four channels' mean prior's rung, one frame of it at the rung today's prior would start at."""
-
-    def run() -> list[Recorder]:
-        a, b, ra, rb = _pair(air, latency=0.35, first_burst_try=True, first_burst_jump=jump)
-        rng = random.Random(seed)
-        fading = {} if channel is None else {"fading": _fading(air, channel, seed)}
-        sim = TwoStationSim(a, b, snr_db=snr, seed=seed, **fading, **_station_model(rng, a.timing))
         _exchange(sim, a, b, _message(rng, size), _message(rng, size // 4))
         return [ra, rb]
 
@@ -1660,14 +1633,6 @@ SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     "data-identifiers": data_identifiers,
     "data-identifier-ends": data_identifier_ends,
     "ident-heard": ident_heard,
-    # the first burst starts safe and tries the bold rung with one frame (ADR-0128, proposed)
-    "first-burst-clean": first_burst(WIDE, None, 20.0, 61, 3000),
-    "first-burst-moderate": first_burst(WIDE, "moderate", 8.0, 62, 2000),
-    "first-burst-narrow": first_burst(NARROW, "good", 10.0, 63, 1500),
-    # its variant J: a decoded bold frame moves the choice there (00-plan.md §5)
-    "first-burst-jump-clean": first_burst(WIDE, None, 20.0, 64, 3000, jump=True),
-    "first-burst-jump-moderate": first_burst(WIDE, "moderate", 8.0, 65, 2000, jump=True),
-    "first-burst-jump-narrow": first_burst(NARROW, "good", 10.0, 66, 1500, jump=True),
     # a call asked to last, to a station that scans (ADR-0129); last, so that the blob table's
     # indices of every session before it stay as they were
     "call-lasting": call_lasting,

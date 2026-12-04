@@ -408,8 +408,9 @@ pub struct GrantConfig {
     pub capabilities: u8,
     /// Data frames granted to the slave before it has said what it has: a gateway greets.
     pub first_grant: usize,
-    /// The first grant's frames are counted in the family the slave's first data will go in,
-    /// as its rate controller will choose it from the reading the header reports (ADR-0144).
+    /// The first grant's frames are counted in the family of the rung the four channels' mean
+    /// prior gives the reading the header reports: the slave's own first rung or a more robust
+    /// one, so the room errs toward tone frames, which an OFDM answer fits (ADR-0144, ADR-0145).
     /// Off, they are ordinary frames until the slave says otherwise: on 2026-12-01 Trimode's
     /// welcome was two tone frames, which two ordinary frames' room could not hold, and it
     /// waited an exchange, 5.8 s.
@@ -425,14 +426,6 @@ pub struct GrantConfig {
     /// floor poll, where a 0.43 s header would have been read. A floor header costs 3.2 s and
     /// broke even on weak paths, so it is kept only where it is cheap.
     pub header_above_recommendation: bool,
-    /// ADR-0128 (proposed, off): the session's first data transmission at the four channels' mean
-    /// prior's rung, with one frame tried at the rung today's prior would start at (the model's
-    /// `first_burst_try`).
-    pub first_burst_try: bool,
-    /// ADR-0128's variant J (registered, off; acts only with `first_burst_try`): when the first
-    /// transmission's one bold frame decodes, the choice moves to its rung at once (the model's
-    /// `first_burst_jump`).
-    pub first_burst_jump: bool,
     /// This station's radio: how long after it stops sending it hears again (VOX hold and
     /// receiver recovery). Declared at the connection, 0.1 s steps up to 1.5 s.
     pub turnaround_s: f64,
@@ -528,8 +521,6 @@ impl Default for GrantConfig {
             window_doublings: 1,
             elide: true,
             header_above_recommendation: true,
-            first_burst_try: false,
-            first_burst_jump: false,
             turnaround_s: 0.0,
             identifier_s: 0.0,
             identifiers: BTreeMap::new(),
@@ -1277,10 +1268,7 @@ impl GrantedEngine {
     #[allow(clippy::too_many_lines)] // the engine's state, a field a line
     pub fn new(my_call: &str, timing: PhyTiming, config: GrantConfig, seed: u64) -> Self {
         let call = my_call.trim().to_ascii_uppercase();
-        let rate = rate_for(&timing)
-            .for_air(wide_air(&config))
-            .with_first_try(config.first_burst_try)
-            .with_first_try_jump(config.first_burst_jump);
+        let rate = rate_for(&timing).for_air(wide_air(&config));
         let drain = config.disc_drain_s;
         let mut engine = Self {
             callsigns: vec![call.clone()],
@@ -1438,10 +1426,7 @@ impl GrantedEngine {
         self.measure_out = None;
         self.measure_unheard = false;
         self.measure_again = false;
-        self.rate = rate_for(&self.timing)
-            .for_air(wide_air(&self.config))
-            .with_first_try(self.config.first_burst_try)
-            .with_first_try_jump(self.config.first_burst_jump);
+        self.rate = rate_for(&self.timing).for_air(wide_air(&self.config));
         self.last_rx_mode = None;
         self.missed = MISSED_UNKNOWN;
         self.price_controllers();
@@ -2300,10 +2285,7 @@ impl GrantedEngine {
         if let Some(rung) = max_mode {
             self.config.max_mode = rung;
         }
-        self.rate = rate_for(&self.timing)
-            .for_air(wide_air(&self.config))
-            .with_first_try(self.config.first_burst_try)
-            .with_first_try_jump(self.config.first_burst_jump);
+        self.rate = rate_for(&self.timing).for_air(wide_air(&self.config));
         self.price_controllers();
     }
 
@@ -3985,10 +3967,7 @@ impl GrantedEngine {
         }
         #[allow(clippy::cast_precision_loss)]
         let reading = round_even(heard).clamp(-31, 31) as f64;
-        let mut guess = rate_for(&self.timing)
-            .for_air(wide_air(&self.config))
-            .with_first_try(self.config.first_burst_try)
-            .with_first_try_jump(self.config.first_burst_jump);
+        let mut guess = rate_for(&self.timing).for_air(wide_air(&self.config));
         let (floor_s, ordinary_s, gap_s, burst) = self.exchange_prices();
         guess.price_exchanges(floor_s, ordinary_s, gap_s, &burst);
         let slave_asks_floor = self

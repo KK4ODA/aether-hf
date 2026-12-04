@@ -422,8 +422,6 @@ def controller_trace(
     air: AirInterface,
     seed: int,
     steps: int = 400,
-    first_try: bool = False,
-    jump: bool = False,
 ) -> dict[str, object]:
     """The rate controller alone (ADR-0094, ADR-0099), input by input: a seed, then frames at the recommended rung and
     others (decoded, failed, never detected, combined), echo readings and bare SNRs drawn at
@@ -433,9 +431,13 @@ def controller_trace(
     timing = phy_timing(air.params)
     # the air stated in the capability byte, as a station's: the guess differs by air (ADR-0111)
     caps = bandwidth_capabilities(air.params)
-    config = GrantConfig(capabilities=caps, first_burst_try=first_try, first_burst_jump=jump)
+    config = GrantConfig(capabilities=caps)
     ctl = GrantedEngine("TOOL", timing, config).rate
     modes = sorted(ctl.thresholds)
+    # the four channels' penalties and the rung they give a reading, by which the master sizes a
+    # slave's first room (ADR-0144), taken before the trace's inputs move anything
+    penalties = [list(ctl.penalties[m]) for m in modes]
+    safe_first = [[r / 2, ctl.safe_first_mode(r / 2)] for r in range(-40, 41)]
     rng = random.Random(seed)
     snr = rng.uniform(-10.0, 20.0)
     ops: list[dict[str, object]] = []
@@ -447,9 +449,6 @@ def controller_trace(
             "estimates": [ctl.estimate(m) for m in ctl.modes],
             "values": [ctl.value(m) for m in ctl.modes],
         }
-        if first_try:
-            # each rung's try wait, in transmissions: what the first try's verdict moves
-            out["waits"] = [ctl._probe_wait.get(m, ctl.probe_every) for m in ctl.modes]
         return out
 
     ctl.seed(snr)
@@ -499,14 +498,9 @@ def controller_trace(
             reading = snr if rng.random() < 0.8 else None
             ctl.observe_snr(reading)
             ops.append({"observe_snr": reading, **state()})
-    extra: dict[str, object] = {}
-    if first_try:
-        # ADR-0128 (proposed, off): said only when on; the four channels' penalties it starts by
-        extra = {"first_try": True, "penalties": [list(ctl.penalties[m]) for m in modes]}
-        if jump:
-            extra["first_try_jump"] = True
     return {
-        **extra,
+        "penalties": penalties,
+        "safe_first": safe_first,
         "air": air.params.bandwidth.value,
         "thresholds": [ctl.thresholds[m] for m in modes],
         "payload": [timing.capacity(m) for m in modes],
@@ -568,16 +562,6 @@ def main() -> int:
         "controller_traces": [
             controller_trace(air, seed)
             for air, seed in ((WIDE, 1), (NARROW, 2), (WIDE, 3), (NARROW, 4))
-        ]
-        # the first burst's safe start and its try (ADR-0128, proposed, off by default)
-        + [
-            controller_trace(air, seed, first_try=True)
-            for air, seed in ((WIDE, 5), (NARROW, 6), (WIDE, 7), (NARROW, 8))
-        ]
-        # its variant J (00-plan.md §5)
-        + [
-            controller_trace(air, seed, first_try=True, jump=True)
-            for air, seed in ((WIDE, 9), (NARROW, 10), (WIDE, 11), (NARROW, 12))
         ],
         # the echo share above which each rung is kept off the ladder (ADR-0087), by mode
         "echo_limits": [ECHO_LIMIT.get(m) for m in sorted(AWGN_THRESHOLD_DB)],

@@ -2404,7 +2404,15 @@ is the best or within 16 % from −12 to 0 dB with HARQ; on NVIS at −12 dB it 
 to KK4ODA-1's audio of KG9NI's frames (§7): a 1–5 ms spread, no 7 ms ray, no clock drift, no
 impulse noise, and a path that delivered less than ITU Poor at its readings at rung 1 as at rung 5,
 which no harness path reproduces. A decoded frame made again and fitted to the audio
-(`scratch/delay_profile.py`) gives a path's delay profile from a recording.
+(`scratch/delay_profile.py`) gives a path's delay profile from a recording. **Closed the same
+day with no change (ADR-0145, the author: "close it, gather").** The start stays C1's; ADR-0128
+is closed and its switch deleted (model, port, tool, test, vectors; they run at `5d15b51`).
+`safe_first_mode` and the four channels' penalty tables stay for ADR-0144's slave room, which
+they size toward tone frames; the link vectors' controller traces hold them (`penalties`,
+`safe_first`). The review reopens on two-sided recordings with audio of a weak 2300 Hz path (KG9NI's
+side beside KK4ODA-1's): first a harness path that delivers what the recorded one did at its
+readings, then candidates judged on it. Waiting for it: a stuck block keeps its rung four copies,
+and the start's rung 8 at −1.5 to −0.25 dB.
 
 **ND1J's two Tests at 500 Hz (2026-10-23, `16-nd1j-500-beta121.md`).** ND1J's Tests to KK4ODA-1
 at 16:04Z and 16:07Z, 80 m, beta.121 at both ends, both sides with audio — at **500 Hz** (his
