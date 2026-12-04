@@ -187,7 +187,8 @@ The weak tier itself, `bench/scenarios/start/`, sits outside the nightly's glob.
 
 ## 6. What Gate 0 found
 
-* **The loss is the echo, not the fading.** On ITU Good, Moderate and Poor the start's rung 5 is
+* **The loss is the echo, not the fading** (withdrawn for KG9NI's path by §7: its audio shows no
+  7 ms echo). On ITU Good, Moderate and Poor the start's rung 5 is
   the best or within 16 % of it from −12 to 0 dB (§4.2), and the harness's openings there cross
   in 17 to 172 s (§3). On a 7 ms echo at −12 dB rung 5 delivers 3 blocks in 16 in four copies,
   and the harness's NVIS openings take 64 to 233 s. KG9NI's blocks failed as NVIS's do, and his
@@ -207,7 +208,52 @@ The weak tier itself, `bench/scenarios/start/`, sits outside the nightly's glob.
   rest alone puts six ratios of nine near 1.0, and the tier's median near 1.0. The criterion
   needs the author's look before any run.
 * **The KG9NI scenario stands for the wrong path.** Its opening crosses in 44 s on Moderate and
-  its reply is lost at −15 dB. The echo readings say an NVIS path would stand for that night.
+  its reply is lost at −15 dB. The echo readings say an NVIS path would stand for that night
+  (§7 finds no NVIS echo in the audio).
 
 Not checked: the field sessions of 2026-11-12 and 11-18 were not replayed again; KG9NI's own
 side was not uploaded; nothing here was run at 500 Hz.
+
+## 7. The KG9NI path, measured from the audio
+
+*Added the same day, before any candidate was registered.* The candidates were to act on the
+echo, so KK4ODA-1's recordings of the two KG9NI sessions were read for the echo itself. They do
+not show one.
+
+* **The delay profile** (`scratch/delay_profile.py`). Each decoded frame is made again from its
+  payload, and the received baseband is fitted to it by least squares in 0.2 s windows over
+  delays of −10 to +16 ms. On the model's channel at −9 dB, eight tone-36 frames show ITU NVIS's
+  second ray 7 ms from the first at −2 dB, and a single ray on ITU Moderate, over a floor of −8
+  to −10 dB. On the air, 6 decoded frames of the 05:12Z session and 13 of the 05:15Z session
+  show a main ray, energy 2 to 5 ms after it at −3 to −6 dB in some frames, and nothing at 7 ms
+  above the floor (−8 to −9 dB). The frames read from −1.9 to −8.2 dB show one ray, its energy
+  within 1.5 ms. The spread is ITU Poor's (2 ms) to the 5 ms bench path's, where rung 5 is the
+  best rung or within 10 % of it (§4.2).
+* **Nothing else in the audio stands out** (`scratch/frame_fit.py`, `scratch/frame_spectra.py`).
+  Over the strongest frame (−5.6 dB) the main ray stays within 0.15 ms in nine windows of ten, so
+  neither sound card's clock drifts enough to matter. The band under KG9NI's data frames is
+  Gaussian (kurtosis 3.0 over 700–2300 Hz, no 10 ms block 6 dB over the median), so there is no
+  impulse noise. The one rung-5 frame that decoded met a frequency-selective path: notches of
+  −22 dB 600 Hz apart across its 1600 Hz, as a spread of 1.7 ms makes.
+* **The path delivered less than ITU Poor at its readings, at every rung tried.** Rung 1
+  (tone-36) decoded 6 of 15 frames alone at a median reading of −10.9 dB; at −12 dB ITU Poor
+  decodes 14 of 16 alone and ITU NVIS 9 of 16. Rung 5 decoded 1 of 9 copies in the 05:12Z session
+  at readings of −6.9 to −11.5 dB (median −8.6), where ITU Poor at −9 dB delivers every block by
+  its second copy. In the 05:15Z session its copies read −5.7 to −8.5 dB in the first
+  transmission and mostly −11 to −14 dB from 98 s on: that path faded as the session went.
+* **The weak tier's calls do not tell NVIS apart either.** The 27 baseline calls read from 6 dB
+  under to 5 dB over the scenario's SNR. At their readings of −11 to −15 dB, 3 of 8 NVIS calls and
+  4 of 8 Moderate calls read an echo over 0.004 (§4.1 found no separation at −12 dB). On the NVIS
+  −9 dB scenario all three calls read 3 to 6 dB low, and the start chose rungs 2, 2 and 4. A rule
+  acting on an echo read from −9 dB would have changed the opening's first rung in at most 1 of
+  the 9 NVIS draws.
+
+So KG9NI's loss was a path that delivered less than the ITU paths at the readings the engine
+took, at rung 1 as at rung 5. It was not a 7 ms echo, and §1's other sessions were not explained
+by one either. No path in the harness delivers that little at those readings, so a candidate for
+the start cannot be judged against it. The echo candidates (an echo read from −9 dB at the start,
+stuck blocks moved once the echo refuses their rung, the acceptance stating the echo) have no
+case to act on, on the air or in the weak tier.
+
+Not checked: KG9NI's own side (his readings of KK4ODA-1's frames, his transmit chain); what makes
+a path's readings overstate what its data frames meet, as his seemed to.
