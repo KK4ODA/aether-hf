@@ -17,7 +17,9 @@ only:
 * ``flrig PORT`` stands in for flrig's XML-RPC server, which linbpq's ``RIGCONTROL FLRIG``
   steps the radio through while it scans: it keeps a dial, a mode and a PTT, answers in the form
   linbpq's parser reads, and logs every call with the time to the millisecond, so a step can be
-  set beside the host port's ``LISTEN`` and ``PTT`` lines.
+  set beside the host port's ``LISTEN`` and ``PTT`` lines. With ``--moves FILE`` it also writes
+  ``move WHO HZ`` there at every change of the dial: the channel server's command file, so the
+  daemon on the channel hears only the dial linbpq has put the radio on.
 
 A station step is ``connect=CALL``, ``probe=CALL``, ``send=TEXT`` (``\\r`` for a return),
 ``disconnect``, ``wait=SECONDS`` or ``until=STATE,SECONDS``. A node step is ``LINE|SECONDS``: the
@@ -279,8 +281,15 @@ def between(text: str, start: str, end: str) -> str:
     return text[at:stop] if stop >= 0 else ""
 
 
-def serve_flrig_client(conn: socket.socket, rig: Rig, lock: threading.Lock) -> None:
-    """Answer one connection's requests in turn: linbpq keeps a connection open for all of them."""
+def serve_flrig_client(
+    conn: socket.socket, rig: Rig, lock: threading.Lock, moves: tuple[Path, str] | None = None
+) -> None:
+    """Answer one connection's requests in turn: linbpq keeps a connection open for all of them.
+
+    ``moves`` is the channel server's command file and the station whose radio this is: a change
+    of the dial is written there as ``move WHO HZ`` before the answer goes back, as a radio has
+    moved by the time it answers its CAT.
+    """
     pending = b""
     with conn:
         while True:
@@ -308,6 +317,9 @@ def serve_flrig_client(conn: socket.socket, rig: Rig, lock: threading.Lock) -> N
                 before = rig.dial_hz
                 result = rig.call(method, value.strip())
                 moved = f" (from {before})" if rig.dial_hz != before else ""
+                if moved and moves is not None:
+                    with moves[0].open("a", encoding="utf-8") as out:
+                        out.write(f"move {moves[1]} {rig.dial_hz}\n")
             if not method.startswith("rig.get_"):
                 print(f"{stamp_ms()} {method} {value.strip()}{moved}", flush=True)
             reply = (
@@ -322,13 +334,15 @@ def serve_flrig_client(conn: socket.socket, rig: Rig, lock: threading.Lock) -> N
             )
 
 
-def run_flrig(port: int, dial_hz: int) -> None:
+def run_flrig(port: int, dial_hz: int, moves: tuple[Path, str] | None = None) -> None:
     rig, lock = Rig(dial_hz), threading.Lock()
     server = socket.create_server(("127.0.0.1", port))
     print(f"{stamp_ms()} flrig stand-in on {port}, dial {dial_hz}", flush=True)
     while True:
         conn, _ = server.accept()
-        threading.Thread(target=serve_flrig_client, args=(conn, rig, lock), daemon=True).start()
+        threading.Thread(
+            target=serve_flrig_client, args=(conn, rig, lock, moves), daemon=True
+        ).start()
 
 
 def main() -> None:
@@ -348,9 +362,13 @@ def main() -> None:
     flrig = sub.add_parser("flrig", help="flrig's XML-RPC server, for linbpq's RIGCONTROL")
     flrig.add_argument("port", type=int, nargs="?", default=12345)
     flrig.add_argument("--dial", type=int, default=7_101_000, help="the dial at start, Hz")
+    flrig.add_argument(
+        "--moves", type=Path, help="a channel server's command file, told of every move"
+    )
+    flrig.add_argument("--who", default="a", help="the channel server's name for this radio")
     args = parser.parse_args()
     if args.what == "flrig":
-        run_flrig(args.port, args.dial)
+        run_flrig(args.port, args.dial, (args.moves, args.who) if args.moves else None)
     elif args.what == "station":
         run_station(args.port, args.steps)
     elif args.what == "node":
