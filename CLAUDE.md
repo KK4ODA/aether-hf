@@ -2398,7 +2398,10 @@ KG9NI's two of 2026-12-04, which never delivered). The fourth review is scoped t
 the 2300 Hz air and how soon a stuck block is moved or split: `docs/research/rate-control-4/00-brief.md`
 (the bar: weak fading paths' opening ≥ 25 % sooner, strong paths ≤ 5 % longer, any hostile scenario
 ≤ 25 % longer; a link protocol bump allowed; field builds hold still for rate changes until its ADR;
-it closes ADR-0128 either way).
+it closes ADR-0128 either way). Gate 0 (`01-evidence.md`): the loss is a 7 ms echo, not the
+fading. On ITU Good, Moderate and Poor rung 5 is the best or within 16 % from −12 to 0 dB with
+HARQ; on NVIS at −12 dB it delivers 3 blocks in 16. One floor frame tells the echo from about
+−9 dB (the controller takes none under −6), and at −1 dB the start's rung 8 is a poor first rung.
 
 **ND1J's two Tests at 500 Hz (2026-10-23, `16-nd1j-500-beta121.md`).** ND1J's Tests to KK4ODA-1
 at 16:04Z and 16:07Z, 80 m, beta.121 at both ends, both sides with audio — at **500 Hz** (his
