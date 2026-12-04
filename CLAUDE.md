@@ -2391,6 +2391,14 @@ sessions. A review then has two tiers: the typical paths, weighted by how often 
 them, are optimized; the hostile paths are a survival test only (completes, no overlap, no worse
 than a generous bound), never a veto. And it is sized to its effect: decide the smallest gain
 that matters, and run enough paired draws to see it. ROADMAP P9-21.
+**Reopened for the start (2026-12-04, the author's decisions).** Four on-air sessions show one
+loss: a weak 2300 Hz RadioPost caller cuts its opening into rung-5 blocks (tone100-153) from a
+−2 to −9.6 dB reading, and they fail for minutes before a split (2026-11-12, report 19's session 4,
+KG9NI's two of 2026-12-04, which never delivered). The fourth review is scoped to the first rung on
+the 2300 Hz air and how soon a stuck block is moved or split: `docs/research/rate-control-4/00-brief.md`
+(the bar: weak fading paths' opening ≥ 25 % sooner, strong paths ≤ 5 % longer, any hostile scenario
+≤ 25 % longer; a link protocol bump allowed; field builds hold still for rate changes until its ADR;
+it closes ADR-0128 either way).
 
 **ND1J's two Tests at 500 Hz (2026-10-23, `16-nd1j-500-beta121.md`).** ND1J's Tests to KK4ODA-1
 at 16:04Z and 16:07Z, 80 m, beta.121 at both ends, both sides with audio — at **500 Hz** (his
