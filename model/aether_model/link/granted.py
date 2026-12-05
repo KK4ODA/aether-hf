@@ -792,6 +792,12 @@ class GrantedEngine:
         self._probe_unsent = False
         self.last_probe: ProbeResult | None = None
         self.ended_peer_snr_db: float | None = None
+        self.ended_undelivered = 0
+        """How many of this station's bytes the last session ended without the other station
+        having them in order, counted before the queue was let go. A slave reads the master's DISC,
+        the acknowledgement it carries (ADR-0135) and the end of the session in one frame, so what
+        a daemon reports of its program's messages at the end has only this count to go by
+        (ADR-0135 §7)."""
         self.ladder: list[LadderRung] = []
         """What the other station reported of each measurement (:meth:`measure`): the Test's
         ladder."""
@@ -4020,6 +4026,7 @@ class GrantedEngine:
         )
         was_master = self.role is Role.MASTER
         self.ended_peer_snr_db = self.peer_snr_db
+        self.ended_undelivered = self.tx_undelivered_bytes
         kept = (self._peer_turnaround_s, self._peer_identifier_s, self._silence_level)
         self.state = State.IDLE
         self.role = Role.NONE

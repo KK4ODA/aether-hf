@@ -2073,12 +2073,19 @@ impl<P: Ptt> Station<P> {
     /// Resolve the messages the other station now has all of: the stream handed to the
     /// engine this session, less what it has not yet delivered in order.
     fn note_arrivals(&mut self) {
-        if self.link.is_none() || self.sent_marks.is_empty() {
+        if self.link.is_none() {
             return;
         }
-        let arrived = self
-            .link_sent
-            .saturating_sub(self.engine.tx_undelivered_bytes());
+        self.resolve_arrived(self.engine.tx_undelivered_bytes());
+    }
+
+    /// Resolve the messages whose every byte is in the stream the other station has: all the
+    /// stream handed to the engine this session, less `undelivered`.
+    fn resolve_arrived(&mut self, undelivered: usize) {
+        if self.sent_marks.is_empty() {
+            return;
+        }
+        let arrived = self.link_sent.saturating_sub(undelivered);
         while self.sent_marks.front().is_some_and(|m| m.end <= arrived) {
             let Some(mark) = self.sent_marks.pop_front() else {
                 break;
@@ -4626,6 +4633,13 @@ impl<P: Ptt> Station<P> {
                         self.session_began(&detail);
                         connected = true;
                     } else if name == "disconnected" {
+                        // What the session's last frame acknowledged counts before the rest is
+                        // swept away: a slave reads the master's DISC, the acknowledgement it
+                        // carries and the end in one frame, and KK4ODA-1 had logged 20 bytes
+                        // KG9NI had decoded as not delivered (2026-12-05, ADR-0135 §7)
+                        if self.link.is_some() {
+                            self.resolve_arrived(self.engine.ended_undelivered_bytes());
+                        }
                         self.session_ended(&detail);
                     }
                     let detail = self.probe_outcome(name, detail);
@@ -9168,6 +9182,44 @@ mod tests {
         assert!(pending.is_empty(), "{pending:?}");
         let names: Vec<&str> = recent.iter().map(|d| d.reference.as_str()).collect();
         assert_eq!(names, ["m0", "m1", "m2", "m3"]);
+    }
+
+    #[test]
+    fn a_reply_the_masters_disc_acknowledges_is_reported_delivered() {
+        // KG9NI's RadioPost disconnected 0.2 s after it had KK4ODA-1's last 20 bytes, and the
+        // master's DISC acknowledged them (ADR-0135); KK4ODA-1 logged them as not delivered, its
+        // sends swept up as undelivered before the acknowledgement was counted (2026-12-05,
+        // ADR-0135 §7)
+        let mut air = Air::new(1.0, 0.0005);
+        air.a.connect("KK4XYZ").expect("idle");
+        air.run(60.0, |a, b| a.connected() && b.connected());
+        air.b.send_tracked(b"the reply\n", "r1");
+        let mut got = Vec::new();
+        // a block of the test air is 4096 samples, 85 ms
+        for _ in 0..1200 {
+            air.run(0.1, |_, _| false);
+            got.extend(air.a.take_received());
+            if got.ends_with(b"the reply\n") {
+                break;
+            }
+        }
+        assert_eq!(got, b"the reply\n");
+        assert_eq!(
+            air.b.delivery_status().0,
+            ["r1"],
+            "the master has not yet said it has the reply"
+        );
+        air.a.disconnect();
+        air.run(60.0, |a, b| !a.connected() && !b.connected());
+        assert_eq!(
+            air.b.take_deliveries(),
+            [Delivery {
+                reference: "r1".to_owned(),
+                bytes: 10,
+                delivered: true,
+                reason: None,
+            }]
+        );
     }
 
     // ── the regulatory gate (ADR-0018) ───────────────────────────────────

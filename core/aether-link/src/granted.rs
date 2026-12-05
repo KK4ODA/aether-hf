@@ -1043,6 +1043,8 @@ pub struct GrantedEngine {
     probe_unsent: bool,
     last_probe: Option<ProbeResult>,
     ended_peer_snr_db: Option<f64>,
+    /// See [`Self::ended_undelivered_bytes`].
+    ended_undelivered: usize,
     /// What the other station reported of each measurement ([`Self::measure`]): the Test's
     /// ladder.
     ladder: Vec<LadderRung>,
@@ -1306,6 +1308,7 @@ impl GrantedEngine {
             probe_unsent: false,
             last_probe: None,
             ended_peer_snr_db: None,
+            ended_undelivered: 0,
             ladder: Vec::new(),
             pinned: None,
             pin_body: None,
@@ -1517,6 +1520,16 @@ impl GrantedEngine {
     #[must_use]
     pub const fn ended_peer_snr_db(&self) -> Option<f64> {
         self.ended_peer_snr_db
+    }
+
+    /// How many of this station's bytes the last session ended without the other station
+    /// having them in order, counted before the queue was let go. A slave reads the master's
+    /// DISC, the acknowledgement it carries (ADR-0135) and the end of the session in one frame,
+    /// so what a daemon reports of its program's messages at the end has only this count to go
+    /// by (ADR-0135 §7).
+    #[must_use]
+    pub const fn ended_undelivered_bytes(&self) -> usize {
+        self.ended_undelivered
     }
 
     /// What the other station offered in the handshake, its level bits off.
@@ -5786,6 +5799,7 @@ impl GrantedEngine {
             && !reason.ends_with(" called again");
         let was_master = self.role == Role::Master;
         self.ended_peer_snr_db = self.peer_snr_db;
+        self.ended_undelivered = self.tx_undelivered_bytes();
         let kept = (
             self.peer_turnaround_s,
             self.peer_identifier_s,

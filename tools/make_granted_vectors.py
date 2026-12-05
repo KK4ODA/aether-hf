@@ -196,6 +196,8 @@ def digest(e: GrantedEngine) -> dict[str, Any]:
         "current_mode": e.current_mode,
         "tx_pending": e.tx_pending_bytes,
         "tx_undelivered": e.tx_undelivered_bytes,
+        # what the last session ended without delivering (ADR-0135 §7)
+        "ended_undelivered": e.ended_undelivered,
         # the session's rate and how long the queue would take at it (ADR-0134 §6, ADR-0135)
         "session_rate": bits(e.session_rate),
         "queue_finish_s": bits(e.queue_finish_s),

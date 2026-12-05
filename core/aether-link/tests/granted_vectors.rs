@@ -432,6 +432,11 @@ fn check_digest(e: &GrantedEngine, want: &Value, at: &str) {
         e.tx_undelivered_bytes().to_string(),
     );
     check(
+        "ended_undelivered",
+        int(&want["ended_undelivered"]) == e.ended_undelivered_bytes(),
+        e.ended_undelivered_bytes().to_string(),
+    );
+    check(
         "session_rate",
         close_opt(e.session_rate(), opt(&want["session_rate"])),
         format!("{:?}", e.session_rate()),
