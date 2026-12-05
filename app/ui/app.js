@@ -533,24 +533,28 @@ function noteSetupIdentifier(status) {
   const holder = setup.held_by == null ? null : (status.claims ?? []).find((c) => c.id === setup.held_by);
   const heldBy =
     setup.held_by == null ? null : !holder ? "a program" : holder.kind === "host" ? "the external program" : programName(holder);
-  setupIdentifier = { ...setup, heldBy, dueMs: same ? setupIdentifier.dueMs : dueMs };
+  // where the radio is, so the banner names the identifier's dial when it is another (ADR-0055 §6)
+  setupIdentifier = { ...setup, heldBy, radioHz: status.frequency_hz ?? null, dueMs: same ? setupIdentifier.dueMs : dueMs };
 }
 
 function setupIdentifierText() {
   const id = setupIdentifier;
   const why = SETUP_AFTER[id.after] ?? SETUP_AFTER.call;
-  if (id.waiting) return `Identifying as ${id.as} once the channel is clear, after ${why}.`;
+  // the dial it goes on, said when the radio is elsewhere: the station tunes it there first
+  const elsewhere = id.dial_hz && id.radioHz && Math.abs(id.dial_hz - id.radioHz) > 50;
+  const as = elsewhere ? `${id.as} on ${(id.dial_hz / 1e6).toFixed(4)} MHz` : id.as;
+  if (id.waiting) return `Identifying as ${as} once the channel is clear, after ${why}.`;
   if (id.heldBy) {
     const minutes = Math.max(1, Math.ceil((id.latest_in_s ?? 0) / 60));
-    return `Identifying as ${id.as} once ${id.heldBy} answers calls again (${minutes} min at most), after ${why}.`;
+    return `Identifying as ${as} once ${id.heldBy} answers calls again (${minutes} min at most), after ${why}.`;
   }
   // in steps of five, as the other countdowns move with the status reads: the banner is read
   // aloud by a screen reader each time it changes
   const left = Math.ceil((id.dueMs - Date.now()) / 1000);
   const seconds = left > 5 ? Math.ceil(left / 5) * 5 : left;
   return seconds > 0
-    ? `Identifying as ${id.as} in ${seconds} s, after ${why}.`
-    : `Identifying as ${id.as} now, after ${why}.`;
+    ? `Identifying as ${as} in ${seconds} s, after ${why}.`
+    : `Identifying as ${as} now, after ${why}.`;
 }
 
 // " for RadioPost gateway": the program whose call or session is under way, from its claim

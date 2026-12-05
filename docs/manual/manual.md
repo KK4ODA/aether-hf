@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.42.0 |
+| **Version** | 1.43.0 |
 | **Updated** | 2026-12-05 |
 | **Describes** | Aether HF 0.2.0-beta.191 |
 | **Licence** | CC BY 4.0 |
@@ -669,7 +669,11 @@ quiet leaves the signal inside the sound card's own noise.
     station stopped answering calls after Aether answered (linbpq does that when another of its
     modems has the radio), the identifier waits until the program answers calls again, nine
     minutes at most: *Identifying as N1CALL once the external program answers calls again (9 min
-    at most)*. Calls, probes, beacons and KISS frames carry no identifier of their own.
+    at most)*. The identifier goes on the dial the call or probe went on. If another program or
+    the knob has moved the radio since, Aether tunes it back there for the identifier (with CAT,
+    rigctld or FLRig) and returns it afterwards; the banner names the dial, *Identifying as N1CALL
+    on 3.5900 MHz in 15 s*. A call whose tries went on several dials is identified on each.
+    Calls, probes, beacons and KISS frames carry no identifier of their own.
   - The US rules cap an automatic Morse identifier at 20 wpm, whatever is set here. The speed is
     marked when the cap applies. A session longer than ten minutes is not identified in between,
     by either method: see [The rules](#19-the-rules).
@@ -2008,3 +2012,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.40.0 | 2026-12-03 | [Step 4](#step-4-modem-settings): an external program's `RETRIES` sets how many tries its own calls make, up to 15 (ADR-0126 §12); **Call tries** decides the other calls. linbpq sends its port's `RETRIES` line to the modem. |
 | 1.41.0 | 2026-12-05 | [Radio dial](#radio-dial): with CAT, rigctld or FLRig keying, a scan does not move the radio while the radio says it is transmitting for another program, such as Mercury or Data2G on a RadioPost gateway, nor for 10 s after, and the radio waits the same way before going back to its first dial (ADR-0129 §18). |
 | 1.42.0 | 2026-12-05 | The **Radio moved** banner ([Banners](#banners)): with CAT, rigctld or FLRig keying, a dial that changes during a call, a probe or a session is said once, in the log and across every tab, with where it went. KG9NI's linbpq moved the radio to three other channels during a call, and the call's tries went out there with no word of it (2026-12-05). |
+| 1.43.0 | 2026-12-05 | [Step 4](#step-4-modem-settings): the identifier of a call or probe that led to no session goes on the dial the call or probe went on, Aether tuning the radio back there and returning it after; the banner names the dial when the radio is elsewhere. Three of KG9NI's seven such identifiers went out on another band (2026-12-05). |

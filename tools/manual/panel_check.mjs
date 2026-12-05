@@ -492,6 +492,22 @@ const CHECKS = [
     })()`,
   },
   {
+    // ADR-0055 §6: KG9NI's identifier was owed on 3.590 MHz while a program had the radio on
+    // 40 m (2026-12-05, report 24 §7); the stand-in's radio is on 7.101 MHz
+    scene: "identifier on the call's dial",
+    define: {timeline: "idle",
+      setupIdentifier: {as: "N1CALL", in_s: 15, after: "call", waiting: false, held_by: null,
+                        latest_in_s: null, dial_hz: 3590000}},
+    what: "an identifier owed on another dial: the banner names the dial it goes on",
+    page: `(() => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const text = $("session-banner-text").textContent;
+      const wanted = "Identifying as N1CALL on 3.5900 MHz in 15 s, after a call nobody answered.";
+      if (text !== wanted) out.push("the banner reads '" + text + "'");
+      return out;
+    })()`,
+  },
+  {
     scene: "sound card gone",
     define: {timeline: "idle",
       audioFault: "the playback device went away (The requested device is no longer available)",

@@ -29,6 +29,7 @@ mod dial_watch;
 mod fieldtest;
 mod gaps;
 mod host;
+mod identifier_dial;
 mod keyed_audio;
 mod latency;
 mod radio_mode;
@@ -891,6 +892,8 @@ struct IdentifierState {
     /// The callsign whose required identifier the log last said goes out though the setting is
     /// off: said once at start and once when the callsign changes.
     noted_required: Option<String>,
+    /// The dials the setup went on, and where its identifier goes (ADR-0055 §6).
+    dials: identifier_dial::IdentifierDials,
 }
 
 /// How long after a contact-setup transmission that led to no session the station waits,
@@ -2575,6 +2578,8 @@ impl<P: Ptt> Station<P> {
             "waiting": queued,
             "held_by": held.map(|(id, _)| id),
             "latest_in_s": latest_s,
+            // the dial it goes on, the setup's (ADR-0055 §6)
+            "dial_hz": self.identifier_dial(),
         })
     }
 
@@ -2633,7 +2638,7 @@ impl<P: Ptt> Station<P> {
     /// # Errors
     /// With the reason, in a sentence for the operator.
     pub fn tune_to(&mut self, hz: u64) -> Result<(), String> {
-        self.dial_movable()?;
+        self.dial_movable_to(Some(hz))?;
         self.ptt
             .inner_mut()
             .set_frequency_hz(hz)
@@ -2658,6 +2663,16 @@ impl<P: Ptt> Station<P> {
     /// # Errors
     /// What holds it, in a sentence for the operator.
     pub(crate) fn dial_movable(&self) -> Result<(), String> {
+        self.dial_movable_to(None)
+    }
+
+    /// [`Self::dial_movable`] for a move to `to`: a tune to the dial a queued identifier goes on
+    /// is never refused for it (ADR-0055 §6). KG9NI's program tuned the radio back to the call's
+    /// dial and was refused, the identifier waiting held the band the radio had been moved to.
+    ///
+    /// # Errors
+    /// What holds it, in a sentence for the operator.
+    fn dial_movable_to(&self, to: Option<u64>) -> Result<(), String> {
         if self.transmitting || !self.playback.is_empty() {
             return Err("a transmission is on the air".into());
         }
@@ -2682,7 +2697,16 @@ impl<P: Ptt> Station<P> {
         // a busy channel and the dial list refused him "the station is transmitting", which it
         // was not (2026-09-29). What does belong to this dial — an answer, the identifier after
         // a session, a tone or drive bursts the operator is watching — holds it.
-        if let Some(what) = self.pending.iter().find_map(holds_the_dial) {
+        let its_own = |next: &&Outgoing| {
+            matches!(next, Outgoing::Identifier)
+                && to.is_some_and(|hz| self.identifier.dials.is_on(hz))
+        };
+        if let Some(what) = self
+            .pending
+            .iter()
+            .filter(|next| !its_own(next))
+            .find_map(holds_the_dial)
+        {
             return Err(format!("{what} is waiting to go out on this frequency"));
         }
         Ok(())
@@ -3379,6 +3403,7 @@ impl<P: Ptt> Station<P> {
         }
         self.pump();
         self.advance_identifier(now);
+        self.advance_identifier_dial(now);
         self.advance_centre(now);
         self.advance_recording_tail(now);
         self.advance_test();
@@ -4721,6 +4746,8 @@ impl<P: Ptt> Station<P> {
         if self.pending.is_empty() {
             self.feed_datagram(now);
         }
+        // an identifier goes on its setup's dial: the radio is put there first (ADR-0055 §6)
+        self.identifier_to_its_dial(now);
         if self.pending.is_empty() || self.held_for_busy(now) {
             return;
         }
@@ -4755,6 +4782,11 @@ impl<P: Ptt> Station<P> {
         let Some(next) = self.pending.front() else {
             return true;
         };
+        // the identifier waits for the radio to be put on its dial, which waits for another
+        // program's transmission on the radio to end (ADR-0055 §6, ADR-0129 §18)
+        if matches!(next, Outgoing::Identifier) && self.identifier.dials.waiting_to_tune {
+            return true;
+        }
         if matches!(next, Outgoing::Frames(..) | Outgoing::Datagram { .. })
             && now < self.engine.hold_until() - 1e-9
         {
@@ -4854,6 +4886,12 @@ impl<P: Ptt> Station<P> {
             if self.identifier.setup_at.is_none() {
                 self.identifier.setup_first = Some(now);
                 self.identifier.held_said = false;
+                self.identifier.dials.setup.clear();
+            }
+            // the dial the rules check read before the key: the identifier goes there
+            // (ADR-0055 §6)
+            if let Some(hz) = self.frequency.value {
+                self.identifier.dials.went_on(hz);
             }
             self.identifier.setup_at = Some(now);
             self.identifier.setup_call.clone_from(&self.engine.my_call);
@@ -5728,7 +5766,7 @@ impl<P: Ptt> Station<P> {
             );
         }
         self.identifier.setup_at = None;
-        self.pending.push_back(Outgoing::Identifier);
+        self.queue_setup_identifier();
     }
 
     /// The program that stood the station aside after the setup transmission at `at`, when one
