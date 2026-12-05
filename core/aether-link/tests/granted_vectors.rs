@@ -126,6 +126,8 @@ fn config(doc: &Value) -> GrantConfig {
         family_readings: int(&doc["family_readings"]),
         link_timeout_s: num(&doc["link_timeout_s"]),
         link_timeout_exchanges: num(&doc["link_timeout_exchanges"]),
+        unheard_caller_s: num(&doc["unheard_caller_s"]),
+        unheard_caller_exchanges: num(&doc["unheard_caller_exchanges"]),
         initial_mode: int(&doc["initial_mode"]),
         max_mode: int(&doc["max_mode"]),
         ceiling: opt_int(&doc["ceiling"]),

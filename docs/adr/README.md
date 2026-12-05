@@ -150,3 +150,4 @@ context → decision → alternatives considered → consequences.
 | [0143](0143-a-release-is-checked-and-the-power-setting-read.md) | A release is checked and sent again while the radio says it is transmitting; the radio's power setting is read against Setup's | accepted; owed on the TS-480HX and the FTDX10 |
 | [0144](0144-the-first-grant-is-counted-in-the-slaves-family.md) | Before the slave has answered, its room is counted in the family its rate controller will choose for its first data | accepted; passed its criteria on the harness |
 | [0145](0145-the-start-stays-until-both-sides-of-a-weak-path-are-recorded.md) | The start stays as it is until both sides of a weak path are recorded; ADR-0128's switch is deleted | accepted |
+| [0146](0146-a-called-station-unheard-since-its-acceptance-leaves-after-an-exchange.md) | A called station that has read nothing of its caller but the call since its acceptance leaves after one exchange, not four | accepted |
