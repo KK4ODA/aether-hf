@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.40.0 |
-| **Updated** | 2026-12-03 |
+| **Version** | 1.41.0 |
+| **Updated** | 2026-12-05 |
 | **Describes** | Aether HF 0.2.0-beta.190 |
 | **Licence** | CC BY 4.0 |
 
@@ -761,7 +761,10 @@ The Session tab is where you operate ([Figure 6](#6-the-window-at-a-glance)). It
   gone, so the answer goes where the alert came from. An answer sent later, once the scan has
   moved on, takes the scan back to that dial next. Broadcasts heard again and again keep it
   longer, up to about 3½ minutes; when it stays past its listen, the Log says how long and what
-  kept it there. Answering stays on all the while. **Stop** ends the scan and leaves the radio where it
+  kept it there. Answering stays on all the while. With CAT, rigctld or FLRig keying, the scan
+  does not move the radio while the radio says it is transmitting for another program, such as
+  Mercury or Data2G keyed through the same rigctld on a RadioPost gateway, nor for 10 s after,
+  and the radio does not go back to its first dial then either. **Stop** ends the scan and leaves the radio where it
   is; so does turning the radio's knob, or tuning from anywhere else. The program is told, and
   does not start the scan again by itself. The dial list is held while a scan runs.
 
@@ -2002,3 +2005,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.38.0 | 2026-12-02 | [Step 4](#step-4-modem-settings) and [Troubleshooting](#28-troubleshooting): the identifier owed after a call or probe that led to no session waits while the program that answers for the station has stopped answering calls since (ADR-0055 §5), nine minutes at most, and the banner says so. linbpq stops a modem answering while another of its modems has the radio, and on a shared SignaLink the identifier would have keyed over that modem's session. |
 | 1.39.0 | 2026-12-02 | Setup step 2's **Radio mode** ([Step 2. Radio interface](#step-2-radio-interface)): with CAT, rigctld or FLRig, Aether reads the radio's mode, transmits nothing while it is in LSB, CW, AM, FM or RTTY, and sets it back to the data mode (the default) or USB, or only says so (*Check only*). A **Radio mode** banner says so on every tab ([Banners](#banners)). A home station left in LSB after a phone contact had failed a session with nothing to say why. |
 | 1.40.0 | 2026-12-03 | [Step 4](#step-4-modem-settings): an external program's `RETRIES` sets how many tries its own calls make, up to 15 (ADR-0126 §12); **Call tries** decides the other calls. linbpq sends its port's `RETRIES` line to the modem. |
+| 1.41.0 | 2026-12-05 | [Radio dial](#radio-dial): with CAT, rigctld or FLRig keying, a scan does not move the radio while the radio says it is transmitting for another program, such as Mercury or Data2G on a RadioPost gateway, nor for 10 s after, and the radio waits the same way before going back to its first dial (ADR-0129 §18). |

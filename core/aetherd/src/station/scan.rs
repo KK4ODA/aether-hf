@@ -57,6 +57,16 @@
 //!     receiver read them as, their confidences, the first and the last), datagram pieces, a
 //!     probe to this station, a contact, and anything else that held the dial. On a busy band a
 //!     dial was kept 184–214 s at a time, and the log could not say on what (report 20 §3).
+//! 14. **It does not move the radio while another program keys it** (§18): while the radio says
+//!     it is transmitting, not for this station, and for
+//!     [`KEYED_ELSEWHERE_HOLD_S`](super::radio_reads::KEYED_ELSEWHERE_HOLD_S) after it last said
+//!     so. `RadioPost` Gateway runs Mercury and `Data2G` on the radio Aether scans, keyed through the
+//!     same rigctld; it stops the scan when their adapters say a call is arriving, and this
+//!     keeps a move from landing in the gap before it does. The way home after a scan waits the
+//!     same way, and its owner's stop can leave the radio where it is (`scan.stop {"stay":
+//!     true}`), so a scan held for another modem's call does not tune away from it. Only a
+//!     keying that can ask the radio (CAT, rigctld, `FLRig`) knows; the radio is asked twice a
+//!     second (ADR-0141).
 //!
 //! [`GrantedEngine::call_gaps`]: aether_link::GrantedEngine::call_gaps
 //! [`GrantedEngine::call_deferral_s`]: aether_link::GrantedEngine::call_deferral_s
@@ -563,12 +573,16 @@ impl<P: Ptt> Station<P> {
     /// the home dial once nothing holds it where it is; a connection that holds no claim — the
     /// panel, which acts on any program's call or session (ADR-0106) — stops any scan, as the
     /// operator, and the radio stays where it is (rule 9).
-    pub fn scan_stop(&mut self, connection: ConnectionId) -> bool {
+    pub fn scan_stop(&mut self, connection: ConnectionId, stay: bool) -> bool {
         let Some(scan) = &self.scanner.scan else {
             return false;
         };
         if scan.owner == connection {
-            self.end_scan(ScanEnd::Asked);
+            if stay {
+                self.end_scan_staying(ScanEnd::Asked);
+            } else {
+                self.end_scan(ScanEnd::Asked);
+            }
             true
         } else if self.claim_of(connection).is_none() {
             self.end_scan_staying(ScanEnd::Operator);
@@ -804,6 +818,11 @@ impl<P: Ptt> Station<P> {
         let scan = self.scanner.scan.as_ref()?;
         if now < scan.arriving_until {
             return Some("a frame is arriving".to_owned());
+        }
+        // another program keying the radio, Mercury or Data2G beside a scanning gateway: the
+        // radio is not moved under its transmission, nor in its turnaround (rule 14)
+        if self.radio_on_air(now) || self.keyed_elsewhere_lately(now) {
+            return Some("the radio is transmitting for another program".to_owned());
         }
         if self.identifier.setup_at.is_some() || self.closing_identifier_pending() {
             return Some("the identifier is owed on this dial".to_owned());
@@ -1203,9 +1222,12 @@ impl<P: Ptt> Station<P> {
         let Some(home) = self.scanner.home else {
             return;
         };
+        let now = self.now();
         if self.dial_movable().is_err()
             || self.identifier.setup_at.is_some()
             || self.closing_identifier_pending()
+            || self.radio_on_air(now)
+            || self.keyed_elsewhere_lately(now)
         {
             return;
         }
@@ -1258,6 +1280,8 @@ mod tests {
         set: Vec<u64>,
         /// Every move asked of it, answered or not.
         tries: Vec<u64>,
+        /// Whether it says it is transmitting: another program has keyed it (ADR-0129 §18).
+        keyed: bool,
     }
 
     #[derive(Debug, Clone, Default)]
@@ -1316,11 +1340,18 @@ mod tests {
             self.asked.lock().expect("rig").push(asked);
         }
 
+        fn reads_transmit(&self) -> bool {
+            true
+        }
+
         /// Answered when the station takes them, as a radio's thread serves a question at
         /// once: a test's clock runs ahead of the wall clock, so an answer kept from the
         /// question would carry a dial the scan has since left, stamped as new.
         fn take_readings(&mut self) -> Vec<crate::ptt::Readings> {
-            let dial = self.rig.lock().expect("rig").dial;
+            let (dial, keyed) = {
+                let rig = self.rig.lock().expect("rig");
+                (rig.dial, rig.keyed)
+            };
             let mut out = std::mem::take(&mut *self.late.lock().expect("rig"));
             out.extend(
                 std::mem::take(&mut *self.asked.lock().expect("rig"))
@@ -1331,7 +1362,7 @@ mod tests {
                         meter: None,
                         dial_hz: asked.dial.then_some(dial),
                         settings: Vec::new(),
-                        transmitting: None,
+                        transmitting: asked.transmit.then_some(keyed),
                         power_w: None,
                         mode: None,
                         mode_set: None,
@@ -1426,6 +1457,57 @@ mod tests {
         station.scan_start(gateway(), dials).expect("a scan");
         assert_eq!(station.scan_status()["at_hz"], dials[0]);
         (station, rig)
+    }
+
+    #[test]
+    fn the_radio_stays_while_another_program_keys_it_and_a_while_after() {
+        // ADR-0129 §18: Mercury or Data2G keyed through the same rigctld on a scanning gateway's
+        // radio; a move under its transmission, or in its turnaround, ends its contact
+        let (mut station, rig) = scanning_from_home(&GATEWAY);
+        rig.lock().expect("rig").keyed = true;
+        let visit = dwell(&station) + DWELL_JITTER_S;
+        listen(&mut station, 3.0 * visit);
+        assert_eq!(
+            station.scan_status()["at_hz"],
+            GATEWAY[0],
+            "kept while keyed"
+        );
+        assert!(rig.lock().expect("rig").set.is_empty(), "never moved");
+
+        // released: still kept through a turnaround, then the scan goes on
+        rig.lock().expect("rig").keyed = false;
+        let released = station.now();
+        until(&mut station, 30.0, |s| {
+            s.scan_status()["at_hz"] == GATEWAY[1]
+        });
+        let after = station.now() - released;
+        assert!(
+            after >= super::super::radio_reads::KEYED_ELSEWHERE_HOLD_S - 0.5,
+            "moved {after:.1} s after the release"
+        );
+        assert!(after <= 20.0, "moved {after:.1} s after the release");
+
+        // the way home after a scan waits the same way
+        rig.lock().expect("rig").keyed = true;
+        listen(&mut station, 1.0);
+        station.connection_closed(gateway());
+        assert!(!station.scanning());
+        listen(&mut station, 5.0);
+        assert_eq!(
+            rig.lock().expect("rig").dial,
+            GATEWAY[1],
+            "not home while keyed"
+        );
+        rig.lock().expect("rig").keyed = false;
+        let released = station.now();
+        until(&mut station, 30.0, |_| {
+            rig.lock().expect("rig").dial == GATEWAY[0]
+        });
+        let after = station.now() - released;
+        assert!(
+            after >= super::super::radio_reads::KEYED_ELSEWHERE_HOLD_S - 0.5,
+            "home {after:.1} s after the release"
+        );
     }
 
     #[test]
@@ -1646,10 +1728,18 @@ mod tests {
         // and its owner's stop is the same, but for the word
         station.scan_start(gateway(), &DIALS[1..]).expect("a scan");
         listen(&mut station, 0.3);
-        assert!(station.scan_stop(gateway()));
+        assert!(station.scan_stop(gateway(), false));
         assert_eq!(station.scan_event()["why"], "asked");
         listen(&mut station, 0.3);
         assert_eq!(rig.lock().expect("rig").dial, DIALS[1]);
+        // asked to stay, the radio stays on the dial the scan had reached (§18)
+        station.scan_start(gateway(), &DIALS[1..]).expect("a scan");
+        listen(&mut station, dwell + DWELL_JITTER_S + 0.3);
+        assert_eq!(rig.lock().expect("rig").dial, DIALS[2]);
+        assert!(station.scan_stop(gateway(), true));
+        assert_eq!(station.scan_event()["why"], "asked");
+        listen(&mut station, 0.3);
+        assert_eq!(rig.lock().expect("rig").dial, DIALS[2]);
         // the panel, which holds no claim, stops any program's scan, and the radio stays
         station.scan_start(gateway(), &DIALS).expect("a scan");
         listen(&mut station, 0.3);
@@ -1657,11 +1747,11 @@ mod tests {
             id: 99,
             kind: ConnectionKind::Control,
         };
-        assert!(station.scan_stop(panel));
+        assert!(station.scan_stop(panel, false));
         assert_eq!(station.scan_event()["why"], "operator");
         listen(&mut station, 0.3);
-        // the scan began on 7.101 MHz, one of its dials, and the radio stays there
-        assert_eq!(rig.lock().expect("rig").dial, DIALS[1]);
+        // the scan began on 10.145 MHz, one of its dials, and the radio stays there
+        assert_eq!(rig.lock().expect("rig").dial, DIALS[2]);
     }
 
     /// A dial the radio refuses — it reads another frequency after the move — is left out at

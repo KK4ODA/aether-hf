@@ -3295,6 +3295,12 @@ it two lingers at most from the visit's first such frame (`Scan::guessed_from`, 
 what it reads keeps `cap_s`. Other modes' traffic had renewed the linger to `cap_s` (205 s) a visit.
 The harness's QRM kinds never cross the notice's confidence; two weak stations calling someone absent
 do (`40m-scanning-gateway-unread-dial-2300`, the runner's `call WHO REMOTE` step).
+**§18 (2026-12-05, RadioPost Gateway answering on Aether, Mercury and Data2G on one radio, the
+other two keyed through the same rigctld):** the scan does not move the radio, nor go home after a
+scan, while ADR-0141's reading says the radio transmits for another program, nor for
+`KEYED_ELSEWHERE_HOLD_S` (10 s) after (`keyed_elsewhere_at`, a key more than `OWN_RELEASE_S` after
+the station's own release); `scan.stop {"stay": true}` ends the owner's scan with the radio left
+where it is (the gateway's stop when another modem's call is arriving).
 
 **VarAC's beacons work through Aether (2026-11-17; the organisers of VarAC Wednesday asked).**
 No change to Aether. VarAC 15.0.18's *Send beacons* is `CQFRAME <call>-9 500` on the command

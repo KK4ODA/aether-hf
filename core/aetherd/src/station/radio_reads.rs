@@ -53,6 +53,11 @@ pub const TRANSMIT_FRESH_S: f64 = 2.0;
 /// An answer taken this soon after the station's own release may still be its own transmission
 /// ending, the radio's relays and its CAT a little behind the audio.
 pub const OWN_RELEASE_S: f64 = 0.5;
+/// How long a scan stays on its dial after the radio last said it was transmitting for another
+/// program (ADR-0129 §18): the other program's turnaround in its handshake, its answer to an
+/// acknowledgement, and its identification after a session. Mercury waits 0.7 s before it answers
+/// a frame and identifies 2 s after a session; `Data2G` identifies 2.5 s after one.
+pub const KEYED_ELSEWHERE_HOLD_S: f64 = 10.0;
 /// How often the radio's power setting is asked for, seconds (ADR-0143).
 pub const POWER_EVERY_S: f64 = 5.0;
 /// A power setting this far above Setup's is still Setup's: a radio steps its power in watts.
@@ -89,6 +94,8 @@ pub(super) struct RadioReads {
     next_transmit: f64,
     /// The radio's last word on its transmitting, and when it was said, on the station's clock.
     pub(super) radio_on_air: Option<(f64, bool)>,
+    /// When the radio last said it was transmitting, not by this station's keying (ADR-0129 §18).
+    pub(super) keyed_elsewhere_at: Option<f64>,
     /// Whether the station has said its keying cannot ask the radio.
     pub(super) said_unasked: bool,
     next_power: f64,
@@ -231,6 +238,15 @@ impl<P: Ptt> Station<P> {
         })
     }
 
+    /// Whether the radio said, within [`KEYED_ELSEWHERE_HOLD_S`], that it was transmitting for
+    /// another program: a scan does not move it under that program's transmission, nor in its
+    /// turnaround (ADR-0129 §18).
+    pub(super) fn keyed_elsewhere_lately(&self, now: f64) -> bool {
+        self.radio_reads
+            .keyed_elsewhere_at
+            .is_some_and(|at| now - at <= KEYED_ELSEWHERE_HOLD_S)
+    }
+
     /// Say once that this keying cannot ask the radio whether it is already transmitting: a
     /// transmission the station starts by itself goes whatever is keyed at the radio.
     pub(super) fn say_radio_unasked(&mut self) {
@@ -258,6 +274,9 @@ impl<P: Ptt> Station<P> {
             // an unanswered question forgets nothing: the answer before it ages out
             if let Some(on_air) = readings.transmitting {
                 self.radio_reads.radio_on_air = Some((at, on_air));
+                if on_air && at >= self.released_at + OWN_RELEASE_S {
+                    self.radio_reads.keyed_elsewhere_at = Some(at);
+                }
             }
         }
         if readings.asked.meter {

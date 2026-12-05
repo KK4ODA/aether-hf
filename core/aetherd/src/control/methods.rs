@@ -2013,11 +2013,16 @@ fn scan_start<P: Ptt>(station: &mut Station<P>, request: &Request) -> Response {
 }
 
 /// `scan.stop`: the asking connection's scan ends, and the radio goes to its home dial once
-/// nothing holds it where it is (ADR-0129).
+/// nothing holds it where it is, or stays where it is with `{"stay": true}` (ADR-0129 §18).
 fn scan_stop<P: Ptt>(station: &mut Station<P>, request: &Request) -> Response {
+    let stay = request
+        .params
+        .get("stay")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let stopped = request
         .connection
-        .is_some_and(|owner| station.scan_stop(owner));
+        .is_some_and(|owner| station.scan_stop(owner, stay));
     Response::ok(request.id.clone(), json!({ "stopped": stopped }))
 }
 

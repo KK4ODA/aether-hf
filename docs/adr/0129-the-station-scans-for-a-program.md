@@ -694,3 +694,46 @@ S4 (§6, `make_grid.py --s4 -16 -16`, three passes of its twenty draws on each b
 53 of 60 with §17, every cell 8 of 10 or better, the calls lost spread over draws on both builds.
 The weak caller is not worse off. `40m-scanning-gateway-2300` and
 `40m-scanning-operator-wins-2300` pass three draws each.
+
+## 18. Amended: the scan leaves the radio alone while another program keys it (2026-12-05)
+
+**What happened.** RadioPost Gateway now answers on Aether, Mercury and Data2G at once on one
+radio (RadioPost's manual 1.84.0, *Aether, Mercury and Data2G on one radio*): the other two modems
+key the radio through the same rigctld Aether tunes it through. KK4ODA-1 listened that way on
+2026-12-05. The author then asked for the gateway to scan with all three listening. The scan is
+Aether's (rule 1), and Aether hears none of Mercury's or Data2G's frames: it would move the radio
+under a call answered by either, or in the second between their frames, and the contact would end.
+RadioPost Gateway stops the scan when one of the other modems says a call is arriving (RP-4 1.11.0's
+`arriving` event, from Mercury's and Data2G's `PENDING`), and starts it again 15 s after that
+modem's call or session ends. Two gaps were left: the time between the other modem's `PENDING`
+and Aether's acting on the stop, and the stop itself, which sent the radio home (rule 7), away
+from the dial the call came in on.
+
+**What changes** (`station/scan.rs`, `station/radio_reads.rs`, `control/methods.rs`; the author's
+"include the Aether backstop", 2026-12-05):
+
+* **The scan does not move the radio while the radio says it is transmitting for another
+  program**, and for `KEYED_ELSEWHERE_HOLD_S` (10 s) after it last said so (rule 14, `scan_held`:
+  "the radio is transmitting for another program"). The radio's own word comes from ADR-0141's
+  reading, twice a second while the station is idle; a transmission counts as another program's
+  when it starts more than `OWN_RELEASE_S` after this station's own release
+  (`RadioReads::keyed_elsewhere_at`, `keyed_elsewhere_lately`). The 10 s cover a handshake's
+  turnaround and a session's gaps between transmissions; a session held longer is held by the
+  gateway's stop.
+* **The way home after a scan waits the same way** (`go_home`).
+* **`scan.stop` takes `stay`**: `{"stay": true}` from the scan's owner ends it with the radio left
+  where it is, as the operator's stop does; the `scan` event still says `asked`. Without it the
+  owner's stop goes home as before. An older daemon ignores the member and goes home.
+
+**What it costs:** a scan on a radio another program keys for its own beacons, or by a voice
+operator's microphone, waits out each transmission and 10 s after it. Only a keying that can ask
+the radio knows: a serial line, VOX or a CM108 cannot, and there the gateway's stop is all there
+is.
+
+**What it removes:** nothing. No wire change, no configuration key.
+
+**How it is tested:** `the_radio_stays_while_another_program_keys_it_and_a_while_after` (a radio
+that says it transmits: kept on its dial through three visits, moved 10–20 s after the release,
+and the way home after its program leaves held the same way), and
+`a_scan_ends_with_its_connection_and_the_radio_goes_home`'s new part (the owner's stop with
+`stay` leaves the radio on the dial the scan had reached).
