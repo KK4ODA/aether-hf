@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.41.0 |
+| **Version** | 1.42.0 |
 | **Updated** | 2026-12-05 |
 | **Describes** | Aether HF 0.2.0-beta.191 |
 | **Licence** | CC BY 4.0 |
@@ -386,6 +386,7 @@ hides it until there is something new to say.
 | Disconnect held | The external program asked to disconnect after minutes without writing anything, while its message is still going: Winlink Express does this 5 minutes after it sends a message. The transfer goes on, as it can finish within 15 minutes | Nothing, to let it finish. **Disconnect** closes once what is queued has gone; **Abort** closes now; **×** hides it for this disconnect (the session banner still shows the session) |
 | Clipping | More than 0.1 % of the audio heard over the last ten seconds reached full scale | Turn the radio's audio output or the sound card's input down. **×** hides it until the audio stops clipping and clips again |
 | Power | The radio's power setting, read over CAT from a Kenwood or a Yaesu, is above **Power** in Setup step 1 | Turn the radio's power down, or correct **Power**. **×** hides it until the radio's setting or Setup's changes |
+| Radio moved | During the last call, probe or session the radio's dial changed, read over CAT, rigctld or FLRig. Aether never moves the radio then, so another program moved it (a scanning linbpq or Trimode, a program tuning through FLRig or rigctld) or the knob did. What Aether sent after the move went out on the new dial | Stop the other program's scan while you call (linbpq: `RADIO <port> SCANSTOP`), or leave the knob alone during a contact. **×** hides it until the radio is moved during another contact; the next contact clears it |
 | VarAC | VarAC is on this computer and not set up for Aether, or a new version of Aether changed what its VarAC profile needs | **Set up** or **Update**, then **Switch to VarAC default** if you want; **×** stops this offer ([VarAC in one step](#varac-in-one-step)) |
 | Sound card in another USB port | The radio interface is in another USB port, where Windows names it again with a number, and Aether is using it under that name | **Keep** saves the new name in Setup step 2 (the modem restarts); **×** hides it until the sound card changes. Check the device's settings in Windows ([The computer](#the-computer)) |
 | Radio mode | The radio is in a mode that does not send the modem's audio on your sideband (LSB, CW, AM, FM, RTTY), as after a phone contact. Nothing is transmitted until it reads USB or its data mode | Nothing, when it says Aether is setting the radio back. Otherwise set the radio to USB or its data mode yourself; **Setup step 2** opens **Radio mode** |
@@ -2006,3 +2007,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.39.0 | 2026-12-02 | Setup step 2's **Radio mode** ([Step 2. Radio interface](#step-2-radio-interface)): with CAT, rigctld or FLRig, Aether reads the radio's mode, transmits nothing while it is in LSB, CW, AM, FM or RTTY, and sets it back to the data mode (the default) or USB, or only says so (*Check only*). A **Radio mode** banner says so on every tab ([Banners](#banners)). A home station left in LSB after a phone contact had failed a session with nothing to say why. |
 | 1.40.0 | 2026-12-03 | [Step 4](#step-4-modem-settings): an external program's `RETRIES` sets how many tries its own calls make, up to 15 (ADR-0126 §12); **Call tries** decides the other calls. linbpq sends its port's `RETRIES` line to the modem. |
 | 1.41.0 | 2026-12-05 | [Radio dial](#radio-dial): with CAT, rigctld or FLRig keying, a scan does not move the radio while the radio says it is transmitting for another program, such as Mercury or Data2G on a RadioPost gateway, nor for 10 s after, and the radio waits the same way before going back to its first dial (ADR-0129 §18). |
+| 1.42.0 | 2026-12-05 | The **Radio moved** banner ([Banners](#banners)): with CAT, rigctld or FLRig keying, a dial that changes during a call, a probe or a session is said once, in the log and across every tab, with where it went. KG9NI's linbpq moved the radio to three other channels during a call, and the call's tries went out there with no word of it (2026-12-05). |

@@ -2466,4 +2466,66 @@ mod tests {
         running_until(&mut station, 1.0, |s| queued(s) == 0);
         assert_eq!(rig.lock().expect("rig").dial, here);
     }
+
+    #[test]
+    fn a_radio_moved_during_a_call_is_said_once() {
+        // KG9NI's linbpq moved the radio 3.5 s into a call's first try, by FLRig, and the call's
+        // tries went out on three other channels with no word of it (2026-12-05, report 24 §6)
+        use crate::station::tests::run_alone;
+        let (mut station, rig) = scanning_station();
+        rig.lock().expect("rig").dial = 3_590_000;
+        run_alone(&mut station, 2.0, |_| false);
+        assert_eq!(
+            station.frequency.value,
+            Some(3_590_000),
+            "the dial read while idle"
+        );
+        assert!(station.dial_moved_status().is_null());
+        station.connect("KK4XYZ").expect("idle");
+        run_alone(&mut station, 20.0, |s| {
+            s.released_at.is_finite() && !s.transmitting
+        });
+        assert!(station.released_at.is_finite(), "the first try went out");
+        rig.lock().expect("rig").dial = 7_101_300;
+        let _ = station.take_events();
+        // read by the rules check before the second try keys
+        run_alone(&mut station, 30.0, |s| !s.dial_moved_status().is_null());
+        let moved = station.dial_moved_status();
+        assert_eq!(moved["from_hz"], 3_590_000, "{moved}");
+        assert_eq!(moved["to_hz"], 7_101_300, "{moved}");
+        assert_eq!(moved["during"], "call", "{moved}");
+        assert_eq!(moved["remote"], "KK4XYZ", "{moved}");
+        let said = |events: &[String]| {
+            events
+                .iter()
+                .filter(|e| e.starts_with("dial:the radio was moved"))
+                .count()
+        };
+        let events = station.take_events();
+        assert_eq!(said(&events), 1, "{events:?}");
+        assert!(
+            events.iter().any(|e| e.contains(
+                "from 3.5900 MHz to 7.1013 MHz during the call with KK4XYZ, by another program or \
+                 at the radio"
+            )),
+            "{events:?}"
+        );
+        // said once a contact: a second move is not said again
+        rig.lock().expect("rig").dial = 3_586_000;
+        run_alone(&mut station, 200.0, |s| s.state() == State::Idle);
+        assert_eq!(station.state(), State::Idle, "the call ended");
+        assert_eq!(said(&station.take_events()), 0, "said again");
+        assert_eq!(
+            station.dial_moved_status()["to_hz"],
+            7_101_300,
+            "kept after the call"
+        );
+        // nothing is read for it while idle, and a new contact clears it
+        station.connect("KK4XYZ").expect("idle");
+        run_alone(&mut station, 1.0, |_| false);
+        assert!(
+            station.dial_moved_status().is_null(),
+            "cleared by the next call"
+        );
+    }
 }

@@ -25,6 +25,7 @@ mod beacons;
 mod centre;
 mod claims;
 mod datagrams;
+mod dial_watch;
 mod fieldtest;
 mod gaps;
 mod host;
@@ -1174,6 +1175,9 @@ pub struct Station<P: Ptt> {
     recording_tail: Option<RecordingTail>,
     /// The radio's own readings for the recording running, and the operator's marks in it.
     radio_reads: radio_reads::RadioReads,
+    /// The radio's dial watched during a contact: a move another program makes is said
+    /// (report 24 §6).
+    dial_watch: dial_watch::DialWatch,
     /// The radio's mode, as last read, and the changes asked of it.
     rig_mode: radio_mode::ModeWatch,
     /// Whether the radio's audio changes when it is keyed (`keyed_audio.rs`): watched only on
@@ -1417,6 +1421,7 @@ impl<P: Ptt> Station<P> {
             capture_skips_at: VecDeque::new(),
             recording_tail: None,
             radio_reads: radio_reads::RadioReads::default(),
+            dial_watch: dial_watch::DialWatch::default(),
             rig_mode: radio_mode::ModeWatch::default(),
             keyed_audio: None,
             released_at: f64::NEG_INFINITY,
@@ -1849,6 +1854,11 @@ impl<P: Ptt> Station<P> {
     /// quiet 20 s before the operator set the dial, and read a cut 24 dB deep where the radio made
     /// a few (report 14 §7.1).
     pub(crate) fn read_dial(&mut self, hz: u64, now: f64) {
+        // during a contact the station keeps the radio where it is: a reading that differs is
+        // another program's move, or the knob's (report 24 §6)
+        if let Some(from) = self.frequency.value.filter(|&old| old != hz) {
+            self.note_dial_moved(from, hz, now);
+        }
         if self
             .frequency
             .value
@@ -3377,6 +3387,7 @@ impl<P: Ptt> Station<P> {
         self.advance_call_bandwidth(now);
         self.advance_bandwidth(now);
         self.advance_scan(now);
+        self.advance_dial_watch(now);
         self.read_radio(now);
         Ok(())
     }
@@ -6607,7 +6618,7 @@ fn holds_the_dial(next: &Outgoing) -> Option<&'static str> {
         Outgoing::Frames(frames, _) if is_beacon(frames) => None,
         Outgoing::Datagram { .. } => None,
         Outgoing::Frames(..) | Outgoing::Link(..) => Some("an answer"),
-        Outgoing::Identifier => Some("the Morse identifier"),
+        Outgoing::Identifier => Some("the identifier"),
         Outgoing::Drive(_) | Outgoing::Pause { .. } => Some("a drive check"),
         Outgoing::Audio { tone: true, .. } => Some("a tuner tone"),
         Outgoing::Audio { .. } => Some("a keying test"),
@@ -8723,7 +8734,7 @@ mod tests {
     }
 
     /// Run one station alone, hearing silence, for `seconds` or until `done`.
-    fn run_alone<P: Ptt>(
+    pub(super) fn run_alone<P: Ptt>(
         station: &mut Station<P>,
         seconds: f64,
         mut done: impl FnMut(&Station<P>) -> bool,

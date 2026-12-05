@@ -2609,6 +2609,8 @@ fn status_object<P: Ptt>(
     // json!'s recursion limit
     status["radio_stuck"] = json!(station.radio_stuck());
     status["power"] = station.power_status();
+    // the radio moved by another program or the knob during the last contact (report 24 §6)
+    status["dial_moved"] = station.dial_moved_status();
     status
 }
 
