@@ -2838,7 +2838,8 @@ untold, and the harness's Trimode caught it on a Windows CI runner; `Acceptance`
 whatever the program heard). The closing identifier of a call that came to nothing stays untold. The ADR-0051/0100 holds still apply on top (`held_for_listen` says `PENDING`
 again). The log also says when a program opens or closes a data connection (`data port:
 connection n …`, `DataEnd`), to see whether Trimode closes its data port after `FQ`. The harness's
-host stand-ins fault a `CONNECTED` after a `PENDING` with no `PTT ON` between; note that its
+host stand-ins fault a `CONNECTED` after a `PENDING` with no `PTT ON` between (a keying told
+under a `PENDING` that `CANCELPENDING` withdrew counts for the call told again, §6); note that its
 `PENDING_SETTLE` and the key wait are wall-clock while the harness runs 2–5× faster than the
 air, so a held `CONNECTED` shows there 4–8 air-seconds after the `PENDING`. Owed: a gateway
 session with `[host] trace = true`; the bench's test C passed (next paragraph).
