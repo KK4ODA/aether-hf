@@ -3320,6 +3320,8 @@ not a dial: every dial's count goes back to 0, the scan keeps its dials, asks fo
 would hold the run loop up to `TUNE_BOUND`), says it once, and goes on at the first answer
 (`radio_back`, `end_silence`); no visit line for the wait; `status.scan.radio_silent_since_ms`,
 `held` *the radio answers nothing (…)*, the panel's *radio not answering* in amber.
+**§20 (2026-12-06, 147 of 147 moves through rigctld missed their `RPRT` within 500 ms while the radio
+took every one):** rigctld's `F` waits `RIGCTLD_TUNE_WAIT` (1.5 s); its other commands keep 500 ms.
 
 **VarAC's beacons work through Aether (2026-11-17; the organisers of VarAC Wednesday asked).**
 No change to Aether. VarAC 15.0.18's *Send beacons* is `CQFRAME <call>-9 500` on the command
