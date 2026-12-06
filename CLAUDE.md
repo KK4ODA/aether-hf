@@ -466,12 +466,22 @@ merging only, head branches deleted on merge, Discussions on, a ruleset on `mast
 deletion or force-push, pull requests with the eight CI jobs green; repository admins
 bypass, which is what keeps direct pushes working), the Sponsor button
 (`hasSponsorshipsEnabled` had to be switched on — `FUNDING.yml` alone shows nothing) with
-the author's PayPal.Me link. **macOS:** the release matrix builds an unsigned Apple Silicon
+the author's PayPal.Me link. **macOS:** the release matrix builds an Apple Silicon
 `dmg` and the updater bundle (`bundles: app,dmg` — `dmg` alone produces no `.app.tar.gz`),
 renamed in the collect step to the versioned name the manifest keys `darwin-aarch64` on,
 plus the daemon for the same target; CI's core and app jobs run on macOS. Untested on a
-Mac with a radio; signing and notarization wait for an Apple Developer account
-(`docs/user/install.md` has the `xattr` step). The sim's pacing test now measures the
+Mac with a radio; signing and notarization wait for an Apple Developer account. Since
+2026-12-06 the app is ad-hoc signed (`tauri.conf.json`'s `bundle.macOS.signingIdentity`
+`"-"`), so macOS offers *Open Anyway* in Privacy & Security; with no signature at all
+(0.2.0-beta.193 and earlier) Gatekeeper on Apple Silicon called it damaged, found by a
+RadioPost tester. `hardenedRuntime` is `false`: Tauri adds `--options runtime` to every
+program it signs, which would block `aetherd`'s Core Audio input without the
+`com.apple.security.device.audio-input` entitlement, and only notarization needs it
+(`docs/user/install.md` has *Open Anyway*, and the `xattr` step for older builds).
+`app/src-tauri/Info.plist`, which Tauri merges into the app's, gives
+`NSMicrophoneUsageDescription`: macOS counts every sound card as a microphone and refuses audio
+input to an app that gives no reason, and `aetherd` runs inside the app, so the reason is the
+app's. The sim's pacing test now measures the
 clock instead of trusting its sleeps: a loaded three-core mac runner stretched 350 ms of
 sleeps past a second.
 
