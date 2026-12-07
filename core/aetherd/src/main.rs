@@ -156,6 +156,8 @@ struct Args {
     channel: Option<String>,
     /// A recording to run through the busy detector, block by block.
     busy_trace: Option<PathBuf>,
+    /// A recording to run through the advice's evidence (ADR-0147).
+    advice_trace: Option<PathBuf>,
     /// The bandwidth a busy trace runs at, when the sidecar does not say.
     bandwidth: Option<u32>,
     /// How a busy trace's floor answers the radio's gain.
@@ -225,6 +227,11 @@ fn parse_args() -> Result<Option<Args>, String> {
                     argv.next().ok_or("--busy-trace needs a WAV file")?,
                 ));
             }
+            "--advice-trace" => {
+                args.advice_trace = Some(PathBuf::from(
+                    argv.next().ok_or("--advice-trace needs a WAV file")?,
+                ));
+            }
             "--busy-variant" => {
                 args.busy_variant = Some(argv.next().ok_or("--busy-variant needs a name")?);
             }
@@ -291,6 +298,9 @@ aetherd — the Aether HF station daemon
                       block as CSV: its power, why it was or was not taken as noise, the
                       floor, the busy state, the radio's gain, and the audio's power in and
                       out of the channel (with --expect, muted where the station transmitted)
+      --advice-trace WAV  run a recording, with --expect its sidecar, through the evidence
+                      for a 500 Hz session (ADR-0147): the numbers every 30 s of a 2300 Hz
+                      session and the advice where the station would give it
       --bandwidth N   the bandwidth a busy trace runs at when no sidecar says (500 or 2300)
       --busy-variant plain  trace with the floor in dBFS, as before ADR-0078
       --channel HOST:PORT  take the audio from a scenario harness's channel server, in
@@ -315,11 +325,26 @@ fn busy_trace(wav: &std::path::Path, args: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// `--advice-trace`: the evidence for a 500 Hz session over a recording (ADR-0147).
+fn advice_trace(wav: &std::path::Path, args: &Args) -> Result<(), String> {
+    let sidecar = args
+        .expect
+        .as_deref()
+        .ok_or("--advice-trace needs --expect: the recording's sidecar")?;
+    for line in aetherd::advice_trace::trace(wav, sidecar)? {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 /// A recording to work through instead of running the modem (`--busy-trace`, `--replay`):
 /// `None` when none was asked for.
 fn offline(args: &Args) -> Option<Result<(), String>> {
     if let Some(wav) = &args.busy_trace {
         return Some(busy_trace(wav, args));
+    }
+    if let Some(wav) = &args.advice_trace {
+        return Some(advice_trace(wav, args));
     }
     let wav = args.replay.as_ref()?;
     let block_s = args
@@ -1689,6 +1714,13 @@ fn publish_station(
                 "mismatch",
                 serde_json::to_value(mismatch).unwrap_or(serde_json::Value::Null),
             ));
+        }
+        // a 500 Hz session would carry this station's reception better (ADR-0147): a program
+        // that chose the bandwidth decides
+        if name == "advice"
+            && let Some(advice) = station.advice_given()
+        {
+            control.publish(&Event::new("advice", advice.clone()));
         }
         // a session's end is news to a host program once nothing more of it goes on the air:
         // `identified` says its closing identifier has gone out, and `disconnected` whether

@@ -694,6 +694,17 @@ pub fn trusted_measurement(confidence: f64, detect_confidence: f64) -> bool {
         || detect_confidence >= DETECT_CONFIDENCE_TRUSTED
 }
 
+/// What the advice reads of a frame of the session (ADR-0147).
+#[derive(Debug, Clone, Copy)]
+struct AdviceFrame {
+    snr_db: f64,
+    echo: Option<f64>,
+    decoded: bool,
+    /// A data frame that is no measurement frame.
+    data: bool,
+    length_s: f64,
+}
+
 /// What the physical layer made of one frame: for a display, for the list of stations
 /// heard, and for a recording's sidecar.
 ///
@@ -1181,6 +1192,18 @@ pub struct Station<P: Ptt> {
     /// The radio's dial watched during a contact: a move another program makes is said
     /// (report 24 §6).
     dial_watch: dial_watch::DialWatch,
+    /// Whether a 500 Hz session would carry this station's reception better (ADR-0147): the
+    /// evidence of the contact, read while a 2 300 Hz session is up.
+    advice: crate::advice::Advice,
+    /// A 2 300 Hz session is up, and the evidence is being read.
+    advice_on: bool,
+    /// When the evidence is next judged.
+    advice_at: f64,
+    /// The rate controllers of the two airs as an engine starts them, `[wide, narrow]`: the
+    /// wide one prices what the other station's frames delivered, the narrow one predicts.
+    advice_rates: [aether_link::RateController; 2],
+    /// The advice given in this contact, for the programs ([`Self::advice_given`]).
+    advice_given: Option<serde_json::Value>,
     /// The radio's mode, as last read, and the changes asked of it.
     rig_mode: radio_mode::ModeWatch,
     /// Whether the radio's audio changes when it is keyed (`keyed_audio.rs`): watched only on
@@ -1425,6 +1448,14 @@ impl<P: Ptt> Station<P> {
             recording_tail: None,
             radio_reads: radio_reads::RadioReads::default(),
             dial_watch: dial_watch::DialWatch::default(),
+            advice: crate::advice::Advice::new(params.audio_rate as f64),
+            advice_on: false,
+            advice_at: f64::NEG_INFINITY,
+            advice_rates: [2300, 500].map(|hz| {
+                let params = params_for(hz).unwrap_or(params);
+                aether_link::rate_controller_for(&crate::air::hf::phy_timing(params), hz == 2300)
+            }),
+            advice_given: None,
             rig_mode: radio_mode::ModeWatch::default(),
             keyed_audio: None,
             released_at: f64::NEG_INFINITY,
@@ -3335,6 +3366,7 @@ impl<P: Ptt> Station<P> {
                 sense: now >= self.deaf_until,
             }
         };
+        self.hear_advice(audio, now);
         let ended = self.air.take_block(audio, how, now);
 
         if self.transmitting {
@@ -3413,6 +3445,7 @@ impl<P: Ptt> Station<P> {
         self.advance_bandwidth(now);
         self.advance_scan(now);
         self.advance_dial_watch(now);
+        self.advance_advice(now);
         self.read_radio(now);
         Ok(())
     }
@@ -4057,8 +4090,11 @@ impl<P: Ptt> Station<P> {
             let detected = decoded.detect_confidence;
             let span_start = decoded.start_s;
             let span_end = span_start + decoded.length_s;
-            // its blocks are a frame's, not the noise's (ADR-0076)
+            // its blocks are a frame's, not the noise's (ADR-0076), nor a gap's (ADR-0147)
             self.air.sense_mut().explain(span_start, span_end);
+            if self.advice_on {
+                self.advice.frame(span_start, span_end);
+            }
             let record = self.frame_record(&decoded, rung, (span_start, span_end), now);
             self.keep_frame(record, now);
             // A beacon belongs to no session, so it is handled before anything the engine
@@ -4110,6 +4146,14 @@ impl<P: Ptt> Station<P> {
                 rung = self.air.rung_of(&decoded).unwrap_or(rung);
             }
             let asked = asked_by(decoded.payload.as_deref(), &self.engine.callsigns);
+            // what the advice reads of it (ADR-0147), before the frame goes to the engine
+            let heard_as = AdviceFrame {
+                snr_db: decoded.snr_3k_db,
+                echo: decoded.echo,
+                decoded: decoded_ok,
+                data: !control && !crate::record::data_seq(decoded.payload.as_deref()).1,
+                length_s: frame_s,
+            };
             let frame = PhyFrame {
                 container,
                 t_start: start,
@@ -4125,8 +4169,10 @@ impl<P: Ptt> Station<P> {
                 trusted,
             };
             self.hand_over(&frame, asked, decoded_ok, now);
+            self.advice_heard(heard_as, decoded_ok || trusted, now);
             if let Some(heard) = self.engine.last_data() {
                 self.engine_heard(heard);
+                self.advice_data(heard_as, rung, decoded_ok || heard.rescued, now);
                 // a data frame the engine filed in its session is the other station's, decoded
                 // or not: the speed chart's *Receiving at* follows the data arriving, not only
                 // what got through a fade (report 22 §5, the author's choice of 2026-11-25)
@@ -5242,6 +5288,104 @@ impl<P: Ptt> Station<P> {
 
     /// What the engine made of the frame just kept (the sequence number it filed it under,
     /// and whether copies combined into it): the engine sees a frame after the record is made.
+    /// The radio's audio for the advice's gaps (ADR-0147), while a 2 300 Hz session is up: a
+    /// new contact starts its evidence afresh, and audio heard while this station transmits or
+    /// is deaf to its own tail is no gap.
+    fn hear_advice(&mut self, audio: &[f32], now: f64) {
+        let on = self.engine.connected() && self.air.info().bandwidth_hz == 2300;
+        if on != self.advice_on {
+            self.advice.reset();
+            self.advice_on = on;
+            self.advice_at = now;
+            if on {
+                self.advice_given = None;
+            }
+        }
+        if on {
+            let usable = !self.transmitting && now >= self.deaf_until;
+            self.advice.hear(audio, now, usable);
+        }
+    }
+
+    /// A frame of the session the engine was given: its reading when it decoded or the receiver
+    /// trusts it, and a floor frame's echo (ADR-0147).
+    fn advice_heard(&mut self, frame: AdviceFrame, readable: bool, now: f64) {
+        if !self.advice_on || !self.engine.connected() {
+            return;
+        }
+        if readable {
+            self.advice.reading(now, frame.snr_db);
+        }
+        if let (true, Some(share)) = (frame.decoded, frame.echo) {
+            self.advice.echo(now, share, frame.snr_db);
+        }
+    }
+
+    /// One of the other station's data frames the engine filed: what it delivered, at its
+    /// rung's capacity, when it decoded alone or by combining (ADR-0147). A measurement frame
+    /// carries no data and is left out.
+    fn advice_data(&mut self, frame: AdviceFrame, rung: usize, delivered: bool, now: f64) {
+        if !self.advice_on || !frame.data {
+            return;
+        }
+        let bytes = if delivered {
+            self.advice_rates[0].lossless(rung) * frame.length_s
+        } else {
+            0.0
+        };
+        self.advice.data(now, frame.length_s, bytes);
+    }
+
+    /// The evidence judged once a second while a 2 300 Hz session is up: its numbers into the
+    /// recording every [`READING_EVERY_S`](crate::advice::READING_EVERY_S), and the advice, once
+    /// a contact, logged, recorded and told to the programs (ADR-0147 step 1).
+    fn advance_advice(&mut self, now: f64) {
+        if !self.advice_on || now < self.advice_at {
+            return;
+        }
+        self.advice_at = now + 1.0;
+        if self.advice.reading_due(now) {
+            let judged = self.advice.judge(now, &self.advice_rates[1]);
+            let state = format!("{:?}", self.engine.state());
+            if let Some(recording) = &mut self.recording {
+                recording.event(now, "advice_reading", &judged.detail(), &state);
+            }
+        }
+        let Some(judged) = self.advice.advice(now, &self.advice_rates[1]) else {
+            return;
+        };
+        let remote = self.engine.remote_call.clone();
+        let band = judged.band().unwrap_or_default();
+        self.note(
+            "advice",
+            &format!(
+                "interference detected at {band} while receiving {remote}; at 500 Hz this path \
+                 should carry about {:.0} bit/s, against {:.0} now",
+                judged.predicted_bps.unwrap_or(0.0),
+                judged.now_bps.unwrap_or(0.0),
+            ),
+        );
+        self.advice_given = Some(serde_json::json!({
+            "kind": "narrower",
+            "remote": remote,
+            "dial_hz": self.frequency.value,
+            "band_hz": judged.run.map(|(lo, hi, _)| [lo, hi]),
+            "excess_db": judged.run.map(|(_, _, db)| db),
+            "bandwidth_hz": 500,
+            "rung": judged.rung,
+            "predicted_bps": judged.predicted_bps,
+            "now_bps": judged.now_bps,
+            "reading_db": judged.reading_db,
+        }));
+    }
+
+    /// The advice given in this contact (ADR-0147): what the control API's `advice` event
+    /// carries.
+    #[must_use]
+    pub const fn advice_given(&self) -> Option<&serde_json::Value> {
+        self.advice_given.as_ref()
+    }
+
     fn engine_heard(&mut self, heard: aether_link::DataHeard) {
         if let Some(recording) = &mut self.recording {
             recording.engine_heard(heard);

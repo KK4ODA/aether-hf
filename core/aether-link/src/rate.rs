@@ -561,6 +561,14 @@ impl RateController {
         )
     }
 
+    /// The four channels' mean chance a frame at `mode` decodes at `snr_db`: what
+    /// [`safe_first_mode`](Self::safe_first_mode) ranks the rungs by, for a station predicting
+    /// what an air it is not running would carry (ADR-0147).
+    #[must_use]
+    pub fn path_prior(&self, mode: usize, snr_db: f64) -> f64 {
+        self.mean_prior_p(mode, snr_db)
+    }
+
     /// The families' offsets, `[floor, ordinary]`.
     #[must_use]
     pub const fn family_offsets(&self) -> [f64; 2] {

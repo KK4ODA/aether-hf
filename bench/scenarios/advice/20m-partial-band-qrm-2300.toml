@@ -1,0 +1,57 @@
+name = "20m-partial-band-qrm-2300"
+description = """KG9NI's sessions with KK4ODA-1 of 2026-12-07 on 14.107 MHz at 2300 Hz (ADR-0147,
+docs/research/rate-control-4/01-evidence.md §8): a Moderate path, the caller heard at -3 dB and the
+called station at -8 dB, and another station's signal 600 Hz wide at 700-1300 Hz audio, heard at
+both in bursts, about 10 dB over the noise in its band. It covers 6 of the 16 data tones of rungs 4
+and 5 and none of the sync blocks the SNR is read on. A 1 kB message each way. ADR-0147's C3: a
+station advises a 500 Hz session."""
+tags = ["20m", "advice"]
+bandwidth = 2300
+seconds = 1200
+seed = 1207
+transfer_s = 600
+
+[stations.a]
+callsign = "KG9ZZZ"
+[stations.b]
+callsign = "KK4XYZ"
+
+[path]
+profile = "moderate"
+cfo_hz = 2.0
+[path.a_to_b]
+snr_db = -3.0
+[path.b_to_a]
+snr_db = -8.0
+
+# a VARA HF-class station of 12 carriers 50 Hz apart at 1000 Hz audio: at each station about
+# 10 dB over the noise in its 600 Hz, against the signal that station hears (6 dB over a signal
+# at -3 dB in 3 kHz, 11 dB over one at -8 dB)
+[[qrm]]
+kind = "ofdm-arq"
+at = "b"
+audio_hz = 1000
+carriers = 12
+spacing_hz = 50.0
+power_db = 6.0
+partner_db = -6.0
+profile = "moderate"
+
+[[qrm]]
+kind = "ofdm-arq"
+at = "a"
+audio_hz = 1000
+carriers = 12
+spacing_hz = 50.0
+power_db = 11.0
+partner_db = -6.0
+profile = "moderate"
+
+[script]
+steps = ["connect", "message 1000", "reply 1000", "disconnect"]
+
+[expect]
+connected = true
+clean_end = true
+idle = true
+advice = true

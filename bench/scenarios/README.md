@@ -190,7 +190,10 @@ these alone, plus being back to idle after the script has left (`--count`, `--se
 each scenario's TOML is kept beside its run).
 
 `long/` holds runs of hours (a gateway's day) that the weekly workflow runs and the nightly's
-glob does not reach.
+glob does not reach. `advice/` holds the advice of a 500 Hz session's paths (ADR-0147): KG9NI's
+20 m path with another station's signal at 700–1300 Hz audio (`[expect] advice = true`) and
+without it (`false`). They are run by hand; the nightly's glob does not reach them either. The
+`ofdm-arq` signal takes `carriers` and `spacing_hz` (48 and 50 Hz by default, 2.4 kHz wide).
 
 Tags: `mixed` (the nightly runs these between this build and the last release, both ways round:
 `tools/mixed_pair.py`); `quick` (CI runs these: `--tag quick`); the nightly job runs every scenario, the stress set

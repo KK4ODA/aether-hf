@@ -137,6 +137,17 @@ signs, jitter cancels and lost audio does not. The bundle's `audio` has `capture
 tens, audio lost in small pieces hundreds), and the recording marks each 5 ms they add up to
 (`capture_small`).
 
+One line is about the channel itself (ADR-0147). `advice: interference detected at 700–1300 Hz
+while receiving KG9NI; at 500 Hz this path should carry about 103 bit/s, against 0 now` means
+that during a 2300 Hz session the gaps between transmissions showed part of the wide channel at
+least 6 dB noisier than the 500 Hz channel's band (1300–1700 Hz), the other station's data
+delivered little, and a 500 Hz session at the same reading should carry at least 1.3 times as
+much. It comes at most once a contact and changes nothing. The recording keeps it as an
+`advice` event, and every 30 s of a 2300 Hz session an `advice_reading` event with the numbers
+behind it: each 100 Hz band's noise over the 500 Hz channel's from 500 to 2500 Hz, the gaps'
+seconds, the other station's data frames, the reading, the 500 Hz rung and the two rates.
+`aetherd --advice-trace WAV --expect SIDECAR` runs a recording through the same measure.
+
 ## 3. What a session should be
 
 | Step | Who | What to send |

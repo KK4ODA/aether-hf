@@ -1611,6 +1611,11 @@ def judge(run: Run, ends: list[str]) -> dict:
             and not any(fired[0] <= e <= fired[0] + 120.0 for e in ended)
         ):
             failures.append(f"{host.station.who}: the hopeless transfer went on after the timer")
+    # the advice of a 500 Hz session (ADR-0147): `advice = true`, a station gave it; `false`,
+    # none did
+    advice = advice_given(run)
+    if "advice" in expect and bool(advice) != bool(expect["advice"]):
+        failures.append(f"advice {'given' if advice else 'not given'}")
     if expect.get("connected") and not run.connected:
         failures.append("did not connect")
     if expect.get("delivered") and not run.delivered_ok:
@@ -1677,7 +1682,22 @@ def judge(run: Run, ends: list[str]) -> dict:
         "ends": " / ".join(ends),
         "transfers": "; ".join(run.transfers),
         "resources": "; ".join(grew),
+        "advice": " / ".join(advice),
     }
+
+
+ADVICE = re.compile(r"\badvice: interference detected at (\S+ Hz)")
+"""A daemon's log line of the advice of a 500 Hz session (ADR-0147)."""
+
+
+def advice_given(run: Run) -> list[str]:
+    """The stations that gave the advice of a 500 Hz session, each with the band it named."""
+    out = []
+    for st in run.stations.values():
+        with contextlib.suppress(OSError):
+            text = st.log.read_text(encoding="utf-8", errors="replace")
+            out += [f"{st.who} {m.group(1)}" for m in ADVICE.finditer(text)]
+    return out
 
 
 SEED_STEP = 1000

@@ -4020,6 +4020,25 @@ clock of its own (`_step_until` in `test_granted.py`), and tick an engine idle s
 (`a.tick(sim.t)`) before it calls, or its call is stamped in the past. The harness runs under
 `uv run` (the channel server needs scipy).
 
+**Advice of a 500 Hz session (2026-12-07, ADR-0147; the author's idea from KG9NI's 20 m
+sessions, step 1 built).** While a 2300 Hz session is up, each station reads its own reception
+(`core/aetherd/src/advice.rs`, sans-IO, fed by `Station::hear_advice`, `advice_heard`,
+`advice_data`, `advance_advice`): in the session's gaps (not transmitting, not deaf, 0.2 s clear of
+every frame reported, judged 8 s late) 100 Hz bands from 500 to 2500 Hz against the 500 Hz
+channel's band, 1300–1700 Hz; the other station's data frames the engine filed and what they
+delivered per second of their air; the median reading; and a rate controller of the 500 Hz air
+(`aether_link::rate_controller_for`, `RateController::path_prior`) at that reading and the window's
+echo, as the master sizes a first room (`safe_first_mode`). Once a contact, when a run of 200 Hz
+or more stands 6 dB over the 500 Hz band, at least 4 data frames came, and the 500 Hz rung (2 or
+up) would carry 1.3 times as much, it logs `advice: interference detected at 700–1300 Hz while
+receiving KG9NI; at 500 Hz this path should carry about 103 bit/s, against 0 now`, records an
+`advice` event (and `advice_reading` every 30 s) and publishes the control API's `advice` event.
+Nothing changes by itself. `aetherd --advice-trace WAV --expect SIDECAR` runs a recording through
+it. Step 2 (the banner in the author's words, *Reconnect at 500 Hz* / *Next call at 500 Hz*,
+RadioPost offering it) and step 3 (a move within the session, a protocol bump) wait for step 1's
+evidence. The harness: `bench/scenarios/advice/` (`20m-partial-band-qrm-2300` and `-clean-`, outside the nightly), the `ofdm-arq` QRM kind's
+`carriers` and `spacing_hz`, `[expect] advice`, the results' `advice` column.
+
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
 tag a release by its commit hash when master has moved past it.

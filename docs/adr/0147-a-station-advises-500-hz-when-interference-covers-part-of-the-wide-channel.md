@@ -1,7 +1,8 @@
 # ADR-0147: A station advises 500 Hz when interference covers part of the wide channel
 
-**Status:** accepted for building, 2026-12-07 (the author: "yes"). Step 1 is being built: the
-station works the advice out, logs it and records it, and shows nothing more. Steps 2 and 3 wait
+**Status:** accepted for building, 2026-12-07 (the author: "yes"). Step 1 is built: the station
+works the advice out, logs it and records it, and shows nothing more. On its criteria (§7) C1
+passed, C2 passed on three recordings of four, C3 missed and C4 was not run. Steps 2 and 3 wait
 for its evidence. No wire change, no configuration key, no schema bump.
 
 ## 1. Context
@@ -145,7 +146,7 @@ A miss is reported with its trace; the measure is not tuned on these recordings 
 
 ## 4. The harness's path
 
-`20m-partial-band-qrm-2300`: ITU Moderate, KG9NI's readings (the caller heard at −3 dB, the called
+`bench/scenarios/advice/20m-partial-band-qrm-2300.toml`, outside the nightly's set: ITU Moderate, KG9NI's readings (the caller heard at −3 dB, the called
 station at −8 dB), a 1 kB message each way. A signal of the VARA HF class, 12 carriers 50 Hz apart
 (600 Hz wide), at 1000 Hz audio, heard at both stations, its bursts at +6 dB over the caller's
 signal: about 10 dB over the noise in its 600 Hz. The channel server's `ofdm-arq` kind takes
@@ -153,8 +154,9 @@ signal: about 10 dB over the noise in its 600 Hz. The channel server's `ofdm-arq
 
 ## 5. What it removes
 
-Nothing yet. It adds a module of the station (`station/advice.rs`), a trace tool, a recording
-event, a control API event and two harness scenarios. The rate controller and the engine are
+Nothing yet. It adds a module (`core/aetherd/src/advice.rs`, sans-IO, which the station and the
+trace both feed), a trace tool (`advice_trace.rs`), two recording events, a control API event and
+two harness scenarios. The rate controller and the engine are
 unchanged; `aether_link` gains `rate_controller_for` (the controller an air's table gives, which
 the engine already built privately) and `RateController::path_prior` (the four channels' mean
 chance, which `safe_first_mode` already used).
@@ -167,3 +169,40 @@ chance, which `safe_first_mode` already used).
 * The measure leaves out what it cannot read yet: interference at the other station only, and a
   signal that sits inside 1300–1700 Hz (where a 500 Hz session would not escape it, so no advice
   is right).
+
+## 7. Step 1's results
+
+**C1 passed.** `KK4ODA-1`'s recording of 14:46Z gave the advice 53 s into the session: 700–1300 Hz
+standing 11.6 dB over the 500 Hz channel's band in 12.2 s of gaps, KG9NI's 4 data frames
+delivering 8 bit/s, a 500 Hz session expected to carry 80 at rung 3 from a −6.1 dB reading.
+KG9NI's recording of 15:03Z gave it 84 s in: 800–1300 Hz at +8.8 dB in 3.3 s of gaps, 0 bit/s
+against 36 at rung 2 from −11.6 dB.
+
+**C2 passed on three recordings of four.** Silent on `KK4ODA-1`'s 14:38Z (1.8 s of gaps, too few)
+and on both 80 m recordings (the gaps too few in the first, flat within 2 dB in the second). Not silent on `KK4ODA-1`'s 15:03Z: it gave the advice 67 s into the
+session, 700–1200 Hz at +9.2 dB, KG9NI's frames delivering 67 bit/s against 107 at rung 3. The
+criterion was set from that session's gaps as a whole, 2 to 3 dB over; over its first two
+minutes the signal stood 8 to 10 dB over, and by 240 s into the session the gaps were flat. The advice read
+what was there; the criterion's premise was wrong. KG9NI's 14:46Z, with no verdict set, gave it 257 s
+into the session (700–1200 Hz, 27 bit/s against 78).
+
+**C3 missed.** `20m-partial-band-qrm-2300` gave the advice in 1 draw of 3 (seed 3207, at both
+stations); the clean path gave none in 3 draws. Two causes, from each draw's `advice_reading`
+events and the trace, which repeats them:
+
+* The harness's sessions leave 0.3 to 2.3 s of gaps in two minutes, under the 3 s the cause needs;
+  the field's left 3.3 to 25.9 s. Between transmissions a harness station keys its answer a
+  turnaround after the other's frames end, and is deaf 0.75 s after its own; the field's sessions
+  had a learned answer gap, real radios' keying and RadioPost's round trips to its post office.
+  The draw that advised had a missed acceptance, whose wait gave the called station its gaps.
+* At the station hearing the caller at −3 dB the harness's signal did not stop the fast data as
+  the air's did: it delivered 96 to 224 bit/s in the first draw, and 100 to 160 after the first
+  minute of the second, against the 82 to 106 a 500 Hz session was expected to carry. At the other station, reading −9 to −11 dB, the 500 Hz air's rung 2 is the
+  wide air's rung 2, and silence is right.
+
+**C4 was not run.** Under the harness's gaps the cause is read in almost no session, so a silent
+run there tests nothing. It waits for a harness path with the field's gaps.
+
+The live station and `--advice-trace` agree on a harness recording to a few tenths of a second of
+gaps and to the frame.
+

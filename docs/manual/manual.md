@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.46.1 |
+| **Version** | 1.47.0 |
 | **Updated** | 2026-12-07 |
 | **Describes** | Aether HF 0.2.0-beta.195 |
 | **Licence** | CC BY 4.0 |
@@ -1035,8 +1035,16 @@ one entry a line. Hold the mouse over a line for the whole of it. Filters: *All*
 *Rules*, *Sessions*, *Beacons*. **Clear** empties the window's copy; the modem's own log file is
 kept.
 
-Two kinds of line are worth knowing:
+These lines are worth knowing:
 
+- An **advice** line says that during a 2300 Hz session something covers part of the wide channel
+  and a 500 Hz session should do better, with the numbers: *interference detected at 700–1300 Hz
+  while receiving KG9NI; at 500 Hz this path should carry about 103 bit/s, against 0 now*. It comes
+  at most once a contact, and Aether changes nothing by itself. To try 500 Hz, call again at
+  500 Hz: **Bandwidth** in [Step 4](#step-4-modem-settings), or the bandwidth setting of the program
+  that placed the call. Aether reads it from the gaps between transmissions, where another
+  station's signal on part of the channel shows, and from how little the other station's data
+  delivered (ADR-0147).
 - A **keying** line says how long your radio takes to key and how long Aether takes to prepare a
   transmission. Aether starts its transmissions that much sooner, so its answers reach the air on
   time. The line comes back only when those times change.
@@ -2078,3 +2086,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.45.0 | 2026-12-06 | [Radio dial](#radio-dial): a scan whose radio answers nothing at all, as when rigctld has closed, keeps its dials and waits, its row saying **radio not answering**, and goes on by itself when the radio answers again; it had dropped its dials one by one and ended (ADR-0129 §19). |
 | 1.46.0 | 2026-12-06 | [Installing Aether](#4-installing-aether): on macOS, the app is opened the first time from **System Settings**, **Privacy & Security**, **Open Anyway**; the macOS app now carries an ad-hoc signature. Aether HF 0.2.0-beta.193 and earlier, and the nightly builds of 2026-12-06 and earlier, carried none, and macOS calls them damaged; the chapter gives the Terminal command that opens them. The `xattr` command had been the only advice for every build. macOS now asks once whether Aether HF may use the microphone, since it counts the radio's sound card as one: **Allow**, or **Privacy & Security**, **Microphone** later. The app had given macOS no reason for the request, and macOS refuses audio input to an app that gives none. |
 | 1.46.1 | 2026-12-07 | [Your first contact](#5-your-first-contact-in-brief): the debug mode window closes when the window loses the modem, and asks again once the modem is back. It had stayed over every tab, its buttons answering only *not connected to the modem*, at a first start on a Mac whose modem answered once and went. |
+| 1.47.0 | 2026-12-07 | [The Log tab](#12-the-log-tab-and-sending-files): an **advice** line when, during a 2300 Hz session, another station's signal covers part of the wide channel and a 500 Hz session should carry more (ADR-0147). KG9NI's sessions on 20 m that day lost minutes to such a signal at 700–1300 Hz audio. |

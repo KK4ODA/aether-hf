@@ -251,9 +251,16 @@ def extras_for(scenario: dict, at: str, snr_db: float | None, seed: int) -> list
         power = float(q.get("power_db", 0.0))
         kind = q["kind"]
         if kind == "ofdm-arq":
+            # 48 carriers 50 Hz apart by default (2.4 kHz); fewer for a narrower station
             out.append(
                 OfdmArqStation(
-                    BASEBAND_RATE, offset, power, partner_db=q.get("partner_db", -6.0), **common
+                    BASEBAND_RATE,
+                    offset,
+                    power,
+                    partner_db=q.get("partner_db", -6.0),
+                    carriers=int(q.get("carriers", 48)),
+                    spacing_hz=float(q.get("spacing_hz", 50.0)),
+                    **common,
                 )
             )
         elif kind == "pactor":

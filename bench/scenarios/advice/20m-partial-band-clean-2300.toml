@@ -1,0 +1,32 @@
+name = "20m-partial-band-clean-2300"
+description = """20m-partial-band-qrm-2300's path with the other station's signal taken out: KG9NI's
+path of 2026-12-07 at 2300 Hz on ITU Moderate, the caller heard at -3 dB and the called station at
+-8 dB, a 1 kB message each way. ADR-0147's C3: no station advises a 500 Hz session, since nothing
+covers part of the wide channel."""
+tags = ["20m", "advice"]
+bandwidth = 2300
+seconds = 1200
+seed = 1207
+transfer_s = 600
+
+[stations.a]
+callsign = "KG9ZZZ"
+[stations.b]
+callsign = "KK4XYZ"
+
+[path]
+profile = "moderate"
+cfo_hz = 2.0
+[path.a_to_b]
+snr_db = -3.0
+[path.b_to_a]
+snr_db = -8.0
+
+[script]
+steps = ["connect", "message 1000", "reply 1000", "disconnect"]
+
+[expect]
+connected = true
+clean_end = true
+idle = true
+advice = false

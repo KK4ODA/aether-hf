@@ -1236,6 +1236,14 @@ fn wide_air(config: &GrantConfig) -> bool {
     bandwidth_hz_of(config.capabilities) != Some(500)
 }
 
+/// The rate controller an air's table gives, with the guess of the 2 300 Hz air when `wide`
+/// (ADR-0111): what an engine on that air starts from. A station running one air predicts what
+/// the other would carry with it (ADR-0147).
+#[must_use]
+pub fn rate_controller_for(timing: &PhyTiming, wide: bool) -> RateController {
+    rate_for(timing).for_air(wide)
+}
+
 fn rate_for(timing: &PhyTiming) -> RateController {
     let thresholds = if timing.mode_threshold_db.is_empty() {
         crate::rate::AWGN_THRESHOLD_DB.to_vec()
