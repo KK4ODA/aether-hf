@@ -2422,7 +2422,15 @@ they size toward tone frames; the link vectors' controller traces hold them (`pe
 `safe_first`). The review reopens on two-sided recordings with audio of a weak 2300 Hz path (KG9NI's
 side beside KK4ODA-1's): first a harness path that delivers what the recorded one did at its
 readings, then candidates judged on it. Waiting for it: a stuck block keeps its rung four copies,
-and the start's rung 8 at −1.5 to −0.25 dB.
+and the start's rung 8 at −1.5 to −0.25 dB. **KG9NI's 20 m sessions of 2026-12-07, both sides**
+(`01-evidence.md` §8): his rung-4 frames read at −1.6 to −7 dB decoded 0 of 10 at KK4ODA-1 while
+rung-2 pieces decoded 12 of 14. The cause was a signal at 700–1300 Hz audio (14.1077–14.1083 MHz)
+heard at both stations in bursts: it sits under 6 of the fast kinds' 16 data tones and outside
+the sync blocks the reading comes from, so the reading overstated by about 5 dB. Timing, fading,
+delay spread, the capture and the transmitter were ruled out; each tone's own noise rescues no
+frame. Report 19's session 4 had the same mechanism on 40 m. The 80 m sessions of 12-04 had no
+such signal and overstated by 2–3 dB, cause not found. `scratch/sync_timing.py`, `fade_rate.py`,
+`inside.py`, `tx_noise.py`, `qrm_time.py` and `per_tone.py` read a recording for each.
 
 **ND1J's two Tests at 500 Hz (2026-10-23, `16-nd1j-500-beta121.md`).** ND1J's Tests to KK4ODA-1
 at 16:04Z and 16:07Z, 80 m, beta.121 at both ends, both sides with audio — at **500 Hz** (his

@@ -269,3 +269,68 @@ transmissions were never detected. Noise bursts of 1–1.5 s, 8–10 dB over the
 KG9NI's unkeyed audio, and two undetected transmissions met one each. No echo: the delay profile at
 KG9NI is noise at those levels. A harness path for this review would need such bursts. On 40 m the
 start's rung 8 from a −0.6 dB reading carried KG9NI's 348-byte opening in 25.7 s.
+
+## 8. KG9NI on 20 m, both sides (2026-12-07)
+
+*Added after ADR-0145, when KG9NI's station began uploading.* Three sessions, KG9NI calling
+KK4ODA-1 (RadioPost Gateway, scanning) on 14.107 MHz at 2300 Hz, 14:38, 14:46 and 15:03Z,
+0.2.0-beta.195 at both ends, both sides with audio. KK4ODA-1 read KG9NI at a median of −2.4 to
+−4.3 dB; KG9NI read KK4ODA-1 at −7.4 to −9.4 dB.
+
+The fast tone rungs failed both ways, and the slow ones carried (`tools/rung_reading.py`):
+
+| session | KG9NI's data at KK4ODA-1 | KK4ODA-1's data at KG9NI |
+|---|---|---|
+| 14:38Z | rung 4: 2 of 2 decoded alone (−3.5, −1.7 dB) | rung 3: 3 copies failed, delivered by combining |
+| 14:46Z | rung 4: 0 of 10 copies at −1.6 to −11.5 dB, most −3 to −7; then rung-2 pieces, 12 of 14 alone | rung 3: 4 copies failed; rung 1 decoded |
+| 15:03Z | rung 4: 1 of 4 alone, the other block by combining | rungs 4 and 5: 0 of 15 at −6.8 to −17.3 dB; rung-2 pieces 8 of 11, rung 1 2 of 2 |
+
+What the audio rules out (`scratch/`):
+
+* **Timing slips.** In KK4ODA-1's recordings the middle and end sync blocks of every frame of
+  KG9NI's sit within 2.25 ms of where the start block puts them, failed ones included; on the
+  model's AWGN and ITU Poor at −3 dB, within 2 ms (`sync_timing.py`).
+* **Fast fading.** The channel fitted to decoded frames keeps a correlation of 0.74 to 0.82 from
+  one 0.25 s window to the next and 0.65 to 0.78 two seconds apart. At −3 dB the model reads
+  0.83 and 0.79 on ITU Good, 0.74 and 0.60 on Moderate, 0.68 and 0.53 on Poor (`fade_rate.py`).
+* **Delay spread.** At readings of −2 to −4 dB the path is one ray: energy 3 ms or more from it
+  stands 10 to 20 dB down (`delay_profile.py`).
+* **KG9NI's capture.** It lost and padded 288 to 776 ms in each upload's window, 10 to 20 ms at a
+  time, but only 2 of the 18 failed frames had a loss inside. KK4ODA-1's capture lost nothing in
+  any session.
+* **The transmitter's response.** The signal is flat across each frame's 16 data tones within
+  3 to 5 dB, as on the model's Moderate path (`inside.py`).
+
+What the audio shows is **another signal in the lower part of the passband.** In each session's
+gaps, with neither station sending, the band at 700–1300 Hz stood 9 to 10 dB over 1300–2300 Hz
+at KK4ODA-1 in the first two sessions and 2 to 3 dB in the third; at KG9NI, 6 to 16 dB
+(`tx_noise.py`). Two radios put it at the same audio frequencies, so it is on the air, at about
+14.1077–14.1083 MHz. It came in bursts of a few seconds, seen at both stations at the same
+moments, through the first three minutes of the 14:46Z session (`qrm_time.py`). It covers 6 of
+the 16 data tones of rungs 4 and 5, which span about 750–2250 Hz, and 2 of rung 2's 16; the sync
+blocks and the floor's frames, at 1300–1700 Hz, sit above it. In KG9NI's failed rung-4 frames
+the noise on the lowest data tones stood 3 to 8 dB over the median tone's and the top tones' 2
+to 5 dB under it, a tilt of 8 to 12 dB; in his decoded ones, 1 to 3 dB; on the model, flat
+within 1 dB. The lowest tones were the strongest in up to 25 % of symbols, against 6 % for
+random data. Only 40 to 79 % of those frames' data symbols stood clear (the strongest tone 6 dB
+over the next) at readings of −1.6 to −6.8 dB; the model gives 69 to 88 % at −3 dB on Moderate
+and Poor, and 45 to 52 % at −9 dB. The reading, taken on the sync blocks, overstated what the
+fast data met by about 5 dB.
+
+Reading each data tone's own noise (`tone_noise`, as ADR-0104 reads the floor's) decodes none of
+the failed frames: 0 more of 13 on 20 m and of 23 on 80 m (`per_tone.py`). The offline receiver
+repeats every live verdict.
+
+On 80 m on 2026-12-04 there is no such signal: the gaps are flat within 2 dB across 300–2700 Hz,
+and so is the noise across the data tones. There KG9NI's rung-5 frames, read at −6.9 to −14 dB,
+had 9 to 56 % of their symbols clear, as the model's frames at −10 to −12 dB do: the reading
+overstated by 2 to 3 dB, for a reason not found.
+
+So on 20 m the loss was **partial-band interference that the SNR reading cannot see**, the
+mechanism of report 19's session 4 on 40 m. Two field losses now have it. A harness path that
+delivers what this one did: ITU Good to Moderate at −3 dB one way and −8 dB the other, with a
+signal about 600 Hz wide at 700–1300 Hz audio, about 10 dB over the noise in its band, in bursts
+of a few seconds. The channel server's QRM kinds and their `windows` can make it.
+
+Not checked: what the other signal was; KK4ODA-1's side of the 2026-12-05 and 12-06 uploads,
+which hold KG9NI's earlier sessions.
