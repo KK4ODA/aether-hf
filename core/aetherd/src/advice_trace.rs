@@ -6,8 +6,11 @@
 //! ([`crate::advice`]). This feeds a recording through the same [`Advice`] the way the station
 //! feeds it: the audio in 20 ms blocks, no gap while the sidecar says the transmitter was keyed
 //! or the station deaf to its own tail, every frame's span when the station reported it, and
-//! while a 2 300 Hz session was up the data frames and the readings. It prints the numbers every
+//! while a 2 300 Hz session was up the data frames, the noise under the fast tone frames' data
+//! tones and the readings. It prints the numbers every
 //! [`READING_EVERY_S`](crate::advice::READING_EVERY_S) and the advice where the station gives it.
+//! A sidecar written before the station kept the tones' noise (beta.196) has it read again from
+//! the audio by the replay's receiver.
 
 use std::path::Path;
 
@@ -54,6 +57,9 @@ pub fn trace(wav: &Path, sidecar: &Path) -> Result<Vec<String>, String> {
             .map_or(expectation.bandwidth_hz, |a| a.bandwidth_hz)
     };
     let mut frames = expectation.frames.clone();
+    if !frames.iter().any(|f| f.data_noise.is_some()) {
+        read_tones(wav, &expectation, &mut frames)?;
+    }
     frames.sort_by(|a, b| a.t_s.total_cmp(&b.t_s));
     let mut next_frame = 0;
     let mut advice = Advice::new(rate);
@@ -106,6 +112,13 @@ pub fn trace(wav: &Path, sidecar: &Path) -> Result<Vec<String>, String> {
                     0.0
                 };
                 advice.data(frame.t_s, air, bytes);
+                if let Some(tones) = &frame.data_noise {
+                    let tones: Vec<(f64, f64)> = tones
+                        .iter()
+                        .map(|&[hz, db]| (hz, 10f64.powf(db / 10.0)))
+                        .collect();
+                    advice.tones(frame.t_s, &tones);
+                }
             }
         }
         if on && now >= judge_at {
@@ -129,6 +142,27 @@ pub fn trace(wav: &Path, sidecar: &Path) -> Result<Vec<String>, String> {
         lines.push("no advice".to_owned());
     }
     Ok(lines)
+}
+
+/// The noise under each fast tone frame's data tones, read from the audio by the replay's
+/// receiver as the station ran it, for a sidecar that does not keep it: each data frame the
+/// replay finds within 50 ms of where the station did.
+fn read_tones(
+    wav: &Path,
+    expectation: &Expectation,
+    frames: &mut [crate::record::FrameRecord],
+) -> Result<(), String> {
+    let (found, _) = crate::replay::replay_expecting(wav, expectation, crate::replay::BLOCK_S)?;
+    for frame in frames.iter_mut().filter(|f| f.kind == "data") {
+        let Some(start) = frame.start_s else {
+            continue;
+        };
+        frame.data_noise = found
+            .iter()
+            .filter(|r| r.start_s.is_some_and(|s| (s - start).abs() < 0.05))
+            .find_map(|r| r.data_noise.clone());
+    }
+    Ok(())
 }
 
 /// The session's state after each of the sidecar's events, in order.

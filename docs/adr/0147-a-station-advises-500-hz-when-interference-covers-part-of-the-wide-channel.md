@@ -3,7 +3,10 @@
 **Status:** accepted for building, 2026-12-07 (the author: "yes"). Step 1 is built: the station
 works the advice out, logs it and records it, and shows nothing more. On its criteria (§7) C1
 passed, C2 passed on three recordings of four, C3 missed (with the field's pauses, 2 draws of 3
-advised and 1 inside its 120 s) and C4 passed. Steps 2 and 3 wait for its evidence. No wire change, no configuration key, no schema bump.
+advised and 1 inside its 120 s) and C4 passed. Step 1b (§8) also reads the noise under the other
+station's fast tone frames: C6, C8 and C9 passed, C5 and C7 missed (the frames read the signal 3
+to 6 dB under what the gaps read). Steps 2 and 3 wait for its evidence. No wire change, no
+configuration key, no schema bump.
 
 ## 1. Context
 
@@ -233,3 +236,111 @@ judged in every draw with no band read, says more.
 The live station and `--advice-trace` agree on a harness recording to a few tenths of a second of
 gaps and to the frame.
 
+
+## 8. Step 1b: the noise under the other station's fast tone frames
+
+The author, after step 1's results: a station often hears another signal on top of its
+counterpart's while the counterpart transmits; that is the common case on 40 m. Step 1 read the
+cause only in the session's gaps, so a session with few gaps (most of the harness's, and any busy
+exchange) went unjudged. The gaps were the measure's limit, not the station's.
+
+A fast tone frame (rungs 2 to 5 of the 2300 Hz air) sends one of 16 data tones at a time, 50 or
+100 Hz apart, over 1125–1875 or 750–2250 Hz. In each data symbol the strongest tone is taken for
+the signal and the other 15 hold noise. Each tone's median over the symbols it held noise in is
+its noise (ADR-0104's `tone_noise`, with no tone known, read twice and shaped toward one level
+where the tones differ by no more than their medians scatter). The receiver decodes the data
+against one level, as before; the frame now also reports each data tone's noise
+(`ToneFrame.data_noise`, model and port, held by the PHY vectors), and the station hands the
+advice each tone's audio frequency as it arrived (the dial's centre, the receive mixer's offset,
+the frame's carrier offset and the tone's own) with its noise. A frame's reading is each 100 Hz
+band's mean tone noise over the mean of the tones in 1300–1700 Hz; the window's is each band's
+mean over the frames that read it, at least 3 frames (`MIN_TONE_FRAMES`). The cause is then a run
+of 2 bands or more 6 dB over, in the gaps or under the frames; the symptom and the prediction are
+unchanged. A frame that did not decode reads as well as one that did. The recording's frames keep
+the tones (`data_noise`, hertz and dB), `advice_reading` adds `tones`, `under` and `under_run`, and
+the control API's `advice` event says `read_in`, `gaps` or `frames`. `--advice-trace` reads the
+tones from the sidecar, or for a recording made before them through the replay's receiver.
+
+A clean fading path does not read as interference. On the model (`docs/research/rate-control-4/
+scratch/inside.py`), AWGN reads the tones flat; ITU Moderate and Poor at +20 dB read a dome, the
+edges 2 to 4 dB under the middle, because a tone's neighbours leak into it and the edge tones have
+one neighbour; NVIS at −3 dB reads within 1 dB. The middle, the reference, reads highest. A tone
+carrying signal that is not the strongest adds that symbol's signal to its noise, about 1 symbol in
+16: a few tenths of a decibel. OFDM frames (rungs 6 and up) are not read yet: their pilots'
+noise (ADR-0104) is the way, if the tone frames show the reading earns it.
+
+### 8.1 Criteria for step 1b
+
+Set before any recording was run through the new measure or any harness run was made.
+
+* **C5.** The noise under the other station's fast tone frames shows a run inside 600–1400 Hz at
+  6 dB or more on `KK4ODA-1`'s recording of the 14:46Z session (KG9NI's rung-4 frames) and on
+  KG9NI's of the 15:03Z session (`KK4ODA-1`'s rungs 4 and 5), and both still give the advice.
+* **C6.** No advice on the two 80 m recordings of 2026-12-04 and on `KK4ODA-1`'s of 14:38Z, and
+  under their tone frames no run 6 dB over.
+* **C7.** C3 again, on the scenarios as they stand: `20m-partial-band-qrm-2300` gives the advice
+  at a station in each of 3 draws within 120 s of the session's first data frame, and every
+  station that heard 3 fast tone frames reads a run under them inside 600–1400 Hz; the clean path
+  gives none and reads no run under its frames, in 3 draws.
+* **C8.** C4 again: in the nightly's 35 scenarios at 2300 Hz without interference, one draw each,
+  no advice and no run under any station's tone frames; in the 7 with interference, every advice
+  names a band where the scenario puts a signal. Reported with how many stations each reading
+  could judge.
+* **C9.** On the model, with no interference: ITU Good, Moderate, Poor, NVIS and flutter at −6, 0,
+  +10 and +20 dB, each of the four fast kinds, 12 frames each: no mean over 3 frames in a row
+  reads a run of 2 bands 6 dB over, and the highest band outside 1300–1700 Hz is reported.
+
+A miss is reported with its trace; the measure is not tuned on these to pass.
+
+Added after C5 to C7 and C9 were judged, before C8 was run: C8 also reports the highest band
+outside the 500 Hz channel's that any station read under its tone frames in a window of 3 or
+more, to say what a threshold of the frames' own would do on sessions not yet looked at.
+
+### 8.2 Step 1b's results
+
+**C5 missed on one recording of two.** KG9NI's recording of 15:03Z read 700–1200 Hz at +6.7 dB
+under `KK4ODA-1`'s frames once 3 of them had come, and gave the advice there, 70 s into the
+session, where the gaps alone gave it at 84 s. On `KK4ODA-1`'s recording of 14:46Z the frames read
+700–1300 Hz at +3 to +6 dB, never a run of 6, and the advice still came from the gaps at 53 s.
+Three of KG9NI's rung-4 frames, read symbol by symbol: the signal was on through every tenth of
+each frame, its power 9 to 13 dB over the middle tones' median, but its energy in a 10 ms symbol
+is far from noise's, and each tone's median read it 4 to 8 dB over. The median is the right
+reading of noise and reads a structured signal under its power. Read as power instead (each
+tone's mean over the symbols it was not the strongest), after the fact and not adopted, the eight
+recordings gain 1 to 2 dB under the frames, one run (`KK4ODA-1`'s 14:46Z, 800–1200 Hz at
++6.5 dB) and no false run; the gaps still read 4 to 6 dB more. Part of the rest is the reference:
+the tone at 1328 Hz, inside the channel's band, has a 100 Hz bin that takes in the signal's skirt
+above 1300 Hz.
+
+**C6 passed.** No advice on the two 80 m recordings and on `KK4ODA-1`'s 14:38Z. Under the 80 m
+frames every band read within 1 dB of the channel's; 14:38Z had 2 fast tone frames, under the 3
+needed. The recordings with no verdict set: KG9NI's 14:38Z and 14:46Z read 1100–1200 Hz at
++3 dB under 3 and 4 frames, no run, and the gaps gave 14:46Z's advice at 257 s as before;
+`KK4ODA-1`'s 15:03Z read 700–1300 Hz at +2 to +4 dB under 4 frames, and the gaps gave its advice
+at 67 s as before.
+
+**C7 missed.** The sessions repeated step 1's to the tenth of a second (the advice changes nothing
+on the air), and so did the verdicts: draws 2207 and 3207 advised at both stations and 1207 gave
+none, all from the gaps. On the clean path the frames read every band within 0.5 dB of the
+channel's at all six stations. On the QRM path every station that heard 3 fast tone frames read
+the signal at 700–1300 Hz, at +4 to +6 dB where its gaps read +7 to +9, and only two reached a
+run: draw 2207's caller, 1100–1300 Hz at +6.4 dB on tone50 frames (which reach down to 1125 Hz),
+and draw 3207's caller, 700–900 Hz at +7.0 dB, 510 s in.
+
+**C8 passed.** One draw of each of the 42 scenarios: no advice at any of the 126 stations, and no
+run under any station's frames. The nightly's paths are strong enough that the data goes at OFDM
+rungs: 4 stations heard 3 fast tone frames, and the highest band outside the channel's that any
+of them read under them was +0 dB. `40m-rtty-contest-2300`, which advised in C4, took another
+course this time: its wide data delivered 534 to 730 bit/s against 129 to 255, and the advice
+kept silent as its rule says.
+
+**C9 passed.** 80 cases (five paths, four SNRs, four kinds), 960 frames, every one detected. No
+mean over 3 frames in a row read a run; the highest band outside the channel's read +0.2 dB. At
++10 and +20 dB on Poor, NVIS and flutter the 50 Hz kinds read their edges 0.5 to 1.2 dB under the
+middle: the dome §8 expects.
+
+The frames' reading is built and on. On clean paths it reads within 0.5 dB of flat (960 model
+frames, 10 harness stations), it gave one advice 14 s sooner, and it gave none falsely. Against
+the 6 dB the gaps need it mostly decides nothing: it reads the field's and the harness's signals at
++3 to +6 dB. A threshold of the frames' own, 3 dB for example, would sit between the two. That is
+a rule set from these results, so it would be judged on sessions not yet looked at.

@@ -485,10 +485,16 @@ def tone_receive_cases() -> list[dict[str, object]]:
                 "statistic": sync.statistic,
                 "snr_db": frame.snr_db,
                 "echo": frame.echo,
+                "data_noise": _data_noise(frame),
                 "llr": [float(v) for v in frame.llr],
             }
         )
     return out
+
+
+def _data_noise(frame: tone.ToneFrame) -> list[float] | None:
+    """A fast kind's noise on each data tone (ADR-0147 §8), or ``None``."""
+    return None if frame.data_noise is None else [float(v) for v in frame.data_noise]
 
 
 TONE_ECHO_CASES: tuple[tuple[ToneKind, int, float, float, tuple[int, float] | None], ...] = (
@@ -609,6 +615,7 @@ def tone_filtered_cases() -> list[dict[str, object]]:
                 "floor_seed": 4000 + i,
                 "noise_shaped": shaped,
                 "snr_db": frame.snr_db,
+                "data_noise": _data_noise(frame),
                 "decoded": decoded == payload,
                 "llr": [float(v) for v in frame.llr],
             }

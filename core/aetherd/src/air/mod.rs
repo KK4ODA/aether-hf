@@ -95,6 +95,10 @@ pub struct HeardFrame {
     pub follows: Option<u8>,
     /// The echo it read, if its family reads one (ADR-0087).
     pub echo: Option<f64>,
+    /// A fast tone frame's data tones: each one's audio frequency as it arrived with the
+    /// receiver centred on the dial, hertz, and the noise per bin read on it; `None` for every
+    /// other frame (ADR-0147 §8). The station adds where its receiver was centred.
+    pub data_noise: Option<Vec<(f64, f64)>>,
     /// Its equalised symbols, for the constellation; none for a frame detected by energy.
     pub symbols: Vec<Iq>,
     /// What it decoded to.

@@ -139,13 +139,16 @@ tens, audio lost in small pieces hundreds), and the recording marks each 5 ms th
 
 One line is about the channel itself (ADR-0147). `advice: interference detected at 700–1300 Hz
 while receiving KG9NI; at 500 Hz this path should carry about 103 bit/s, against 0 now` means
-that during a 2300 Hz session the gaps between transmissions showed part of the wide channel at
-least 6 dB noisier than the 500 Hz channel's band (1300–1700 Hz), the other station's data
+that during a 2300 Hz session the gaps between transmissions, or the noise under the other
+station's fast tone frames, showed part of the wide channel at least 6 dB noisier than the 500 Hz
+channel's band (1300–1700 Hz), the other station's data
 delivered little, and a 500 Hz session at the same reading should carry at least 1.3 times as
 much. It comes at most once a contact and changes nothing. The recording keeps it as an
 `advice` event, and every 30 s of a 2300 Hz session an `advice_reading` event with the numbers
 behind it: each 100 Hz band's noise over the 500 Hz channel's from 500 to 2500 Hz, the gaps'
-seconds, the other station's data frames, the reading, the 500 Hz rung and the two rates.
+seconds, the same under the other station's tone frames (`tones`, `under`, `under_run`), the other
+station's data frames, the reading, the 500 Hz rung and the two rates. Each fast tone frame's record
+keeps its data tones' frequencies and noise (`data_noise`).
 `aetherd --advice-trace WAV --expect SIDECAR` runs a recording through the same measure.
 
 ## 3. What a session should be

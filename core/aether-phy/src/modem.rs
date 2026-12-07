@@ -168,6 +168,23 @@ impl Received {
         }
     }
 
+    /// A fast tone frame's data tones: each one's offset from the receiver's centre as it
+    /// arrived (the tone's own offset plus the frame's carrier offset), hertz, and the noise per
+    /// bin read on it ([`tone::data_tone_noise`]); `None` for every other frame (ADR-0147 §8).
+    #[must_use]
+    pub fn data_noise(&self) -> Option<Vec<(f64, f64)>> {
+        match self {
+            Self::Tone(frame, sync) => frame.data_noise.as_ref().map(|noise| {
+                noise
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &n)| (sync.cfo_hz + frame.kind.data_tone_hz(k), n))
+                    .collect()
+            }),
+            Self::Ofdm(_) => None,
+        }
+    }
+
     /// How sure the mode decision was: the chip metric over its runner-up for an OFDM DATA
     /// frame. A control frame has no chips, and a tone frame's kind is named by the sync
     /// pattern acquisition matched, so both report 1.0.

@@ -98,6 +98,12 @@ pub struct FrameRecord {
     /// written before beta.119.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub echo: Option<f64>,
+    /// A fast tone frame's data tones (ADR-0147 §8): each one's audio frequency as it arrived,
+    /// hertz, to a tenth, and the noise per bin read on it, dB, to a hundredth
+    /// ([`data_tones`]); absent for every other frame, and from a sidecar written before
+    /// beta.196.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_noise: Option<Vec<[f64; 2]>>,
     /// A session data frame's sequence number: its header's when it decoded, the one the engine
     /// gave it by its slot when it did not (what its copies are combined under,
     /// `aether_link::DataHeard`); a measurement frame's index in its transmission. Absent for any
@@ -116,6 +122,21 @@ pub struct FrameRecord {
     /// `decoded` (the copy's own decode) cannot say: written only when it did.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rescued: bool,
+}
+
+/// A fast tone frame's data tones as a sidecar keeps them: each tone's audio frequency, hertz,
+/// to a tenth, and its noise per bin, dB, to a hundredth (ADR-0147 §8).
+#[must_use]
+pub fn data_tones(tones: &[(f64, f64)]) -> Vec<[f64; 2]> {
+    tones
+        .iter()
+        .map(|&(hz, noise)| {
+            [
+                (hz * 10.0).round() / 10.0,
+                (1000.0 * noise.max(1e-30).log10()).round() / 100.0,
+            ]
+        })
+        .collect()
 }
 
 impl FrameRecord {
@@ -1060,6 +1081,7 @@ mod tests {
             control: None,
             capture_skip: false,
             echo: None,
+            data_noise: None,
             seq: Some(5),
             measure: false,
             combined: true,

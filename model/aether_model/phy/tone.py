@@ -580,6 +580,10 @@ class ToneFrame:
     """SNR (3 kHz) in the OFDM reference: what this path gives an ordinary frame."""
     echo: float | None = None
     """The frame's :func:`echo_share`: what of the path's echo its symbols show."""
+    data_noise: FloatArray | None = None
+    """A fast kind's noise per bin on each of its data tones, from the lowest tone up
+    (:func:`data_tone_noise`); ``None`` for the floor's own kinds. What a signal covering part
+    of the span does to the data, which the sync blocks never see (ADR-0147 §8)."""
 
     def decode(self, buffer: FloatArray | None = None) -> tuple[bytes | None, FloatArray]:
         return tone_codec(self.kind).decode(self.llr, self.rv, buffer)
@@ -596,9 +600,11 @@ def demodulate(
     shaped = sync_tone_noise(energies, layout, kind)
     if kind.speed == 1:
         metrics = symbol_metrics(energies, layout, shaped)
+        data_noise = None
     else:
         data = data_energies(x, kind, start, cfo_hz)
         metrics = fast_metrics(kind, energies, layout, shaped, data)
+        data_noise = data_tone_noise(data)
     llr = bit_llrs(metrics, kind.data.bits_per_symbol)
     idx = np.flatnonzero(layout >= 0)
     # the SNR is read against the one level, as before ADR-0104: tone by tone, on ITU NVIS the
@@ -606,8 +612,21 @@ def demodulate(
     # tried rungs the echo kills
     es = float(np.mean(energies[idx, layout[idx]])) / noise - 1.0
     return ToneFrame(
-        kind, rv, llr, snr_from_es(es, kind.num), echo_share(energies, layout, kind, noise)
+        kind,
+        rv,
+        llr,
+        snr_from_es(es, kind.num),
+        echo_share(energies, layout, kind, noise),
+        data_noise,
     )
+
+
+def data_tone_noise(data: FloatArray) -> FloatArray:
+    """Each data tone's noise per bin over a fast kind's data symbols (:func:`data_energies`):
+    :func:`tone_noise` with no tone known, the strongest of each symbol taken for the signal.
+    The data decodes against one level (ADR-0104 §3); this reads what lies under it tone by
+    tone, for the advice (ADR-0147 §8)."""
+    return tone_noise(data, np.full(len(data), -1, dtype=np.int64))
 
 
 def snr_from_es(es_over_n0: float, num: ToneNumerology = TONE_NUMEROLOGY) -> float:

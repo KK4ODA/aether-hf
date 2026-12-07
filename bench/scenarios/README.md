@@ -193,7 +193,8 @@ each scenario's TOML is kept beside its run).
 glob does not reach. `advice/` holds the advice of a 500 Hz session's paths (ADR-0147): KG9NI's
 20 m path with another station's signal at 700–1300 Hz audio (`[expect] advice = true`) and
 without it (`false`), each with two 10 s stretches with nothing to send: the measure reads the
-channel only in a session's gaps, and the field's sessions had 12 to 19 s of them in two minutes.
+channel in a session's gaps, as the field's sessions had 12 to 19 s of them in two minutes, and
+under the other station's fast tone frames.
 They are run by hand; the nightly's glob does not reach them either. The
 `ofdm-arq` signal takes `carriers` and `spacing_hz` (48 and 50 Hz by default, 2.4 kHz wide).
 

@@ -110,6 +110,12 @@ impl HfAir {
             detect_confidence: frame.detect_confidence(&air),
             follows: frame.follows(),
             echo: frame.echo(),
+            data_noise: frame.data_noise().map(|tones| {
+                tones
+                    .into_iter()
+                    .map(|(hz, noise)| (self.params.centre_hz + hz, noise))
+                    .collect()
+            }),
             symbols: frame
                 .ofdm()
                 .map_or_else(Vec::new, |ofdm| ofdm.symbols.clone()),

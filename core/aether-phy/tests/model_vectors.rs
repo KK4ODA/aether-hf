@@ -446,6 +446,29 @@ fn tone_interference(n: usize) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// A fast kind's noise on each data tone against the model's (ADR-0147 §8).
+fn check_data_noise(
+    label: &str,
+    got: Option<&[f64]>,
+    want: &Value,
+    close: impl Fn(f64, f64) -> bool,
+) {
+    match (got, want.as_array()) {
+        (None, None) => {}
+        (Some(got), Some(want)) => {
+            assert_eq!(got.len(), want.len(), "{label}: data tones");
+            for (k, (g, w)) in got.iter().zip(want).enumerate() {
+                let w = w.as_f64().expect("data noise");
+                assert!(
+                    close(*g, w),
+                    "{label}: data tone {k}'s noise {g}, the model has {w}"
+                );
+            }
+        }
+        (got, want) => panic!("{label}: data noise {got:?}, the model has {want:?}"),
+    }
+}
+
 #[test]
 fn tone_frames_are_received_as_the_model_receives_them() {
     // a frame delayed, turned and buried under interference: the detector's start, kind and
@@ -511,6 +534,12 @@ fn tone_frames_are_received_as_the_model_receives_them() {
             (Some(got), Some(want)) => assert!(close(got, want), "{label}: echo {got}"),
             (got, want) => panic!("{label}: echo {got:?}, the model has {want:?}"),
         }
+        check_data_noise(
+            label,
+            frame.data_noise.as_deref(),
+            &case["data_noise"],
+            close,
+        );
         let want = case["llr"].as_array().expect("llr");
         assert_eq!(frame.llr.len(), want.len(), "{label}: soft bits");
         for (index, (got, w)) in frame.llr.iter().zip(want).enumerate() {
@@ -751,6 +780,12 @@ fn tone_frames_through_a_receive_filter_are_read_as_the_model_reads_them() {
             close(frame.snr_db, snr),
             "{label}: SNR {} vs {snr}",
             frame.snr_db
+        );
+        check_data_noise(
+            label,
+            frame.data_noise.as_deref(),
+            &case["data_noise"],
+            close,
         );
         let want = case["llr"].as_array().expect("llr");
         assert_eq!(frame.llr.len(), want.len(), "{label}: soft bits");

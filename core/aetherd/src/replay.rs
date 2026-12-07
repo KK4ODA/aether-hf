@@ -559,6 +559,13 @@ fn absorb(
             },
             capture_skip: false,
             echo: decoded.frame.echo(),
+            data_noise: decoded.frame.data_noise().map(|tones| {
+                let moved: Vec<(f64, f64)> = tones
+                    .into_iter()
+                    .map(|(hz, noise)| (air.params.centre_hz + centre + hz, noise))
+                    .collect();
+                crate::record::data_tones(&moved)
+            }),
             // the replay runs no engine: the header's own, and no combining
             seq,
             measure,

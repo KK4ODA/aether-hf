@@ -89,6 +89,22 @@ impl<P: Ptt> Station<P> {
         measured + self.centre.at(start_s)
     }
 
+    /// A fast tone frame's data tones at their audio frequencies as they arrived, the mixer's
+    /// offset where the frame began added, with the noise read on each (ADR-0147 §8).
+    pub(super) fn data_tones_heard(
+        &self,
+        decoded: &crate::air::HeardFrame,
+        start_s: f64,
+    ) -> Option<Vec<(f64, f64)>> {
+        let moved = self.centre.at(start_s);
+        decoded.data_noise.as_ref().map(|tones| {
+            tones
+                .iter()
+                .map(|&(hz, noise)| (hz + moved, noise))
+                .collect()
+        })
+    }
+
     /// A frame reported: a decoded one that names its sender is what the receiver follows, if
     /// that is the session's station.
     pub(super) fn heard_offset(&mut self, report: &FrameReport) {

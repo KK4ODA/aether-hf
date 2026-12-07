@@ -1363,6 +1363,20 @@ pub struct ToneFrame {
     pub snr_db: f64,
     /// The frame's [`echo_share`]: what of the path's echo its symbols show.
     pub echo: Option<f64>,
+    /// A fast kind's noise per bin on each of its data tones, from the lowest tone up
+    /// ([`data_tone_noise`]); `None` for the floor's own kinds. What a signal covering part of
+    /// the span does to the data, which the sync blocks never see (ADR-0147 §8).
+    pub data_noise: Option<Vec<f64>>,
+}
+
+/// Each data tone's noise per bin over a fast kind's data symbols ([`data_energies`]):
+/// [`tone_noise`] with no tone known, the strongest of each symbol taken for the signal. The
+/// data decodes against one level (ADR-0104 §3); this reads what lies under it tone by tone,
+/// for the advice (ADR-0147 §8).
+#[must_use]
+pub fn data_tone_noise(data: &[f64], kind: &ToneKind) -> Vec<f64> {
+    let tones = kind.data_tones;
+    tone_noise(data, &vec![None; data.len() / tones], tones)
 }
 
 /// Soft bits and SNR of a frame of `kind` at a known start and carrier offset; `None` if it
@@ -1392,11 +1406,14 @@ pub fn demodulate_with(
     let energies = tone_energies(samples, start, cfo_hz, kind.symbols())?;
     let noise = sync_noise(&energies, &layout, kind);
     let shaped = sync_tone_noise(&energies, &layout, kind);
-    let metrics = if kind.speed() == 1 {
-        symbol_metrics(&energies, &layout, &shaped)
+    let (metrics, data_noise) = if kind.speed() == 1 {
+        (symbol_metrics(&energies, &layout, &shaped), None)
     } else {
         let data = data_energies(samples, kind, start, cfo_hz)?;
-        fast_metrics(kind, &energies, &layout, &shaped, &data)
+        (
+            fast_metrics(kind, &energies, &layout, &shaped, &data),
+            Some(data_tone_noise(&data, kind)),
+        )
     };
     let llr = bit_llrs(&metrics, kind.data_tones);
     let tones = TONE.tones;
@@ -1414,6 +1431,7 @@ pub fn demodulate_with(
         llr,
         snr_db: snr_from_es(es),
         echo: echo_share(&energies, &layout, kind, noise),
+        data_noise,
     })
 }
 

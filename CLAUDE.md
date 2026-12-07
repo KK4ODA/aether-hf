@@ -4037,11 +4037,23 @@ Nothing changes by itself. `aetherd --advice-trace WAV --expect SIDECAR` runs a 
 it. Step 2 (the banner in the author's words, *Reconnect at 500 Hz* / *Next call at 500 Hz*,
 RadioPost offering it) and step 3 (a move within the session, a protocol bump) wait for step 1's
 evidence. The harness: `bench/scenarios/advice/` (`20m-partial-band-qrm-2300` and `-clean-`, outside the nightly), the `ofdm-arq` QRM kind's
-`carriers` and `spacing_hz`, `[expect] advice`, the results' `advice` column. The measure reads
-the channel only in a session's gaps: the field's had 12 to 19 s in two minutes (stretches with
-nothing to send and exchanges lost; programs reply in 0.17 to 0.32 s, so not their think time),
-the harness's under 2 in most draws, so both scenarios have `wait 10` after the call and before
-the reply.
+`carriers` and `spacing_hz`, `[expect] advice`, the results' `advice` column. The gaps: the
+field's had 12 to 19 s in two minutes (stretches with nothing to send and exchanges lost; programs
+reply in 0.17 to 0.32 s, so not their think time), the harness's under 2 in most draws, so both
+scenarios have `wait 10` after the call and before the reply. **Step 1b (ADR-0147 §8, the author:
+another signal shows on top of the counterpart's, most often on 40 m):** the noise under the other
+station's fast tone frames too. A fast kind's frame reports each data tone's noise
+(`ToneFrame.data_noise`, `tone::data_tone_noise`: `tone_noise` with no tone known; model and port,
+the PHY vectors' `tone_receive` and `tone_filtered` cases), `Received::data_noise` gives each
+tone's offset, `HeardFrame.data_noise` its audio frequency, the station adds the mixer's
+(`data_tones_heard`) and `Advice::tones` reads each 100 Hz band against 1300–1700 Hz, the window's
+mean over 3 frames or more (`MIN_TONE_FRAMES`); a run there counts as one in the gaps
+(`Judgement::covered`, the `advice` event's `read_in`). Sidecar frames keep `data_noise` (Hz, dB;
+`record::data_tones`) and `--advice-trace` reads an older recording's through the replay. On clean
+paths it reads within 0.5 dB of flat (960 model frames, 10 harness stations); the field's and
+the harness's signals it reads at +3 to +6 dB, under the gaps' 6 dB, because a tone's median
+reads a structured signal under its power (power instead adds only 1 to 2 dB). A threshold of the
+frames' own is the author's call, judged on sessions not yet looked at.
 
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and

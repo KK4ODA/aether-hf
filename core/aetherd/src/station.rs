@@ -4154,6 +4154,11 @@ impl<P: Ptt> Station<P> {
                 data: !control && !crate::record::data_seq(decoded.payload.as_deref()).1,
                 length_s: frame_s,
             };
+            let tones = if self.advice_on {
+                self.data_tones_heard(&decoded, start)
+            } else {
+                None
+            };
             let frame = PhyFrame {
                 container,
                 t_start: start,
@@ -4172,7 +4177,13 @@ impl<P: Ptt> Station<P> {
             self.advice_heard(heard_as, decoded_ok || trusted, now);
             if let Some(heard) = self.engine.last_data() {
                 self.engine_heard(heard);
-                self.advice_data(heard_as, rung, decoded_ok || heard.rescued, now);
+                self.advice_data(
+                    heard_as,
+                    rung,
+                    decoded_ok || heard.rescued,
+                    tones.as_deref(),
+                    now,
+                );
                 // a data frame the engine filed in its session is the other station's, decoded
                 // or not: the speed chart's *Receiving at* follows the data arriving, not only
                 // what got through a fade (report 22 §5, the author's choice of 2026-11-25)
@@ -5278,6 +5289,9 @@ impl<P: Ptt> Station<P> {
             },
             capture_skip: self.capture_skipped_within(span_start, span_end),
             echo: decoded.echo,
+            data_noise: self
+                .data_tones_heard(decoded, span_start)
+                .map(|tones| crate::record::data_tones(&tones)),
             seq,
             measure,
             // the engine sees the frame after the record is kept: `engine_heard`
@@ -5322,9 +5336,17 @@ impl<P: Ptt> Station<P> {
     }
 
     /// One of the other station's data frames the engine filed: what it delivered, at its
-    /// rung's capacity, when it decoded alone or by combining (ADR-0147). A measurement frame
+    /// rung's capacity, when it decoded alone or by combining, and a fast tone frame's data
+    /// tones with the noise under each, decoded or not (ADR-0147 §8). A measurement frame
     /// carries no data and is left out.
-    fn advice_data(&mut self, frame: AdviceFrame, rung: usize, delivered: bool, now: f64) {
+    fn advice_data(
+        &mut self,
+        frame: AdviceFrame,
+        rung: usize,
+        delivered: bool,
+        tones: Option<&[(f64, f64)]>,
+        now: f64,
+    ) {
         if !self.advice_on || !frame.data {
             return;
         }
@@ -5334,6 +5356,9 @@ impl<P: Ptt> Station<P> {
             0.0
         };
         self.advice.data(now, frame.length_s, bytes);
+        if let Some(tones) = tones {
+            self.advice.tones(now, tones);
+        }
     }
 
     /// The evidence judged once a second while a 2 300 Hz session is up: its numbers into the
@@ -5369,8 +5394,9 @@ impl<P: Ptt> Station<P> {
             "kind": "narrower",
             "remote": remote,
             "dial_hz": self.frequency.value,
-            "band_hz": judged.run.map(|(lo, hi, _)| [lo, hi]),
-            "excess_db": judged.run.map(|(_, _, db)| db),
+            "band_hz": judged.covered().map(|(lo, hi, _)| [lo, hi]),
+            "excess_db": judged.covered().map(|(_, _, db)| db),
+            "read_in": if judged.run.is_some() { "gaps" } else { "frames" },
             "bandwidth_hz": 500,
             "rung": judged.rung,
             "predicted_bps": judged.predicted_bps,

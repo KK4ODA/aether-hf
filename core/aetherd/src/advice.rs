@@ -11,9 +11,10 @@
 //!
 //! The advice needs three things over the last [`WINDOW_S`] of a session:
 //!
-//! * **the cause:** in the session's gaps, a run of [`MIN_RUN_BANDS`] or more 100 Hz bands
-//!   between [`LOW_HZ`] and [`HIGH_HZ`] whose noise stands [`INTERFERENCE_DB`] over the 500 Hz
-//!   channel's own band ([`INSIDE_HZ`]);
+//! * **the cause:** a run of [`MIN_RUN_BANDS`] or more 100 Hz bands between [`LOW_HZ`] and
+//!   [`HIGH_HZ`] whose noise stands [`INTERFERENCE_DB`] over the 500 Hz channel's own band
+//!   ([`INSIDE_HZ`]), read in the session's gaps or under the other station's fast tone frames
+//!   (the noise on each of their data tones, §8);
 //! * **the symptom:** the other station's data frames delivering little per second of their air;
 //! * **the prediction:** a rate controller of the 500 Hz air, at the same reading and echo,
 //!   expecting [`BETTER`] times as much.
@@ -57,6 +58,9 @@ pub const INTERFERENCE_DB: f64 = 6.0;
 pub const MIN_RUN_BANDS: usize = 2;
 /// The gaps needed in the window, seconds. KG9NI's sessions had 32 to 39 s of gaps in 320 s.
 pub const MIN_QUIET_S: f64 = 3.0;
+/// The other station's fast tone frames needed in the window to read the noise under them: a
+/// frame's tones hold 300 to 440 data symbols each, a reading's scatter about 0.4 dB.
+pub const MIN_TONE_FRAMES: usize = 3;
 /// The other station's data frames needed in the window.
 pub const MIN_DATA_FRAMES: usize = 4;
 /// The readings needed in the window.
@@ -79,6 +83,14 @@ struct Piece {
     bands: [f64; BANDS],
 }
 
+/// One of the other station's fast tone frames: each band's mean noise on the data tones in it
+/// over the mean on those in the 500 Hz channel's band; `None` for a band no tone lay in.
+#[derive(Debug, Clone, Copy)]
+struct ToneFrameNoise {
+    t: f64,
+    bands: [Option<f64>; BANDS],
+}
+
 /// One of the other station's data frames the engine filed.
 #[derive(Debug, Clone, Copy)]
 struct DataFrame {
@@ -94,8 +106,16 @@ pub struct Judgement {
     pub quiet_s: f64,
     /// Each band's noise over the 500 Hz channel's, dB; `None` when the gaps were too few.
     pub excess_db: Option<Vec<f64>>,
-    /// The covered run, if there is one: its low and high edges, hertz, and its mean excess, dB.
+    /// The covered run in the gaps, if there is one: its low and high edges, hertz, and its mean
+    /// excess, dB.
     pub run: Option<(f64, f64, f64)>,
+    /// The other station's fast tone frames in the window (§8).
+    pub tone_frames: usize,
+    /// Each band's noise under those frames' data tones over the 500 Hz channel's, dB; a band
+    /// none of their tones lay in is `None`, and all are `None` when the frames were too few.
+    pub under_db: Option<Vec<Option<f64>>>,
+    /// The covered run under the frames, as [`Self::run`].
+    pub under_run: Option<(f64, f64, f64)>,
     /// The other station's data frames in the window.
     pub frames: usize,
     /// What they delivered per second of their air, bit/s.
@@ -111,10 +131,17 @@ pub struct Judgement {
 }
 
 impl Judgement {
-    /// The run's edges in words: `700–1300 Hz`.
+    /// The covered run: the gaps' when they show one, else the frames'.
+    #[must_use]
+    pub fn covered(&self) -> Option<(f64, f64, f64)> {
+        self.run.or(self.under_run)
+    }
+
+    /// The covered run's edges in words: `700–1300 Hz`.
     #[must_use]
     pub fn band(&self) -> Option<String> {
-        self.run.map(|(lo, hi, _)| format!("{lo:.0}–{hi:.0} Hz"))
+        self.covered()
+            .map(|(lo, hi, _)| format!("{lo:.0}–{hi:.0} Hz"))
     }
 
     /// The numbers, for the recording's `advice_reading` event.
@@ -132,13 +159,27 @@ impl Judgement {
                     .join(",")
             },
         );
-        format!(
-            "quiet {:.1} excess {excess} run {} frames {} now {} reading {} rung {} predicted {} advise {}",
-            self.quiet_s,
-            self.run.map_or_else(
+        let under = self.under_db.as_ref().map_or_else(
+            || "-".to_owned(),
+            |e| {
+                e.iter()
+                    .map(|x| x.map_or_else(|| ".".to_owned(), |x| format!("{x:+.0}")))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            },
+        );
+        let run = |run: Option<(f64, f64, f64)>| {
+            run.map_or_else(
                 || "-".to_owned(),
-                |(lo, hi, db)| format!("{lo:.0}-{hi:.0}:{db:+.1}")
-            ),
+                |(lo, hi, db)| format!("{lo:.0}-{hi:.0}:{db:+.1}"),
+            )
+        };
+        format!(
+            "quiet {:.1} excess {excess} run {} tones {} under {under} under_run {} frames {} now {} reading {} rung {} predicted {} advise {}",
+            self.quiet_s,
+            run(self.run),
+            self.tone_frames,
+            run(self.under_run),
             self.frames,
             opt(self.now_bps, 0),
             opt(self.reading_db, 1),
@@ -163,6 +204,8 @@ pub struct Advice {
     spans: Vec<(f64, f64)>,
     /// Pieces of the gaps.
     quiet: VecDeque<Piece>,
+    /// The noise under the other station's fast tone frames.
+    tones: VecDeque<ToneFrameNoise>,
     data: VecDeque<DataFrame>,
     readings: VecDeque<(f64, f64)>,
     /// Echo readings: when, the share, and the frame's SNR.
@@ -197,6 +240,7 @@ impl Advice {
             unsettled: VecDeque::new(),
             spans: Vec::new(),
             quiet: VecDeque::new(),
+            tones: VecDeque::new(),
             data: VecDeque::new(),
             readings: VecDeque::new(),
             echoes: VecDeque::new(),
@@ -211,6 +255,7 @@ impl Advice {
         self.unsettled.clear();
         self.spans.clear();
         self.quiet.clear();
+        self.tones.clear();
         self.data.clear();
         self.readings.clear();
         self.echoes.clear();
@@ -256,6 +301,38 @@ impl Advice {
         self.data.push_back(DataFrame { t, air_s, bytes });
     }
 
+    /// One of the other station's fast tone frames, decoded or not: each data tone's audio
+    /// frequency as it arrived, hertz, and the noise per bin read on it (§8). A frame none of
+    /// whose tones lay in the 500 Hz channel's band says nothing and is left out.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn tones(&mut self, t: f64, tones: &[(f64, f64)]) {
+        let mut sums = [0.0; BANDS];
+        let mut counts = [0usize; BANDS];
+        for &(hz, noise) in tones {
+            if (LOW_HZ..HIGH_HZ).contains(&hz) && noise.is_finite() && noise > 0.0 {
+                let b = ((hz - LOW_HZ) / BAND_HZ) as usize;
+                if b < BANDS {
+                    sums[b] += noise;
+                    counts[b] += 1;
+                }
+            }
+        }
+        let (inside, n) = (0..BANDS)
+            .filter(|&b| is_inside(b))
+            .fold((0.0, 0usize), |(s, n), b| (s + sums[b], n + counts[b]));
+        if n == 0 {
+            return;
+        }
+        let reference = inside / n as f64;
+        let mut bands = [None; BANDS];
+        for (b, band) in bands.iter_mut().enumerate() {
+            if counts[b] > 0 {
+                *band = Some(sums[b] / counts[b] as f64 / reference);
+            }
+        }
+        self.tones.push_back(ToneFrameNoise { t, bands });
+    }
+
     /// The SNR one of the other station's frames was read at: one that decoded, or that the
     /// receiver trusts.
     pub fn reading(&mut self, t: f64, snr_db: f64) {
@@ -282,6 +359,12 @@ impl Advice {
         let quiet_s: f64 = self.quiet.iter().map(|p| p.end - p.start).sum();
         let excess_db = (quiet_s >= MIN_QUIET_S).then(|| self.excess());
         let run = excess_db.as_deref().and_then(covered_run);
+        let tone_frames = self.tones.len();
+        let under_db = (tone_frames >= MIN_TONE_FRAMES).then(|| self.under());
+        let under_run = under_db.as_ref().and_then(|under| {
+            let read: Vec<f64> = under.iter().map(|x| x.unwrap_or(f64::NAN)).collect();
+            covered_run(&read)
+        });
         let frames = self.data.len();
         let air: f64 = self.data.iter().map(|d| d.air_s).sum();
         let now_bps =
@@ -307,7 +390,7 @@ impl Advice {
                 Some(rc.lossless(rung) * rc.path_prior(rung, reading) * 8.0),
             )
         });
-        let advise = run.is_some()
+        let advise = (run.is_some() || under_run.is_some())
             && frames >= MIN_DATA_FRAMES
             && rung.is_some_and(|r| r >= LOWEST_RUNG)
             && match (predicted_bps, now_bps) {
@@ -318,6 +401,9 @@ impl Advice {
             quiet_s,
             excess_db,
             run,
+            tone_frames,
+            under_db,
+            under_run,
             frames,
             now_bps,
             reading_db,
@@ -397,6 +483,9 @@ impl Advice {
         while self.quiet.front().is_some_and(|p| p.end < since) {
             self.quiet.pop_front();
         }
+        while self.tones.front().is_some_and(|f| f.t < since) {
+            self.tones.pop_front();
+        }
         while self.data.front().is_some_and(|d| d.t < since) {
             self.data.pop_front();
         }
@@ -424,6 +513,21 @@ impl Advice {
         let reference = inside.iter().sum::<f64>() / inside.len() as f64;
         sums.iter()
             .map(|&s| 10.0 * ((s + 1e-30) / (reference + 1e-30)).log10())
+            .collect()
+    }
+}
+
+impl Advice {
+    /// Each band's mean, over the fast tone frames whose tones lay in it, of its noise against
+    /// the 500 Hz channel's band, dB; `None` for a band no frame read.
+    #[allow(clippy::cast_precision_loss)]
+    fn under(&self) -> Vec<Option<f64>> {
+        (0..BANDS)
+            .map(|b| {
+                let read: Vec<f64> = self.tones.iter().filter_map(|f| f.bands[b]).collect();
+                (!read.is_empty())
+                    .then(|| 10.0 * (read.iter().sum::<f64>() / read.len() as f64).log10())
+            })
             .collect()
     }
 }
@@ -629,6 +733,101 @@ mod tests {
         let judged = advice.judge(WINDOW_S + 10.0, &narrow());
         assert_eq!(judged.frames, 0);
         assert!(judged.reading_db.is_none());
+    }
+
+    /// A fast tone frame's sixteen data tones, `spacing` hertz apart about 1500 Hz, their noise
+    /// `profile(hz)` dB.
+    fn tone_frame(spacing: f64, profile: impl Fn(f64) -> f64) -> Vec<(f64, f64)> {
+        (0..16)
+            .map(|k| {
+                let hz = 1500.0 + (f64::from(k) - 7.5) * spacing;
+                (hz, 10f64.powf(profile(hz) / 10.0))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_signal_under_the_fast_data_is_read_with_no_gaps() {
+        // KG9NI's 20 m sessions (ADR-0147 §8): a signal at 700-1300 Hz under the fast data, and
+        // no gap to read it in
+        let mut advice = Advice::new(RATE);
+        let covered = |hz: f64| {
+            if (700.0..1300.0).contains(&hz) {
+                8.0
+            } else {
+                0.0
+            }
+        };
+        for k in 0..4 {
+            advice.tones(f64::from(k), &tone_frame(100.0, covered));
+        }
+        frames(&mut advice, 0.0, 6, false, -3.3);
+        let judged = advice.judge(10.0, &narrow());
+        assert!(
+            judged.excess_db.is_none() && judged.run.is_none(),
+            "{judged:?}"
+        );
+        assert_eq!(judged.tone_frames, 4);
+        let (lo, hi, db) = judged.under_run.expect("a run under the frames");
+        assert!(
+            (lo - 700.0).abs() < 1e-9 && (hi - 1300.0).abs() < 1e-9,
+            "{lo}-{hi}"
+        );
+        assert!((db - 8.0).abs() < 1e-9, "{db}");
+        assert_eq!(judged.band().as_deref(), Some("700–1300 Hz"));
+        assert!(judged.advise, "{judged:?}");
+        assert!(
+            judged.detail().contains("under_run 700-1300:+8.0"),
+            "{}",
+            judged.detail()
+        );
+    }
+
+    #[test]
+    fn the_noise_under_the_frames_needs_a_few_frames_and_a_run_outside_the_channel() {
+        let mut advice = Advice::new(RATE);
+        let covered = |hz: f64| {
+            if (700.0..1300.0).contains(&hz) {
+                8.0
+            } else {
+                0.0
+            }
+        };
+        for k in 0..2 {
+            advice.tones(f64::from(k), &tone_frame(100.0, covered));
+        }
+        frames(&mut advice, 0.0, 6, false, -3.3);
+        let judged = advice.judge(10.0, &narrow());
+        assert!(judged.under_db.is_none() && !judged.advise, "{judged:?}");
+        // a fading path's dome: the edges read lower than the middle, which is the reference
+        let dome = |hz: f64| -((hz - 1500.0) / 300.0).powi(2);
+        let mut advice = Advice::new(RATE);
+        for k in 0..6 {
+            advice.tones(f64::from(k), &tone_frame(100.0, dome));
+        }
+        frames(&mut advice, 0.0, 6, false, -3.3);
+        let judged = advice.judge(10.0, &narrow());
+        let under = judged.under_db.clone().expect("read");
+        assert!(under.iter().flatten().all(|&x| x <= 0.5), "{under:?}");
+        assert!(judged.under_run.is_none() && !judged.advise, "{judged:?}");
+        // a slow kind's tones, 50 Hz apart, read only the bands they lie in
+        let mut advice = Advice::new(RATE);
+        for k in 0..3 {
+            advice.tones(
+                f64::from(k),
+                &tone_frame(50.0, |hz| if hz < 1300.0 { 9.0 } else { 0.0 }),
+            );
+        }
+        let under = advice.judge(10.0, &narrow()).under_db.expect("read");
+        assert!(under[..6].iter().all(Option::is_none), "{under:?}");
+        assert!(
+            under[6].is_some_and(|x| (x - 9.0).abs() < 1e-9),
+            "{under:?}"
+        );
+        // a frame none of whose tones lay in the 500 Hz channel's band says nothing
+        let mut advice = Advice::new(RATE);
+        advice.tones(0.0, &[(800.0, 4.0), (900.0, 4.0), (2000.0, 1.0)]);
+        assert_eq!(advice.judge(10.0, &narrow()).tone_frames, 0);
     }
 
     #[test]
