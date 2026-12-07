@@ -3,7 +3,8 @@ description = """KG9NI's sessions with KK4ODA-1 of 2026-12-07 on 14.107 MHz at 2
 docs/research/rate-control-4/01-evidence.md §8): a Moderate path, the caller heard at -3 dB and the
 called station at -8 dB, and another station's signal 600 Hz wide at 700-1300 Hz audio, heard at
 both in bursts, about 10 dB over the noise in its band. It covers 6 of the 16 data tones of rungs 4
-and 5 and none of the sync blocks the SNR is read on. A 1 kB message each way. ADR-0147's C3: a
+and 5 and none of the sync blocks the SNR is read on. A 1 kB message each way, 10 s with
+nothing to send before each. ADR-0147's C3: a
 station advises a 500 Hz session."""
 tags = ["20m", "advice"]
 bandwidth = 2300
@@ -48,7 +49,9 @@ partner_db = -6.0
 profile = "moderate"
 
 [script]
-steps = ["connect", "message 1000", "reply 1000", "disconnect"]
+# two stretches with nothing to send, 10 s each, as the field's sessions had (an idle master
+# grants a keepalive after 10 s): after the call and between the message and the reply
+steps = ["connect", "wait 10", "message 1000", "wait 10", "reply 1000", "disconnect"]
 
 [expect]
 connected = true

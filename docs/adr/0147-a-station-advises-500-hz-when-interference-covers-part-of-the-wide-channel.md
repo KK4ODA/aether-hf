@@ -2,8 +2,8 @@
 
 **Status:** accepted for building, 2026-12-07 (the author: "yes"). Step 1 is built: the station
 works the advice out, logs it and records it, and shows nothing more. On its criteria (§7) C1
-passed, C2 passed on three recordings of four, C3 missed and C4 was not run. Steps 2 and 3 wait
-for its evidence. No wire change, no configuration key, no schema bump.
+passed, C2 passed on three recordings of four, C3 missed (with the field's pauses, 2 draws of 3
+advised and 1 inside its 120 s) and C4 passed. Steps 2 and 3 wait for its evidence. No wire change, no configuration key, no schema bump.
 
 ## 1. Context
 
@@ -152,6 +152,15 @@ station at −8 dB), a 1 kB message each way. A signal of the VARA HF class, 12 
 signal: about 10 dB over the noise in its 600 Hz. The channel server's `ofdm-arq` kind takes
 `carriers` and `spacing_hz` for it.
 
+The script gives the path the field's pauses, added after C3's first run (§7). Programs reply
+0.17 to 0.32 s after a delivery (Winlink Express on 2026-11-24, RadioPost Gateway on 2026-11-21),
+so the field's quiet came from elsewhere: stretches of 4.6 to 26 s where neither station had
+anything to send (an idle master grants every 10 s) or where an exchange was lost and both waited
+on timers. The six recordings of 2026-12-07 (three sessions, both stations) have 12 to 19 s of
+gaps in every two minutes. The script has the first kind, `wait 10` after the call and between the message and the
+reply; its sessions then have 6 to 36 s of gaps in two minutes, where most draws had under 2. The
+clean path has the same script.
+
 ## 5. What it removes
 
 Nothing yet. It adds a module (`core/aetherd/src/advice.rs`, sans-IO, which the station and the
@@ -186,22 +195,40 @@ minutes the signal stood 8 to 10 dB over, and by 240 s into the session the gaps
 what was there; the criterion's premise was wrong. KG9NI's 14:46Z, with no verdict set, gave it 257 s
 into the session (700–1200 Hz, 27 bit/s against 78).
 
-**C3 missed.** `20m-partial-band-qrm-2300` gave the advice in 1 draw of 3 (seed 3207, at both
+**C3 missed on the first run.** `20m-partial-band-qrm-2300` gave the advice in 1 draw of 3 (seed 3207, at both
 stations); the clean path gave none in 3 draws. Two causes, from each draw's `advice_reading`
 events and the trace, which repeats them:
 
 * The harness's sessions leave 0.3 to 2.3 s of gaps in two minutes, under the 3 s the cause needs;
   the field's left 3.3 to 25.9 s. Between transmissions a harness station keys its answer a
-  turnaround after the other's frames end, and is deaf 0.75 s after its own; the field's sessions
-  had a learned answer gap, real radios' keying and RadioPost's round trips to its post office.
-  The draw that advised had a missed acceptance, whose wait gave the called station its gaps.
+  turnaround after the other's frames end, and is deaf 0.75 s after its own; the field's pauses
+  were stretches with nothing to send and exchanges lost (§4). The draw that advised had a missed
+  acceptance, whose wait gave the called station its gaps.
 * At the station hearing the caller at −3 dB the harness's signal did not stop the fast data as
   the air's did: it delivered 96 to 224 bit/s in the first draw, and 100 to 160 after the first
   minute of the second, against the 82 to 106 a 500 Hz session was expected to carry. At the other station, reading −9 to −11 dB, the 500 Hz air's rung 2 is the
   wide air's rung 2, and silence is right.
 
-**C4 was not run.** Under the harness's gaps the cause is read in almost no session, so a silent
-run there tests nothing. It waits for a harness path with the field's gaps.
+**C3 missed again with the field's pauses, as written: 2 draws of 3 advised, 1 inside the 120 s.**
+The measure read the signal in every draw at both stations, 700–1300 Hz at +7 to +9 dB over the
+500 Hz channel's band. The clean path read no band 6 dB over in any draw, with 10 to 78 s of gaps
+to judge from: its silence now tests something. Draw 2207 advised at both stations, the called
+station 100 s after the session's first data frame (97 bit/s expected at 500 Hz against 72
+delivered) and the caller 25 s after the first data frame it heard. Draw 3207 advised at both,
+the called station 131 s after the first data frame, 11 s past the criterion, and the caller 22 s
+after its first. Draw 1207 gave none: the wide data delivered 84 to 168 bit/s at the called
+station against 82 to 86 expected at 500 Hz, and 85 to 152 at the caller against 61 to 70, and the
+measure kept silent as its rule says. The harness's signal still spares the fast data in some
+draws where the air's stopped it.
+
+**C4 passed.** One draw of each of the nightly's 42 scenarios at 2300 Hz, on step 1's build. In
+the 35 without interference no station advised and none read a band 6 dB over the 500 Hz
+channel's; the measure had the gaps and the frames to judge at 8 of their 75 stations. In the 7
+with interference it advised once: `40m-rtty-contest-2300`'s called station, 500–900 Hz, where the
+scenario puts an RTTY signal at 700 Hz audio 3 dB over the session's, with 344 bit/s expected at
+500 Hz against 255 delivered. The nightly's scripts keep the channel full, so the measure could
+judge at 13 stations of 90: C4 says little about false advice in a quiet session. C3's clean path,
+judged in every draw with no band read, says more.
 
 The live station and `--advice-trace` agree on a harness recording to a few tenths of a second of
 gaps and to the frame.

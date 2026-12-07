@@ -4037,7 +4037,11 @@ Nothing changes by itself. `aetherd --advice-trace WAV --expect SIDECAR` runs a 
 it. Step 2 (the banner in the author's words, *Reconnect at 500 Hz* / *Next call at 500 Hz*,
 RadioPost offering it) and step 3 (a move within the session, a protocol bump) wait for step 1's
 evidence. The harness: `bench/scenarios/advice/` (`20m-partial-band-qrm-2300` and `-clean-`, outside the nightly), the `ofdm-arq` QRM kind's
-`carriers` and `spacing_hz`, `[expect] advice`, the results' `advice` column.
+`carriers` and `spacing_hz`, `[expect] advice`, the results' `advice` column. The measure reads
+the channel only in a session's gaps: the field's had 12 to 19 s in two minutes (stretches with
+nothing to send and exchanges lost; programs reply in 0.17 to 0.32 s, so not their think time),
+the harness's under 2 in most draws, so both scenarios have `wait 10` after the call and before
+the reply.
 
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
