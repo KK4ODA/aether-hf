@@ -12,9 +12,9 @@
 //! The advice needs three things over the last [`WINDOW_S`] of a session:
 //!
 //! * **the cause:** a run of [`MIN_RUN_BANDS`] or more 100 Hz bands between [`LOW_HZ`] and
-//!   [`HIGH_HZ`] whose noise stands [`INTERFERENCE_DB`] over the 500 Hz channel's own band
-//!   ([`INSIDE_HZ`]), read in the session's gaps or under the other station's fast tone frames
-//!   (the noise on each of their data tones, §8);
+//!   [`HIGH_HZ`] whose noise stands over the 500 Hz channel's own band ([`INSIDE_HZ`]): by
+//!   [`INTERFERENCE_DB`] in the session's gaps, or by [`UNDER_FRAMES_DB`] under the other
+//!   station's fast tone frames (the noise on each of their data tones, §8 and §9);
 //! * **the symptom:** the other station's data frames delivering little per second of their air;
 //! * **the prediction:** a rate controller of the 500 Hz air, at the same reading and echo,
 //!   expecting [`BETTER`] times as much.
@@ -52,8 +52,12 @@ pub const BANDS: usize = 20;
 /// The 500 Hz channel's own band: the tone floor's and the 500 Hz air's tones, where the SNR is
 /// read on the tone rungs. The reference every other band is judged against.
 pub const INSIDE_HZ: (f64, f64) = (1300.0, 1700.0);
-/// How far over the reference a band's noise must stand to count as covered.
+/// How far over the reference a band's noise in the gaps must stand to count as covered.
 pub const INTERFERENCE_DB: f64 = 6.0;
+/// How far over the reference a band's noise under the other station's fast tone frames must
+/// stand (ADR-0147 §9). Each tone's median reads a signal 4 to 8 dB under its power, where the
+/// gaps' power mean reads it at its power; clean paths read within 0.5 dB of flat.
+pub const UNDER_FRAMES_DB: f64 = 3.0;
 /// How many neighbouring bands make a run: 200 Hz.
 pub const MIN_RUN_BANDS: usize = 2;
 /// The gaps needed in the window, seconds. KG9NI's sessions had 32 to 39 s of gaps in 320 s.
@@ -358,12 +362,14 @@ impl Advice {
         self.forget(now);
         let quiet_s: f64 = self.quiet.iter().map(|p| p.end - p.start).sum();
         let excess_db = (quiet_s >= MIN_QUIET_S).then(|| self.excess());
-        let run = excess_db.as_deref().and_then(covered_run);
+        let run = excess_db
+            .as_deref()
+            .and_then(|excess| covered_run(excess, INTERFERENCE_DB));
         let tone_frames = self.tones.len();
         let under_db = (tone_frames >= MIN_TONE_FRAMES).then(|| self.under());
         let under_run = under_db.as_ref().and_then(|under| {
             let read: Vec<f64> = under.iter().map(|x| x.unwrap_or(f64::NAN)).collect();
-            covered_run(&read)
+            covered_run(&read, UNDER_FRAMES_DB)
         });
         let frames = self.data.len();
         let air: f64 = self.data.iter().map(|d| d.air_s).sum();
@@ -539,14 +545,14 @@ fn is_inside(b: usize) -> bool {
     lo >= INSIDE_HZ.0 && lo + BAND_HZ <= INSIDE_HZ.1
 }
 
-/// The longest run of bands outside the 500 Hz channel standing [`INTERFERENCE_DB`] over it, at
+/// The longest run of bands outside the 500 Hz channel standing `threshold_db` over it, at
 /// least [`MIN_RUN_BANDS`] long: its edges and its mean excess.
 #[allow(clippy::cast_precision_loss)]
-fn covered_run(excess: &[f64]) -> Option<(f64, f64, f64)> {
+fn covered_run(excess: &[f64], threshold_db: f64) -> Option<(f64, f64, f64)> {
     let mut best: Option<(usize, usize)> = None;
     let mut start: Option<usize> = None;
     for b in 0..=excess.len() {
-        let covered = b < excess.len() && !is_inside(b) && excess[b] >= INTERFERENCE_DB;
+        let covered = b < excess.len() && !is_inside(b) && excess[b] >= threshold_db;
         match (covered, start) {
             (true, None) => start = Some(b),
             (false, Some(s)) => {
@@ -781,6 +787,18 @@ mod tests {
             "{}",
             judged.detail()
         );
+        // the field's reading under the frames, 4 dB over (ADR-0147 §9): a run there, none in
+        // the gaps at the same excess
+        let mut advice = Advice::new(RATE);
+        for k in 0..4 {
+            advice.tones(
+                f64::from(k),
+                &tone_frame(100.0, |hz| if hz < 1300.0 { 4.0 } else { 0.0 }),
+            );
+        }
+        frames(&mut advice, 0.0, 6, false, -3.3);
+        let judged = advice.judge(10.0, &narrow());
+        assert!(judged.under_run.is_some() && judged.advise, "{judged:?}");
     }
 
     #[test]
@@ -841,11 +859,17 @@ mod tests {
             *x = 0.0;
         }
         e[13] = 8.0; // one band alone is no run
-        let (lo, hi, db) = covered_run(&e).expect("run");
+        let (lo, hi, db) = covered_run(&e, INTERFERENCE_DB).expect("run");
         assert!((lo - 700.0).abs() < 1e-9 && (hi - 1300.0).abs() < 1e-9 && (db - 9.0).abs() < 1e-9);
         let inside_only: Vec<f64> = (0..BANDS)
             .map(|b| if is_inside(b) { 20.0 } else { 0.0 })
             .collect();
-        assert!(covered_run(&inside_only).is_none());
+        assert!(covered_run(&inside_only, INTERFERENCE_DB).is_none());
+        // the frames' threshold: 4 dB counts under them and not in the gaps, 2 dB in neither
+        let four: Vec<f64> = (0..BANDS).map(|b| if b < 6 { 4.0 } else { 0.0 }).collect();
+        assert!(covered_run(&four, INTERFERENCE_DB).is_none());
+        assert!(covered_run(&four, UNDER_FRAMES_DB).is_some());
+        let two: Vec<f64> = four.iter().map(|x| x / 2.0).collect();
+        assert!(covered_run(&two, UNDER_FRAMES_DB).is_none());
     }
 }

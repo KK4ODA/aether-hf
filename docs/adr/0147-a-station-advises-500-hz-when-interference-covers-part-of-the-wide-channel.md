@@ -5,8 +5,9 @@ works the advice out, logs it and records it, and shows nothing more. On its cri
 passed, C2 passed on three recordings of four, C3 missed (with the field's pauses, 2 draws of 3
 advised and 1 inside its 120 s) and C4 passed. Step 1b (§8) also reads the noise under the other
 station's fast tone frames: C6, C8 and C9 passed, C5 and C7 missed (the frames read the signal 3
-to 6 dB under what the gaps read). Steps 2 and 3 wait for its evidence. No wire change, no
-configuration key, no schema bump.
+to 6 dB under what the gaps read). Step 1c (§9) gives the frames their own threshold, 3 dB: C10
+to C13 passed on draws, seeds and paths not run before. Steps 2 and 3 wait for its evidence. No
+wire change, no configuration key, no schema bump.
 
 ## 1. Context
 
@@ -344,3 +345,89 @@ frames, 10 harness stations), it gave one advice 14 s sooner, and it gave none f
 the 6 dB the gaps need it mostly decides nothing: it reads the field's and the harness's signals at
 +3 to +6 dB. A threshold of the frames' own, 3 dB for example, would sit between the two. That is
 a rule set from these results, so it would be judged on sessions not yet looked at.
+
+## 9. Step 1c: the frames' own threshold
+
+The author, after step 1b's results: give the frames their own 3 dB threshold
+(`UNDER_FRAMES_DB`). A run under the other station's fast tone frames then counts at 3 dB over
+the 500 Hz channel's band; a run in the gaps still needs 6 dB (`INTERFERENCE_DB`), since a power
+mean over the gaps reads a signal at its power where the tones' medians read it 4 to 8 dB under.
+Everything else is step 1b's. The threshold was chosen from step 1b's results (clean paths within
+0.5 dB of flat, the field's and the harness's signals at +3 to +6 dB), so it is judged only on
+draws, seeds and paths not run before.
+
+### 9.1 Criteria for step 1c
+
+Set before the threshold was built or any draw below was run. No upload newer than the
+2026-12-07 sessions exists, so no field recording decides.
+
+* **C10.** `20m-partial-band-qrm-2300` at variants 3, 4 and 5 (seeds 4207, 5207 and 6207): the
+  advice at a station in each draw within 120 s of the session's first data frame, and every
+  station that heard 3 fast tone frames reads a run under them, 3 dB over, inside 600–1400 Hz.
+* **C11.** `20m-partial-band-clean-2300` at the same three variants: no advice, and no run under
+  any station's frames.
+* **C12.** The nightly's 42 scenarios at 2300 Hz at variant 1, one draw each: in the 35 without
+  interference, no advice and no run under any station's frames; in the 7 with interference,
+  every advice and every run under the frames names a band where the scenario puts a signal.
+  Reported with how many stations heard 3 fast tone frames, and the highest band outside the
+  500 Hz channel's that any of them read.
+* **C13.** On the model, with no interference and seeds C9 did not use: ITU Good, Moderate,
+  Poor, NVIS and flutter at −9, −3, +5 and +15 dB, each of the four fast kinds, 12 frames each:
+  no mean over 3 frames in a row reads a run of 2 bands 3 dB over. The highest band outside
+  1300–1700 Hz is reported.
+
+Reported, with no verdict:
+
+* A receive filter whose slope falls near the 500 Hz channel's band reads as a run on the
+  channel's other side, at either threshold: on the model, `tools/bench_cut.py`'s 2300 Hz cuts
+  (10 and 20 dB down at either edge, and Saturday's low-pass at 1600 Hz) at +10 dB on AWGN and
+  ITU Moderate, the highest run under the frames. Whether advice there would be wrong depends on
+  what a 500 Hz session carries on the slope, which this does not measure.
+* The eight recordings of 2026-12-04 and 2026-12-07 at 3 dB: already looked at, so they show what
+  the threshold does and decide nothing.
+
+A miss is reported with its trace; the threshold is not tuned on these to pass.
+
+### 9.2 Step 1c's results
+
+**C10 passed.** Each draw advised at both stations, all from the readings every 30 s. Each called
+station advised from the gaps, 49 to 70 s after its first data frame. Each caller advised from the
+frames, where the gaps fall under 3 s once its session runs: draw 4207's on a run of +6.5 dB,
+24 s after its first data frame; 5207's on +5.2 dB, 25 s after; 6207's on about +4 dB, 125 s after.
+At 6 dB the last two would have waited about 420 and 150 s more, for the first reading of 6 dB.
+All six stations heard 3 fast tone frames or more and read a run under them inside 700–1300 Hz,
+at +3.3 to +6.9 dB.
+Draw 6207's caller read its first 6 frames flat: the signal was not on under them.
+
+**C11 passed.** The six clean stations heard 5 to 13 fast tone frames each and read every band
+under them within 0.5 dB of the channel's. No run and no advice.
+
+**C12 passed.** 42 of 42 scenarios passed, 126 stations. The six stations that heard 3 fast tone
+frames are all on paths without interference, and every band they read was within 0.5 dB of the
+channel's: no run. The one advice, at `40m-rtty-contest-2300`'s called station, named 1800–2000 Hz,
+where the scenario puts an RTTY signal at 1900 Hz, and came from the gaps (its 500 Hz prediction
+474 bit/s against 0 delivered). The nightly's paths still send their data at OFDM rungs, so the
+frames' threshold decided nothing there.
+
+**C13 passed.** 80 cases, 959 of 960 frames detected. No mean over 3 frames in a row read a run
+at 3 dB; the highest band outside the channel's read +0.3 dB (ITU Good, +15 dB, rung 5). At +5 and
++15 dB on Poor, NVIS and flutter the 50 Hz kinds read their edges 0.2 to 1.1 dB under the middle.
+
+The receive filters: no run at 3 or at 6 dB through any of `bench_cut.py`'s six 2300 Hz cuts, on
+AWGN and Moderate at +10 dB, for any fast kind. The 10 and 20 dB cuts sit at the signal's edges
+(360 and 2640 Hz), outside the tones, and read the outer bands 0 to 6 dB down. Saturday's 1600 Hz
+low-pass reads the bands below the channel's at most +1 dB and those above it 5 to 9 dB down: its
+slope takes about 1 dB from the reference. The reading reads a filter as the middle standing
+highest, never as a run beside the channel.
+
+The eight recordings at 3 dB: no advice and no run on the two 80 m recordings and on both of
+14:38Z. Runs under the frames on three of the four from 14:46Z and 15:03Z: `KK4ODA-1`'s 14:46Z at
++4.4 to +5.2 dB, `KK4ODA-1`'s 15:03Z at 800–1300 Hz +3.8 dB, KG9NI's 15:03Z at +4.0 to +6.4 dB.
+KG9NI's 14:46Z read one band, 1100–1200 Hz at +3 dB, and no run. `KK4ODA-1`'s 15:03Z advised from
+the frames 45 s into the session, where the gaps had given it at 67 s; the other three advised when
+they did before (53, 257 and 70 s).
+
+The frames' threshold is 3 dB. On data not run before, clean paths read within 0.5 dB of flat
+under the frames (6 clean harness stations, 6 nightly stations, 959 model frames, six receive
+filters), and every station under the harness's signal read a run at +3.3 to +6.9 dB. It gave the
+callers their advice, which the gaps could not, 24 to 125 s after their first data frame.

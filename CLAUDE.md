@@ -4052,8 +4052,13 @@ mean over 3 frames or more (`MIN_TONE_FRAMES`); a run there counts as one in the
 `record::data_tones`) and `--advice-trace` reads an older recording's through the replay. On clean
 paths it reads within 0.5 dB of flat (960 model frames, 10 harness stations); the field's and
 the harness's signals it reads at +3 to +6 dB, under the gaps' 6 dB, because a tone's median
-reads a structured signal under its power (power instead adds only 1 to 2 dB). A threshold of the
-frames' own is the author's call, judged on sessions not yet looked at.
+reads a structured signal under its power (power instead adds only 1 to 2 dB). **Step 1c (§9, the
+author's go):** a run under the frames counts at 3 dB (`UNDER_FRAMES_DB`), the gaps' stays 6
+(`INTERFERENCE_DB`); `covered_run` takes the threshold. Judged on draws not run before (variants 3
+to 5 of the advice scenarios, the nightly's 2300 Hz set at variant 1, the model on fresh seeds and
+`bench_cut.py`'s receive filters): clean paths within 0.5 dB, the harness's signal at +3.3 to
++6.9 dB, and the callers, whose gaps run out, advised from the frames 24 to 125 s after their
+first data frame.
 
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
