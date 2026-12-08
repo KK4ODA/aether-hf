@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.48.0 |
-| **Updated** | 2026-12-07 |
+| **Version** | 1.49.0 |
+| **Updated** | 2026-12-08 |
 | **Describes** | Aether HF 0.2.0-beta.196 |
 | **Licence** | CC BY 4.0 |
 
@@ -552,6 +552,37 @@ refuse, but you remain the control operator.
 - **Modem devices**: the sound card's **Capture** (the radio's receive audio) and **Playback**
   (the radio's transmit audio). The transmit level is shown here too; you set it on the Session
   tab.
+
+**Sound cards on Linux.** Aether lists the devices ALSA offers, by their ALSA names. A name that
+starts with `hw:`, `plughw:`, `front:`, `sysdefault:`, `dmix:` or `dsnoop:` opens the sound card
+without the sound server: while Aether runs, PipeWire cannot use that card, nor can any program
+that goes through PipeWire. `pipewire`, `pulse` and `default` go through the sound server, which
+shares the card, but they reach the desktop's default input and output, whichever card that is. The names PipeWire gives its devices,
+including names set in WirePlumber, are not ALSA names, so Aether does not list them. VARA under
+Wine and Qt programs such as Data2G ask the sound server for its devices and do list them.
+
+To give Aether one radio's sound card through PipeWire, name it in `~/.asoundrc`. PipeWire's ALSA
+plugin (the `pipewire-alsa` package) must be installed. One block for each radio:
+
+```
+pcm.ftdx10 {
+    type pipewire
+    playback_node "alsa_output.usb-Burr-Brown_from_TI_USB_Audio_CODEC-00.analog-stereo"
+    capture_node "alsa_input.usb-Burr-Brown_from_TI_USB_Audio_CODEC-00.analog-mono"
+    channels 2
+    rate 48000
+    hint { show on description "FTDX10 through PipeWire" }
+}
+```
+
+Restart Aether and pick `ftdx10` for both **Capture** and **Playback**. The names in quotes are
+PipeWire's names for the radio's output and input: `wpctl status` lists the devices, and
+`wpctl inspect` followed by a device's number prints its `node.name`. Two radios with the same
+codec get the same name, the second with `.2` added in the order PipeWire finds them, so give
+each its own `node.name` in the WirePlumber rule that names it, and use those. Every other
+program on that radio has to go through the sound server too. The details, and the same for
+PulseAudio, are in [the linbpq guide](../user/linbpq.md#sharing-the-sound-card).
+
 - **Radio control**: what keys the radio, and what reads and tunes its dial. There are six ways.
 
 ![Six ways to control the radio, each with a small wiring sketch and what it does with the dial: CAT command, serial line, rigctld or FLRig, CM108 interface, external program, VOX](fig/keying.svg)
@@ -2088,3 +2119,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.46.1 | 2026-12-07 | [Your first contact](#5-your-first-contact-in-brief): the debug mode window closes when the window loses the modem, and asks again once the modem is back. It had stayed over every tab, its buttons answering only *not connected to the modem*, at a first start on a Mac whose modem answered once and went. |
 | 1.47.0 | 2026-12-07 | [The Log tab](#12-the-log-tab-and-sending-files): an **advice** line when, during a 2300 Hz session, another station's signal covers part of the wide channel and a 500 Hz session should carry more (ADR-0147). KG9NI's sessions on 20 m that day lost minutes to such a signal at 700–1300 Hz audio. |
 | 1.48.0 | 2026-12-07 | [The Log tab](#12-the-log-tab-and-sending-files): the **advice** line also reads the noise under the other station's tone frames, where another signal on part of the channel shows while the other station transmits; it had read only the gaps between transmissions, and a busy session leaves few (ADR-0147 §8). |
+| 1.49.0 | 2026-12-08 | [Step 2](#step-2-radio-interface): sound cards on Linux. Aether lists ALSA's names only: `hw:`, `plughw:`, `front:`, `sysdefault:`, `dmix:` and `dsnoop:` keep the card from PipeWire, `pipewire`, `pulse` and `default` reach the desktop's default device, and PipeWire's own device names, WirePlumber's included, are not listed. A block in `~/.asoundrc` names one radio's card through PipeWire. An operator with two radios on identical codecs could not choose which one Aether used through PipeWire (issue #26). |
