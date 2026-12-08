@@ -145,6 +145,15 @@ impl core::fmt::Display for AudioError {
                 "this machine has no {name} device. Plug the radio interface in, or name a \
                  device in [audio]; `aetherd --list-devices` shows what is there"
             ),
+            Self::NoDevice(name) if name.starts_with(SERVER_PREFIX) => write!(
+                f,
+                "the sound server lists no device named {:?}. Check its name in `wpctl status` \
+                 (PipeWire) or `pactl list short sinks` and `pactl list short sources` \
+                 (PulseAudio); a name set in WirePlumber is the device's description. Aether has \
+                 to run as the user whose desktop runs the sound server, and the radio's \
+                 interface has to be plugged in",
+                &name[SERVER_PREFIX.len()..]
+            ),
             Self::NoDevice(name) => {
                 write!(
                     f,
@@ -331,10 +340,10 @@ fn note_playback(shared: &mut Shared, since_last: Option<(f64, usize)>, rate: f6
 
 /// Seconds from `earlier` to `later`, negative if `later` is the earlier of the two.
 fn seconds_between(earlier: cpal::StreamInstant, later: cpal::StreamInstant) -> f64 {
-    later.duration_since(&earlier).map_or_else(
+    later.checked_duration_since(earlier).map_or_else(
         || {
             -earlier
-                .duration_since(&later)
+                .checked_duration_since(later)
                 .map_or(0.0, |d| d.as_secs_f64())
         },
         |d| d.as_secs_f64(),
@@ -514,18 +523,26 @@ pub struct DeviceInfo {
     pub output_rates: Vec<u32>,
 }
 
+/// The rate the modem runs at, which a device's list of rates is read for.
+const MODEM_RATE: u32 = 48_000;
+
 /// The distinct sample rates a set of stream configurations covers.
 ///
 /// A range is reported as its two ends: a shared-mode Windows device has one rate and
-/// reports it twice; ALSA reports a real span, and naming its ends is enough to tell an
-/// operator whether 48 kHz is inside it.
+/// reports it twice; ALSA and a sound server report a real span, `pipewire` and `default`
+/// 1 to 384000 Hz. A span with the modem's rate inside it names that rate too: the panel
+/// looks for 48000 in the list, and had warned of such a device that it does not run at it.
 fn rates_of<I>(ranges: I) -> Vec<u32>
 where
     I: IntoIterator<Item = cpal::SupportedStreamConfigRange>,
 {
     let mut rates: Vec<u32> = ranges
         .into_iter()
-        .flat_map(|range| [range.min_sample_rate().0, range.max_sample_rate().0])
+        .flat_map(|range| {
+            let (low, high) = (range.min_sample_rate(), range.max_sample_rate());
+            let inside = (low < MODEM_RATE && MODEM_RATE < high).then_some(MODEM_RATE);
+            [Some(low), inside, Some(high)].into_iter().flatten()
+        })
         .collect();
     rates.sort_unstable();
     rates.dedup();
@@ -549,7 +566,7 @@ fn rates(device: &cpal::Device, input: bool) -> Vec<u32> {
             device.default_output_config()
         };
         default
-            .map(|config| vec![config.sample_rate().0])
+            .map(|config| vec![config.sample_rate()])
             .unwrap_or_default()
     }
     #[cfg(not(windows))]
@@ -568,25 +585,209 @@ fn rates(device: &cpal::Device, input: bool) -> Vec<u32> {
     }
 }
 
+/// What marks one of the sound server's own devices in `[audio]` and in the device lists, on
+/// Linux: the device's description follows it, as the sound server gives it (`PipeWire`'s
+/// `node.description`, which a `WirePlumber` rule can set; `PulseAudio`'s description).
+///
+/// ALSA's names reach `PipeWire` only as `pipewire`, `pulse` and `default`, which go to the
+/// desktop's default device, so with two radios on identical codecs an operator could pick
+/// neither through `PipeWire`; the others (`hw:`, `plughw:` and the like) open the card without
+/// the sound server and take it from every other modem (issue #26). VARA under Wine and
+/// Qt programs ask the sound server for its devices, and so does Aether now. The prefix keeps
+/// a server's name apart from ALSA's, whose names never carry it.
+pub const SERVER_PREFIX: &str = "sound server: ";
+
+/// A device and the name it goes by in `[audio]`.
+struct Named {
+    name: String,
+    device: cpal::Device,
+    /// Whether it is one of the sound server's.
+    server: bool,
+}
+
+/// The machine's own audio: WASAPI on Windows, Core Audio on macOS, ALSA on Linux. On Linux
+/// cpal would otherwise pick the sound server first, and every name an operator has in
+/// `[audio]` is ALSA's.
+#[cfg_attr(not(target_os = "linux"), allow(clippy::unnecessary_wraps))]
+fn system_host() -> Result<cpal::Host, AudioError> {
+    #[cfg(target_os = "linux")]
+    {
+        cpal::host_from_id(cpal::HostId::Alsa)
+            .map_err(|e| AudioError::Stream(format!("cannot reach ALSA: {e}")))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(cpal::default_host())
+    }
+}
+
+/// The name a device of the machine's own audio goes by, the same as cpal 0.15 gave it, so
+/// the names in every `[audio]` written before still match: ALSA's PCM name (`hw:CARD=CODEC`,
+/// `default`, a name of the operator's own in `~/.asoundrc`), and elsewhere the name the
+/// system shows (Windows' friendly name, `Speakers (USB Audio CODEC)`; Core Audio's).
+fn system_name(device: &cpal::Device) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        device.id().ok().map(|id| id.id().to_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        device.description().ok().map(|d| d.name().to_owned())
+    }
+}
+
+/// ALSA's numbered names for a card, `hw:CARD=1,DEV=0` and `plughw:CARD=1,DEV=0`, which cpal
+/// 0.18 adds beside the names ALSA itself lists (`hw:CARD=CODEC,DEV=0`). cpal 0.15 never
+/// listed them, a card's number can change when another is plugged in, and both open the
+/// card without the sound server: left out of the lists, as before.
+fn numbered_alias(name: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix("hw:CARD=")
+        .or_else(|| name.strip_prefix("plughw:CARD="))
+    else {
+        return false;
+    };
+    rest.split(',')
+        .next()
+        .is_some_and(|card| !card.is_empty() && card.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Every device of the machine's own audio, by name.
+fn system_devices() -> Result<Vec<Named>, AudioError> {
+    let host = system_host()?;
+    let devices = host
+        .devices()
+        .map_err(|e| AudioError::Stream(format!("cannot enumerate devices: {e}")))?;
+    Ok(devices
+        .filter_map(|device| {
+            let name = system_name(&device)?;
+            // ALSA's `null` takes audio and gives silence: cpal 0.15 left it out
+            (name != "null" && !numbered_alias(&name)).then_some(Named {
+                name,
+                device,
+                server: false,
+            })
+        })
+        .collect())
+}
+
+/// The names the sound server's devices go by: [`SERVER_PREFIX`] and the description, or the
+/// server's own name for the device (`node.name`) where two devices of one kind share a
+/// description — two identical codecs nobody has renamed. A monitor (what a sink plays,
+/// `<sink>.monitor`) is no radio's audio and is left out.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn server_names(entries: &[(String, String, bool)]) -> Vec<Option<String>> {
+    entries
+        .iter()
+        .map(|(id, description, input)| {
+            if id.ends_with(".monitor") {
+                return None;
+            }
+            let shared = entries
+                .iter()
+                .filter(|(other, d, i)| {
+                    d == description && i == input && !other.ends_with(".monitor")
+                })
+                .count()
+                > 1;
+            let shown = if shared || description.trim().is_empty() {
+                id
+            } else {
+                description
+            };
+            Some(format!("{SERVER_PREFIX}{shown}"))
+        })
+        .collect()
+}
+
+/// The sound server's devices, on Linux with one running (`PipeWire` through pipewire-pulse,
+/// or `PulseAudio`): none elsewhere, and none when it cannot be reached — the machine's own
+/// devices are listed whatever the server does.
+fn server_devices() -> Vec<Named> {
+    #[cfg(target_os = "linux")]
+    {
+        let Some(devices) = server::devices() else {
+            return Vec::new();
+        };
+        let entries: Vec<(String, String, bool)> = devices
+            .iter()
+            .map(|device| {
+                let id = device.id().map(|id| id.id().to_owned()).unwrap_or_default();
+                let description = device
+                    .description()
+                    .map(|d| d.name().to_owned())
+                    .unwrap_or_default();
+                (id, description, device.supports_input())
+            })
+            .collect();
+        server_names(&entries)
+            .into_iter()
+            .zip(devices)
+            .filter_map(|(name, device)| {
+                Some(Named {
+                    name: name?,
+                    device,
+                    server: true,
+                })
+            })
+            .collect()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Vec::new()
+    }
+}
+
+/// The sound server, reached once and kept: reaching it is a handshake on its socket, and the
+/// card's retry asks for the names every second while it is down (ADR-0137).
+#[cfg(target_os = "linux")]
+mod server {
+    use std::sync::Mutex;
+
+    use cpal::traits::HostTrait;
+
+    static HOST: Mutex<Option<cpal::Host>> = Mutex::new(None);
+
+    /// The sound server's sinks and sources, if one runs for this user. What was kept and
+    /// stopped answering (the server restarted) is reached afresh the next time.
+    pub(super) fn devices() -> Option<Vec<cpal::Device>> {
+        if !cpal::available_hosts().contains(&cpal::HostId::PulseAudio) {
+            return None;
+        }
+        let mut kept = HOST.lock().ok()?;
+        if kept.is_none() {
+            *kept = cpal::host_from_id(cpal::HostId::PulseAudio).ok();
+        }
+        if let Ok(devices) = kept.as_ref()?.devices() {
+            Some(devices.collect())
+        } else {
+            *kept = None;
+            None
+        }
+    }
+}
+
+/// Every device: the sound server's first, since they are what a desktop's radio wants, then
+/// the machine's own.
+fn named_devices() -> Result<Vec<Named>, AudioError> {
+    let mut devices = server_devices();
+    devices.extend(system_devices()?);
+    Ok(devices)
+}
+
 /// Every audio device the system offers, for an operator choosing one.
 ///
 /// # Errors
 /// If the audio host cannot be queried at all.
 pub fn list_devices() -> Result<Vec<DeviceInfo>, AudioError> {
-    let host = cpal::default_host();
-    let devices = host
-        .devices()
-        .map_err(|e| AudioError::Stream(format!("cannot enumerate devices: {e}")))?;
-    Ok(devices
-        .map(|device| {
-            let name = device.name().unwrap_or_else(|_| "(unnamed)".to_owned());
-            DeviceInfo {
-                name,
-                input: device.default_input_config().is_ok(),
-                output: device.default_output_config().is_ok(),
-                input_rates: rates(&device, true),
-                output_rates: rates(&device, false),
-            }
+    Ok(named_devices()?
+        .into_iter()
+        .map(|Named { name, device, .. }| DeviceInfo {
+            name,
+            input: device.default_input_config().is_ok(),
+            output: device.default_output_config().is_ok(),
+            input_rates: rates(&device, true),
+            output_rates: rates(&device, false),
         })
         .collect())
 }
@@ -597,13 +798,8 @@ pub fn list_devices() -> Result<Vec<DeviceInfo>, AudioError> {
 /// # Errors
 /// If the audio host cannot be queried at all.
 pub fn device_names() -> Result<(Vec<String>, Vec<String>), AudioError> {
-    let host = cpal::default_host();
-    let devices = host
-        .devices()
-        .map_err(|e| AudioError::Stream(format!("cannot enumerate devices: {e}")))?;
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
-    for device in devices {
-        let Ok(name) = device.name() else { continue };
+    for Named { name, device, .. } in named_devices()? {
         if device.default_input_config().is_ok() {
             inputs.push(name.clone());
         }
@@ -620,13 +816,21 @@ type Failure = Arc<Mutex<Option<String>>>;
 /// A stream's error, kept when it means the device has gone.
 ///
 /// cpal reports a device that went away as `DeviceNotAvailable` (WASAPI's
-/// `AUDCLNT_E_DEVICE_INVALIDATED`, ALSA's `ENODEV`). Other errors are said on standard error
-/// as before: a card that has really stopped after one also stops delivering audio, which
-/// [`crate::card::STALL`] catches.
-fn note_stream_error(failure: &Failure, side: &str, error: &cpal::StreamError) {
+/// `AUDCLNT_E_DEVICE_INVALIDATED`, ALSA's `ENODEV`), and a stream that cannot go on as
+/// `StreamInvalidated` (the sound server restarted, Core Audio's rate changed under it): the
+/// card is opened again for either. Other errors are said on standard error as before: a card
+/// that has really stopped after one also stops delivering audio, which
+/// [`crate::card::STALL`] catches. An xrun is not said: cpal 0.18 reports each one, 0.15 none,
+/// and what it cost shows in the capture and playback timestamps ([`CaptureSkips`]).
+fn note_stream_error(failure: &Failure, side: &str, error: &cpal::Error) {
+    if error.kind() == cpal::ErrorKind::Xrun {
+        return;
+    }
     eprintln!("aetherd: {side} stream: {error}");
-    if matches!(error, cpal::StreamError::DeviceNotAvailable)
-        && let Ok(mut failed) = failure.lock()
+    if matches!(
+        error.kind(),
+        cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated
+    ) && let Ok(mut failed) = failure.lock()
         && failed.is_none()
     {
         *failed = Some(format!("the {side} device went away ({error})"));
@@ -675,14 +879,13 @@ impl SoundCard {
     /// If a named device does not exist, will not run at the configured rate, or the streams
     /// cannot be built or started.
     pub fn open(config: &AudioConfig) -> Result<Self, AudioError> {
-        let host = cpal::default_host();
-        let input_device = pick(&host, config.input.as_deref(), true)?;
-        let output_device = pick(&host, config.output.as_deref(), false)?;
+        let input_device = pick(config.input.as_deref(), true)?;
+        let output_device = pick(config.output.as_deref(), false)?;
         let limit = (config.max_backlog_s * f64::from(config.sample_rate)) as usize;
         let playback_limit = (config.max_playback_s * f64::from(config.sample_rate)) as usize;
 
-        let in_name = input_device.name().unwrap_or_else(|_| "?".to_owned());
-        let out_name = output_device.name().unwrap_or_else(|_| "?".to_owned());
+        let in_name = input_device.name.clone();
+        let out_name = output_device.name.clone();
 
         let in_config = stream_config(&input_device, config.sample_rate, true)?;
         let out_config = stream_config(&output_device, config.sample_rate, false)?;
@@ -695,12 +898,14 @@ impl SoundCard {
         let (in_failure, out_failure) = (Arc::clone(&failure), Arc::clone(&failure));
 
         let capture_queue = Arc::clone(&captured);
-        let in_rate = f64::from(in_config.sample_rate.0);
+        let in_rate = f64::from(in_config.sample_rate);
         // when the last callback's first sample was captured, and how many it held
         let mut last: Option<(cpal::StreamInstant, usize)> = None;
+        let in_stamped = input_device.timestamps_tell_skips();
         let input = input_device
+            .device
             .build_input_stream(
-                &in_config,
+                in_config,
                 move |data: &[f32], info: &cpal::InputCallbackInfo| {
                     // one channel is all a radio gives; taking the first is honest and cheap
                     let mono: Vec<f32> = data.iter().step_by(in_channels).copied().collect();
@@ -708,23 +913,26 @@ impl SoundCard {
                         return;
                     };
                     let captured_at = info.timestamp().capture;
-                    let since_last =
-                        last.map(|(at, frames)| (seconds_between(at, captured_at), frames));
+                    let since_last = last
+                        .filter(|_| in_stamped)
+                        .map(|(at, frames)| (seconds_between(at, captured_at), frames));
                     last = Some((captured_at, mono.len()));
                     capture_into(&mut shared, &mono, since_last, in_rate, limit);
                 },
                 move |error| note_stream_error(&in_failure, "capture", &error),
-                None,
+                input_device.build_timeout(),
             )
             .map_err(|e| AudioError::Stream(format!("input: {e}")))?;
 
         let play_queue = Arc::clone(&to_play);
-        let out_rate = f64::from(out_config.sample_rate.0);
+        let out_rate = f64::from(out_config.sample_rate);
         // when the last callback's first sample left the device, and how many frames it took
         let mut last_out: Option<(cpal::StreamInstant, usize)> = None;
+        let out_stamped = output_device.timestamps_tell_skips();
         let output = output_device
+            .device
             .build_output_stream(
-                &out_config,
+                out_config,
                 move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
                     // a poisoned queue means the modem thread panicked; play silence rather
                     // than join it, so the radio is not left with a stuck carrier
@@ -734,21 +942,22 @@ impl SoundCard {
                     };
                     // when this callback's first sample will leave the device (ADR-0038)
                     let stamp = info.timestamp();
-                    let delay = stamp.playback.duration_since(&stamp.callback);
+                    let delay = stamp.playback.checked_duration_since(stamp.callback);
                     if let Some(delay) = delay {
                         let seconds = delay.as_secs_f64();
                         shared.latency_s =
                             Some(shared.latency_s.map_or(seconds, |s| s.max(seconds)));
                     }
                     let first_leaves = Instant::now() + delay.unwrap_or_default();
-                    let since_last =
-                        last_out.map(|(at, frames)| (seconds_between(at, stamp.playback), frames));
+                    let since_last = last_out
+                        .filter(|_| out_stamped)
+                        .map(|(at, frames)| (seconds_between(at, stamp.playback), frames));
                     last_out = Some((stamp.playback, data.len() / out_channels.max(1)));
                     note_playback(&mut shared, since_last, out_rate);
                     fill_playback(&mut shared, data, out_channels, first_leaves, out_rate);
                 },
                 move |error| note_stream_error(&out_failure, "playback", &error),
-                None,
+                output_device.build_timeout(),
             )
             .map_err(|e| AudioError::Stream(format!("output: {e}")))?;
 
@@ -871,53 +1080,88 @@ impl AudioIo for SoundCard {
     }
 }
 
-fn pick(host: &cpal::Host, name: Option<&str>, input: bool) -> Result<cpal::Device, AudioError> {
-    match name {
-        None => {
-            let device = if input {
-                host.default_input_device()
+/// The device a configured name opens, `None` being the system's default.
+fn pick(name: Option<&str>, input: bool) -> Result<Named, AudioError> {
+    let Some(wanted) = name else {
+        let host = system_host()?;
+        let device = if input {
+            host.default_input_device()
+        } else {
+            host.default_output_device()
+        };
+        let device = device.ok_or_else(|| {
+            AudioError::NoDevice(
+                if input {
+                    "default input"
+                } else {
+                    "default output"
+                }
+                .into(),
+            )
+        })?;
+        return Ok(Named {
+            name: system_name(&device).unwrap_or_else(|| "default".to_owned()),
+            device,
+            server: false,
+        });
+    };
+    let devices = if wanted.starts_with(SERVER_PREFIX) {
+        server_devices()
+    } else {
+        system_devices()?
+    };
+    devices
+        .into_iter()
+        .filter(|named| named.name == wanted)
+        .find(|named| {
+            if input {
+                named.device.default_input_config().is_ok()
             } else {
-                host.default_output_device()
-            };
-            device.ok_or_else(|| {
-                AudioError::NoDevice(
-                    if input {
-                        "default input"
-                    } else {
-                        "default output"
-                    }
-                    .into(),
-                )
-            })
-        }
-        Some(wanted) => {
-            let devices = host
-                .devices()
-                .map_err(|e| AudioError::Stream(format!("cannot enumerate devices: {e}")))?;
-            devices
-                .filter(|device| device.name().is_ok_and(|n| n == wanted))
-                .find(|device| {
-                    if input {
-                        device.default_input_config().is_ok()
-                    } else {
-                        device.default_output_config().is_ok()
-                    }
-                })
-                .ok_or_else(|| AudioError::NoDevice(wanted.to_owned()))
-        }
+                named.device.default_output_config().is_ok()
+            }
+        })
+        .ok_or_else(|| AudioError::NoDevice(wanted.to_owned()))
+}
+
+impl Named {
+    /// Whether a jump in the stream's timestamps means audio skipped ([`CaptureSkips`],
+    /// [`PlaybackSkips`]). Not on a sound server's device: cpal stamps those callbacks with the
+    /// wall clock at the call, less the server's last reported latency, so they jitter by a
+    /// callback's length while the server delivers every sample. Through `PipeWire` in a test,
+    /// 125 jumps of up to 23 ms in 40 s were taken for audio lost and 2.5 s of silence put in,
+    /// where every sample had arrived: the loop through the server, steady at 43 ms by ALSA's
+    /// `pipewire` device, grew by 120 ms every two seconds.
+    fn timestamps_tell_skips(&self) -> bool {
+        !self.server
+    }
+
+    /// How long a stream may take to start: the sound server's are bounded, since a server
+    /// that hangs would hold the stream's creation for ever; the machine's own audio waits as
+    /// it always has.
+    fn build_timeout(&self) -> Option<Duration> {
+        self.server.then_some(SERVER_START_WAIT)
     }
 }
+
+/// The longest a sound server is given to start a stream.
+const SERVER_START_WAIT: Duration = Duration::from_secs(5);
+
+/// The frames a sound server's stream moves at a time: 20 ms at 48 kHz. cpal asks the server
+/// for its own default otherwise, which is two seconds either way (`PulseAudio`'s, and
+/// pipewire-pulse's `pulse.default.frag` and `pulse.default.tlength`): a receiver that hears
+/// two seconds late and a key that comes up two seconds before the audio.
+pub const SERVER_PERIOD_FRAMES: u32 = 960;
 
 /// A stream configuration at the rate the modem needs.
 ///
 /// The modem resamples nothing: its numerology is built around 48 kHz, and a device running
 /// at another rate would put every timing estimate out by the ratio. A device that cannot do
-/// it is a configuration error the operator has to see, not something to paper over.
-fn stream_config(
-    device: &cpal::Device,
-    rate: u32,
-    input: bool,
-) -> Result<cpal::StreamConfig, AudioError> {
+/// it is a configuration error the operator has to see, not something to paper over. On
+/// Windows that is the device's default format's rate alone, both ways: cpal 0.18 offers every
+/// rate for playback through Windows' own resampler, which cpal 0.15 did not, and the modem
+/// takes none.
+fn stream_config(named: &Named, rate: u32, input: bool) -> Result<cpal::StreamConfig, AudioError> {
+    let device = &named.device;
     let supported = if input {
         device.supported_input_configs().map(Iterator::collect)
     } else {
@@ -926,31 +1170,41 @@ fn stream_config(
     let supported: Vec<cpal::SupportedStreamConfigRange> =
         supported.map_err(|e| AudioError::Unsupported(format!("{e}")))?;
 
-    let wanted = cpal::SampleRate(rate);
+    let unsupported = |offered: Vec<u32>| {
+        // Say what the device *does* offer: "44100" is the whole diagnosis, and the
+        // fix is one setting away
+        let direction = if input { "capture" } else { "playback" };
+        let name = &named.name;
+        AudioError::Unsupported(if offered.is_empty() {
+            format!("{direction} on {name:?} offers no format the modem can use")
+        } else {
+            format!(
+                "{direction} on {name:?} runs at {} Hz, and the modem needs {rate} Hz",
+                offered
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" or ")
+            )
+        })
+    };
+    #[cfg(windows)]
+    {
+        let default = rates(device, input);
+        if !default.contains(&rate) {
+            return Err(unsupported(default));
+        }
+    }
     let chosen = supported
         .iter()
         .filter(|range| range.sample_format() == cpal::SampleFormat::F32)
-        .find(|range| range.min_sample_rate() <= wanted && wanted <= range.max_sample_rate())
-        .ok_or_else(|| {
-            // Say what the device *does* offer: "44100" is the whole diagnosis, and the
-            // fix is one setting away
-            let offered = rates_of(supported.iter().copied());
-            let direction = if input { "capture" } else { "playback" };
-            let name = device.name().unwrap_or_else(|_| "the device".to_owned());
-            AudioError::Unsupported(if offered.is_empty() {
-                format!("{direction} on {name:?} offers no format the modem can use")
-            } else {
-                format!(
-                    "{direction} on {name:?} runs at {} Hz, and the modem needs {rate} Hz",
-                    offered
-                        .iter()
-                        .map(u32::to_string)
-                        .collect::<Vec<_>>()
-                        .join(" or ")
-                )
-            })
-        })?;
-    Ok((*chosen).with_sample_rate(wanted).config())
+        .find(|range| range.min_sample_rate() <= rate && rate <= range.max_sample_rate())
+        .ok_or_else(|| unsupported(rates_of(supported.iter().copied())))?;
+    let mut config = (*chosen).with_sample_rate(rate).config();
+    if named.server {
+        config.buffer_size = cpal::BufferSize::Fixed(SERVER_PERIOD_FRAMES);
+    }
+    Ok(config)
 }
 
 /// An [`AudioIo`] with no hardware: what is played comes straight back as what is captured.
@@ -1523,5 +1777,102 @@ mod tests {
                 assert!(!error.to_string().is_empty(), "error.to_string() is empty");
             }
         }
+    }
+
+    #[test]
+    fn the_sound_servers_devices_go_by_their_description_and_monitors_are_left_out() {
+        // issue #26: two identical codecs, renamed in WirePlumber, and the monitors of both
+        let entry = |id: &str, description: &str, input: bool| {
+            (id.to_owned(), description.to_owned(), input)
+        };
+        let names = server_names(&[
+            entry("alsa_output.usb-CODEC-00.analog-stereo", "FTDX10", false),
+            entry(
+                "alsa_output.usb-CODEC-00.analog-stereo.2",
+                "SignaLink",
+                false,
+            ),
+            entry(
+                "alsa_output.usb-CODEC-00.analog-stereo.monitor",
+                "Monitor of FTDX10",
+                true,
+            ),
+            entry("alsa_input.usb-CODEC-00.analog-mono", "FTDX10", true),
+            entry("alsa_input.usb-CODEC-00.analog-mono.2", "SignaLink", true),
+        ]);
+        assert_eq!(
+            names,
+            vec![
+                Some("sound server: FTDX10".to_owned()),
+                Some("sound server: SignaLink".to_owned()),
+                None,
+                Some("sound server: FTDX10".to_owned()),
+                Some("sound server: SignaLink".to_owned()),
+            ],
+            "a sink and a source may share a description; a monitor is no radio"
+        );
+    }
+
+    #[test]
+    fn two_of_the_servers_devices_one_way_with_one_description_go_by_the_servers_own_names() {
+        // two identical codecs nobody renamed: the description cannot tell them apart
+        let names = server_names(&[
+            (
+                "alsa_input.usb-CODEC-00.analog-mono".to_owned(),
+                "USB Audio CODEC Mono".to_owned(),
+                true,
+            ),
+            (
+                "alsa_input.usb-CODEC-00.analog-mono.2".to_owned(),
+                "USB Audio CODEC Mono".to_owned(),
+                true,
+            ),
+            ("unnamed".to_owned(), "   ".to_owned(), true),
+        ]);
+        assert_eq!(
+            names,
+            vec![
+                Some("sound server: alsa_input.usb-CODEC-00.analog-mono".to_owned()),
+                Some("sound server: alsa_input.usb-CODEC-00.analog-mono.2".to_owned()),
+                Some("sound server: unnamed".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn alsas_numbered_names_for_a_card_are_left_out_and_its_own_names_kept() {
+        for name in ["hw:CARD=1,DEV=0", "plughw:CARD=0,DEV=0", "hw:CARD=12,DEV=3"] {
+            assert!(numbered_alias(name), "{name} kept");
+        }
+        for name in [
+            "hw:CARD=CODEC,DEV=0",
+            "plughw:CARD=CODEC_1,DEV=0",
+            "default",
+            "pipewire",
+            "sysdefault:CARD=CODEC",
+            "hw:CARD=,DEV=0",
+        ] {
+            assert!(!numbered_alias(name), "{name} left out");
+        }
+    }
+
+    #[test]
+    fn a_span_of_rates_with_the_modems_inside_it_names_the_modems_rate() {
+        let range = |low: u32, high: u32| {
+            cpal::SupportedStreamConfigRange::new(
+                1,
+                low,
+                high,
+                cpal::SupportedBufferSize::Unknown,
+                cpal::SampleFormat::F32,
+            )
+        };
+        assert_eq!(rates_of([range(1, 384_000)]), vec![1, 48_000, 384_000]);
+        assert_eq!(rates_of([range(44_100, 44_100)]), vec![44_100]);
+        assert_eq!(rates_of([range(8_000, 44_100)]), vec![8_000, 44_100]);
+        assert_eq!(
+            rates_of([range(44_100, 44_100), range(48_000, 48_000)]),
+            vec![44_100, 48_000]
+        );
     }
 }

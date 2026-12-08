@@ -136,10 +136,13 @@ Pick the layer your other modems already use, and name it in Setup step 2's mode
 convert for it.
 
 **A sound server (PipeWire or PulseAudio).** Most desktop systems run one. Every modem goes
-through the server, and the server holds the SignaLink. Give the SignaLink a name of its own in
-`~/.asoundrc`, so every ALSA program can pick it whatever the desktop's default device is, then
-pick `signalink` for both of Aether's devices. Run aetherd as your own user: the gateway kit's
-service unit runs it as a system user, which cannot reach your desktop's sound server.
+through the server, and the server holds the SignaLink. Aether lists the server's devices by the
+names it shows (ADR-0148): pick `sound server: ` and the SignaLink's name for both of Aether's
+devices, the output for **Playback** and the input for **Capture**. linbpq's other modems may
+speak only ALSA: give the SignaLink a name of its own in `~/.asoundrc` for them, so every ALSA
+program can pick it whatever the desktop's default device is; Aether lists that name too. Run
+aetherd as your own user: the gateway kit's service unit runs it as a system user, which cannot
+reach your desktop's sound server.
 
 With **PipeWire** (`pactl info` says `Server Name: PulseAudio (on PipeWire …)`), use PipeWire's
 own ALSA plugin (`pipewire-alsa`) and name the SignaLink's two nodes:
@@ -199,7 +202,10 @@ opens the hardware, so it fails while PipeWire holds it, and the other way round
 - With five or more modems on one SignaLink through PipeWire, KG9NI's log shows frequent warnings
   of 10 to 50 ms gaps in the captured audio, and of its clock going back. Aether fills a gap with
   silence and only reports a clock going back; sessions still connect. Whether audio is lost or
-  only its timestamps jitter is not known yet.
+  only its timestamps jitter is not known yet. Through ALSA's `pipewire` device in a container
+  (2026-12-08) the timestamps held steady and nothing was lost, under full load too; a device
+  picked as `sound server: …` is not judged by its timestamps at all, since cpal's are the wall
+  clock's (ADR-0148 §2.3).
 - A node user who calls out is seen under the node's callsign.
 - `CLEANTXBUFFER`, which linbpq sends at a session's time limit, is not in VARA's published
   command list: Aether answers `WRONG`, linbpq ignores it, and the `DISCONNECT` after it ends the
