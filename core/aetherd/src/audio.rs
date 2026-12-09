@@ -775,21 +775,124 @@ fn named_devices() -> Result<Vec<Named>, AudioError> {
     Ok(devices)
 }
 
+/// Whether listing may open a device of the machine's own audio to learn what it does. ALSA's
+/// `jack` plugin is opened only while a JACK server runs and `oss` only where `/dev/dsp` exists:
+/// opened without them they fail, as they always had here, but libjack first tries to start a
+/// server, which would take the sound card, and writes five lines on standard error, and `oss`
+/// one. K5DAT's log of 2026-12-08 had them at every listing, 209 lines at each start. Not opened,
+/// they are listed as neither input nor output, which is what the failed opening gave.
+fn probed(name: &str, server: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        server
+            || match name {
+                "jack" | "oss" => reaches(
+                    name,
+                    jack_server_runs(),
+                    std::path::Path::new("/dev/dsp").exists(),
+                ),
+                _ => true,
+            }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (name, server);
+        true
+    }
+}
+
+/// Whether an ALSA name reaches something, given whether a JACK server runs and `/dev/dsp`
+/// exists: every name but `jack` and `oss` is opened to see.
+#[cfg(target_os = "linux")]
+fn reaches(name: &str, jack: bool, dsp: bool) -> bool {
+    match name {
+        "jack" => jack,
+        "oss" => dsp,
+        _ => true,
+    }
+}
+
+/// Whether a JACK server runs for anyone: JACK 2 keeps its server's socket in `/dev/shm`, named
+/// `jack_<server>_<uid>_0` (the one libjack failed to reach in K5DAT's log, "Cannot connect to
+/// server socket"). A server through `PipeWire`'s JACK library has no such socket, and its
+/// devices are the sound server's in these lists.
+#[cfg(target_os = "linux")]
+fn jack_server_runs() -> bool {
+    std::fs::read_dir("/dev/shm").is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("jack_") && name.ends_with("_0")
+        })
+    })
+}
+
+/// Whether a device takes input and gives output: opened to see, or neither when [`probed`]
+/// says it is not to be opened.
+fn directions(named: &Named) -> (bool, bool) {
+    if probed(&named.name, named.server) {
+        (
+            named.device.default_input_config().is_ok(),
+            named.device.default_output_config().is_ok(),
+        )
+    } else {
+        (false, false)
+    }
+}
+
+/// Run `probe` on a thread of its own whose libasound messages go into a buffer that goes
+/// with it: opening every device to list it makes ALSA say on standard error what it cannot
+/// open (a `dmix` or `dsnoop` whose card `PipeWire` holds: "unable to open slave"), and the
+/// shell writes standard error into the log. The card the station runs on is opened on
+/// other threads, where ALSA still says what goes wrong.
+#[cfg(target_os = "linux")]
+fn quietly<T: Send>(probe: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                // the handler stays set for this thread's life, and the thread ends here
+                let _buffer = alsa::Output::local_error_handler();
+                probe()
+            })
+            .join()
+    })
+    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn quietly<T: Send>(probe: impl FnOnce() -> T + Send) -> T {
+    probe()
+}
+
 /// Every audio device the system offers, for an operator choosing one.
 ///
 /// # Errors
 /// If the audio host cannot be queried at all.
 pub fn list_devices() -> Result<Vec<DeviceInfo>, AudioError> {
-    Ok(named_devices()?
-        .into_iter()
-        .map(|Named { name, device, .. }| DeviceInfo {
-            name,
-            input: device.default_input_config().is_ok(),
-            output: device.default_output_config().is_ok(),
-            input_rates: rates(&device, true),
-            output_rates: rates(&device, false),
-        })
-        .collect())
+    quietly(|| {
+        Ok(named_devices()?
+            .into_iter()
+            .map(|named| {
+                let (input, output) = directions(&named);
+                let probe = probed(&named.name, named.server);
+                DeviceInfo {
+                    input_rates: if probe {
+                        rates(&named.device, true)
+                    } else {
+                        Vec::new()
+                    },
+                    output_rates: if probe {
+                        rates(&named.device, false)
+                    } else {
+                        Vec::new()
+                    },
+                    name: named.name,
+                    input,
+                    output,
+                }
+            })
+            .collect())
+    })
 }
 
 /// The machine's capture and playback device names, without their rates: what
@@ -798,16 +901,19 @@ pub fn list_devices() -> Result<Vec<DeviceInfo>, AudioError> {
 /// # Errors
 /// If the audio host cannot be queried at all.
 pub fn device_names() -> Result<(Vec<String>, Vec<String>), AudioError> {
-    let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
-    for Named { name, device, .. } in named_devices()? {
-        if device.default_input_config().is_ok() {
-            inputs.push(name.clone());
+    quietly(|| {
+        let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
+        for named in named_devices()? {
+            let (input, output) = directions(&named);
+            if input {
+                inputs.push(named.name.clone());
+            }
+            if output {
+                outputs.push(named.name);
+            }
         }
-        if device.default_output_config().is_ok() {
-            outputs.push(name);
-        }
-    }
-    Ok((inputs, outputs))
+        Ok((inputs, outputs))
+    })
 }
 
 /// Why a stream stopped, as its error callback said: set from the audio threads.
@@ -1854,6 +1960,36 @@ mod tests {
         ] {
             assert!(!numbered_alias(name), "{name} left out");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn alsas_jack_and_oss_plugins_are_opened_only_where_they_reach_something() {
+        // K5DAT's log, 2026-12-08: four opens of each at every listing, 209 lines a start
+        assert!(!reaches("jack", false, true));
+        assert!(reaches("jack", true, false));
+        assert!(!reaches("oss", true, false));
+        assert!(reaches("oss", false, true));
+        for name in [
+            "default",
+            "pipewire",
+            "dmix:CARD=CODEC,DEV=0",
+            "hw:CARD=CODEC,DEV=0",
+        ] {
+            assert!(reaches(name, false, false), "{name} not opened");
+        }
+        // a sound server's device of that name is the server's, opened as any other
+        assert!(probed("jack", true));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_alsa_says_while_devices_are_listed_stays_on_their_thread() {
+        // the handler goes with the listing's thread: this one still has none
+        let here = std::thread::current().id();
+        let there = quietly(|| std::thread::current().id());
+        assert_ne!(here, there);
+        assert_eq!(quietly(|| 7), 7);
     }
 
     #[test]

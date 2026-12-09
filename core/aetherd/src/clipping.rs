@@ -1,9 +1,20 @@
 //! Whether the receive audio clips (ADR-0105 §2.2, kept by ADR-0132).
 //!
-//! The share of the audio heard at full scale over the last ten seconds. Clipped audio spreads a
+//! The share of the audio heard clipped over the last ten seconds. Clipped audio spreads a
 //! strong signal across the band and costs every frame, and the operator fixes it with one knob:
 //! the radio's audio output or the sound card's input. Every recording of the mobile's sessions
 //! of 2026-11-07 clipped, and nothing on the panel had said so.
+//!
+//! Clipped audio is not always at full scale. K5DAT's FTDX10 on 2026-12-09 clipped one channel of
+//! its stereo USB codec, and `PipeWire`'s mix to the one channel Aether opens halved it: 0.8–6.8 %
+//! of every recording sat flat at ±0.50, and a count of samples at full scale read none. So a
+//! sample also counts as clipped when it and the two samples before it sit on a plateau: within
+//! [`PLATEAU_WIDTH`] of the loudest sample of their block, on the same side, in a block whose
+//! peak is the window's and which swings both ways. A sine of 200 Hz or more never holds its
+//! peak three samples at 48 kHz, and hum under it does only with no noise at all on it (40 dB
+//! down is enough to break it); band noise, a multitone signal and silence never make such runs,
+//! and a steady offset does not swing. K5DAT's recordings read the same windows clipped with
+//! runs of three as with runs of two, 87 of 118, and KK4ODA-1's none of 49.
 
 use std::collections::VecDeque;
 
@@ -11,16 +22,92 @@ use std::collections::VecDeque;
 pub const FULL_SCALE: f32 = 0.99;
 /// How much of the audio the station listened to clipping is read over, seconds.
 pub const CLIP_WINDOW_S: f64 = 10.0;
-/// The share of samples at full scale over which the audio clips: every one of the mobile's
+/// The share of samples clipped over which the audio clips: every one of the mobile's
 /// sessions of 2026-11-07 passed it (1.3–1.7 %) and no other recording reached it.
 pub const CLIP_SHARE: f64 = 0.001;
+/// How close to its block's peak a sample sits on a plateau, as a share of the peak: 8 steps of
+/// a 16-bit card at half scale, where K5DAT's plateau spread over 6.
+pub const PLATEAU_WIDTH: f32 = 0.0005;
+/// The plateau is never narrower than this, a few steps of a 16-bit card.
+const PLATEAU_LEAST: f32 = 3.0 / 32768.0;
+/// The least peak a plateau is looked for at: silence and a card's own floor are flat too.
+pub const PLATEAU_FLOOR: f32 = 0.05;
+/// A block on a plateau swings at least this share of its peak to the other side: a steady
+/// offset is flat without clipping anything.
+const PLATEAU_SWING: f32 = 0.25;
 
-/// The share of samples at full scale over the last [`CLIP_WINDOW_S`] of audio heard. While it is
-/// over [`CLIP_SHARE`] the audio clips.
+/// What one block of audio holds of clipping.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BlockClips {
+    /// Samples at [`FULL_SCALE`] or beyond.
+    pub full: usize,
+    /// The block's loudest sample.
+    pub peak: f32,
+    /// Samples on a plateau at that peak, with the two before them (see the module).
+    pub plateau: usize,
+    /// Samples in the block.
+    pub len: usize,
+}
+
+impl BlockClips {
+    /// Read a block.
+    #[must_use]
+    pub fn of(audio: &[f32]) -> Self {
+        let mut full = 0;
+        let (mut peak, mut high, mut low) = (0.0f32, 0.0f32, 0.0f32);
+        for &x in audio {
+            if x.abs() >= FULL_SCALE {
+                full += 1;
+            }
+            peak = peak.max(x.abs());
+            high = high.max(x);
+            low = low.min(x);
+        }
+        let mut plateau = 0;
+        if peak >= PLATEAU_FLOOR && high.min(-low) >= PLATEAU_SWING * peak {
+            let edge = peak - plateau_width(peak);
+            let on = |x: f32| x.abs() >= edge;
+            plateau = audio
+                .windows(3)
+                .filter(|w| {
+                    w.iter().all(|&x| on(x))
+                        && (w[0] > 0.0) == (w[1] > 0.0)
+                        && (w[1] > 0.0) == (w[2] > 0.0)
+                })
+                .count();
+        }
+        Self {
+            full,
+            peak,
+            plateau,
+            len: audio.len(),
+        }
+    }
+}
+
+/// How far under `peak` a sample still sits on its plateau.
+fn plateau_width(peak: f32) -> f32 {
+    (PLATEAU_WIDTH * peak).max(PLATEAU_LEAST)
+}
+
+/// The share of the samples of `blocks` clipped: at full scale, or on a plateau at the loudest
+/// block's peak, whichever is more.
+#[must_use]
+pub fn share<'a>(blocks: impl Iterator<Item = &'a BlockClips> + Clone) -> f64 {
+    let held: usize = blocks.clone().map(|b| b.len).sum();
+    let full: usize = blocks.clone().map(|b| b.full).sum();
+    let top = blocks.clone().map(|b| b.peak).fold(0.0f32, f32::max);
+    let edge = top - plateau_width(top);
+    let plateau: usize = blocks.filter(|b| b.peak >= edge).map(|b| b.plateau).sum();
+    full.max(plateau) as f64 / held.max(1) as f64
+}
+
+/// The share of the audio clipped over the last [`CLIP_WINDOW_S`] heard. While it is over
+/// [`CLIP_SHARE`] the audio clips.
 #[derive(Debug, Clone, Default)]
 pub struct Clipping {
-    /// Per block (clipped, samples), oldest first.
-    blocks: VecDeque<(usize, usize)>,
+    /// Per block, oldest first.
+    blocks: VecDeque<BlockClips>,
     held: usize,
     window: usize,
 }
@@ -37,21 +124,20 @@ impl Clipping {
 
     /// A block of audio the station heard.
     pub fn hear(&mut self, audio: &[f32]) {
-        let clipped = audio.iter().filter(|x| x.abs() >= FULL_SCALE).count();
-        self.blocks.push_back((clipped, audio.len()));
-        self.held += audio.len();
+        let block = BlockClips::of(audio);
+        self.held += block.len;
+        self.blocks.push_back(block);
         while self.held > self.window
-            && let Some((_, n)) = self.blocks.pop_front()
+            && let Some(old) = self.blocks.pop_front()
         {
-            self.held -= n;
+            self.held -= old.len;
         }
     }
 
-    /// The share of the samples held at full scale.
+    /// The share of the samples held clipped.
     #[must_use]
     pub fn share(&self) -> f64 {
-        let clipped: usize = self.blocks.iter().map(|&(c, _)| c).sum();
-        clipped as f64 / self.held.max(1) as f64
+        share(self.blocks.iter())
     }
 
     /// Whether the audio clips now.
@@ -79,5 +165,94 @@ mod tests {
         }
         assert!(c.share() < f64::EPSILON, "{}", c.share());
         assert!(!c.clips());
+    }
+
+    /// `seconds` of `signal(t)` at 48 kHz through a fresh reading, in 20 ms blocks.
+    fn heard(seconds: f64, signal: impl Fn(f64) -> f32) -> Clipping {
+        let rate = 48_000.0;
+        let mut c = Clipping::new(rate);
+        let n = (seconds * rate) as usize;
+        let audio: Vec<f32> = (0..n).map(|i| signal(i as f64 / rate)).collect();
+        for block in audio.chunks(960) {
+            c.hear(block);
+        }
+        c
+    }
+
+    /// Noise of unit power, from a fixed seed (`SplitMix64`, two uniforms a sample: Box–Muller).
+    fn noise(i: u64) -> f64 {
+        let mix = |mut z: u64| {
+            z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let (u, v) = (mix(2 * i).max(1e-300), mix(2 * i + 1));
+        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    }
+
+    fn at(t: f64) -> u64 {
+        (t * 48_000.0).round() as u64
+    }
+
+    /// Forty carriers across the passband, as an OFDM frame: 0.07 RMS, peaks near 0.15.
+    fn carriers(t: f64) -> f64 {
+        let x: f64 = (0..40_u32)
+            .map(|k| {
+                let hz = 500.0 + 40.0 * f64::from(k);
+                (std::f64::consts::TAU * hz * t + f64::from(k * k)).cos()
+            })
+            .sum();
+        0.6 * x / 40.0
+    }
+
+    #[test]
+    fn a_clip_halved_on_its_way_to_the_modem_clips() {
+        // K5DAT, 2026-12-09: one channel of the codec clipped, mixed to mono at half: flat at
+        // ±0.50, every sample under full scale. The other channel's small signal spreads the
+        // plateau a step or two of the card.
+        let c = heard(10.0, |t| {
+            let left = (8.0 * carriers(t)).clamp(-1.0, 1.0);
+            let right = 0.00003 * noise(at(t));
+            f64::midpoint(left, right) as f32
+        });
+        assert!(c.clips(), "{}", c.share());
+        assert!(c.share() > 10.0 * CLIP_SHARE, "{}", c.share());
+        // and at full scale, as before
+        let c = heard(10.0, |t| (0.6 * noise(at(t))).clamp(-1.0, 1.0) as f32);
+        assert!(c.clips(), "{}", c.share());
+    }
+
+    #[test]
+    fn what_does_not_clip_is_not_a_plateau() {
+        // band noise, near full scale but under it
+        let c = heard(10.0, |t| (0.2 * noise(at(t))) as f32);
+        assert!(!c.clips(), "noise {}", c.share());
+        // steady sines across the passband, with and without a little noise
+        for hz in [200.0, 310.0, 470.0, 1000.0, 1234.5, 2200.0] {
+            for n in [0.0, 0.0005] {
+                let c = heard(5.0, |t| {
+                    (0.5 * (std::f64::consts::TAU * hz * t + 0.3).sin() + n * noise(at(t))) as f32
+                });
+                assert!(
+                    c.share() < f64::EPSILON,
+                    "{hz} Hz, noise {n}: {}",
+                    c.share()
+                );
+            }
+        }
+        // forty carriers, as an OFDM frame, with the band's noise and without
+        let c = heard(5.0, |t| carriers(t) as f32);
+        assert!(c.share() < f64::EPSILON, "carriers {}", c.share());
+        let c = heard(5.0, |t| (carriers(t) + 0.01 * noise(at(t))) as f32);
+        assert!(c.share() < f64::EPSILON, "carriers and noise {}", c.share());
+        // hum with the band's noise 40 dB under it
+        let c = heard(5.0, |t| {
+            (0.5 * (std::f64::consts::TAU * 60.0 * t).sin() + 0.005 * noise(at(t))) as f32
+        });
+        assert!(c.share() < f64::EPSILON, "hum {}", c.share());
+        // silence, and a card stuck at an offset
+        assert!(!heard(5.0, |_| 0.0).clips());
+        assert!(!heard(5.0, |_| 0.2).clips());
     }
 }

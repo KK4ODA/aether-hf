@@ -67,7 +67,11 @@ linbpq steps the radio through flrig (`RIGCONTROL`, a scan list) and tells each 
   call starts arriving, which stops linbpq's scan until the call is answered and the session
   ends, and it does not answer a call it heard partly on another frequency. On the bench, with
   linbpq stepping every 5 s, three calls in three connected, and the radio did not move from the
-  `PENDING` to the end of each session.
+  `PENDING` to the end of each session. Left off, with a scan list whose channels differ in
+  bandwidth (an entry ending `VW` beside one ending `VN`), the panel says so in a **Scans
+  channels** banner once linbpq has stepped between them three times in ten minutes; its
+  **Turn it on** sets it. A scan over channels of one bandwidth sends no `BW` at its steps and
+  is not seen.
 - **A PTT method on the `ADDR` line**: `ADDR 127.0.0.1 8300 PTT FLRIG`. linbpq's VARA driver holds
   its scan while it keys the radio itself, not when a modem only says `PTT ON`. Without it, the
   bench's radio moved in the middle of 5 of 6 of Aether's own transmissions (answers to probes,

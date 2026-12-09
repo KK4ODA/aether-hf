@@ -555,7 +555,8 @@ pub struct LevelReading {
     pub rms_dbfs: f64,
     /// The loudest single sample, in dB relative to full scale.
     pub peak_dbfs: f64,
-    /// Fraction of samples at or beyond full scale.
+    /// Fraction of samples clipped: at full scale, or flat at the audio's own peak
+    /// ([`crate::clipping`]).
     pub clipping: f64,
     /// Whether enough audio has been seen for the reading to mean anything.
     pub settled: bool,
@@ -587,8 +588,8 @@ impl LevelReading {
 #[derive(Debug, Clone)]
 struct LevelMeter {
     window: usize,
-    /// Per-block (RMS², peak, clipped count, length), newest last.
-    blocks: VecDeque<(f64, f64, usize, usize)>,
+    /// Per block, its power summed and what it holds of clipping, newest last.
+    blocks: VecDeque<(f64, crate::clipping::BlockClips)>,
     held: usize,
 }
 
@@ -605,41 +606,31 @@ impl LevelMeter {
         if audio.is_empty() {
             return;
         }
-        let mut power = 0.0f64;
-        let mut peak = 0.0f64;
-        let mut clipped = 0usize;
-        for &sample in audio {
-            let x = f64::from(sample).abs();
-            power += x * x;
-            peak = peak.max(x);
-            if x >= 0.99 {
-                clipped += 1;
-            }
-        }
-        self.blocks.push_back((power, peak, clipped, audio.len()));
+        let power: f64 = audio.iter().map(|&x| f64::from(x) * f64::from(x)).sum();
+        let clips = crate::clipping::BlockClips::of(audio);
+        self.blocks.push_back((power, clips));
         self.held += audio.len();
         while self.held > self.window
-            && let Some((_, _, _, length)) = self.blocks.pop_front()
+            && let Some((_, old)) = self.blocks.pop_front()
         {
-            self.held -= length;
+            self.held -= old.len;
         }
     }
 
     fn reading(&self) -> LevelReading {
         let floor = 1e-10f64;
-        let mut power = 0.0;
-        let mut peak = 0.0f64;
-        let mut clipped = 0usize;
-        for &(p, pk, c, _) in &self.blocks {
-            power += p;
-            peak = peak.max(pk);
-            clipped += c;
-        }
+        let power: f64 = self.blocks.iter().map(|(p, _)| p).sum();
+        let peak = self
+            .blocks
+            .iter()
+            .map(|(_, c)| f64::from(c.peak))
+            .fold(0.0f64, f64::max);
         let count = self.held.max(1) as f64;
         LevelReading {
             rms_dbfs: 10.0 * (power / count).max(floor).log10(),
             peak_dbfs: 20.0 * peak.max(floor).log10(),
-            clipping: clipped as f64 / count,
+            // at full scale, or flat at a lower peak: a clip halved on its way here
+            clipping: crate::clipping::share(self.blocks.iter().map(|(_, c)| c)),
             settled: self.held >= self.window / 2,
         }
     }
@@ -1793,8 +1784,8 @@ impl<P: Ptt> Station<P> {
             .map(|frame| (frame, self.last_symbols.as_slice()))
     }
 
-    /// The share of the audio heard over the last ten seconds at full scale, and whether that
-    /// is clipping (ADR-0132).
+    /// The share of the audio heard over the last ten seconds clipped, at full scale or flat at
+    /// its own peak, and whether that is clipping (ADR-0132).
     #[must_use]
     pub fn clipping(&self) -> (f64, bool) {
         (self.clipping.share(), self.clipping.clips())
@@ -12925,6 +12916,116 @@ mod tests {
         station.connection_closed(listener);
         settle(&mut station, 2300);
         assert_eq!(station.bandwidth_status()["why"], "configured");
+    }
+
+    #[test]
+    fn a_program_that_steps_channels_of_two_bandwidths_is_said_to_scan() {
+        // K5DAT's linbpq scanned channels of 500 and 2300 Hz with Scans channels off
+        // (2026-12-08): each step was LISTEN OFF, BW500 or BW2300 and LISTEN ON within a few
+        // milliseconds, a step every 11 to 17 s, and nothing said so
+        use crate::control::protocol::{ConnectionId, ConnectionKind};
+        let mut station = idle_station();
+        let linbpq = ConnectionId {
+            id: 7,
+            kind: ConnectionKind::Host,
+        };
+        let wait = |station: &mut Station<NullPtt>, seconds: f64| {
+            let until = station.now() + seconds;
+            let mut out = vec![0.0f32; 4096];
+            let mut seed = 0;
+            while station.now() < until {
+                station.playback(&mut out).expect("playback");
+                station.capture(&quiet_block(seed)).expect("capture");
+                seed += 1;
+            }
+        };
+        let said = |station: &mut Station<NullPtt>| {
+            station
+                .take_events()
+                .into_iter()
+                .filter(|event| event.contains("steps the radio between channels"))
+                .count()
+        };
+        station
+            .claim(linbpq, Some("linbpq"), &["KK4ABC".to_owned()])
+            .expect("valid");
+        // its start: BW2300, LISTEN ON — a choice, not a step
+        assert!(
+            station
+                .host_bandwidth_for(Some(linbpq), Some(2300), false)
+                .is_ok()
+        );
+        station.listen_for(linbpq, true).expect("claimed");
+        let step = |station: &mut Station<NullPtt>, hz: usize| {
+            station.listen_for(linbpq, false).expect("claimed");
+            assert!(
+                station
+                    .host_bandwidth_for(Some(linbpq), Some(hz), false)
+                    .is_ok()
+            );
+            station.listen_for(linbpq, true).expect("claimed");
+        };
+        // steps on one bandwidth say nothing: Trimode cycles LISTEN on one channel
+        for _ in 0..4 {
+            wait(&mut station, 4.0);
+            step(&mut station, 2300);
+        }
+        assert_eq!(said(&mut station), 0);
+        assert!(station.channels_stepped_json().is_null());
+        // two steps that change the bandwidth are not yet a scan
+        for hz in [500, 2300] {
+            wait(&mut station, 12.0);
+            step(&mut station, hz);
+        }
+        assert_eq!(said(&mut station), 0);
+        assert!(station.channels_stepped_json().is_null());
+        // the third is, said once
+        wait(&mut station, 12.0);
+        step(&mut station, 500);
+        assert_eq!(said(&mut station), 1);
+        assert_eq!(station.channels_stepped_json()["app"], "linbpq");
+        wait(&mut station, 12.0);
+        step(&mut station, 2300);
+        assert_eq!(said(&mut station), 0);
+        // the order the station hears them in does not matter: a BW a moment after LISTEN ON
+        let mut other = idle_station();
+        other
+            .claim(linbpq, Some("linbpq"), &["KK4ABC".to_owned()])
+            .expect("valid");
+        assert!(
+            other
+                .host_bandwidth_for(Some(linbpq), Some(2300), false)
+                .is_ok()
+        );
+        for hz in [500, 2300, 500] {
+            wait(&mut other, 12.0);
+            other.listen_for(linbpq, false).expect("claimed");
+            other.listen_for(linbpq, true).expect("claimed");
+            wait(&mut other, 0.1);
+            assert!(
+                other
+                    .host_bandwidth_for(Some(linbpq), Some(hz), false)
+                    .is_ok()
+            );
+        }
+        assert_eq!(said(&mut other), 1);
+        // with Scans channels on it is not said, but still read
+        let mut scanning = idle_station();
+        scanning.config.program_scans = true;
+        scanning
+            .claim(linbpq, Some("linbpq"), &["KK4ABC".to_owned()])
+            .expect("valid");
+        assert!(
+            scanning
+                .host_bandwidth_for(Some(linbpq), Some(2300), false)
+                .is_ok()
+        );
+        for hz in [500, 2300, 500] {
+            wait(&mut scanning, 12.0);
+            step(&mut scanning, hz);
+        }
+        assert_eq!(said(&mut scanning), 0);
+        assert_eq!(scanning.channels_stepped_json()["app"], "linbpq");
     }
 
     #[test]

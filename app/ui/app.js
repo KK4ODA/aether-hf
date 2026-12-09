@@ -7548,6 +7548,7 @@ function wire() {
   wireClipping();
   wirePower();
   wireDialMoved();
+  wireScans();
   $("radio-cwid-wpm").addEventListener("input", showCwidCap);
   $("radio-identify-by").addEventListener("change", showIdentifyBy);
   $("radio-cwid").addEventListener("change", () => {
@@ -8390,6 +8391,7 @@ function applyFaults(status) {
   applyPower(status.power ?? null);
   applyDialMoved(status.dial_moved ?? null);
   applyRadioMode(status.radio_mode ?? null);
+  applyScans(status.host ?? null);
 }
 
 // ── the radio's power setting against Setup's (ADR-0143) ─────────────
@@ -8441,6 +8443,51 @@ function wireDialMoved() {
     writeStored(DIAL_MOVED_DISMISSED_KEY, $("dial-moved-banner").dataset.at || null);
     $("dial-moved-banner").hidden = true;
   });
+}
+
+// ── an external program that scans channels while Scans channels is off (ADR-0138 §9) ─
+// linbpq and RMS Trimode step the radio with LISTEN OFF, the next channel's BW and LISTEN ON:
+// three such steps that change the bandwidth in ten minutes are a scan, said until Scans
+// channels is on. × hides it for this program until it connects again.
+const SCANS_DISMISSED_KEY = "aether.scansDismissed";
+
+function applyScans(host) {
+  const banner = $("scans-banner");
+  const program = host?.steps_channels;
+  if (!program || host.scans) {
+    banner.hidden = true;
+    return;
+  }
+  $("scans-banner-text").textContent =
+    `${program.app} steps the radio between channels, and Scans channels is off: a call heard as the radio steps can be answered on the next channel.`;
+  const key = `${program.id}/${program.since_ms}`;
+  banner.dataset.program = key;
+  banner.hidden = readStored(SCANS_DISMISSED_KEY) === key;
+}
+
+function wireScans() {
+  $("btn-scans-dismiss").addEventListener("click", () => {
+    writeStored(SCANS_DISMISSED_KEY, $("scans-banner").dataset.program || null);
+    $("scans-banner").hidden = true;
+  });
+  $("btn-scans-on").addEventListener("click", turnScansOn);
+}
+
+/// Save Scans channels on, as Setup step 5 would: live, so no restart.
+async function turnScansOn() {
+  try {
+    const answer = await call("config.set", { "host.scans": true });
+    // saved: the form and its baseline say so, so Setup shows nothing unsaved
+    $("host-scans").checked = true;
+    if (liveConfig?.host) liveConfig.host.scans = true;
+    if (setupBaseline) setupBaseline["host.scans"] = true;
+    showUnsaved();
+    $("scans-banner").hidden = true;
+    log(`Scans channels turned on. ${await applied(answer)}`);
+    refreshStatus();
+  } catch (error) {
+    log(error.message, true);
+  }
 }
 
 /// The radio's mode, where the keying interface can ask it: Setup step 2's reading, and a

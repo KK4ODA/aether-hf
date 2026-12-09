@@ -349,3 +349,33 @@ This removes §7's advice to leave the box clear for VarAC. The panel's box now 
 Trimode with more than one channel, or VarAC's scanner)*, and `40m-varac-scanner-500` (the 6.1 s
 case, box on) is a tree scenario. Not checked: VarAC on the air, VarAC versions other than 15.0.18,
 and how often a real band puts frames as long as a call in front of a scanning VarAC.
+
+## 9. A program that steps channels with the box clear is said (2026-12-09)
+
+K5DAT's linbpq scanned channels of 500 and 2 300 Hz through Aether with **Scans channels** clear
+(2026-12-08, beta.197). His log has a `BW500` or `BW2300` every 11 to 17 s, each within 6 ms of one
+of linbpq's `LISTEN` turns, and the `listen` line's "the program scans" every minute, and nothing
+told the operator the box was meant for him. linbpq's `RigControl.c` (`GetPermissionToChange`)
+asks every port for leave to step, which a VARA port answers with `LISTEN OFF`, sends the next
+entry's bandwidth (`DoBandwidthandAntenna`), sets the radio, and gives the leave back (`LISTEN ON`);
+the station hears the `BW` before or after the `LISTEN` line, since the adapter tells the one and
+asks the other.
+
+A `LISTEN` turn alone says nothing: RMS Trimode cycles `LISTEN` on one channel too (§1). A change
+of bandwidth at a turn does. Each claim keeps the bandwidth its program last asked for outside
+listening, and a change within `STEP_NEAR_S` (2 s) of one of its `LISTEN` turns, either order, is
+a step (`note_bandwidth_asked`, `listen_for`). Three steps within ten minutes (`STEPS_TO_SAY`,
+`STEPS_WITHIN_S`) from a host program are a scan: with the box clear, a `listen` log line says so
+once a connection, naming Setup step 5, and `status.host.steps_channels` names the program while
+the steps last (`channels_stepped_json`, with `status.host.scans`). The panel's **Scans channels**
+banner shows while a program steps and the box is clear: **Turn it on** saves `host.scans` (live),
+**×** hides it until the program connects again. A program's first `BW` is a choice, not a change,
+and a program that changes the bandwidth for its calls counts only when the change comes within
+2 s of a `LISTEN` turn, three times in ten minutes; what Winlink Express and VarAC send around a
+call was not checked against it.
+
+Not seen: a scan over channels of one bandwidth, which asks for none; the box stays the operator's
+to tick there. Nothing the station does changes with the step count: it only says so. Tests:
+`a_program_that_steps_channels_of_two_bandwidths_is_said_to_scan` (fails when a `BW` repeating the
+last one counts as a step), `steps_are_counted_over_the_last_ten_minutes`, and the panel check *a
+program scanning with Scans channels off*.

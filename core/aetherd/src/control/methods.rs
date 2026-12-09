@@ -619,6 +619,10 @@ fn daemon_status<P: Ptt>(station: &mut Station<P>, daemon: Option<&DaemonState>)
         || json!({ "enabled": false, "connected": false }),
         DaemonState::host_json,
     );
+    // a host program that steps the radio between channels, and whether Scans channels is on
+    // (ADR-0138 §9): the panel offers to turn it on
+    result["host"]["steps_channels"] = station.channels_stepped_json();
+    result["host"]["scans"] = json!(station.config().program_scans);
     result["kiss"] = kiss_status(daemon);
     result["audio_fault"] = json!(daemon.and_then(|d| d.audio_fault.clone()));
     result["audio_card"] = json!(daemon.and_then(|d| d.audio_card.clone()));

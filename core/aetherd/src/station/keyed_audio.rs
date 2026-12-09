@@ -33,6 +33,14 @@
 //! transmission the level calls unchanged is checked for that ([`monitored`]): the audio heard
 //! while keyed against what was played, at every delay up to [`MONITOR_LOOP_S`]. A key that does
 //! nothing leaves the band's own noise, which no delay of the played signal matches (ADR-0136).
+//!
+//! A radio may also send nothing at all while it transmits: K5DAT's FTDX10 through `PipeWire`, on
+//! 2026-12-09, gave exact zeros whenever it was keyed, for Aether and for anything else that
+//! keyed it while Aether listened. Those stretches had gone into the levels heard while
+//! receiving, the quiet end read −101 dBFS, and a transmission at −102 was said to change nothing
+//! though the radio was keyed. A receiver passes the band's noise, tens of decibels over a
+//! 16-bit card's floor, so audio under [`SILENT_BELOW_DB`] is not the radio receiving and is not
+//! counted as heard.
 
 use std::collections::VecDeque;
 
@@ -55,6 +63,10 @@ const MIN_HEARD_S: f64 = 5.0;
 pub const MUTED_BELOW_DB: f64 = 6.0;
 /// A radio that monitors its own signal reads at least this far over the loud end.
 pub const MONITOR_ABOVE_DB: f64 = 3.0;
+/// Audio this quiet, dBFS in [`BAND_HZ`], is a radio sending nothing (muted for a transmission,
+/// its own or another program's), not a receiver: band noise reads −20 to −60 there, a 16-bit
+/// card's own floor about −113, and K5DAT's muted FTDX10 −101 to −102.
+pub const SILENT_BELOW_DB: f64 = -90.0;
 /// Transmissions in a row that changed nothing before it is said.
 pub const UNCHANGED_RUN: u32 = 3;
 /// How long before it is said again while it goes on.
@@ -165,7 +177,8 @@ impl KeyedAudio {
             }
             return;
         }
-        if deaf {
+        // deaf to its own tail, or a radio sending nothing: not the band
+        if deaf || level_db < SILENT_BELOW_DB {
             return;
         }
         self.heard.push_back((now, seconds, level_db));
@@ -575,6 +588,50 @@ mod tests {
         // a key shorter than the settle and the least judged: nothing to say
         ka.expect_test();
         assert_eq!(transmission(&mut ka, &mut t, 0.6, -27.0), None);
+    }
+
+    #[test]
+    fn a_radio_that_sends_nothing_while_keyed_for_anyone_transmits() {
+        // K5DAT's FTDX10, 2026-12-09: exact zeros while keyed, also while something else keyed
+        // it between Aether's answers, so a tenth of "receiving" had read −101 dBFS and three
+        // answers at −102 were said to change nothing
+        let mut ka = KeyedAudio::default();
+        let mut t = 0.0;
+        for _ in 0..5 {
+            let block = 0.02;
+            for i in 0..500 {
+                // the band at −20 to −9, with a muted stretch of 1.2 s in every 10 s
+                let db = if i < 60 {
+                    -101.0
+                } else {
+                    -20.0 + f64::from(i % 12)
+                };
+                t += block;
+                ka.block(t, block, db, false, false);
+            }
+            ka.keyed(t);
+            let end = t + 3.5;
+            while t < end {
+                t += block;
+                ka.block(t, block, -102.0, true, false);
+            }
+            assert_eq!(ka.released(t), None);
+        }
+        assert_eq!(ka.run, 0);
+        // and with nothing but silence heard there is nothing to judge against
+        let mut ka = KeyedAudio::default();
+        let mut t = 0.0;
+        let block = 0.02;
+        for _ in 0..500 {
+            t += block;
+            ka.block(t, block, -101.0, false, false);
+        }
+        ka.keyed(t);
+        for _ in 0..100 {
+            t += block;
+            ka.block(t, block, -101.0, true, false);
+        }
+        assert_eq!(ka.reading(), None);
     }
 
     #[test]

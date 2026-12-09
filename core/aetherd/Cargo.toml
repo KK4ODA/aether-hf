@@ -34,6 +34,9 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # cpal's PulseAudio host speaks the protocol in Rust, so no system library is linked
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { version = "0.18", features = ["pulseaudio"] }
+# cpal's own ALSA binding, for its safe per-thread error handler: libasound's lines while the
+# devices are opened to be listed go into a buffer, not the log
+alsa = "0.11"
 
 # the host-program finder (ADR-0133): the registry's uninstall entries and the programs
 # running, through safe wrappers — the workspace forbids `unsafe`; Windows only

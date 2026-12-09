@@ -847,11 +847,13 @@ function world(scene) {
     answering: true,
     not_answering: null,
     supervised: true,
-    host: scene.external || scene.held
+    host: scene.external || scene.held || scene.stepsChannels
       ? {enabled: true, command_address: "127.0.0.1:8300", data_address: "127.0.0.1:8301",
          connected: true, chat: false,
          // Winlink Express's timer DISCONNECT, held while its message goes on (ADR-0134 §6)
-         disconnect_held_ms: scene.held ? NOW - 40 * MS : null}
+         disconnect_held_ms: scene.held ? NOW - 40 * MS : null,
+         // a program stepping the radio between channels, and Scans channels (ADR-0138 §9)
+         steps_channels: scene.stepsChannels ?? null, scans: false}
       : {enabled: false, connected: false},
     kiss: {listening: false, address: null, error: null, clients: [], enabled: false,
            bind: "127.0.0.1:8100", rung: 1, wait_for_clear: true, ignore_dcd: false},
@@ -1011,6 +1013,8 @@ function pageWorld(D) {
 
   // what the status says now: the station's base, the phase it is in, the last metrics
   let lastMetrics = {...D.metricsBase};
+  // Scans channels as the panel saved it (`config.set`), said in status as the daemon does
+  let scansOn = false;
   function status() {
     const out = structuredClone(D.status);
     for (const phase of D.phases) if (phase.t <= S.t) Object.assign(out, phase.patch);
@@ -1027,6 +1031,7 @@ function pageWorld(D) {
     if (S.held !== undefined && out.host) out.host.disconnect_held_ms = S.held;
     // a check may send a beacon (panel_check.mjs): the time it went
     if (S.beaconSent !== undefined) out.beacon = {...out.beacon, last_sent_ms: S.beaconSent};
+    if (out.host?.enabled) out.host.scans = scansOn;
     return out;
   }
 
@@ -1105,6 +1110,10 @@ function pageWorld(D) {
         return D.devices;
       case "config.get":
         return {config: D.config, path: D.configPath, live_keys: []};
+      case "config.set":
+        // what the panel's banners save: Scans channels is said in status as the daemon does
+        if ("host.scans" in params) scansOn = params["host.scans"] === true;
+        return {changed: Object.keys(params), restart_required: []};
       case "profile.list":
         return D.profiles;
       case "profile.presets":

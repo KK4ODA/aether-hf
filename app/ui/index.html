@@ -142,7 +142,7 @@
         <button class="small" id="btn-mode-setup" title="Open Setup step 2, where Radio mode is set">Setup step 2</button>
       </div>
       <!-- the receive audio clips (ADR-0132): on every tab, Compact included -->
-      <div class="note warn unsaved-banner" id="clip-banner" title="More than 0.1 % of the audio heard over the last ten seconds reached full scale: the sound card's input is overdriven, and what clips is lost to the receiver" role="alert" hidden>
+      <div class="note warn unsaved-banner" id="clip-banner" title="More than 0.1 % of the audio heard over the last ten seconds clipped, at full scale or flat at a lower peak (a stereo card's clipped channel mixed to mono at half): the radio's audio output or the sound card's input is overdriven, and what clips is lost to the receiver" role="alert" hidden>
         <span id="clip-banner-text" title="What is clipping and what to turn">The receive audio is clipping: turn the radio's audio output or the sound card's input down.</span>
         <button type="button" class="banner-x" id="btn-clip-dismiss" aria-label="Dismiss" title="Dismiss: hide this warning until the audio stops clipping and starts again">×</button>
       </div>
@@ -155,6 +155,12 @@
       <div class="note warn unsaved-banner" id="dial-moved-banner" title="Aether never moves the radio during a call, a probe or a session, so a dial reading that changed then is another program's move (a scanning linbpq or Trimode beside it, a program tuning through FLRig or rigctld) or the knob's. What Aether sent after the move went out on the new dial, where the other station may not be listening" role="alert" hidden>
         <span id="dial-moved-banner-text" title="The dial before and after the move, and the contact it moved during">The radio was moved during the last contact.</span>
         <button type="button" class="banner-x" id="btn-dial-moved-dismiss" aria-label="Dismiss" title="Dismiss: hide this warning until the radio is moved during another contact">×</button>
+      </div>
+      <!-- an external program that steps the radio between channels while Scans channels is off (ADR-0138 §9) -->
+      <div class="note warn unsaved-banner" id="scans-banner" title="The external program turns answering off, asks for another bandwidth and turns answering on again every few seconds: it steps the radio between channels (linbpq's scan, or RMS Trimode's, over channels of two bandwidths). With Scans channels off, Aether can answer a call heard on one channel after the radio has moved to the next, and does not tell the program that a call is arriving (PENDING), so the program does not hold its scan for it. A scan over channels of one bandwidth asks for none and is not seen" role="status" hidden>
+        <span id="scans-banner-text" title="The program, and what Scans channels off costs">An external program steps the radio between channels, and Scans channels is off.</span>
+        <button class="small" id="btn-scans-on" title="Turn on Scans channels (Setup step 5, External programs) and save it: in effect at once">Turn it on</button>
+        <button type="button" class="banner-x" id="btn-scans-dismiss" aria-label="Dismiss" title="Dismiss: hide this notice until the program connects again">×</button>
       </div>
       <!-- VarAC in one step: offered when VarAC is found, and again when a new version changes what it needs;
            an offer, so Full only: the small views keep their room for what needs acting on now -->
@@ -1037,7 +1043,7 @@
               </div>
               <div class="row">
                 <label for="host-scans" title="For an external program that moves the radio between channels as it scans">Scans channels</label>
-                <label class="check" title="Tick when RMS Trimode scans more than one channel, or VarAC's Frequency Scanner is on: Aether keeps the program on the channel a call is arriving on, and never answers a call it heard partly on another. Leave it unchecked for a program on one channel"><input id="host-scans" title="RMS Trimode or VarAC scans channels" type="checkbox" /> On (RMS Trimode with more than one channel, or VarAC's scanner)</label>
+                <label class="check" title="Tick when RMS Trimode scans more than one channel, linbpq scans, or VarAC's Frequency Scanner is on: Aether keeps the program on the channel a call is arriving on, and never answers a call it heard partly on another. Leave it unchecked for a program on one channel. A program that steps between channels of two bandwidths with this off is said in a notice"><input id="host-scans" title="RMS Trimode, linbpq or VarAC scans channels" type="checkbox" /> On (RMS Trimode with more than one channel, linbpq scanning, or VarAC's scanner)</label>
               </div>
               <div class="row">
                 <label for="kiss-enabled" title="APRS and packet programs on the KISS port">KISS programs</label>

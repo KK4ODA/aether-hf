@@ -4060,6 +4060,25 @@ to 5 of the advice scenarios, the nightly's 2300 Hz set at variant 1, the model 
 +6.9 dB, and the callers, whose gaps run out, advised from the frames 24 to 125 s after their
 first data frame.
 
+**K5DAT's sessions of 2026-12-08 (linbpq on Linux, an FTDX10 through PipeWire, beta.197; four
+uploads read 2026-12-09).** Four fixes, no wire change, no config key. The keyed-audio watch skips
+receive audio under `SILENT_BELOW_DB` (−90 dBFS in its band): his radio gave exact zeros whenever
+anything keyed it, those stretches had pulled the receive level's quiet end to −101, and Aether's
+own transmission at −102 was called unchanged. The clipping reading also counts a plateau below
+full scale (`clipping::BlockClips`: three samples in a row within 0.05 % of the window's peak, same
+sign, the block swinging both ways; `share` over blocks at the window's top): PipeWire mixed his
+clipped stereo channel to mono at half scale, so nothing reached 0.99 though 0.8–6.8 % of 87 of 118
+windows sat flat. A host program that asks for another bandwidth within 2 s of one of its `LISTEN`
+turns three times in ten minutes steps channels (ADR-0138 §9, `Claim::step`, linbpq's
+`GetPermissionToChange` order read from its source): with **Scans channels** off a `listen` line
+says so once, `status.host.steps_channels` names it, and the panel's `#scans-banner` offers **Turn
+it on**; a scan over channels of one bandwidth is not seen. Device listing on Linux runs on a
+thread of its own under the `alsa` crate's safe `Output::local_error_handler` (`audio::quietly`),
+and ALSA's `jack` and `oss` are opened only when a JACK server's socket (`/dev/shm/jack_*_0`) or
+`/dev/dsp` exists: 56 lines a listing here with `libasound2-plugins` and no server, none after, the
+list the same. Not built from the same uploads: the rate and slot findings (the rate controller
+waits for the air).
+
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
 tag a release by its commit hash when master has moved past it.

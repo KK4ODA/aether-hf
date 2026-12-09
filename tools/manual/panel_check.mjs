@@ -464,6 +464,37 @@ const CHECKS = [
     })()`,
   },
   {
+    // ADR-0138 §9: K5DAT's linbpq stepped between 500 and 2300 Hz channels with Scans channels
+    // off, 2026-12-08
+    scene: "a program scanning with Scans channels off",
+    define: {timeline: "idle", stepsChannels: {id: 3, app: "linbpq", since_ms: 1765232043000}},
+    what: "an external program stepping channels with Scans channels off: the banner names it, its × keeps it away, and Turn it on saves the setting with nothing left unsaved",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const banner = $("scans-banner"), x = $("btn-scans-dismiss"), on = $("btn-scans-on");
+      if (banner.hidden) out.push("the scans banner is hidden");
+      const text = $("scans-banner-text").textContent;
+      if (!text.includes("linbpq steps the radio between channels, and Scans channels is off"))
+        out.push("the scans banner reads '" + text + "'");
+      if (!banner.title || !x.title || !on.title || x.getAttribute("aria-label") !== "Dismiss")
+        out.push("the banner, its button or its × has no tooltip or name");
+      if ($("host-scans").checked) out.push("Scans channels starts ticked");
+      x.click();
+      await sleep(6000);
+      if (!banner.hidden) out.push("the scans banner came back after its × for the same program");
+      localStorage.removeItem("aether.scansDismissed");
+      await sleep(6000);
+      if (banner.hidden) out.push("the scans banner did not come back once its × was forgotten");
+      on.click();
+      await sleep(6000);
+      if (!banner.hidden) out.push("the scans banner stays after Turn it on");
+      if (!$("host-scans").checked) out.push("Setup's Scans channels is not ticked after Turn it on");
+      if ($("tab-setup").dataset.unsaved === "true") out.push("Setup shows Scans channels as unsaved");
+      return out;
+    })()`,
+  },
+  {
     scene: "radio moved during a call",
     define: {timeline: "idle", dialMoved: {from_hz: 3590000, to_hz: 7101300, during: "call", remote: "KK4ODA-1", at_ms: 1764950017000}},
     what: "the radio moved by another program during a call: the banner says from where to where, and its × keeps it away for that move",

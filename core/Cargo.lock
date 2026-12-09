@@ -39,6 +39,7 @@ dependencies = [
  "aether-fec",
  "aether-link",
  "aether-phy",
+ "alsa",
  "cpal",
  "ctrlc",
  "flate2",

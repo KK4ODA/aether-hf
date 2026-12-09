@@ -304,6 +304,9 @@ impl<P: Ptt> Station<P> {
         if params_for(hz).is_none() {
             return Err(format!("this modem runs 2300 or 500 Hz, not {hz}"));
         }
+        if !listening && let Some(connection) = connection {
+            self.note_bandwidth_asked(connection, hz);
+        }
         let request = Request {
             by: connection,
             hz,

@@ -37,6 +37,20 @@ use crate::ptt::Ptt;
 /// and a line at each turn was 9 448 lines of one night's log at KK4ODA-1 (2026-10-25).
 const LISTEN_QUIET_S: f64 = 60.0;
 
+/// A bandwidth asked for and a `LISTEN` turned this close together, seconds, are one step of a
+/// scanning program's radio. linbpq asks every port for leave to step (`LISTEN OFF`), sends the
+/// next channel's `BW500` or `BW2300`, sets the radio and gives the leave back (`LISTEN ON`),
+/// all within a few milliseconds (its `RigControl.c`, `GetPermissionToChange`; K5DAT's log of
+/// 2026-12-08: a step every 11 to 17 s, `BW` within 6 ms of a `LISTEN` line).
+pub const STEP_NEAR_S: f64 = 2.0;
+
+/// How many steps that change the bandwidth, within [`STEPS_WITHIN_S`], say that a host
+/// program scans channels: one is a program choosing a bandwidth for a call.
+pub const STEPS_TO_SAY: usize = 3;
+
+/// The window those steps are counted in, seconds: K5DAT's linbpq made about 40 in it.
+pub const STEPS_WITHIN_S: f64 = 600.0;
+
 /// How late a program's `LISTEN ON` may reach the station and a frame still count as heard
 /// while it listened: the host adapter tells the station on its next pass, a block or two after
 /// the program said it (ADR-0138).
@@ -126,9 +140,33 @@ pub struct Claim {
     /// When the log last said whether its calls are answered, and the turns since.
     said_at: Option<f64>,
     turns: u32,
+    /// The bandwidth it last asked for (`BW<n>`), when it last asked for a different one, and
+    /// when it last turned its answering on or off, on the station's clock: a change and a turn
+    /// within [`STEP_NEAR_S`] are a step of its scan between channels of two bandwidths.
+    asked_hz: Option<usize>,
+    bandwidth_changed_at: f64,
+    turned_at: f64,
+    /// Its steps that changed the bandwidth, the last [`STEPS_WITHIN_S`] of them.
+    steps: Vec<f64>,
+    /// The log has said that it steps channels while Scans channels is off.
+    said_steps: bool,
 }
 
 impl Claim {
+    /// A step of its scan that changed the bandwidth, at `now`.
+    fn step(&mut self, now: f64) {
+        self.steps.retain(|&at| now - at <= STEPS_WITHIN_S);
+        self.steps.push(now);
+    }
+
+    /// Its steps that changed the bandwidth within [`STEPS_WITHIN_S`] of `now`.
+    fn steps_within(&self, now: f64) -> usize {
+        self.steps
+            .iter()
+            .filter(|&&at| now - at <= STEPS_WITHIN_S)
+            .count()
+    }
+
     /// Why a call to one of its callsigns is not answered now.
     fn deaf_because(&self) -> String {
         match self.connection.kind {
@@ -454,6 +492,11 @@ impl<P: Ptt> Station<P> {
                 since_ms: super::beacons::unix_ms(),
                 said_at: None,
                 turns: 0,
+                asked_hz: None,
+                bandwidth_changed_at: f64::NEG_INFINITY,
+                turned_at: f64::NEG_INFINITY,
+                steps: Vec::new(),
+                said_steps: false,
             });
             false
         };
@@ -518,6 +561,11 @@ impl<P: Ptt> Station<P> {
         claim.listening = on;
         if changed {
             claim.turns += 1;
+            claim.turned_at = now;
+            if now - claim.bandwidth_changed_at <= STEP_NEAR_S {
+                claim.bandwidth_changed_at = f64::NEG_INFINITY;
+                claim.step(now);
+            }
             if on {
                 claim.listening_since = now;
             } else {
@@ -552,7 +600,88 @@ impl<P: Ptt> Station<P> {
             };
             self.note("listen", &detail);
         }
+        self.say_steps(connection);
         Ok(changed)
+    }
+
+    /// A program asked for a bandwidth for its own use, outside listening (`BW<n>`): a change
+    /// close to one of its `LISTEN` turns is a step of its scan.
+    pub(super) fn note_bandwidth_asked(&mut self, connection: ConnectionId, hz: usize) {
+        let now = self.now();
+        let Some(claim) = self
+            .claims
+            .list
+            .iter_mut()
+            .find(|claim| claim.connection == connection)
+        else {
+            return;
+        };
+        let changed = claim.asked_hz.is_some_and(|was| was != hz);
+        claim.asked_hz = Some(hz);
+        if !changed {
+            return;
+        }
+        if now - claim.turned_at <= STEP_NEAR_S {
+            claim.step(now);
+        } else {
+            claim.bandwidth_changed_at = now;
+        }
+        self.say_steps(connection);
+    }
+
+    /// Say once, for a host program that steps the radio between channels while Scans channels
+    /// is off, what that costs and where to turn it on.
+    fn say_steps(&mut self, connection: ConnectionId) {
+        let scans = self.config.program_scans;
+        let now = self.now();
+        let Some(claim) = self
+            .claims
+            .list
+            .iter_mut()
+            .find(|claim| claim.connection == connection)
+        else {
+            return;
+        };
+        if scans
+            || claim.said_steps
+            || claim.connection.kind != ConnectionKind::Host
+            || claim.steps_within(now) < STEPS_TO_SAY
+        {
+            return;
+        }
+        claim.said_steps = true;
+        let said = format!(
+            "{} steps the radio between channels (the bandwidth changed at {} of its LISTEN \
+             turns in {} min), and Scans channels is off: a call heard as the radio steps can be \
+             answered on the next channel, and the program is not told a call is arriving. Turn \
+             on Scans channels in Setup step 5",
+            claim.app,
+            claim.steps_within(now),
+            (STEPS_WITHIN_S / 60.0).round(),
+        );
+        self.note("listen", &said);
+    }
+
+    /// The host program that steps the radio between channels of two bandwidths, as its claim's
+    /// id, name and since when, or `null`: [`STEPS_TO_SAY`] steps within [`STEPS_WITHIN_S`].
+    /// A program that scans channels of one bandwidth shows no step: it asks for none.
+    #[must_use]
+    pub fn channels_stepped_json(&self) -> Value {
+        let now = self.now();
+        self.claims
+            .list
+            .iter()
+            .find(|claim| {
+                claim.connection.kind == ConnectionKind::Host
+                    && claim.steps_within(now) >= STEPS_TO_SAY
+            })
+            .map_or(Value::Null, |claim| {
+                json!({
+                    "id": claim.connection.id,
+                    "app": claim.app,
+                    "since_ms": claim.since_ms,
+                })
+            })
     }
 
     /// A connection has closed: its claim goes, and the callsigns it held go back to the
@@ -951,3 +1080,43 @@ pub const CLAIMED: &str = "another program holds that callsign";
 
 /// A program called as a callsign it does not hold.
 pub const NOT_HELD: &str = "that callsign is not one this program holds";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_are_counted_over_the_last_ten_minutes() {
+        let mut claim = Claim {
+            connection: ConnectionId {
+                id: 1,
+                kind: ConnectionKind::Host,
+            },
+            app: "linbpq".to_owned(),
+            callsigns: vec!["KK4ABC".to_owned()],
+            listening: true,
+            listening_since: 0.0,
+            deaf_since: f64::NEG_INFINITY,
+            windows: Vec::new(),
+            first_window_closed: false,
+            since_ms: 0,
+            said_at: None,
+            turns: 0,
+            asked_hz: Some(2300),
+            bandwidth_changed_at: f64::NEG_INFINITY,
+            turned_at: f64::NEG_INFINITY,
+            steps: Vec::new(),
+            said_steps: false,
+        };
+        for at in [10.0, 25.0, 40.0] {
+            claim.step(at);
+        }
+        assert_eq!(claim.steps_within(40.0), STEPS_TO_SAY);
+        // a scan stopped by its operator is no longer read as one
+        assert_eq!(claim.steps_within(10.0 + STEPS_WITHIN_S + 1.0), 2);
+        assert_eq!(claim.steps_within(40.0 + STEPS_WITHIN_S + 1.0), 0);
+        // and what is that old is not kept
+        claim.step(1_000.0);
+        assert_eq!(claim.steps, vec![1_000.0]);
+    }
+}

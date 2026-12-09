@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.50.0 |
-| **Updated** | 2026-12-08 |
+| **Version** | 1.51.0 |
+| **Updated** | 2026-12-09 |
 | **Describes** | Aether HF 0.2.0-beta.197 |
 | **Licence** | CC BY 4.0 |
 
@@ -404,9 +404,10 @@ hides it until there is something new to say.
 | Unsaved changes | Setup has changes the modem is not using yet | **Review in Setup** and save, or **Discard changes** |
 | Mismatch | A station called or probed in the other bandwidth, under another of your callsigns, or in another protocol version; or your call went unanswered while the operator was heard under another SSID; or a station called a program's callsign while that program is not running, or called this station while the external program that answers for it is not attached | Follow its buttons: **Setup step 4**, **Check for Updates**, **Answer as it too**, **Call it**, or **×** to hide it until the next one. For a program that is not running or not attached, start it, or check the port it uses |
 | Disconnect held | The external program asked to disconnect after minutes without writing anything, while its message is still going: Winlink Express does this 5 minutes after it sends a message. The transfer goes on, as it can finish within 15 minutes | Nothing, to let it finish. **Disconnect** closes once what is queued has gone; **Abort** closes now; **×** hides it for this disconnect (the session banner still shows the session) |
-| Clipping | More than 0.1 % of the audio heard over the last ten seconds reached full scale | Turn the radio's audio output or the sound card's input down. **×** hides it until the audio stops clipping and clips again |
+| Clipping | More than 0.1 % of the audio heard over the last ten seconds clipped: it reached full scale, or sat flat at a lower peak, as a stereo card's clipped channel does once the sound server mixes it to mono at half | Turn the radio's audio output or the sound card's input down. **×** hides it until the audio stops clipping and clips again |
 | Power | The radio's power setting, read over CAT from a Kenwood or a Yaesu, is above **Power** in Setup step 1 | Turn the radio's power down, or correct **Power**. **×** hides it until the radio's setting or Setup's changes |
 | Radio moved | During the last call, probe or session the radio's dial changed, read over CAT, rigctld or FLRig. Aether never moves the radio then, so another program moved it (a scanning linbpq or Trimode, a program tuning through FLRig or rigctld) or the knob did. What Aether sent after the move went out on the new dial | Stop the other program's scan while you call (linbpq: `RADIO <port> SCANSTOP`), or leave the knob alone during a contact. **×** hides it until the radio is moved during another contact; the next contact clears it |
+| Scans channels | The external program steps the radio between channels and **Scans channels** is off. Aether sees it when the program asks for the other bandwidth as it turns its answering off and on, three times in ten minutes, as linbpq does over channels of 500 and 2300 Hz. A call heard as the radio steps can then be answered on the next channel, and the program is not told that a call is arriving | **Turn it on** ticks **Scans channels** in Setup step 5 and saves it, in effect at once. **×** hides it until the program connects again. A scan over channels of one bandwidth asks for no bandwidth and is not seen: tick the box yourself |
 | VarAC | VarAC is on this computer and not set up for Aether, or a new version of Aether changed what its VarAC profile needs | **Set up** or **Update**, then **Switch to VarAC default** if you want; **×** stops this offer ([VarAC in one step](#varac-in-one-step)) |
 | Sound card in another USB port | The radio interface is in another USB port, where Windows names it again with a number, and Aether is using it under that name | **Keep** saves the new name in Setup step 2 (the modem restarts); **×** hides it until the sound card changes. Check the device's settings in Windows ([The computer](#the-computer)) |
 | Radio mode | The radio is in a mode that does not send the modem's audio on your sideband (LSB, CW, AM, FM, RTTY), as after a phone contact. Nothing is transmitted until it reads USB or its data mode | Nothing, when it says Aether is setting the radio back. Otherwise set the radio to USB or its data mode yourself; **Setup step 2** opens **Radio mode** |
@@ -568,7 +569,10 @@ the desktop's default input and output, whichever card that is. A name that star
 `plughw:`, `front:`, `sysdefault:`, `dmix:` or `dsnoop:` opens the card without the sound server:
 while Aether runs, the server cannot use that card, nor can any program that goes through it. A
 name of your own in `~/.asoundrc`, as in [the linbpq guide](../user/linbpq.md#sharing-the-sound-card),
-is listed as well.
+is listed as well. ALSA's `jack` is offered only while a JACK server runs, and `oss` only where
+`/dev/dsp` exists: Aether no longer opens them to find out, since opening `jack` with no server
+makes JACK try to start one, and both wrote lines into the log at every start. What ALSA says
+about the other devices while they are listed stays out of the log too.
 
 - **Radio control**: what keys the radio, and what reads and tunes its dial. There are six ways.
 
@@ -742,11 +746,13 @@ quiet leaves the signal inside the sound card's own noise.
   - Never give it 8515, or 8514 (whose data port would be 8515). That is Aether's control port,
     which this window and RadioPost use. Setup refuses a port number that another of the
     station's ports uses, and so does Aether at start.
-- **Scans channels**: tick it when RMS Trimode scans more than one channel, or when VarAC's
-  Frequency Scanner is on, as the words after the box say. Aether then keeps the program on the
-  channel a call is arriving on, and does not answer a call it heard partly on another
-  ([A Winlink gateway](#22-a-winlink-gateway), [VarAC's Frequency Scanner](#varacs-frequency-scanner)).
+- **Scans channels**: tick it when RMS Trimode scans more than one channel, when linbpq scans,
+  or when VarAC's Frequency Scanner is on, as the words after the box say. Aether then keeps the
+  program on the channel a call is arriving on, and does not answer a call it heard partly on
+  another ([A Winlink gateway](#22-a-winlink-gateway), [VarAC's Frequency Scanner](#varacs-frequency-scanner)).
   Leave it unchecked for a program on one channel. Greyed while **External programs** is off.
+  With it clear, a program that steps between channels of two bandwidths is said in the
+  **Scans channels** banner, whose **Turn it on** ticks it.
 - **KISS programs**: opens a KISS-over-TCP port for APRS and packet programs, and for VarAC's
   broadcasts and relay notifications ([KISS programs](#24-kiss-programs)).
 - **VarAC**: VarAC's folder (found by itself at `C:\VarAC`), the VarAC profile to copy, and
@@ -1392,7 +1398,9 @@ bandwidth; your own come back when the program leaves. Setup always shows your o
   not change while the radio is keyed, the Log says the radio may not be transmitting. A program set
   to key a port nothing is wired to is found at once. A radio that sends its own signal back on its
   audio while it transmits (the Lab599 TX-500 does) is recognised by that signal, and no warning
-  comes.
+  comes. Nor does a radio that sends the sound card silence whenever it is keyed: the stretches
+  when another program keys it no longer count as what it hears while receiving (K5DAT's FTDX10
+  through PipeWire).
 - Winlink Express gives up on a peer-to-peer message five minutes after it sends it, whatever the
   modem says: it asks to disconnect while the message is still going, and its window says
   *Disconnecting*. When the message can arrive within 15 minutes at the session's speed, Aether
@@ -1766,7 +1774,7 @@ The plan, step by step, is Phase 10 of the project's [roadmap](../ROADMAP.md).
 | **Signal above noise** | Channel | The level in Aether's channel over the learned noise floor. Noise alone reads a few decibels either side of 0 dB. Frames the modem finds never count as noise |
 | **Receive level** | Channel, Setup step 3 | The sound card's whole input over the last 3 seconds: the radio's whole passband. Aim for *Good* |
 | **Queued** | Channel | Bytes still waiting to be sent or acknowledged, counted as you or your program gave them |
-| **Clipping** | Receive level, banner | The share of the audio at full scale over the last ten seconds. Over 0.1 % the audio clips |
+| **Clipping** | Receive level, banner | The share of the audio over the last ten seconds at full scale, or flat at a lower peak. Over 0.1 % the audio clips |
 | **Mode confidence** | Diagnostics | How clearly the last frame's rung was read. Below 1.3 is a guess |
 | **Busy lamp** | Header | The channel carries a signal: a level over the threshold, a narrow signal's shape, or a frame that decoded |
 
@@ -1857,7 +1865,9 @@ narrow data filter under the 2300 Hz signal. Widen it to 2.4 to 3 kHz, or run at
 
 **The clipping banner shows.** The radio sends the sound card more than it can take. Turn the radio's USB
 or data audio output down, or the sound card's input, until **Receive level** reads *Good*. Clipped audio
-spreads strong signals across the band and costs every frame.
+spreads strong signals across the band and costs every frame. Through PipeWire or PulseAudio a
+stereo card whose one channel clips reaches Aether mixed to mono, flat at half scale: the banner
+shows for that too, though **Receive level** may not read high.
 
 ### The Busy lamp
 
@@ -2108,3 +2118,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.48.0 | 2026-12-07 | [The Log tab](#12-the-log-tab-and-sending-files): the **advice** line also reads the noise under the other station's tone frames, where another signal on part of the channel shows while the other station transmits; it had read only the gaps between transmissions, and a busy session leaves few (ADR-0147 §8). |
 | 1.49.0 | 2026-12-08 | [Step 2](#step-2-radio-interface): sound cards on Linux. Aether lists ALSA's names only: `hw:`, `plughw:`, `front:`, `sysdefault:`, `dmix:` and `dsnoop:` keep the card from PipeWire, `pipewire`, `pulse` and `default` reach the desktop's default device, and PipeWire's own device names, WirePlumber's included, are not listed. A block in `~/.asoundrc` names one radio's card through PipeWire. An operator with two radios on identical codecs could not choose which one Aether used through PipeWire (issue #26). |
 | 1.50.0 | 2026-12-08 | [Step 2](#step-2-radio-interface): on Linux the sound server's devices are listed by the names the server shows, a name set in WirePlumber included, as **sound server:** and the name (ADR-0148); the `~/.asoundrc` block of 1.49.0 is no longer needed for Aether. A device that runs at a span of rates, such as `pipewire` or `default`, is no longer said not to run at 48 kHz. |
+| 1.51.0 | 2026-12-09 | From K5DAT's sessions of 2026-12-08. The **Scans channels** banner: an external program that steps the radio between channels of two bandwidths while Setup step 5's **Scans channels** is off is said, with **Turn it on**; the box's words name linbpq. The clipping banner also counts audio flat at a peak below full scale, which is how a clipped stereo channel reaches Aether through PipeWire. The keyed-audio warning no longer comes for a radio that sends silence whenever it is keyed, by Aether or by another program. On Linux ALSA's `jack` and `oss` are opened to be listed only when a JACK server runs and `/dev/dsp` exists, and ALSA's messages while devices are listed stay out of the log: 56 lines a listing on a machine with ALSA's plugins and no JACK server, none now. |
