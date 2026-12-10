@@ -5,8 +5,15 @@ FM proposal comes from a model of the radio. A real radio may lose more to its l
 microphone compressor, its filters or its sound card than the model says (the proposal's risks
 R1–R4 and R14). So real radios are recorded first, and the waveform is chosen afterwards.
 
-**No other station is needed, and nothing goes on the air.** One radio transmits into a dummy
-load; a second radio hears it through an attenuator.
+There are two ways to record, and the author chose the first (2026-12-10):
+- **Over the air**, between home and the Stone Mountain station, each radio on its own antenna,
+  with **Aether FM Bench** (`app/fm-bench/`) at both ends. *Over the air: home and Stone
+  Mountain* below is the procedure.
+- **On the bench**, one radio transmitting into a dummy load and a second hearing it through an
+  attenuator, with `tools/fm_bench.py play`. *The setup* and the sections after it are that
+  procedure, kept for a radio that cannot go on the path.
+
+Both produce the same recordings, and `tools/fm_bench.py analyse` reads them the same way.
 
 ## What a recording measures
 
@@ -29,6 +36,95 @@ The sequence is 117 s long, in eight transmissions:
 3. The last is a marker alone.
 
 Every transmission opens with a marker, so the recording can be lined up and the clocks compared.
+
+## Over the air: home and Stone Mountain
+
+The path is about 7 miles (11 km), home to the Stone Mountain station, on 145.530 MHz simplex.
+Nothing is wired between the radios: each stays on its own antenna.
+
+- **The mountain:** a Yaesu FTM-6000 with a Digirig on a fanless PC, driven over Remote Desktop.
+  Its RMS gateway is taken down for the tests, at an hour it is not busy.
+- **Home:** the TM-D710 on its Digirig, the same kind of connection as the mountain's. The
+  IC-9700 can be measured the same way in a later session.
+
+### The app
+
+Aether FM Bench (`app/fm-bench/README.md`) plays the sequence, keys the radio through the
+Digirig, records, and sends the files to the project. It updates itself: a change to a test is
+a new version, offered at the app's next start at both stations. Install it at both from the
+newest `fm-bench-v…` release on the project's releases page.
+
+At each station, set once:
+- **Callsign**, **Place**, **Radio**, and **Audio port** (the jack and its 1200 or 9600 setting);
+- **Audio to radio** and **Audio from radio**: the Digirig's sound card;
+- **Keying**: RTS and the Digirig's COM port.
+
+Close every other program that uses the Digirig first (the gateway's), or the app cannot open it.
+
+### Identification and the rules
+
+Each run starts and ends with the station's callsign in Morse (MCW, 20 wpm, a 1200 Hz tone), and
+the key and tone tests carry it too. MCW that identifies a station counts as phone
+(§97.3(c)(5)). A run is under 2.5 minutes, inside the 10-minute rule. The sequence carries no
+information: it is a test emission, which §97.305(c) allows on 144.1–148.0 MHz (ADR-0122). The
+mountain station identifies with the callsign it is licensed under, set in its own copy of the
+app. You are its control operator over Remote Desktop for the session.
+
+### The two audio paths
+
+The FTM-6000's data jack is a 10-pin mini-DIN with a menu setting for 1200 or 9600. Its receive
+audio for 1200 and for 9600 comes out on different pins (pin 5 and pin 4 in a third-party
+pinout; check the radio's manual). The 1200 pin carries the voice path's audio (the **Voice**
+sequence); the 9600 pin carries the discriminator's flat audio (the **Flat** sequence). Find out
+which pin the Digirig's cable uses, and write it in **Audio port**. The TM-D710's data jack has
+the same choice.
+
+### The levels
+
+The path is strong. Free-space loss at 145.5 MHz over 11 km is 97 dB. At 5 W, with antennas of
+no gain, the receiver would see about −63 dBm. The FM threshold is near −116 dBm (a 10 dB
+carrier-to-noise ratio in 16 kHz, with a 6 dB noise figure). A real path loses 10–20 dB more
+than free space, so the signal is still 30–40 dB above the threshold.
+
+The weak end comes from attenuation in **the home station's antenna line**. It weakens both
+directions equally: what home sends and what home hears.
+
+```
+  TM-D710 ──► 40 dB power attenuator ──► pads (0 to 70 dB) ──► antenna
+            (its input faces the radio)
+```
+
+- The 40 dB power attenuator always comes first, its input facing the radio. It is the only part
+  rated for the transmitter's power. A pad never goes between the radio and the antenna without
+  it.
+- Home transmits at its lowest power. The 40 dB attenuator then dissipates almost all of it.
+- The settings are no attenuation (the antenna straight on the radio), 40, 50, 60, 70, 80, 90 and
+  100 dB. Stop adding pads when Listen at home no longer hears the mountain's ID: the squelch
+  stays closed.
+
+**The leak check.** At the deepest setting, take the antenna off the end of the chain and run
+Send at the mountain. If Listen at home still hears the sequence, the radio picks the signal up
+around the attenuators, through its case or its leads. Write down the deepest setting that still
+changed the signal; the settings past it measure the leak.
+
+### A session
+
+1. **Key test** at each station while the other operator listens on an ordinary radio: the
+   carrier comes up for two seconds, then the Morse ID.
+2. **Tone test** from each station, with **Listen** running at the other for a minute. The
+   finished Listen line gives the peak level. If it says *clipping*, turn the receiving radio's
+   data-jack audio or the sound card's recording level down.
+3. **At each attenuation setting:**
+   1. Start **Listen** at home (4 minutes), then **Send sequence** at the mountain.
+   2. Start **Listen** at the mountain, then **Send sequence** at home.
+   3. Write the setting in **Notes** at both stations before the next run ("40 dB").
+4. **Repeat the first setting at the end.** The two runs show whether the path held still during
+   the session.
+5. **Send to the project** at both stations. The upload carries the recordings, the run notes,
+   the log and the settings.
+
+A setting takes about six minutes, so a full session of eight settings takes about an hour. Both
+sequences (**Voice** and **Flat**) double that, if the jack's wiring offers both.
 
 ## The setup
 
@@ -298,3 +394,6 @@ A radio the model cannot fit is a finding: a stage is missing, and it gets added
   and the times the model was built with.
 - `play` has not run on real sound cards yet. The first bench session will show whether its
   keying times need work.
+- Aether FM Bench keys by the sound card's own clock and holds the key past the last sample by
+  the card's output latency (its tests, with a simulated card). It has not run on a Windows
+  sound card or a Digirig yet: the first Key test is that check.

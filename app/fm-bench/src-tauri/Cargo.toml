@@ -1,0 +1,46 @@
+# A package of its own, like the Aether HF shell: it ships on its own schedule (a version bump
+# here publishes an installer, `.github/workflows/fm-bench.yml`) and only the author's test
+# stations run it. It borrows the daemon's sound card, keying, Morse identifier and upload.
+[package]
+name = "aether-fm-bench"
+description = "Aether FM Bench: the test sequence and the level-feedback test between two FM stations"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/KK4ODA/aether-hf"
+authors = ["Aether HF contributors"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# signed updates from the bench's own rolling release
+tauri-plugin-updater = "2"
+# the recordings folder in the file manager
+tauri-plugin-opener = "2"
+# one copy: two would fight over the radio's sound card and keying line
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["formatting"] }
+# the sound card, the keying line, the Morse identifier and the project's upload, as the
+# daemon has them
+aetherd = { path = "../../../core/aetherd" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

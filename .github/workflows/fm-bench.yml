@@ -1,0 +1,198 @@
+name: FM Bench
+
+# Aether FM Bench's Windows installer (app/fm-bench), published when its version is new.
+#
+# A push to master that touches the bench, its sequence or this file runs `plan`, which costs
+# seconds. Nothing is built unless app/fm-bench/src-tauri/tauri.conf.json names a version that
+# no release has yet: a change meant for the test stations is published by bumping that
+# version (and Cargo.toml's) in the same push. The release is the pre-release
+# fm-bench-v<version>, never marked latest (Aether HF's stable channel reads GitHub's latest
+# release), and the rolling pre-release `fm-bench` holds the manifest the installed bench reads
+# at every start (src/update.rs). The tags are not v*, so the Release workflow, git-cliff and
+# Aether HF's channels never see them.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "app/fm-bench/**"
+      - "tools/fm_bench.py"
+      - "model/aether_model/fm/**"
+      - ".github/workflows/fm-bench.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fm-bench
+  cancel-in-progress: false
+
+env:
+  # the same pinned CLI as the Release workflow (a newer one changed the installer's
+  # running-app check unannounced once: CLAUDE.md, "The installer's hooks")
+  TAURI_CLI: "2.12.3"
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is this version published yet?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          conf=$(python3 -c "import json; print(json.load(open('app/fm-bench/src-tauri/tauri.conf.json'))['version'])")
+          cargo=$(grep -m1 '^version' app/fm-bench/src-tauri/Cargo.toml | cut -d'"' -f2)
+          if [ "$conf" != "$cargo" ]; then
+            echo "::error::tauri.conf.json says $conf and Cargo.toml says $cargo"
+            exit 1
+          fi
+          echo "version=$conf" >> "$GITHUB_OUTPUT"
+          if gh release view "fm-bench-v$conf" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::fm-bench-v$conf is published already; bump the version to publish this change"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    name: installer
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/fm-bench/src-tauri
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+
+      # the sequences the installer carries, made by the same tool that analyses them
+      - name: The test sequences
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --locked
+          uv run python tools/fm_bench.py make --port voice --out app/fm-bench/sequences
+          uv run python tools/fm_bench.py make --port flat --out app/fm-bench/sequences
+
+      # signed for the updater with Aether HF's key; an installer the updater cannot check is
+      # one the test stations cannot be sent, so a missing key fails the run
+      - name: Build and sign the installer
+        shell: bash
+        working-directory: app/fm-bench/src-tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set: the installer could not update itself"
+            exit 1
+          fi
+          npx --yes "@tauri-apps/cli@${TAURI_CLI}" build --bundles nsis \
+            --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      # space-free names: GitHub rewrites spaces in asset names, and the manifest must name
+      # the file exactly
+      - name: Collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find app/fm-bench/src-tauri/target/release/bundle/nsis -type f \
+            \( -name '*.exe' -o -name '*.sig' \) -print0 |
+            while IFS= read -r -d '' file; do
+              base="$(basename "$file")"
+              mv "$file" "dist/${base/Aether FM Bench_/aether-fm-bench_}"
+            done
+          ls -l dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fm-bench-windows
+          path: dist/
+          retention-days: 3
+
+  publish:
+    name: publish
+    needs: [plan, windows]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: fm-bench-v${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: fm-bench-windows
+          path: dist
+
+      - name: Notes
+        run: |
+          set -euo pipefail
+          previous=$(git tag --list 'fm-bench-v*' --sort=-v:refname | head -1)
+          range=${previous:+$previous..}HEAD
+          {
+            echo "Aether FM Bench $VERSION, for the FM test stations. The bench offers it at its next start."
+            echo
+            git log --no-merges --format='- %s' "$range" -- app/fm-bench tools/fm_bench.py model/aether_model/fm | head -40
+          } > notes.md
+          cat notes.md
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * | tee SHA256SUMS
+
+      - name: Updater manifest
+        run: |
+          python3 tools/make_update_manifest.py --version "$VERSION" \
+            --url-base "https://github.com/${{ github.repository }}/releases/download/${TAG}" \
+            --assets dist --notes notes.md --out dist/latest.json
+
+      - name: Publish
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" dist/* --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" --prerelease --latest=false \
+            --title "Aether FM Bench $VERSION" --notes-file notes.md
+
+      # the rolling release holds only the newest manifest; an older run finishing last must not
+      # take the channel back (tools/channel_order.py, as the beta channel does)
+      - name: Point the bench's channel at this release
+        run: |
+          set -euo pipefail
+          gh release view fm-bench --repo "${{ github.repository }}" > /dev/null 2>&1 \
+            || gh release create fm-bench --repo "${{ github.repository }}" \
+                 --target "${{ github.sha }}" --prerelease --latest=false \
+                 --title "Aether FM Bench: update channel" \
+                 --notes "The manifest the installed Aether FM Bench reads for updates. The installers are the fm-bench-vX.Y.Z releases."
+          rm -rf channel-now
+          gh release download fm-bench --repo "${{ github.repository }}" --pattern latest.json --dir channel-now 2>/dev/null || true
+          status=0
+          python3 tools/channel_order.py dist/latest.json channel-now/latest.json || status=$?
+          if [ "$status" -eq 1 ]; then
+            echo "::notice::the channel already offers a newer bench; it stays as it is"
+            exit 0
+          fi
+          [ "$status" -eq 0 ] || exit "$status"
+          gh release upload fm-bench dist/latest.json --repo "${{ github.repository }}" --clobber
+          python3 tools/check_manifest.py dist/latest.json

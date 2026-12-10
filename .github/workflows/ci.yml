@@ -254,3 +254,42 @@ jobs:
       - name: What the panel shows
         if: runner.os == 'Linux'
         run: node tools/manual/panel_check.mjs
+
+  # Aether FM Bench (app/fm-bench): the author's test app between two FM stations. Linux only:
+  # its Windows installer is built by fm-bench.yml when its version changes, and building it
+  # here on every OS would cost three runners for a program two stations run.
+  fm-bench:
+    name: fm-bench
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install WebKitGTK and ALSA
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/fm-bench/src-tauri
+
+      - name: Format check
+        working-directory: app/fm-bench/src-tauri
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        working-directory: app/fm-bench/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        working-directory: app/fm-bench/src-tauri
+        run: cargo test
+
+      - name: The page parses
+        run: node --check app/fm-bench/ui/app.js

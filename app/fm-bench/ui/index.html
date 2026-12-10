@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aether FM Bench</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand" title="Aether FM Bench: Aether FM's test sequence and level test between two FM stations">
+    <strong>Aether FM Bench</strong> <span id="version" title="This version of the bench"></span>
+  </div>
+  <div class="lamps">
+    <span id="lamp-tx" class="lamp" title="The radio is keyed">TX</span>
+    <span id="lamp-run" class="lamp" title="A run is under way">Run</span>
+  </div>
+</header>
+
+<div id="update-banner" class="banner" hidden title="A newer version of the bench is published">
+  <span id="update-text"></span>
+  <button id="btn-update" title="Download the new version, install it and start it">Update and restart</button>
+</div>
+
+<main>
+  <section class="card">
+    <h2 title="Who this station is. Every file says it, and every run identifies with the callsign">Station</h2>
+    <div class="grid">
+      <label for="callsign">Callsign</label>
+      <input id="callsign" class="call" maxlength="12" spellcheck="false" title="This station's callsign, sent in Morse at the start and end of every run">
+      <label for="station">Place</label>
+      <input id="station" placeholder="Home, Stone Mountain" title="Where this station is, as the files should name it">
+      <label for="radio">Radio</label>
+      <input id="radio" placeholder="TM-D710, FTM-6000" title="The radio this app keys and listens to">
+      <label for="port-note">Audio port</label>
+      <input id="port-note" placeholder="DATA jack, 1200 setting" title="How the audio reaches the radio: the jack, and its 1200 or 9600 setting">
+      <label for="notes">Notes</label>
+      <input id="notes" placeholder="antenna, power, squelch" title="Anything every file should carry: the power setting, the antenna, the squelch">
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 title="The sound card and keying line the radio is on">Radio interface</h2>
+    <div class="grid">
+      <label for="output">Audio to radio</label>
+      <select id="output" title="The sound card the app plays into the radio (the Digirig's)"></select>
+      <label for="input">Audio from radio</label>
+      <select id="input" title="The sound card the app records the radio's receive audio from (the Digirig's)"></select>
+      <label for="keying">Keying</label>
+      <div class="row">
+        <select id="keying" class="narrow" title="How the radio is keyed: the serial port's RTS line (a Digirig), DTR, or VOX in the interface">
+          <option value="rts">RTS</option>
+          <option value="dtr">DTR</option>
+          <option value="vox">VOX</option>
+        </select>
+        <select id="com-port" title="The serial port that keys the radio"></select>
+        <button id="btn-refresh" class="quiet" title="List the sound cards and serial ports again">Refresh</button>
+      </div>
+      <label>Check</label>
+      <div class="row">
+        <button id="btn-key" title="Key the radio for 2 s with no audio, then send the Morse ID">Key test</button>
+        <button id="btn-tone" title="Send a 1 kHz tone for 5 s at −20 dBFS plus the gain, then the Morse ID">Tone test</button>
+      </div>
+      <label for="id-wpm">Morse ID</label>
+      <div class="row">
+        <input id="id-wpm" type="number" min="5" max="25" step="1" class="num" title="The identifier's speed, words per minute"><span class="unit">wpm</span>
+        <input id="id-tone" type="number" min="300" max="2500" step="50" class="num" title="The identifier's tone"><span class="unit">Hz</span>
+        <input id="id-dbfs" type="number" min="-40" max="-6" step="1" class="num" title="The identifier's level, RMS"><span class="unit">dBFS</span>
+      </div>
+    </div>
+    <p id="device-note" class="note" hidden></p>
+  </section>
+
+  <section class="card">
+    <h2 title="The runs. Send at one station while Listen runs at the other">Tests</h2>
+    <div class="grid">
+      <label for="profile">Sequence</label>
+      <div class="row">
+        <select id="profile" class="narrow" title="Voice: through the radio's microphone path (DATA jack at 1200). Flat: a 9600 port">
+          <option value="voice">Voice</option>
+          <option value="flat">Flat</option>
+        </select>
+        <input id="level-db" type="number" min="-30" max="12" step="1" class="num" title="Gain on the sequence and the tone test. 0 dB unless the far station hears it far too loud or too quiet"><span class="unit">dB gain</span>
+      </div>
+      <label>Send</label>
+      <div class="row">
+        <button id="btn-send" class="primary" title="Morse ID, the test sequence (about 2 minutes, eight transmissions), Morse ID. Start Listen at the other station first">Send sequence</button>
+      </div>
+      <label for="listen-minutes">Listen</label>
+      <div class="row">
+        <input id="listen-minutes" type="number" min="0.1" max="60" step="0.5" class="num" title="How long Listen records"><span class="unit">min</span>
+        <button id="btn-listen" class="primary" title="Record what the radio hears, for the minutes set or until Stop">Listen</button>
+      </div>
+      <label></label>
+      <div class="row">
+        <button id="btn-stop" class="danger" title="Stop the run. The key goes down at once">Stop</button>
+      </div>
+    </div>
+    <div class="run">
+      <div class="run-line"><span id="run-kind" title="The run under way"></span> <span id="run-phase" title="What it is doing"></span></div>
+      <div class="bar" title="How far the run has got"><div id="run-bar"></div></div>
+      <div class="run-line">
+        <span title="The radio's receive audio over the last tenth of a second">Input <b id="in-rms">–</b> dBFS RMS, peak <b id="in-peak">–</b> dBFS</span>
+        <span id="run-time" title="Seconds into the run, of its length"></span>
+      </div>
+      <p id="run-message" class="note" title="How the last run ended"></p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 title="What the runs wrote, newest first. Send to the project carries what has not gone yet">Files</h2>
+    <div class="row">
+      <button id="btn-folder" class="quiet" title="Open the recordings folder">Open folder</button>
+      <input id="upload-note" placeholder="A note for the project" title="Sent with the files: what was tested">
+      <button id="btn-upload" class="primary" title="Zip the files not yet sent, with the log and the settings, and send them to the Aether project">Send to the project</button>
+    </div>
+    <p id="upload-line" class="note" title="How the upload is going"></p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th title="The file">Name</th><th title="Its size">Size</th><th title="Whether it has gone to the project">Sent</th></tr></thead>
+        <tbody id="files"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 title="What the bench did, newest last. It goes to the project with the files">Log</h2>
+    <pre id="log" title="The bench's log"></pre>
+    <p class="note" id="folder-line" title="Where the files are"></p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

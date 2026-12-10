@@ -1,0 +1,4 @@
+# The test sequences are made by `tools/fm_bench.py make` when the installer is built
+# (`.github/workflows/fm-bench.yml`), never committed: a WAV is 11 MB.
+*.wav
+*.json

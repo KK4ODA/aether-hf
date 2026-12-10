@@ -177,6 +177,21 @@ A radio the model cannot fit is a finding: a stage missing, or a stage wrong. It
 added, never covered by forcing a parameter. Once fitted, a radio's profile is not refitted to
 make a later result look better.
 
+**Recordings made over the air (amended 2026-12-10, before any recording).** The author chose to
+record between two stations on the air, home and the Stone Mountain station, each radio on its
+own antenna, with attenuation in the home station's antenna line
+(`02-recording-plan.md`, *Over the air*). Such recordings count for Gate 2 on the criteria above,
+with three rules:
+
+1. The CNR of each recording is fitted, not known. The path loss, the antennas and the receivers'
+   noise figures are not measured. One offset is fitted for each direction of a radio pair, and
+   a recording's CNR is that offset less its attenuation setting. The settings give the steps
+   between recordings exactly, so the offset is the only value fitted to the path.
+2. A session counts only if its first setting, repeated at the session's end, peaks within 1 dB
+   of the first run. Otherwise the path moved during the session.
+3. A setting deeper than the leak check allows is left out: there the radio hears the signal
+   around the attenuators, not through them.
+
 ## 4. What this removes
 
 - The scratch model is no longer the model. It stays frozen as the proposal's evidence and is not

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-window",
+  "description": "The bench's one window: its own page, which calls the app's commands (settings, devices, runs, files, the upload and updates). Nothing of a plugin is reachable from it; the recordings folder is opened by the app's own command.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

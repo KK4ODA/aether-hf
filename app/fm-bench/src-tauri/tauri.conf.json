@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Aether FM Bench",
+  "mainBinaryName": "aether-fm-bench",
+  "version": "0.1.0",
+  "identifier": "org.aetherhf.fmbench",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Aether FM Bench",
+        "label": "main",
+        "width": 960,
+        "height": 820,
+        "minWidth": 640,
+        "minHeight": 520,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
+      "dangerousDisableAssetCspModification": false
+    },
+    "withGlobalTauri": true
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "deb"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "publisher": "Aether HF contributors",
+    "copyright": "MIT OR Apache-2.0",
+    "category": "Utility",
+    "shortDescription": "Aether FM's test bench",
+    "longDescription": "Plays Aether FM's test sequence into one FM radio and records it at another, and runs the level-feedback test between two stations.",
+    "resources": {
+      "../sequences/": "sequences/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "windows/hooks.nsh"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["libasound2t64 | libasound2"],
+        "section": "hamradio"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFGNTBEN0JENjFBODdGNjgKUldSb2Y2aGh2ZGRRSHp3WDRFbnBrQVNJNHQ1L0FHYUVOWC9JVUQ2RWhkZjFlZ3dQWTJ1c3Y2UU4K",
+      "endpoints": [
+        "https://github.com/KK4ODA/aether-hf/releases/download/fm-bench/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}
