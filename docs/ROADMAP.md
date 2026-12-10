@@ -829,7 +829,7 @@ before anything changes, as ADR-0069's steps were.
 | 10.4 | The Rust port bit-exact with the model; granted slots with FM's numbers; the daemon's FM air; legacy packet; RadioPost's conformance tester (A-01 to A-04) over two FM daemons | No radiated overlap on the harness; RadioPost conformance passes |
 | 10.5 | Real radios: the bench, simplex, then repeaters (with their owners' leave); three radio models, both audio profiles; packet against Dire Wolf and a NinoTNC | Calibration converges on radios as on the model |
 | 10.6 | RadioPost end to end on the air: client to gateway, station to station, intermittent links, a repeater | The proposal's J.2 criteria met |
-| 10.7, 10.8 | Performance against published figures (VARA FM by its published table only); release: installers, the manual, calibration diagnostics, the beta channel | — |
+| 10.7, 10.8 | Performance against published figures (VARA FM by its published table only); release: installers, the manual, calibration diagnostics, the beta channel. The shell supervises one daemon per radio, a window each with its own Setup, Diagnostics and waterfall, and the application is renamed "Aether" (ADR-0112, the author's decisions of 2026-12-10), the updater carrying installed copies across | — |
 
 The ADRs, written before any FM code and numbered from ADR-0112 as they are written (the
 proposal's §L has what each needs): FM-1 product structure (ADR-0112, accepted), FM-2 the PHY

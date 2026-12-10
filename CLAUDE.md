@@ -4095,7 +4095,11 @@ frames; `src/level/`), and **Send to the project** (the daemon's upload). It bor
 HF's updater key), publishes the pre-release `fm-bench-v<version>` (never latest) and points the
 rolling `fm-bench` release's `latest.json` at it; the app reads that at every start. A push that
 leaves the version alone builds nothing. CI's `fm-bench` job (Linux) lints and tests it
-(`cargo test --release`: its simulation runs the HF receiver).
+(`cargo test --release`: its simulation runs the HF receiver). **Two radios, and the name** (the
+author's decisions the same day, ADR-0112 §2.5 and §4): a station with an HF and an FM radio runs
+one daemon each, and the shell shows **a window per radio**, each with its own Setup, Diagnostics
+and waterfall, titled with its air and radio; the application becomes **"Aether"** with the
+release that carries the FM air, the updater carrying installed Aether HF copies across.
 
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and

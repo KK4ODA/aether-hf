@@ -47,7 +47,10 @@ installer.
    modem (its wishlist W26).
 5. **One application.** One shell supervises one or more daemons. Each daemon serves the panel,
    which shows the views of its air. Supervising several daemons is new shell work, due before
-   the FM air ships (step 10.8).
+   the FM air ships (step 10.8). **A window per radio** (the author's decision, 2026-12-10): each
+   daemon's panel opens in a window of its own, titled with its air and radio ("Aether — HF,
+   FTDX10", "Aether — FM, TM-D710"), with its own Setup, Diagnostics and waterfall. The other
+   choices were one window with a radio switch, and one window split in two.
 6. **One version, separate link protocols.** One version number covers everything
    (`tools/release.py`). FM's link protocol has a number space of its own (FM-7). The update
    manifest and the shell's check carry both, so a change to one air's protocol never asks the
@@ -74,8 +77,11 @@ installer.
 
 ## 4. Consequences
 
-- The repository keeps its name. Renaming it, or the application (Aether HF today), is the
-  author's call before the FM air ships. Nothing in steps 10.1 to 10.7 depends on the name.
+- The repository keeps its name. **The application becomes "Aether"** (the author's decision,
+  2026-12-10), with HF and FM as its two airs, named in each window's title. The rename lands
+  with the release that carries the FM air, and the updater must carry an installed Aether HF
+  across to it (its install folder, its settings beside the configuration, the beta channel); that
+  is tried on Windows before the release. Nothing in steps 10.1 to 10.7 depends on the name.
 - The installer carries one daemon binary as now. The bundle grows by FM's physical layer and
   legacy packet.
 - The manual gains FM chapters when an operator can see the FM air (step 10.8), under the
