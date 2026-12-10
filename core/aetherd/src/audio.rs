@@ -36,6 +36,9 @@ use std::{
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
+mod half_rate;
+use half_rate::HalfRate;
+
 /// How long a sample handed to the sound card is assumed to take to leave it: the card's
 /// own buffering, which its playback clock cannot see. The keying tail covers it, the
 /// engine's timers are told of it, and the simulated channel delivers what a station plays
@@ -384,6 +387,8 @@ struct Shared {
     /// How late the guarded sample would have left, when the callback dropped its
     /// transmission for it, until the modem asks.
     onset_late_s: Option<f64>,
+    /// Playback conversion state, under the queue's lock so aborts discard its tail too.
+    half_rate: Option<HalfRate>,
 }
 
 type Queue = Arc<Mutex<Shared>>;
@@ -402,16 +407,31 @@ fn fill_playback(
     rate: f64,
 ) {
     let frames = data.len().div_ceil(channels.max(1));
-    hold_to_onset(shared, frames, first_leaves, rate);
+    let factor = if shared.half_rate.is_some() { 2 } else { 1 };
+    let delay = if factor == 2 { half_rate::DELAY_S } else { 0.0 };
+    hold_to_onset(
+        shared,
+        frames * factor,
+        first_leaves + Duration::from_secs_f64(delay),
+        rate * factor as f64,
+    );
     for frame in data.chunks_mut(channels.max(1)) {
-        let sample = shared.samples.pop_front().unwrap_or_else(|| {
-            if shared.playing {
-                shared.starved += 1;
-            }
-            0.0
-        });
+        let mut pair = [0.0; 2];
+        for sample in &mut pair[..factor] {
+            *sample = shared.samples.pop_front().unwrap_or_else(|| {
+                if shared.playing {
+                    shared.starved += 1;
+                }
+                0.0
+            });
+        }
+        let sample = shared
+            .half_rate
+            .as_mut()
+            .map_or(pair[0], |filter| filter.down(pair));
         frame.fill(sample);
-        shared.played += 1;
+        // Public clocks and queues always count 48 kHz modem samples, even at 24 kHz.
+        shared.played += factor as u64;
     }
 }
 
@@ -433,8 +453,16 @@ fn hold_to_onset(shared: &mut Shared, frames: usize, first_leaves: Instant, rate
     let offset = Duration::from_secs_f64((guard.at - shared.played) as f64 / rate);
     let leaves = first_leaves + offset;
     if leaves > guard.by {
-        shared.samples.clear();
+        clear_playback(shared);
         shared.onset_late_s = Some(leaves.duration_since(guard.by).as_secs_f64());
+    }
+}
+
+fn clear_playback(shared: &mut Shared) {
+    shared.samples.clear();
+    shared.onset = None;
+    if let Some(filter) = &mut shared.half_rate {
+        filter.reset();
     }
 }
 
@@ -460,6 +488,23 @@ fn capture_into(
         }
     }
     push_into(shared, mono, limit);
+}
+
+/// Timestamp gaps are measured at the device rate; both padding and audio enter the
+/// modem queue at 48 kHz. Filtering the padding preserves continuity after a device skip.
+fn capture_half_rate(
+    shared: &mut Shared,
+    filter: &mut HalfRate,
+    mono: &[f32],
+    since_last: Option<(f64, usize)>,
+    limit: usize,
+) {
+    let pad = since_last.map_or(0, |(elapsed, frames)| {
+        shared.skips.note(elapsed, frames, 24_000.0)
+    });
+    for sample in std::iter::repeat_n(0.0, pad).chain(mono.iter().copied()) {
+        push_into(shared, &filter.up(sample), limit);
+    }
 }
 
 fn push_into(shared: &mut Shared, samples: &[f32], limit: usize) {
@@ -507,8 +552,8 @@ impl Default for AudioConfig {
 ///
 /// The rates are the point. On Windows a USB radio codec runs at whatever its "default
 /// format" is set to in Sound settings, and 44.1 kHz is a common factory setting; the modem
-/// needs 48 kHz and does not resample, so a panel that knows the rates can say "set this
-/// device to 48 kHz" before the daemon fails to start, instead of after.
+/// runs internally at 48 kHz, with conversion for a device that offers only 24 kHz.
+/// Other rates still need to be changed in the device's settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceInfo {
     /// What to put in the configuration file.
@@ -997,9 +1042,13 @@ impl SoundCard {
         let out_config = stream_config(&output_device, config.sample_rate, false)?;
         let in_channels = in_config.channels as usize;
         let out_channels = out_config.channels as usize;
+        let mut capture_filter = (in_config.sample_rate == 24_000).then(HalfRate::new);
 
         let captured: Queue = Arc::new(Mutex::new(Shared::default()));
-        let to_play: Queue = Arc::new(Mutex::new(Shared::default()));
+        let to_play: Queue = Arc::new(Mutex::new(Shared {
+            half_rate: (out_config.sample_rate == 24_000).then(HalfRate::new),
+            ..Shared::default()
+        }));
         let failure: Failure = Arc::new(Mutex::new(None));
         let (in_failure, out_failure) = (Arc::clone(&failure), Arc::clone(&failure));
 
@@ -1023,7 +1072,11 @@ impl SoundCard {
                         .filter(|_| in_stamped)
                         .map(|(at, frames)| (seconds_between(at, captured_at), frames));
                     last = Some((captured_at, mono.len()));
-                    capture_into(&mut shared, &mono, since_last, in_rate, limit);
+                    if let Some(filter) = &mut capture_filter {
+                        capture_half_rate(&mut shared, filter, &mono, since_last, limit);
+                    } else {
+                        capture_into(&mut shared, &mono, since_last, in_rate, limit);
+                    }
                 },
                 move |error| note_stream_error(&in_failure, "capture", &error),
                 input_device.build_timeout(),
@@ -1083,8 +1136,8 @@ impl SoundCard {
             _input: input,
             _output: output,
             description: format!(
-                "in {in_name} ({in_channels} ch), out {out_name} ({out_channels} ch), \
-                 {} Hz",
+                "in {in_name} ({in_channels} ch, {in_rate} Hz), \
+                 out {out_name} ({out_channels} ch, {out_rate} Hz), modem {} Hz",
                 config.sample_rate
             ),
             failure,
@@ -1132,7 +1185,20 @@ impl AudioIo for SoundCard {
     }
 
     fn output_latency_s(&self) -> Option<f64> {
-        self.to_play.lock().ok().and_then(|shared| shared.latency_s)
+        self.to_play.lock().ok().and_then(|shared| {
+            if shared.half_rate.is_some() {
+                // A drained input queue still has a FIR tail to play. Include its entire
+                // support plus the odd-pair rounding frame, conservatively, in the keyed
+                // tail. Until timestamps arrive retain the normal device-latency fallback.
+                Some(
+                    shared.latency_s.unwrap_or(DEVICE_LATENCY_S)
+                        + half_rate::TAIL_S
+                        + 1.0 / f64::from(MODEM_RATE),
+                )
+            } else {
+                shared.latency_s
+            }
+        })
     }
 
     fn capture_skips(&self) -> CaptureSkips {
@@ -1166,9 +1232,7 @@ impl AudioIo for SoundCard {
 
     fn clear(&mut self) {
         if let Ok(mut shared) = self.to_play.lock() {
-            shared.samples.clear();
-            // what it held to its slot is gone with it
-            shared.onset = None;
+            clear_playback(&mut shared);
         }
     }
 
@@ -1260,12 +1324,9 @@ pub const SERVER_PERIOD_FRAMES: u32 = 960;
 
 /// A stream configuration at the rate the modem needs.
 ///
-/// The modem resamples nothing: its numerology is built around 48 kHz, and a device running
-/// at another rate would put every timing estimate out by the ratio. A device that cannot do
-/// it is a configuration error the operator has to see, not something to paper over. On
-/// Windows that is the device's default format's rate alone, both ways: cpal 0.18 offers every
-/// rate for playback through Windows' own resampler, which cpal 0.15 did not, and the modem
-/// takes none.
+/// Prefer the modem's 48 kHz rate; a 24 kHz-only device is converted in the callbacks.
+/// On Windows use the device's default format's rate alone, both ways, rather than asking
+/// the Windows audio engine to resample arbitrary rates for playback.
 fn stream_config(named: &Named, rate: u32, input: bool) -> Result<cpal::StreamConfig, AudioError> {
     let device = &named.device;
     let supported = if input {
@@ -1295,22 +1356,39 @@ fn stream_config(named: &Named, rate: u32, input: bool) -> Result<cpal::StreamCo
         })
     };
     #[cfg(windows)]
-    {
-        let default = rates(device, input);
-        if !default.contains(&rate) {
-            return Err(unsupported(default));
-        }
-    }
-    let chosen = supported
-        .iter()
-        .filter(|range| range.sample_format() == cpal::SampleFormat::F32)
-        .find(|range| range.min_sample_rate() <= rate && rate <= range.max_sample_rate())
+    let allowed = Some(rates(device, input));
+    #[cfg(not(windows))]
+    let allowed: Option<Vec<u32>> = None;
+    let mut config = preferred_stream_config(&supported, rate, allowed.as_deref())
         .ok_or_else(|| unsupported(rates_of(supported.iter().copied())))?;
-    let mut config = (*chosen).with_sample_rate(rate).config();
     if named.server {
         config.buffer_size = cpal::BufferSize::Fixed(SERVER_PERIOD_FRAMES);
     }
     Ok(config)
+}
+
+fn preferred_stream_config(
+    supported: &[cpal::SupportedStreamConfigRange],
+    modem_rate: u32,
+    allowed: Option<&[u32]>,
+) -> Option<cpal::StreamConfig> {
+    // Deliberately bounded support: changing the modem rate is never a device workaround.
+    if modem_rate != MODEM_RATE {
+        return None;
+    }
+    [MODEM_RATE, 24_000].into_iter().find_map(|rate| {
+        if allowed.is_some_and(|rates| !rates.contains(&rate)) {
+            return None;
+        }
+        supported
+            .iter()
+            .find(|range| {
+                range.sample_format() == cpal::SampleFormat::F32
+                    && range.min_sample_rate() <= rate
+                    && rate <= range.max_sample_rate()
+            })
+            .map(|range| (*range).with_sample_rate(rate).config())
+    })
 }
 
 /// An [`AudioIo`] with no hardware: what is played comes straight back as what is captured.
@@ -2010,5 +2088,226 @@ mod tests {
             rates_of([range(44_100, 44_100), range(48_000, 48_000)]),
             vec![44_100, 48_000]
         );
+    }
+
+    #[test]
+    fn device_rates_prefer_native_48k_and_fall_back_only_to_24k() {
+        let range = |low, high, format| {
+            cpal::SupportedStreamConfigRange::new(
+                2,
+                low,
+                high,
+                cpal::SupportedBufferSize::Unknown,
+                format,
+            )
+        };
+        let dax = range(24_000, 24_000, cpal::SampleFormat::F32);
+        let native = range(48_000, 48_000, cpal::SampleFormat::F32);
+        let choose = |ranges: &[cpal::SupportedStreamConfigRange], allowed: Option<&[u32]>| {
+            preferred_stream_config(ranges, MODEM_RATE, allowed).map(|c| c.sample_rate)
+        };
+        assert_eq!(choose(&[dax, native], None), Some(48_000));
+        assert_eq!(choose(&[dax], None), Some(24_000));
+        assert_eq!(
+            choose(&[range(1, 96_000, cpal::SampleFormat::F32)], None),
+            Some(48_000)
+        );
+        assert_eq!(
+            choose(&[range(44_100, 44_100, cpal::SampleFormat::F32)], None),
+            None
+        );
+        assert_eq!(
+            choose(&[range(24_000, 24_000, cpal::SampleFormat::I16)], None),
+            None
+        );
+        // Windows' broad supported-output range must not bypass its default format.
+        let broad = [range(1, 96_000, cpal::SampleFormat::F32)];
+        assert_eq!(choose(&broad, Some(&[24_000])), Some(24_000));
+        assert_eq!(choose(&broad, Some(&[44_100])), None);
+        assert!(preferred_stream_config(&[dax], 24_000, None).is_none());
+    }
+
+    #[test]
+    fn dax_capture_padding_and_queue_drops_use_the_modem_clock() {
+        let mut shared = Shared::default();
+        let mut filter = HalfRate::new();
+        capture_half_rate(&mut shared, &mut filter, &[0.0; 240], None, 4800);
+        assert_eq!(shared.samples.len(), 480);
+        // 20 ms between callbacks holding 10 ms: pad 240 device frames = 480 modem samples.
+        capture_half_rate(
+            &mut shared,
+            &mut filter,
+            &[0.0; 240],
+            Some((0.02, 240)),
+            4800,
+        );
+        assert_eq!(shared.samples.len(), 1440);
+        assert!((shared.skips.padded_s - 0.01).abs() < 1e-9);
+        capture_half_rate(&mut shared, &mut filter, &[0.0; 240], None, 1500);
+        assert_eq!(shared.samples.len(), 1500);
+        assert_eq!(shared.dropped, 420);
+    }
+
+    #[test]
+    fn dax_playback_clock_queue_stereo_and_odd_writes_are_continuous() {
+        let samples: Vec<_> = (0..1001).map(|i| (i as f32 * 0.1).sin()).collect();
+        let mut shared = Shared {
+            half_rate: Some(HalfRate::new()),
+            ..Shared::default()
+        };
+        let mut reference = HalfRate::new();
+        let mut expected = Vec::new();
+        for pair in samples
+            .iter()
+            .copied()
+            .chain([0.0])
+            .collect::<Vec<_>>()
+            .chunks_exact(2)
+        {
+            expected.push(reference.down([pair[0], pair[1]]));
+        }
+        // The producer's odd block boundary must not insert a zero between writes.
+        push_into(&mut shared, &samples[..333], 2000);
+        push_into(&mut shared, &samples[333..], 2000);
+        let end = shared.played + shared.samples.len() as u64;
+        let mut actual = Vec::new();
+        for frames in [17, 113, 371] {
+            let mut stereo = vec![0.0; frames * 2];
+            fill_playback(&mut shared, &mut stereo, 2, Instant::now(), 24_000.0);
+            for frame in stereo.chunks_exact(2) {
+                assert_eq!(frame[0], frame[1]);
+                actual.push(frame[0]);
+            }
+        }
+        assert_eq!(actual, expected);
+        assert_eq!(end, 1001);
+        assert_eq!(shared.played, 1002);
+        assert!(shared.samples.is_empty());
+        clear_playback(&mut shared);
+        let mut silence = [1.0; 256];
+        fill_playback(&mut shared, &mut silence, 1, Instant::now(), 24_000.0);
+        assert!(
+            silence.iter().all(|&x| x == 0.0),
+            "aborted filter tail leaked"
+        );
+    }
+
+    #[test]
+    fn dax_onset_guard_includes_filter_delay_and_discards_filter_history() {
+        let now = Instant::now();
+        let mut shared = Shared {
+            half_rate: Some(HalfRate::new()),
+            ..Shared::default()
+        };
+        // Seed history from an earlier burst, then give the new burst a deadline that
+        // would pass without conversion but is missed after the FIR's group delay.
+        shared.half_rate.as_mut().unwrap().down([1.0, 1.0]);
+        shared.samples.extend([1.0; 100]);
+        shared.onset = Some(OnsetGuard {
+            at: 0,
+            by: now + Duration::from_micros(500),
+        });
+        let mut data = [1.0; 48];
+        fill_playback(&mut shared, &mut data, 1, now, 24_000.0);
+        assert!(shared.onset_late_s.is_some());
+        assert!(shared.samples.is_empty());
+        assert!(data.iter().all(|&x| x == 0.0));
+    }
+
+    #[test]
+    fn dax_filter_tail_is_emitted_after_the_input_queue_drains() {
+        let mut shared = Shared {
+            half_rate: Some(HalfRate::new()),
+            ..Shared::default()
+        };
+        shared.samples.extend([1.0, 0.0]);
+        let now = Instant::now();
+        fill_playback(&mut shared, &mut [0.0; 1], 1, now, 24_000.0);
+        assert!(shared.samples.is_empty());
+        let mut tail = [0.0; 64];
+        fill_playback(&mut shared, &mut tail, 1, now, 24_000.0);
+        assert!(tail.iter().any(|&x| x.abs() > 0.001));
+        let mut after = [1.0; 16];
+        fill_playback(&mut shared, &mut after, 1, now, 24_000.0);
+        assert!(after.iter().all(|&x| x == 0.0));
+        assert!(half_rate::TAIL_S >= tail.len() as f64 / 24_000.0);
+    }
+
+    #[test]
+    fn dax_round_trip_decodes_tone_and_ofdm_frames_through_device_callbacks() {
+        use aether_phy::waveform::{NARROW_500, WIDE_2300};
+        // These are the two implemented air interfaces; 2750 remains a reserved option.
+        for params in [NARROW_500, WIDE_2300] {
+            let mut modem = aether_phy::Modem::new(params, false);
+            for rung in [4, modem.air().ladder().len() - 1] {
+                let bytes = modem.air().ladder()[rung].payload_bytes();
+                let payload: Vec<_> = (0..bytes).map(|i| (i * 13 % 256) as u8).collect();
+                let baseband = modem.rung_burst(&payload, rung, 0).unwrap();
+                let mut to_audio = aether_phy::BasebandToAudio::new(params);
+                let mut audio = vec![0.0; 4800];
+                audio.extend(to_audio.process(&baseband));
+                audio.extend(to_audio.flush());
+                audio.extend(std::iter::repeat_n(0.0, 4800));
+                let mut tx = Shared {
+                    half_rate: Some(HalfRate::new()),
+                    ..Shared::default()
+                };
+                for chunk in audio.chunks(333) {
+                    push_into(&mut tx, chunk, usize::MAX);
+                }
+                let mut rx = Shared::default();
+                let mut filter = HalfRate::new();
+                let mut callback = 0;
+                while !tx.samples.is_empty() {
+                    let frames = [17, 241, 512][callback % 3];
+                    let mut device = vec![0.0; frames * 2];
+                    fill_playback(&mut tx, &mut device, 2, Instant::now(), 24_000.0);
+                    let mono: Vec<_> = device.iter().step_by(2).copied().collect();
+                    capture_half_rate(&mut rx, &mut filter, &mono, None, usize::MAX);
+                    callback += 1;
+                }
+                let heard: Vec<_> = rx.samples.into_iter().collect();
+                let frames = crate::replay::run(&heard, params, &[]);
+                assert!(
+                    frames.iter().any(|f| f.decoded && f.mode == rung),
+                    "{} Hz rung {rung} did not decode",
+                    params.bandwidth.hz()
+                );
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires installed AetherSDR DAX devices; opens silent streams, never keys"]
+    fn dax_native_devices_open_with_a_48k_modem_clock() {
+        let mut card = SoundCard::open(&AudioConfig {
+            input: Some("AetherSDR DAX 1".into()),
+            output: Some("AetherSDR TX".into()),
+            ..AudioConfig::default()
+        })
+        .expect("DAX streams");
+        assert!(
+            card.description.contains("24000 Hz"),
+            "{}",
+            card.description
+        );
+        assert!(card.description.contains("modem 48000 Hz"));
+        std::thread::sleep(Duration::from_millis(250));
+        let captured = card.capture();
+        assert!(
+            (4800..48_000).contains(&captured.len()),
+            "{} captured",
+            captured.len()
+        );
+        assert!(
+            (4800..48_000).contains(&card.played()),
+            "{} played",
+            card.played()
+        );
+        assert!(card.failure().is_none());
+        assert!(card.output_latency_s().unwrap() >= half_rate::TAIL_S);
+        assert_eq!(card.starved(), 0);
+        assert_eq!(card.dropped(), 0);
     }
 }

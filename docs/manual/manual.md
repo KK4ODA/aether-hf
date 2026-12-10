@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.52.0 |
+| **Version** | 1.53.0 |
 | **Updated** | 2026-12-11 |
 | **Describes** | Aether HF 0.2.0-beta.200 |
 | **Licence** | CC BY 4.0 |
@@ -176,9 +176,9 @@ window ([the gateway kit](../user/gateway-kit.md)).
 
 ## 3. What you need
 
-![A computer running Aether and your programs, joined by USB to a sound card interface, which carries audio both ways and the keying to the radio](fig/station.svg)
+![A computer running Aether and your programs, joined by USB or virtual audio to a sound card interface; 24 kHz audio is converted by Aether](fig/station.svg)
 
-*Figure 2. Your station: what connects to what.*
+*Figure 2. Your station: what connects to what. Device audio can run at 48 kHz or 24 kHz.*
 
 - **An amateur radio licence.** Aether asks for your licence class, because it decides which
   frequencies are yours.
@@ -553,6 +553,15 @@ refuse, but you remain the control operator.
 - **Modem devices**: the sound card's **Capture** (the radio's receive audio) and **Playback**
   (the radio's transmit audio). The transmit level is shown here too; you set it on the Session
   tab.
+
+**24 kHz virtual audio, including AetherSDR DAX.** Choose the radio's DAX receive channel,
+such as **AetherSDR DAX 1**, for **Capture**, and **AetherSDR TX** for **Playback**. The numbered
+DAX channels are inputs; TX is the separate output. Aether prefers 48 kHz when the device
+offers it, otherwise opens it at 24 kHz and converts the audio in both directions. Setup
+says which direction uses conversion. Capture and playback can use different rates. The modem,
+recordings and signal on the air stay at their usual rates; leave `audio.sample_rate = 48000`.
+No change to the AetherSDR driver is needed. Other device rates, including 44.1 kHz, still need
+to be changed in the sound settings.
 
 **Sound cards on Linux.** With a sound server running (PipeWire, or PulseAudio), Aether lists
 its devices first by the names the server shows, after **sound server:**, a name set in
@@ -2127,3 +2136,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.51.0 | 2026-12-09 | From K5DAT's sessions of 2026-12-08. The **Scans channels** banner: an external program that steps the radio between channels of two bandwidths while Setup step 5's **Scans channels** is off is said, with **Turn it on**; the box's words name linbpq. The clipping banner also counts audio flat at a peak below full scale, which is how a clipped stereo channel reaches Aether through PipeWire. The keyed-audio warning no longer comes for a radio that sends silence whenever it is keyed, by Aether or by another program. On Linux ALSA's `jack` and `oss` are opened to be listed only when a JACK server runs and `/dev/dsp` exists, and ALSA's messages while devices are listed stay out of the log: 56 lines a listing on a machine with ALSA's plugins and no JACK server, none now. |
 | 1.51.1 | 2026-12-10 | The Help tab's picture retaken: **About** thanks KG9NI and K5DAT for their on-air testing too. |
 | 1.52.0 | 2026-12-11 | From the sessions of 2026-12-10 and 12-11. [The Log tab](#12-the-log-tab-and-sending-files): an **advice** line when the other station hears yours under what the slowest rung needs and your data has waited a minute unacknowledged; KG9NI's 52-byte reply took 6 min on 80 m with nothing to say why. [Step 4](#step-4-modem-settings)'s **Answer gap**: a gap learned from a station calling again is taken back when that station reports hearing yours too weakly; KK4ODA-1's gap for KG9NI had climbed to 2 s that way. A scan's move of the radio is no longer logged as a slow pass: a change of band through rigctld held the loop 0.7 s at each move to 80 m. |
+| 1.53.0 | 2026-12-11 | [Step 2](#step-2-radio-interface): 24 kHz device audio, including AetherSDR DAX capture and TX, is converted to and from the unchanged 48 kHz modem stream. Capture and playback rates are chosen independently, native 48 kHz is preferred, and Setup identifies conversion. Figure 2 includes virtual audio and both supported device rates. On macOS, refreshing the GPIO device list no longer leaves the modem vulnerable to a SIGTRAP startup crash. |

@@ -220,10 +220,11 @@ def fig_station() -> Plate:
         "neutral",
         tag="Interface",
         title="Sound card",
-        rows=["SignaLink, DigiRig,", "or the radio's own", "USB audio"],
+        rows=["USB sound card or", "virtual DAX audio", "48 kHz, or 24 kHz", "converted by Aether"],
         icon="plug",
     )
     f.link([(498, 196), (556, 196)], "cable", both=True, label="USB", dy=-10)
+    f.text(503, 219, "or virtual", size=10, color=MUTED)
     f.box(
         836,
         104,
