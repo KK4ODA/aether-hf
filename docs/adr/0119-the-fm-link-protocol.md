@@ -88,3 +88,22 @@ follows it as it follows `LINK_PROTOCOL` (ADR-0041 §4).
   the proposal's J.2 table holds.
 - **L4 (nothing HF changes).** HF's granted vectors, link vectors and harness baseline are
   unchanged by §2.1's switch.
+
+## 6. §2.1's switch, as built (Phase B, 2026-12-10)
+
+The engine already gave no floor tries and no floor acceptance when `PhyTiming.floor_modes` is 0.
+Five rules still reached for the floor: the first header's family before the acceptance's report,
+the slave's first answer, the header and the DISC after silent slots, and an abort's repeated
+DISC. Each now goes through `_on_floor`/`on_floor` (model, port), which is the floor only where the
+air has one. The simulator's phantoms draw as before and are never a floor frame on such an air,
+so HF's runs are the runs they were. The count of frames to follow needs nothing new: the engine
+already believes a count only from a copy that decoded alone (R2), which is what a count in a
+header field gives.
+
+Checks: L4 holds for the vectors. `make_granted_vectors.py` writes HF's 49 sessions byte for
+byte as before; two sessions on `aether_model.link.bpsk_air` are appended (`one-family` through a
+fade and an outage with a field station's timing, `one-family-levels`), and the port replays all
+51. With `on_floor` taken out of the port, the one-family sessions fail. `model/tests/
+test_one_family.py` runs six simulated sessions on one family (3–10 dB, a fade, an outage,
+phantoms): all complete, no overlap, no control frame on a floor. A session at −3 dB on this air
+does not complete; with no floor under it, that is the air's limit, not a rule's.

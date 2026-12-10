@@ -165,6 +165,14 @@ peak, close to Stage 1's 1 dB back-off. The bench's simulation (a soft limiter a
 ends through real Aether HF frames) settled from −38 and −14 dBFS at −23.4 and −23.8 dBFS. These
 runs are not step 10.3's: that step runs §5's grid on the FM channel model, after Gate 2.
 
+## 6a. Where the level rides (Phase B, 2026-12-10)
+
+`TxFrame.level_qdb` carries each frame's level from the drive level, in quarter decibels (the
+report's Δ step). The engine sets it when it cuts a block (`GrantedEngine.set_data_level`), and
+every copy, re-encode and piece of the block keeps it, as §2.3 asks of HARQ copies. Calls,
+control frames and measurements go at the drive level. Stage 2's alternation by parity and the
+control law will set it; nothing does yet. ADR-0113 §8 has the checks.
+
 ## 7. Consequences
 
 - FM-6 (learned profiles) keeps what Stage 1 finds: the local radio's knee, and each peer's

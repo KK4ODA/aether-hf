@@ -20,7 +20,7 @@ use super::{
     Air, AirInfo, Arrival, ChannelSense, FrameDecoder, Heard, HeardFrame, Listening, Rendered,
     RungInfo,
 };
-use crate::busy::{BusyConfig, BusyDetector, BusyReading, BusyReason, BusyState};
+use crate::busy::{BusyConfig, BusyDetector, BusyReason};
 
 /// A piece of the block the receiver has still to be fed.
 #[derive(Debug, Clone, Copy)]
@@ -303,6 +303,14 @@ impl Air for HfAir {
         &mut self.busy
     }
 
+    fn busy_detector(&self) -> Option<&BusyDetector> {
+        Some(&self.busy)
+    }
+
+    fn busy_detector_mut(&mut self) -> Option<&mut BusyDetector> {
+        Some(&mut self.busy)
+    }
+
     fn restart_front_end(&mut self) {
         self.from_audio = AudioToBaseband::new(self.params);
     }
@@ -394,52 +402,16 @@ impl ChannelSense for BusyDetector {
         self.level_db
     }
 
-    fn floor_db(&self) -> f64 {
-        self.floor_db
-    }
-
-    fn excess_peak_db(&self) -> f64 {
-        Self::excess_peak_db(self)
-    }
-
-    fn shape_db(&self) -> f64 {
-        self.shape_db
-    }
-
-    fn gain_db(&self) -> Option<f64> {
-        Self::gain_db(self)
-    }
-
-    fn threshold_db(&self) -> f64 {
-        self.config().threshold_db
-    }
-
-    fn set_threshold_db(&mut self, threshold_db: f64) {
-        Self::set_threshold_db(self, threshold_db);
+    fn mark_frame(&mut self, now: f64, detect_confidence: f64) {
+        Self::mark_frame(self, now, detect_confidence);
     }
 
     fn explain(&mut self, from: f64, until: f64) {
         Self::explain(self, from, until);
     }
 
-    fn mark_frame(&mut self, now: f64, detect_confidence: f64) {
-        Self::mark_frame(self, now, detect_confidence);
-    }
-
     fn retune(&mut self, now: f64) {
         Self::retune(self, now);
-    }
-
-    fn reset_excess_peak(&mut self) {
-        Self::reset_excess_peak(self);
-    }
-
-    fn state(&self, now: f64) -> BusyState {
-        Self::state(self, now)
-    }
-
-    fn reading(&self, now: f64) -> BusyReading {
-        Self::reading(self, now)
     }
 }
 
@@ -540,6 +512,7 @@ mod tests {
             rv: 0,
             floor: true,
             follows: 0,
+            level_qdb: 0,
         };
         let audio = sender
             .render(std::slice::from_ref(&frame))

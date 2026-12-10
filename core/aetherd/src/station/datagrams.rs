@@ -264,6 +264,7 @@ impl<P: Ptt> Station<P> {
                 rv: 0,
                 floor: false,
                 follows: 0,
+                level_qdb: 0,
             })
             .collect();
         let count = frames.len();

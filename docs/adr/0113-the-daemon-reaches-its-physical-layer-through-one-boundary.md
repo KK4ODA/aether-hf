@@ -226,3 +226,33 @@ What differs from §2–§4, and why:
    the passing runs identical (274.1 s, 177 s). The harness takes its steps on the wall clock, so
    one draw has two courses here, and `master` takes both as this tree does. The scenario
    behaves as on `master`.
+
+## 8. The boundary made ready for a second air (Phase B, 2026-12-10)
+
+The FM architecture review (2026-12-10) found two things in §2.2 that only HF could fill:
+`ChannelSense` was the busy detector's interface, 16 methods, and `TxFrame` had no level. The
+author chose to fix both and prove the boundary with a throwaway second air before any FM code.
+
+1. **`ChannelSense` is what every air answers.** Seven methods: `busy`, `settled`, `reason`,
+   `level_db`, and the station's three reports to it, `mark_frame`, `explain` and `retune` (the
+   last two do nothing by default: a squelch learns no floor). The busy detector's own readings
+   (floor, threshold, shape, the radio's gain, the peak, a recording's state and readings) leave
+   the trait. The station reaches them through `Air::busy_detector` and `busy_detector_mut`, which
+   HF's air answers with its `BusyDetector` and any other air with `None`. Where an air has none,
+   the panel's floor, shape and gain readings are null, a recording keeps no busy section, and
+   the busy log line has no floor.
+2. **`Station::with_air`** builds a station on any air; `Station::new` is it with HF's. The call's
+   bandwidth bits come from `AirInfo.bandwidth_hz`.
+3. **`TxFrame.level_qdb`** (model and port) is the level a frame goes at from the drive level, in
+   quarter decibels, for ADR-0117's calibration. The engine sets it when it cuts a block
+   (`set_data_level`, `Station::set_data_level`) and every copy, re-encode and piece keeps it.
+   Control frames, calls and measurements go at the drive level. HF's air ignores it. The model's
+   simulator adds it to a frame's SNR.
+4. **The second air** is `core/aetherd/tests/second_air.rs`: BPSK at 1 000 baud on 1 500 Hz,
+   repetition-coded, one family, the count of frames to follow in each frame's header, and a
+   squelch for channel sense. Its numbers are `aether_model.link.bpsk_air`'s. Two stations run a
+   session on it (clean, and at about 3 dB in 3 kHz with frames lost and sent again), and a level
+   set on one station reaches the air's `render` for every data frame and no control frame.
+
+**Result:** `air_identity` prints the same output on `master` (`d4f06b2`) and this tree at 4 096-
+and 960-sample blocks (645 and 892 lines). Nothing HF does changed.

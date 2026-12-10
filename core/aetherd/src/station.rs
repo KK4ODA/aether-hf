@@ -1374,14 +1374,27 @@ impl<P: Ptt> std::fmt::Debug for Station<P> {
 }
 
 impl<P: Ptt> Station<P> {
-    /// Build a station.
+    /// Build a station on Aether HF's air.
+    ///
+    /// # Panics
+    /// If the configured maximum key time is not positive.
+    #[must_use]
+    pub fn new(config: StationConfig, ptt: P, seed: u64) -> Self {
+        let air = Box::new(HfAir::new(config.params, config.busy));
+        Self::with_air(config, ptt, seed, air)
+    }
+
+    /// Build a station on `air`: Aether HF's ([`Self::new`]), or another behind the same
+    /// boundary (ADR-0113) — Aether FM's, or a test's. The air runs at the configuration's
+    /// audio rate; what the station keeps of HF's own (the bandwidth moves, the busy detector's
+    /// readings, the advice of a 500 Hz session) an air without them simply does not offer.
     ///
     /// # Panics
     /// If the configured maximum key time is not positive.
     #[must_use]
     // a field a line: the station's state is long, and its constructor says so
     #[allow(clippy::too_many_lines)]
-    pub fn new(mut config: StationConfig, ptt: P, seed: u64) -> Self {
+    pub fn with_air(mut config: StationConfig, ptt: P, seed: u64, air: Box<dyn Air>) -> Self {
         // The key is released when this station's queue runs dry, and at that moment the
         // sound card still holds a playback lead's worth of what was queued last. Unless
         // the tail of silence is at least that long, what the card is still holding is
@@ -1392,7 +1405,6 @@ impl<P: Ptt> Station<P> {
         config.key_tail_s += config.playback_lead_s;
         config.max_mode_setting.get_or_insert(config.link.max_mode);
         let params = config.params;
-        let air: Box<dyn Air> = Box::new(HfAir::new(params, config.busy));
         let mut timing = air.timing();
         // how long after a transmission is keyed it radiates: what an answer is keyed ahead of
         // its slot by (07-protocol-8.md §10); the card's own report replaces the assumed lead
@@ -1402,7 +1414,7 @@ impl<P: Ptt> Station<P> {
             // negotiated: a call claiming another bandwidth than it arrived in is ignored
             capabilities: with_bandwidth(
                 offered_capabilities(config.compress),
-                params.bandwidth.hz(),
+                air.info().bandwidth_hz,
             ),
             // the engine keeps the identifier's room itself, in the transmission it places it in
             max_burst_s: config
@@ -1918,9 +1930,25 @@ impl<P: Ptt> Station<P> {
         self.air.sense()
     }
 
+    /// The level, from the drive level in quarter decibels, that this station's data goes at
+    /// from the next block cut: an FM air's level calibration sets it (ADR-0117); HF's air
+    /// ignores it.
+    pub const fn set_data_level(&mut self, level_qdb: i16) {
+        self.engine.set_data_level(level_qdb);
+    }
+
+    /// HF's busy detector, for the readings only it has: `None` on an air that senses the
+    /// channel another way.
+    #[must_use]
+    pub fn busy_detector(&self) -> Option<&crate::busy::BusyDetector> {
+        self.air.busy_detector()
+    }
+
     /// Start a new interval for the detector's peak reading, once the last one has gone out.
     pub fn reset_busy_peak(&mut self) {
-        self.air.sense_mut().reset_excess_peak();
+        if let Some(detector) = self.air.busy_detector_mut() {
+            detector.reset_excess_peak();
+        }
     }
 
     /// What the radio is keyed through.
@@ -2427,9 +2455,9 @@ impl<P: Ptt> Station<P> {
         self.bandwidth.home_hz = config.radio.bandwidth as usize;
         self.config.answer_only = config.radio.answer_only;
         self.ptt.max_key_s = config.radio.max_key_s;
-        self.air
-            .sense_mut()
-            .set_threshold_db(config.radio.busy_threshold_db);
+        if let Some(detector) = self.air.busy_detector_mut() {
+            detector.set_threshold_db(config.radio.busy_threshold_db);
+        }
         self.config.record_auto = config.record.auto;
         self.config.record_program_sessions = config.record.send_to_project;
         self.config.record_notes.clone_from(&config.record.notes);
@@ -2992,6 +3020,7 @@ impl<P: Ptt> Station<P> {
             // a data frame's family follows its mode; this flag is for control frames
             floor: false,
             follows: 0,
+            level_qdb: 0,
         };
         for n in 0..bursts {
             if n > 0 {
@@ -3133,7 +3162,9 @@ impl<P: Ptt> Station<P> {
             );
         }
         // where the busy detector stood, so a trace of the audio can carry on from it
-        recording.busy_state(self.air.sense().state(self.now()));
+        if let Some(detector) = self.air.busy_detector() {
+            recording.busy_state(detector.state(self.now()));
+        }
         let path = recording.path().to_path_buf();
         self.recording = Some(recording);
         // its S-meter, dial and settings are asked for from the next pass, its marks from 1
@@ -3395,7 +3426,9 @@ impl<P: Ptt> Station<P> {
         }
         self.note_busy_transition(now);
         if let Some(recording) = &mut self.recording {
-            recording.busy_reading(now, &self.air.sense().reading(now));
+            if let Some(detector) = self.air.busy_detector() {
+                recording.busy_reading(now, &detector.reading(now));
+            }
         }
         self.reservation.channel(now, self.air.sense().busy(now));
         self.trace_after_release(now);
@@ -4038,7 +4071,9 @@ impl<P: Ptt> Station<P> {
             now - self.released_at,
             10.0 * power.max(1e-12).log10(),
             self.air.sense().level_db(),
-            self.air.sense().floor_db(),
+            self.air
+                .busy_detector()
+                .map_or(f64::NAN, |detector| detector.floor_db),
             u8::from(self.air.sense().busy(now)),
             u8::from(now < self.deaf_until),
         );
@@ -5120,6 +5155,7 @@ impl<P: Ptt> Station<P> {
                 rv: 0,
                 floor: self.engine.sent_floor(),
                 follows: 0,
+                level_qdb: 0,
             })
             .collect()
     }
@@ -5702,8 +5738,13 @@ impl<P: Ptt> Station<P> {
             return;
         }
         self.was_busy = busy;
-        let margin = self.air.sense().threshold_db();
-        let (level, floor) = (self.air.sense().level_db(), self.air.sense().floor_db());
+        let level = self.air.sense().level_db();
+        let (margin, floor) = self
+            .air
+            .busy_detector()
+            .map_or((f64::NAN, f64::NAN), |detector| {
+                (detector.config().threshold_db, detector.floor_db)
+            });
         // one line per transition, every quantity the decision used, in a fixed order:
         //   signal | floor | delta | margin | threshold | before -> after | reason
         let why = if busy {
@@ -5726,8 +5767,8 @@ impl<P: Ptt> Station<P> {
         // and a reader of the log should know the noise moved for that reason
         let gain = self
             .air
-            .sense()
-            .gain_db()
+            .busy_detector()
+            .and_then(crate::busy::BusyDetector::gain_db)
             .filter(|&g| g <= -RADIO_GAIN_SHOWN_DB)
             .map_or_else(String::new, |g| format!(" | radio gain {g:.0} dB"));
         let detail = format!(
@@ -10297,6 +10338,7 @@ mod tests {
                     rv: 0,
                     floor: true,
                     follows: 0,
+                    level_qdb: 0,
                 })
                 .collect();
             station
@@ -10779,6 +10821,7 @@ mod tests {
             rv: 0,
             floor: false,
             follows: 0,
+            level_qdb: 0,
         };
         let identifier_s = station.identifier_length_for("W4ODA");
         let rate = station.config.params.audio_rate as f64;
@@ -11926,6 +11969,7 @@ mod tests {
                 rv: 0,
                 floor: false,
                 follows: 0,
+                level_qdb: 0,
             }],
             Origin::station("test"),
         ));
@@ -15223,6 +15267,7 @@ mod tests {
                 rv: 0,
                 floor: false,
                 follows: 0,
+                level_qdb: 0,
             }],
             origin: Origin::station("test"),
             window: KeyWindow {

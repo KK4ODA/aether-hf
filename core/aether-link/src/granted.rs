@@ -636,6 +636,10 @@ struct TxRecord {
     /// How many times each piece has gone. Nothing says which pieces arrived, so a piece goes
     /// again only once every piece of its block has gone as often.
     piece_sends: Vec<usize>,
+    /// The level the block goes at, from the drive level, quarter decibels: set when it is cut,
+    /// kept by every copy, re-encode and piece (ADR-0117 §2.3: HARQ copies go at their first
+    /// copy's level).
+    level_qdb: i16,
 }
 
 impl TxRecord {
@@ -994,6 +998,8 @@ pub struct GrantedEngine {
     /// The last frame handed to [`Self::on_frame`], if the engine filed it as this session's
     /// data: what a recording keeps of it beside what the receiver made of it.
     last_data: Option<DataHeard>,
+    /// The level a block cut from now on goes at ([`Self::set_data_level`]).
+    data_level_qdb: i16,
     timing: PhyTiming,
     config: GrantConfig,
     rng: Draws,
@@ -1292,12 +1298,14 @@ impl GrantedEngine {
         let call = my_call.trim().to_ascii_uppercase();
         let rate = rate_for(&timing).for_air(wide_air(&config));
         let drain = config.disc_drain_s;
+        let two_families = timing.floor_modes > 0;
         let mut engine = Self {
             callsigns: vec![call.clone()],
             my_call: call,
             remote_call: String::new(),
             stats: GrantStats::default(),
             last_data: None,
+            data_level_qdb: 0,
             timing,
             config,
             rng: Draws::new(seed),
@@ -1394,8 +1402,8 @@ impl GrantedEngine {
             slave_want: None,
             slave_leaves: false,
             slave_floor_only: false,
-            hdr_floor: true,
-            possible: Families::of(true),
+            hdr_floor: two_families,
+            possible: Families::of(two_families),
             idle_windows: 0,
             ack_owed: false,
             heard_at: 0.0,
@@ -1407,7 +1415,7 @@ impl GrantedEngine {
             m_end: None,
             m_last_floor: false,
             answered_end: None,
-            ans_sticky: true,
+            ans_sticky: two_families,
             need_level: 0,
             on_time: 0,
             window: None,
@@ -1478,8 +1486,8 @@ impl GrantedEngine {
         self.slave_want = None;
         self.slave_leaves = false;
         self.slave_floor_only = false;
-        self.hdr_floor = true;
-        self.possible = Families::of(true);
+        self.hdr_floor = self.two_families();
+        self.possible = Families::of(self.two_families());
         self.idle_windows = 0;
         self.ack_owed = false;
         self.heard_at = self.now;
@@ -1491,7 +1499,7 @@ impl GrantedEngine {
         self.m_end = None;
         self.m_last_floor = false;
         self.answered_end = None;
-        self.ans_sticky = true;
+        self.ans_sticky = self.two_families();
         self.need_level = 0;
         self.on_time = 0;
         self.window = None;
@@ -2061,6 +2069,13 @@ impl GrantedEngine {
     /// session with. From the next key as the master, the next answer as the slave.
     pub const fn set_answer_gap(&mut self, seconds: f64) {
         self.config.answer_gap_s = seconds.max(0.0);
+    }
+
+    /// The level, from the drive level in quarter decibels, that every block cut from now on
+    /// goes at, all its copies and pieces too ([`TxFrame::level_qdb`]): an FM air's level
+    /// calibration sets it (ADR-0117). Blocks already cut keep theirs.
+    pub const fn set_data_level(&mut self, level_qdb: i16) {
+        self.data_level_qdb = level_qdb;
     }
 
     /// This station's own new data goes at `mode` until unpinned, in bodies of at most
@@ -2764,6 +2779,19 @@ impl GrantedEngine {
             .map_or(self.config.max_mode, |c| self.config.max_mode.min(c))
     }
 
+    /// Whether the air has a second, robust family (HF's tone floor). An air of one family
+    /// (FM, ADR-0119 §2.1) has no floor to fall back to: every rule that moves control frames
+    /// to the floor after silence, or starts there, is off, and the rest of the engine runs
+    /// unchanged.
+    const fn two_families(&self) -> bool {
+        self.timing.floor_modes > 0
+    }
+
+    /// `floor` on an air that has one; the ordinary family on an air of one family.
+    const fn on_floor(&self, floor: bool) -> bool {
+        floor && self.two_families()
+    }
+
     fn floor_only(&self) -> bool {
         self.config.ceiling.is_some_and(|c| self.timing.is_floor(c))
     }
@@ -2908,6 +2936,7 @@ impl GrantedEngine {
                         rv: 0,
                         floor,
                         follows: 0,
+                        level_qdb: 0,
                     });
                     ident_frames += 1;
                 }
@@ -2956,6 +2985,7 @@ impl GrantedEngine {
             rv: 0,
             floor,
             follows: 0,
+            level_qdb: 0,
         }
     }
 
@@ -3075,6 +3105,7 @@ impl GrantedEngine {
             rv: 0,
             floor: false,
             follows: 0,
+            level_qdb: 0,
         }
     }
 
@@ -3488,6 +3519,7 @@ impl GrantedEngine {
             rv: 0,
             floor: answer.floor,
             follows: 0,
+            level_qdb: 0,
         };
         self.transmit(vec![frame], Keying::answering(answer, 0.0), None);
     }
@@ -4092,10 +4124,10 @@ impl GrantedEngine {
         let slave_floor = self.slave_sized_floor();
         let sized = self.robust_mode(slave_floor);
         let (mut n, open_window, index) = self.grant_size(sized);
-        let wanted =
-            self.wants_floor() || self.silent >= 2 || self.recent_silent.iter().any(|&s| s);
+        let wanted = self.wants_floor()
+            || self.on_floor(self.silent >= 2 || self.recent_silent.iter().any(|&s| s));
         let mut elide = self.elide(n, open_window, wanted);
-        let hdr_floor = self.hdr_floor || self.silent >= 2 || self.floor_only();
+        let hdr_floor = self.hdr_floor || self.on_floor(self.silent >= 2) || self.floor_only();
         let room = self.config.max_burst_s.unwrap_or(f64::INFINITY);
         let data = if open_window {
             Vec::new()
@@ -4209,8 +4241,8 @@ impl GrantedEngine {
     /// (ADR-0075), the last thing either station sends for the session.
     fn send_disc(&mut self) {
         self.disc_tries += 1;
-        let wanted = self.wants_floor() || self.silent >= 1;
-        let floor = self.hdr_floor || self.silent >= 1 || self.floor_only();
+        let wanted = self.wants_floor() || self.on_floor(self.silent >= 1);
+        let floor = self.hdr_floor || self.on_floor(self.silent >= 1) || self.floor_only();
         let level = self.level();
         // The DISC acknowledges what the slave has sent, and its `flag` says it does: a DISC
         // without it (beta.174's) carries zeros, which would read as acknowledging every sequence
@@ -4975,6 +5007,7 @@ impl GrantedEngine {
                     unknown: false,
                     pieces: None,
                     piece_sends: Vec::new(),
+                    level_qdb: self.data_level_qdb,
                 },
             );
             self.tx_next = seq_after(self.tx_next, 1);
@@ -5012,6 +5045,7 @@ impl GrantedEngine {
                 rv,
                 floor: false,
                 follows,
+                level_qdb: rec.level_qdb,
             });
             // every copy of a block, re-encoded or not, is charged to the rung it was cut at
             let air = self.frame_s(self.timing.is_floor(rung));
@@ -5086,6 +5120,7 @@ impl GrantedEngine {
                 rv: 0,
                 floor: false,
                 follows,
+                level_qdb: rec.level_qdb,
             });
         }
         self.stats.frames_sent += frames.len();
@@ -5135,6 +5170,7 @@ impl GrantedEngine {
                 rv: 0,
                 floor: false,
                 follows,
+                level_qdb: 0,
             });
         }
         self.stats.frames_sent += count;
@@ -5708,18 +5744,19 @@ impl GrantedEngine {
         }
         self.leave_repeats -= 1;
         let mut ctl = GrantFrame::new(GrantKind::Disc, session & 0x7F);
-        ctl.fam = true;
+        let floor = self.two_families();
+        ctl.fam = floor;
         ctl.level = u8::try_from(self.silence_level).unwrap_or(3);
         ctl.ident = self.peer_identifier_s > 0.0;
         let mut slot = Slot::new(
             SlotKind::Leave,
             self.ctl_s(true) + self.peer_identifier_s,
-            true,
-            Families::of(true),
+            floor,
+            Families::of(floor),
         );
         slot.level = self.silence_level;
         slot.granter_turnaround_s = self.config.turnaround_s;
-        self.key_granting(slot, vec![Self::control(&ctl, true)]);
+        self.key_granting(slot, vec![Self::control(&ctl, floor)]);
         if self.leave_repeats > 0 {
             self.deadlines.set(Timer::Leave, self.hold_until);
         } else {

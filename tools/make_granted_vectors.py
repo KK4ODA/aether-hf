@@ -35,6 +35,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 
 from aether_model.frame.modes import NARROW, WIDE, AirInterface
+from aether_model.link import bpsk_air
 from aether_model.link.fading import FadingPipe
 from aether_model.link.frames import (
     DataKind,
@@ -165,6 +166,9 @@ def tx_frame_doc(f: TxFrame) -> dict[str, Any]:
         "rv": f.rv,
         "floor": f.floor,
         "follows": f.follows,
+        # a level only where one was set (ADR-0117): HF's frames all go at the drive level, and
+        # their documents stay as they were
+        **({"level_qdb": f.level_qdb} if f.level_qdb else {}),
     }
 
 
@@ -346,6 +350,7 @@ INPUTS: dict[str, Callable[..., dict[str, Any]]] = {
     },
     "set_answer_gap": lambda seconds: {"seconds": bits(seconds)},
     "pin_mode": lambda mode, body_bytes=None: {"mode": mode, "body": body_bytes},
+    "set_data_level": lambda level_qdb: {"level_qdb": level_qdb},
     "measure": lambda mode, frames: {"mode": mode, "frames": frames},
     "take_ladder": lambda: {},
     "set_ceiling": lambda rung: {"rung": rung},
@@ -1630,6 +1635,58 @@ def caller_stops() -> list[Recorder]:
     return [ra, rb]
 
 
+def _one_family_pair(**cfg: Any) -> tuple[GrantedEngine, GrantedEngine, Recorder, Recorder]:
+    """Two stations on an air of one family (ADR-0119 §2.1): :mod:`aether_model.link.bpsk_air`,
+    the throwaway stand-in for FM's, ``floor_*`` empty."""
+    timing = replace(bpsk_air.phy_timing(), tx_latency_s=0.35)
+
+    def config() -> GrantConfig:
+        return GrantConfig(max_mode=2, max_burst_s=26.0, **cfg)
+
+    a = GrantedEngine("W4ODA", timing, config(), seed=11)
+    b = GrantedEngine("KK4XYZ", timing, config(), seed=12)
+    return a, b, Recorder(a, 11), Recorder(b, 12)
+
+
+def one_family() -> list[Recorder]:
+    """A session on one family through a fade and an outage, with a field station's keying
+    lead, decode latency, deafness and phantoms: every rule that would move a control frame to
+    a floor is off, and the rest of the engine runs as on HF."""
+    a, b, ra, rb = _one_family_pair()
+    rng = random.Random(71)
+
+    def snr(t: float) -> float:
+        return -6.0 if 60.0 <= t < 80.0 else (-30.0 if 150.0 <= t < 170.0 else 6.0)
+
+    sim = TwoStationSim(a, b, snr_schedule=snr, seed=71, **_station_model(rng, a.timing))
+    _exchange(sim, a, b, _message(rng, 2000), _message(rng, 400))
+    return [ra, rb]
+
+
+def one_family_levels() -> list[Recorder]:
+    """Blocks cut at a level set before them, copies at their first copy's level (ADR-0117
+    §2.3), and a block cut after a change at the new one."""
+    a, b, ra, rb = _one_family_pair()
+    rng = random.Random(72)
+    sim = TwoStationSim(a, b, snr_db=1.0, seed=72)
+    a.set_data_level(-6)
+    first, second = _message(rng, 600), _message(rng, 600)
+    a.connect("KK4XYZ")
+    a.send(first)
+    t = 0.0
+    while sim.delivered(1) != first and t < 600.0:
+        t += 1.0
+        sim.run(until=t)
+    a.set_data_level(4)
+    a.send(second)
+    while sim.delivered(1) != first + second and t < 1200.0:
+        t += 1.0
+        sim.run(until=t)
+    a.disconnect()
+    _until_idle(sim, a, b, limit=sim.t + 400.0)
+    return [ra, rb]
+
+
 SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     "clean-wide": clean_wide,
     "weak-narrow": weak_narrow,
@@ -1689,6 +1746,10 @@ SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     # a called station whose caller it has not heard since its acceptance (ADR-0146); last, for
     # the same reason
     "caller-stops": caller_stops,
+    # an air of one family (ADR-0119 §2.1) and the level a block goes at (ADR-0117); last, for
+    # the same reason
+    "one-family": one_family,
+    "one-family-levels": one_family_levels,
 }
 
 

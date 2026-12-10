@@ -300,6 +300,8 @@ impl Replay<'_> {
             && usize::from(got.rv) == int(&want["rv"])
             && got.floor == want["floor"].as_bool().expect("floor")
             && usize::from(got.follows) == int(&want["follows"])
+            // written only where a level was set (ADR-0117): absent is the drive level
+            && i64::from(got.level_qdb) == want["level_qdb"].as_i64().unwrap_or(0)
     }
 
     fn check_actions(&self, got: &[Action], want: &[Value], at: &str) {
@@ -577,6 +579,9 @@ fn replay_station(replay: &Replay<'_>, session: &str, doc: &Value) {
                 engine.set_identifiers(&lengths);
             }
             "set_answer_gap" => engine.set_answer_gap(num(&entry["seconds"])),
+            "set_data_level" => engine.set_data_level(
+                i16::try_from(entry["level_qdb"].as_i64().expect("level")).expect("level"),
+            ),
             "pin_mode" => engine
                 .pin_mode(opt_int(&entry["mode"]), opt_int(&entry["body"]))
                 .expect("pin"),

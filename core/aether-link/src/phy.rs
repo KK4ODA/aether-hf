@@ -38,6 +38,11 @@ pub struct TxFrame {
     /// The engine sets it when it lays out a burst; a frame that cannot carry it (the tone
     /// floor's) goes without.
     pub follows: u8,
+    /// The level this frame goes at, from the station's drive level, in quarter decibels: an
+    /// FM air's level calibration (ADR-0117 §2.3) sets it for a block when it is cut, and every
+    /// copy, re-encode and piece of the block keeps it. Never on the air; HF's air sends every
+    /// frame at the drive level and ignores it.
+    pub level_qdb: i16,
 }
 
 /// A frame the physical layer detected, whether or not its payload decoded.

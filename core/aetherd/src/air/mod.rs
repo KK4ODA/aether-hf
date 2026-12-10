@@ -12,7 +12,7 @@ use std::{any::Any, cell::RefCell, rc::Rc};
 
 use aether_link::{HarqBuffer, PhyTiming, TxFrame};
 
-use crate::busy::{BusyConfig, BusyReading, BusyReason, BusyState};
+use crate::busy::{BusyConfig, BusyDetector, BusyReason};
 
 pub use hf::{HfAir, phy_timing};
 
@@ -156,7 +156,11 @@ pub trait FrameDecoder {
     ) -> (Option<Vec<u8>>, HarqBuffer);
 }
 
-/// Whether someone else is on the frequency, and the panel's reading of it.
+/// Whether someone else is on the frequency: what the station decides by before it starts an
+/// exchange, and what it tells the sense in return. HF reads it with its busy detector; an air
+/// that has a squelch (FM) reads it from the squelch and keeps none of the detector's numbers.
+/// The busy detector's own readings (its floor, threshold, shape, the radio's gain, a recording's
+/// state and readings) are HF's: [`Air::busy_detector`].
 pub trait ChannelSense {
     /// Whether the channel is occupied now.
     fn busy(&self, now: f64) -> bool;
@@ -166,30 +170,13 @@ pub trait ChannelSense {
     fn reason(&self) -> Option<BusyReason>;
     /// The level heard, dB.
     fn level_db(&self) -> f64;
-    /// The noise floor learned, dB.
-    fn floor_db(&self) -> f64;
-    /// The largest level over the floor since the last reading, dB.
-    fn excess_peak_db(&self) -> f64;
-    /// The passband's highest spectral bin over its median, dB.
-    fn shape_db(&self) -> f64;
-    /// How far the radio's AGC holds its gain down, dB, when it is read.
-    fn gain_db(&self) -> Option<f64>;
-    /// The threshold over the floor, dB.
-    fn threshold_db(&self) -> f64;
-    /// Set the threshold over the floor, dB.
-    fn set_threshold_db(&mut self, threshold_db: f64);
-    /// A frame's span, `from` to `until`: a frame's, not the noise's.
-    fn explain(&mut self, from: f64, until: f64);
     /// A frame acquired at `detect_confidence` marks the channel busy.
     fn mark_frame(&mut self, now: f64, detect_confidence: f64);
+    /// A frame's span, `from` to `until`: a frame's, not the noise's. A sense that learns no
+    /// floor has nothing to take it out of.
+    fn explain(&mut self, _from: f64, _until: f64) {}
     /// The dial moved: what was learned is another frequency's.
-    fn retune(&mut self, now: f64);
-    /// Start a new interval for the peak reading.
-    fn reset_excess_peak(&mut self);
-    /// Its state, for a recording to start a trace from.
-    fn state(&self, now: f64) -> BusyState;
-    /// Its reading, for a recording.
-    fn reading(&self, now: f64) -> BusyReading;
+    fn retune(&mut self, _now: f64) {}
 }
 
 /// One air: the physical layer and channel sense, as the station sees them (ADR-0113 §2.2).
@@ -227,6 +214,15 @@ pub trait Air {
     fn sense(&self) -> &dyn ChannelSense;
     /// The same, to tell it what the station knows.
     fn sense_mut(&mut self) -> &mut dyn ChannelSense;
+    /// HF's busy detector, whose floor, threshold and readings the panel, the log and a
+    /// recording show; `None` on an air that senses the channel another way.
+    fn busy_detector(&self) -> Option<&BusyDetector> {
+        None
+    }
+    /// The same, to set its threshold and start its peak reading again.
+    fn busy_detector_mut(&mut self) -> Option<&mut BusyDetector> {
+        None
+    }
 
     /// Build the receive front end again from nothing, after captured audio was lost.
     fn restart_front_end(&mut self);

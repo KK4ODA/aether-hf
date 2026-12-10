@@ -439,6 +439,10 @@ class TwoStationSim:
         snr = self.snr_at(0.5 * (t0 + t1))
         if self.frame_snr_offset is not None:
             snr += self.frame_snr_offset(frame)
+        if frame.level_qdb:
+            # a frame sent above or below the drive level arrives that much stronger or weaker
+            # (ADR-0117 §2.3); HF's frames are all at the drive level
+            snr += frame.level_qdb / 4.0
         sf = self._factory(frame, snr, t0 + self.prop_s, arrival)
         if sf is None:
             return
@@ -481,7 +485,13 @@ class TwoStationSim:
         modes = sorted(timing.data_capacity or {0: 0})
         control = self.rng.random() < 0.5
         mode = self.rng.choice(modes)
-        floor = self.rng.random() < 0.3 if control else timing.is_floor(mode)
+        # the draw is made whatever the air, so a run on HF's air is the run it always was; an
+        # air of one family (FM, ADR-0119 §2.1) has no floor for a phantom to be heard on
+        floor = (
+            (self.rng.random() < 0.3 and timing.floor_modes > 0)
+            if control
+            else timing.is_floor(mode)
+        )
         length = timing.control_frame_s_for(floor) if control else timing.data_frame_s_for(mode)
         if self._busy(rx, t0, t0 + length):
             return

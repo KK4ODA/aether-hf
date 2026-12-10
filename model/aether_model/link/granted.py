@@ -589,6 +589,10 @@ class _TxRecord:
     pieces: list[tuple[int, bytes, bool]] | None = None
     """The body in pieces at :attr:`mode` — offset, bytes, last — when it fits no rung the
     path carries whole (ADR-0086); ``None`` for a frame sent whole."""
+    level_qdb: int = 0
+    """The level the block goes at, from the drive level, quarter decibels: set when it is cut,
+    kept by every copy, re-encode and piece (ADR-0117 §2.3: HARQ copies go at their first copy's
+    level)."""
     piece_sends: list[int] = field(default_factory=list)
     """How many times each piece has gone. Nothing says which pieces arrived, so a piece goes
     again only once every piece of its block has gone as often."""
@@ -752,6 +756,8 @@ class GrantedEngine:
         self.last_data: DataHeard | None = None
         """The last frame handed to :meth:`on_frame`, if the engine filed it as this session's
         data: what a recording keeps of it beside what the receiver made of it."""
+        self._data_level_qdb = 0
+        """The level a block cut from now on goes at (:meth:`set_data_level`)."""
         self._deadlines: dict[str, float] = {}
         self._cause = ""
         self._slot: _Slot | None = None
@@ -955,8 +961,8 @@ class GrantedEngine:
         self._slave_floor_only = False
         """The slave said its data can go only on the tone floor (an answer's ``data_floor``
         with no data after it)."""
-        self._hdr_floor = True
-        self._possible: set[bool] = {True}
+        self._hdr_floor = self._two_families
+        self._possible: set[bool] = {self._two_families}
         """Every family the slave may answer in when it has not read the header: the family of
         its last answer read here and every family asked for since (R6)."""
         self._idle_windows = 0
@@ -982,7 +988,7 @@ class GrantedEngine:
         self._m_last_floor = False
         self._answered_end: float | None = None
         """The end of the last master transmission this station answered or forfeited."""
-        self._ans_sticky = True
+        self._ans_sticky = self._two_families
         self._need_level = 0
         self._on_time = 0
         self._window: tuple[float, float, bool] | None = None
@@ -1258,6 +1264,12 @@ class GrantedEngine:
         """Whether a session's closing identifier is owed and not yet handed over: the daemon
         tells a host program the session is over only once it has gone out (ADR-0075)."""
         return self._id_owed > 0.0
+
+    def set_data_level(self, level_qdb: int) -> None:
+        """The level, from the drive level in quarter decibels, that every block cut from now on
+        goes at, all its copies and pieces too (:attr:`TxFrame.level_qdb`): an FM air's level
+        calibration sets it (ADR-0117). Blocks already cut keep theirs."""
+        self._data_level_qdb = int(level_qdb)
 
     def pin_mode(self, mode: int | None, body_bytes: int | None = None) -> None:
         """This station's own new data goes at ``mode`` until
@@ -1943,6 +1955,18 @@ class GrantedEngine:
 
     def _control(self, ctl: GrantFrame, floor: bool) -> TxFrame:
         return TxFrame(Container.CONTROL, ctl.encode(), floor=floor)
+
+    @property
+    def _two_families(self) -> bool:
+        """Whether the air has a second, robust family (HF's tone floor). An air of one family
+        (FM, ADR-0119 §2.1) has no floor to fall back to: every rule that moves control frames
+        to the floor after silence, or starts there, is off, and the rest of the engine runs
+        unchanged."""
+        return self.timing.floor_modes > 0
+
+    def _on_floor(self, floor: bool) -> bool:
+        """``floor`` on an air that has one; the ordinary family on an air of one family."""
+        return floor and self._two_families
 
     def _is_floor_tx(self, frame: TxFrame) -> bool:
         if frame.container is Container.CONTROL:
@@ -2768,9 +2792,11 @@ class GrantedEngine:
         # 27 s, and the master's next header went 9 s into it (ADR-0099 §2.2)
         sized = self.robust_mode(self._slave_sized_floor())
         n, open_window, index = self._grant_size(sized)
-        wanted = self._wants_floor() or self._silent >= 2 or any(self._recent_silent)
+        wanted = self._wants_floor() or self._on_floor(
+            self._silent >= 2 or any(self._recent_silent)
+        )
         elide = self._elide(n, open_window, wanted)
-        hdr_floor = self._hdr_floor or self._silent >= 2 or self._floor_only()
+        hdr_floor = self._hdr_floor or self._on_floor(self._silent >= 2) or self._floor_only()
         room = math.inf if self.cfg.max_burst_s is None else self.cfg.max_burst_s
         data: list[TxFrame] = []
         if not open_window:
@@ -2867,8 +2893,8 @@ class GrantedEngine:
         identifier goes right behind the DISC_ACK. The master's goes on its own once that slot
         is over (ADR-0075), the last thing either station sends for the session."""
         self._disc_tries += 1
-        wanted = self._wants_floor() or self._silent >= 1
-        floor = self._hdr_floor or self._silent >= 1 or self._floor_only()
+        wanted = self._wants_floor() or self._on_floor(self._silent >= 1)
+        floor = self._hdr_floor or self._on_floor(self._silent >= 1) or self._floor_only()
         level = self.level
         # The DISC acknowledges what the slave has sent, and its ``flag`` says it does: a DISC
         # without it (beta.174's) carries zeros, which would read as acknowledging every
@@ -3399,7 +3425,7 @@ class GrantedEngine:
             take = block_size(data_capacity(self.timing.capacity(at)), take)
             body = bytes(self._tx_queue[:take])
             del self._tx_queue[:take]
-            rec = _TxRecord(self._tx_next, body, at, origin=at)
+            rec = _TxRecord(self._tx_next, body, at, origin=at, level_qdb=self._data_level_qdb)
             self._records[rec.seq] = rec
             self._tx_next = seq_after(self._tx_next)
             seqs.append(rec.seq)
@@ -3417,7 +3443,16 @@ class GrantedEngine:
             )
             rv = RV_SEQUENCE[(rec.tx_count - 1) % len(RV_SEQUENCE)]
             follows = min(MAX_FOLLOWS, len(seqs) - 1 - i)
-            frames.append(TxFrame(Container.DATA, payload, mode=rec.mode, rv=rv, follows=follows))
+            frames.append(
+                TxFrame(
+                    Container.DATA,
+                    payload,
+                    mode=rec.mode,
+                    rv=rv,
+                    follows=follows,
+                    level_qdb=rec.level_qdb,
+                )
+            )
             # every copy of a block, re-encoded or not, is charged to the rung it was cut at: a
             # try of OFDM whose blocks strand and go again on the floor cost all of that
             air = self._frame_s(self.timing.is_floor(rec.mode))
@@ -3502,7 +3537,16 @@ class GrantedEngine:
             )
             payload = encode_data(header, piece, self.timing.capacity(rec.mode))
             follows = min(MAX_FOLLOWS, len(chosen) - 1 - i)
-            frames.append(TxFrame(Container.DATA, payload, mode=rec.mode, rv=0, follows=follows))
+            frames.append(
+                TxFrame(
+                    Container.DATA,
+                    payload,
+                    mode=rec.mode,
+                    rv=0,
+                    follows=follows,
+                    level_qdb=rec.level_qdb,
+                )
+            )
         self.stats.frames_sent += len(frames)
         return frames
 
@@ -3945,7 +3989,7 @@ class GrantedEngine:
         ctl = GrantFrame(
             GrantKind.DISC,
             session & 0x7F,
-            fam=True,
+            fam=self._two_families,
             level=self._silence_level,
             ident=self._peer_identifier_s > 0,
         )
@@ -3953,12 +3997,12 @@ class GrantedEngine:
             _Slot(
                 kind="leave",
                 grant_s=self._ctl_s(True) + self._peer_identifier_s,
-                last_floor=True,
-                answer_floors=frozenset({True}),
+                last_floor=self._two_families,
+                answer_floors=frozenset({self._two_families}),
                 level=self._silence_level,
                 granter_turnaround_s=self.cfg.turnaround_s,
             ),
-            [self._control(ctl, True)],
+            [self._control(ctl, self._two_families)],
         )
         if self._leave_repeats > 0:
             self._arm_at("leave", self._hold_until)
