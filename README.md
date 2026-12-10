@@ -20,12 +20,11 @@ one-step setup of the program, the drive, and what to do when something is wrong
 [Winlink Express](docs/user/one-page-winlink-express.md)).
 
 > **Status: beta, on the air.** Signed builds ship from
-> [Releases](https://github.com/KK4ODA/aether-hf/releases) (`0.2.0-beta.182` at the time of
-> writing): a Windows installer, Linux `.deb` and AppImage packages, a macOS build for Apple
+> [Releases](https://github.com/KK4ODA/aether-hf/releases): a Windows installer, Linux `.deb` and AppImage packages, a macOS build for Apple
 > Silicon not signed by Apple, and the standalone `aetherd` daemon for gateways, with in-place updates on a
-> beta channel. Aether has been on the air with other stations on 80 m and 40 m since
+> beta channel. Aether has been on the air with other stations on 80 m, 40 m and 20 m since
 > 2026-09-23: conversations, Test sessions, Winlink through an Aether gateway since
-> 2026-11-06, RadioPost mail since 2026-11-12, VarAC, and Winlink Express peer to peer since
+> 2026-10-25, RadioPost mail since 2026-11-12, VarAC, and Winlink Express peer to peer since
 > 2026-11-24. Each problem the air turns up becomes a
 > scenario in the test harness before it becomes a fix ([`field/LOG.md`](field/LOG.md),
 > [`docs/research/link-architecture/`](docs/research/link-architecture/README.md)).
@@ -117,7 +116,7 @@ run it.
 | Program | What it is | With Aether |
 |---|---|---|
 | **Winlink Express** | Winlink's client | *Vara HF Winlink* sessions to an Aether gateway, and *Vara HF P2P* sessions to another Aether station |
-| **RMS Trimode** | Winlink's HF gateway | Answers Winlink Express and Pat through Aether and forwards their mail to Winlink's servers, on one channel or scanning several; on the air since 2026-11-06, scanning since 2026-11-27 |
+| **RMS Trimode** | Winlink's HF gateway | Answers Winlink Express and Pat through Aether and forwards their mail to Winlink's servers, on one channel or scanning several; on the air since 2026-10-25, scanning since 2026-11-27 |
 | **RMS Packet** | Winlink's VHF/UHF gateway | Both of its ways in (VARA FM and KISS packet) work on the bench; on the air it waits for Aether FM |
 
 A Trimode gateway can scan its channels with Aether as its modem. Tick **Scans channels** in Setup
@@ -363,17 +362,20 @@ cover everything else it does.
 ### The modem
 
 * Two waveforms, **2300 Hz** and **500 Hz**, changed live with no restart.
-* A **twenty-rung ladder at 2300 Hz**, from 36 bit/s to about 5.5 kbit/s: the tone floor
-  (rungs 0–1), four fast tone kinds at 50 and 100 baud (76–228 bit/s, rungs 2–5) and OFDM from
-  BPSK 1/5 to 64-QAM 5/6 (rungs 6–19).
-* A **fifteen-rung ladder at 500 Hz**, from 36 bit/s to about 1 kbit/s: the tone floor, three
-  four-tone kinds (76, 112 and 139 bit/s) and OFDM to 64-QAM 5/6.
+* A **twenty-rung ladder at 2300 Hz**, from 31 bit/s of data to about 5.5 kbit/s: the tone
+  floor (rungs 0–1), four fast tone kinds at 50 and 100 baud (72–224 bit/s, rungs 2–5) and OFDM
+  from BPSK 1/5 to 64-QAM 5/6 (rungs 6–19).
+* A **fifteen-rung ladder at 500 Hz**, from 31 bit/s of data to about 1 kbit/s: the tone floor,
+  three four-tone kinds (72, 107 and 134 bit/s) and OFDM to 64-QAM 5/6. The rates are the data
+  a frame carries for its time on the air, as the manual's tables give them.
 * ★ The **tone floor**: 16-FSK, one tone at a time with continuous phase, so the envelope is
   constant and the transmitter's whole peak power goes into it; three Costas sync blocks name
   each frame's kind. The same frames on both bandwidths, so a 500 Hz and a 2300 Hz station hear
-  each other's calls, probes and beacons.
+  each other's probes and beacons, and the calls made on the floor.
 * **3GPP TS 38.212 LDPC** with CRC and rate matching, and **HARQ incremental redundancy**:
-  retransmissions carry fresh parity that the receiver soft-combines with what it already has.
+  the receiver soft-combines every copy of a frame with what it already has. The second copy is
+  the first again, so it decodes alone when the first was never heard; the third and fourth
+  carry fresh parity.
 * Each frame states **exactly how many frames of its transmission follow**, outside the
   codeword, so a receiver knows when a burst ends without waiting on silence and copies still
   combine.
@@ -772,7 +774,7 @@ distilled from how the community has received other open HF modems are in
 | 3 — Application integration | Rust core bit-exact with the model, `aetherd`, PTT/CAT, control API, host interface, gateway kit | done; Winlink Express, Pat, VarAC and RMS Trimode pass the bench |
 | 4 — Desktop application | station panel, Tauri shell, setup, diagnostics, accessibility | done; the three-ham usability test is open |
 | 5 — Release infrastructure | one version number, installers that bundle the daemon, signed updates on three channels, SBOM, benchmark gate | done — betas flow, `0.2.0-beta.2` through `.182` |
-| 6 — Field validation | recordings, replay, simulated channel, field protocol, the air, on-air crowdsourcing (the Test session) | **in progress**: on the air with other stations since 2026-09-23, Winlink through an Aether gateway since 2026-11-06, RadioPost mail since 2026-11-12; granted slots (link protocol 8 onwards), the scenario harness and the rate controller's reviews came from those sessions |
+| 6 — Field validation | recordings, replay, simulated channel, field protocol, the air, on-air crowdsourcing (the Test session) | **in progress**: on the air with other stations since 2026-09-23, Winlink through an Aether gateway since 2026-10-25, RadioPost mail since 2026-11-12; granted slots (link protocol 8 onwards), the scenario harness and the rate controller's reviews came from those sessions |
 | 7 — The 500 Hz waveform and the link probe | the bandwidth peer-to-peer contacts use, the bandwidth in the handshake, answer-only, a two-way probe | done |
 | 9 — The modem's second rung | a faster start, the tone floor and the middle tone kinds, fading and NVIS receivers, an A/B bench against another modem, the deferred pilot/prefix/2750 Hz experiments, time diversity — each with its curve | **in progress**: the tone floor, fast tones and four-tone kinds, fast-fading and echo-aware receivers, stuck frames in pieces done; the A/B runs and P9-3 open; time diversity paused |
 | 8 — Aether on a phone | the modem in a Pi-sized box the phone talks to, then a phone app, then the modem in the phone | back burner |

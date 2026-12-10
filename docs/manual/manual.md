@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.51.0 |
-| **Updated** | 2026-12-09 |
+| **Version** | 1.51.1 |
+| **Updated** | 2026-12-10 |
 | **Describes** | Aether HF 0.2.0-beta.198 |
 | **Licence** | CC BY 4.0 |
 
@@ -2119,3 +2119,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.49.0 | 2026-12-08 | [Step 2](#step-2-radio-interface): sound cards on Linux. Aether lists ALSA's names only: `hw:`, `plughw:`, `front:`, `sysdefault:`, `dmix:` and `dsnoop:` keep the card from PipeWire, `pipewire`, `pulse` and `default` reach the desktop's default device, and PipeWire's own device names, WirePlumber's included, are not listed. A block in `~/.asoundrc` names one radio's card through PipeWire. An operator with two radios on identical codecs could not choose which one Aether used through PipeWire (issue #26). |
 | 1.50.0 | 2026-12-08 | [Step 2](#step-2-radio-interface): on Linux the sound server's devices are listed by the names the server shows, a name set in WirePlumber included, as **sound server:** and the name (ADR-0148); the `~/.asoundrc` block of 1.49.0 is no longer needed for Aether. A device that runs at a span of rates, such as `pipewire` or `default`, is no longer said not to run at 48 kHz. |
 | 1.51.0 | 2026-12-09 | From K5DAT's sessions of 2026-12-08. The **Scans channels** banner: an external program that steps the radio between channels of two bandwidths while Setup step 5's **Scans channels** is off is said, with **Turn it on**; the box's words name linbpq. The clipping banner also counts audio flat at a peak below full scale, which is how a clipped stereo channel reaches Aether through PipeWire. The keyed-audio warning no longer comes for a radio that sends silence whenever it is keyed, by Aether or by another program. On Linux ALSA's `jack` and `oss` are opened to be listed only when a JACK server runs and `/dev/dsp` exists, and ALSA's messages while devices are listed stay out of the log: 56 lines a listing on a machine with ALSA's plugins and no JACK server, none now. |
+| 1.51.1 | 2026-12-10 | The Help tab's picture retaken: **About** thanks KG9NI and K5DAT for their on-air testing too. |

@@ -53,7 +53,7 @@ station's declared turnaround. FM's terms:
 
 ### 2.4 Its own protocol number
 
-FM's link protocol numbers start at 1 and are separate from HF's 12. An HF and an FM station can
+FM's link protocol numbers start at 1 and are separate from HF's 12 (13 since ADR-0126). An HF and an FM station can
 never meet on the air; the number keeps FM's own versions apart, and the shell's update notice
 follows it as it follows `LINK_PROTOCOL` (ADR-0041 §4).
 

@@ -35,7 +35,7 @@ installer.
 
 3. **The model.** FM's physical layer is model first, as HF's is:
    `model/aether_model/phy_fm/` and an FM channel with the radio in it
-   (`model/aether_model/fm_channel.py`, FM-3). The port is bit-exact with the model and checked by
+   (`model/aether_model/fm_channel.py`, FM-3; built as `model/aether_model/fm/channel.py`). The port is bit-exact with the model and checked by
    vectors that CI regenerates, as for every HF layer. Legacy packet takes its reference vectors
    from the published specifications where they give examples, and from the model where they do
    not (FM-13).

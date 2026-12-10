@@ -810,8 +810,10 @@ path first on the air; the callsign in the digital signal, no Morse; no relaying
 release; the repeater profile off by default; legacy packet (1200 AFSK, 9600 G3RUH, FX.25, IL2P,
 AX.25 connected mode) from the start; comparisons with VARA FM against its published figures
 only. RadioPost's two spec changes it needed are merged there (the `aether-fm` modem name, FM
-channels, RP-7's VHF rows). What it chose: SC-FDE (one carrier, a known guard word,
-frequency-domain MMSE with ADR-0104's per-bin noise) over the NR LDPC of `aether-fec`; granted
+channels, RP-7's VHF rows). What it proposes: SC-FDE (one carrier, a known guard word,
+frequency-domain MMSE with ADR-0104's per-bin noise) over the NR LDPC of `aether-fec`, to be
+run against CP-OFDM and a 4-FSK floor on the calibrated model before it is chosen (step 10.2c,
+ADR-0116); granted
 slots (ADR-0069) and the rate controller (ADR-0099) carried over with FM's numbers; the far
 station measuring the level in two stages; RadioPost through RPMI. It replaces this phase's
 first plan (a single-carrier QPSK/GMSK PHY and an AGW adapter, §11's sketch).
