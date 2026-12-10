@@ -22,6 +22,13 @@ At every start the app looks for a newer version. When there is one, a bar at th
   `tools/fm_bench.py make`), the Morse ID again. It writes a note file with the times it keyed.
 - **Listen**: records the radio's receive audio for the minutes set, or until **Stop**, to a
   48 kHz WAV with a note file beside it.
+- **Level test** (ADR-0117): **Answer level tests** at the far station, then **Start level
+  test** here. This station sends ladders (six steps of the training signal 3 dB apart around
+  its level), the far station measures the SNDR of each step and answers with a report, and
+  this station moves its level by it; then probes (steps 1.5 dB under and over) fine-tune it,
+  one exchange each. The headers and reports go in Aether HF frames (2300 Hz air, BPSK ½).
+  **Start error** begins off the start level on purpose, to see whether the test finds its way
+  back. Both ends record everything they hear and keep each exchange in a note file.
 - **Send to the project**: zips every file not sent yet, with the log and the settings, and
   uploads it to the project's Drive (the same upload Aether HF uses).
 
@@ -42,8 +49,15 @@ python -m uv run python tools/fm_bench.py make --port voice --out app/fm-bench/s
 ```
 
 ```bash
-cd app/fm-bench/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
+cd app/fm-bench/src-tauri && cargo test --release && cargo clippy --all-targets -- -D warnings
 ```
+
+`src/level/` is the level test: the training signal (`training.rs`), the measurement
+(`measure.rs`: a least-squares filter fitted to the known signal, the rest counted as noise and
+distortion), the decisions (`decide.rs`, ADR-0117's classes and control law), the messages
+(`message.rs`) in Aether HF frames (`frames.rs`), and the two ends (`session.rs`). Its test
+runs both ends through a soft limiter and noise: from starts 24 dB apart they settle within
+0.5 dB of each other.
 
 **Publishing a version:** raise `version` in both `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json` and push to `master`. The workflow builds and signs the installer,

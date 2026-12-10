@@ -98,12 +98,43 @@
     </div>
     <div class="run">
       <div class="run-line"><span id="run-kind" title="The run under way"></span> <span id="run-phase" title="What it is doing"></span></div>
+      <div class="run-line"><span id="run-detail" title="The level test's level and exchange, or how many it has answered"></span></div>
       <div class="bar" title="How far the run has got"><div id="run-bar"></div></div>
       <div class="run-line">
         <span title="The radio's receive audio over the last tenth of a second">Input <b id="in-rms">–</b> dBFS RMS, peak <b id="in-peak">–</b> dBFS</span>
         <span id="run-time" title="Seconds into the run, of its length"></span>
       </div>
       <p id="run-message" class="note" title="How the last run ended"></p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 title="The far station measures this station's signal and says how to move its level (ADR-0117). Answer at the far station first, then start here">Level test</h2>
+    <div class="grid">
+      <label for="level-start">Start level</label>
+      <div class="row">
+        <input id="level-start" type="number" min="-50" max="-6" step="1" class="num" title="The level the test starts from, RMS. −25 dBFS is a cautious start"><span class="unit">dBFS</span>
+        <input id="level-error" type="number" min="-20" max="20" step="1" class="num" title="An error added to the start on purpose, to see whether the test finds its way back"><span class="unit">dB error</span>
+      </div>
+      <label for="level-step">Steps</label>
+      <div class="row">
+        <select id="level-step" class="narrow" title="Each step's length. ADR-0117 plans 120 ms; longer steps measure more steadily">
+          <option value="120">120 ms</option>
+          <option value="250">250 ms</option>
+          <option value="500">500 ms</option>
+        </select>
+        <input id="level-ladders" type="number" min="1" max="4" step="1" class="num" title="Ladders: six steps 3 dB apart, before the probes"><span class="unit">ladders</span>
+        <input id="level-probes" type="number" min="0" max="40" step="1" class="num" title="Probes: eight steps alternating 1.5 dB under and over, one exchange each"><span class="unit">probes</span>
+      </div>
+      <label for="reply-dbfs">Report level</label>
+      <div class="row">
+        <input id="reply-dbfs" type="number" min="-40" max="-10" step="1" class="num" title="The level this station's own reports go at, RMS"><span class="unit">dBFS</span>
+      </div>
+      <label></label>
+      <div class="row">
+        <button id="btn-level" class="primary" title="Send ladders and probes, and move this station's level by the far station's reports. The far station must be answering">Start level test</button>
+        <button id="btn-answer" title="Listen for another station's ladders and probes, measure them and answer, until Stop">Answer level tests</button>
+      </div>
     </div>
   </section>
 

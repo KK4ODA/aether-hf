@@ -4,7 +4,7 @@
 [package]
 name = "aether-fm-bench"
 description = "Aether FM Bench: the test sequence and the level-feedback test between two FM stations"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
@@ -40,6 +40,8 @@ time = { version = "0.3", features = ["formatting"] }
 # the sound card, the keying line, the Morse identifier and the project's upload, as the
 # daemon has them
 aetherd = { path = "../../../core/aetherd" }
+# the level test's messages go in Aether HF's own frames (level/frames.rs)
+aether-phy = { path = "../../../core/aether-phy" }
 
 [profile.release]
 lto = "thin"

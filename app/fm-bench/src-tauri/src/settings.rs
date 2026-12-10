@@ -51,6 +51,19 @@ pub struct Settings {
     pub listen_minutes: f64,
     /// Anything the operator wants said in every recording's notes.
     pub notes: String,
+    /// The level test's starting level, dBFS RMS.
+    pub level_start_dbfs: f64,
+    /// An error added to it on purpose, dB: does the test find its way back?
+    pub level_error_db: f64,
+    /// Each step's length in the level test, milliseconds.
+    pub level_step_ms: u32,
+    /// Ladders before the probes.
+    pub level_ladders: usize,
+    /// Probes.
+    pub level_probes: usize,
+    /// The level this station's own messages go at (the level test's headers are at the level
+    /// under test; its reports at this), dBFS RMS.
+    pub reply_dbfs: f64,
 }
 
 impl Default for Settings {
@@ -71,6 +84,12 @@ impl Default for Settings {
             id_dbfs: -20.0,
             listen_minutes: 5.0,
             notes: String::new(),
+            level_start_dbfs: -25.0,
+            level_error_db: 0.0,
+            level_step_ms: 250,
+            level_ladders: 2,
+            level_probes: 10,
+            reply_dbfs: -20.0,
         }
     }
 }
@@ -118,6 +137,26 @@ impl Settings {
         }
         if !(-30.0..=12.0).contains(&self.level_db) {
             return Err("The sequence gain must be −30 to +12 dB.".into());
+        }
+        if !(-50.0..=-6.0).contains(&self.level_start_dbfs)
+            || !(-20.0..=20.0).contains(&self.level_error_db)
+            || !(-40.0..=-10.0).contains(&self.reply_dbfs)
+        {
+            return Err(
+                "The level test's start must be −50 to −6 dBFS, its error ±20 dB, and the \
+                 reply level −40 to −10 dBFS."
+                    .into(),
+            );
+        }
+        if !matches!(self.level_step_ms, 120 | 250 | 500)
+            || !(1..=4).contains(&self.level_ladders)
+            || self.level_probes > 40
+        {
+            return Err(
+                "The level test's steps are 120, 250 or 500 ms, with 1 to 4 ladders \
+                        and at most 40 probes."
+                    .into(),
+            );
         }
         Ok(())
     }

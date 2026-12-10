@@ -73,6 +73,12 @@ function collect() {
     id_tone_hz: num("id-tone", 1200),
     id_dbfs: num("id-dbfs", -20),
     listen_minutes: num("listen-minutes", 5),
+    level_start_dbfs: num("level-start", -25),
+    level_error_db: num("level-error", 0),
+    level_step_ms: parseInt($("level-step").value, 10) || 250,
+    level_ladders: Math.round(num("level-ladders", 2)),
+    level_probes: Math.round(num("level-probes", 10)),
+    reply_dbfs: num("reply-dbfs", -20),
   };
 }
 
@@ -138,7 +144,7 @@ async function loadFiles() {
 function showRun(run) {
   $("lamp-tx").classList.toggle("on-tx", run.keyed);
   $("lamp-run").classList.toggle("on-run", run.running);
-  for (const id of ["btn-send", "btn-listen", "btn-key", "btn-tone", "btn-upload"]) {
+  for (const id of ["btn-send", "btn-listen", "btn-key", "btn-tone", "btn-upload", "btn-level", "btn-answer"]) {
     $(id).disabled = run.running;
   }
   $("btn-stop").disabled = !run.running;
@@ -147,13 +153,18 @@ function showRun(run) {
     $("run-phase").textContent = run.phase;
     const pct = run.total_s > 0 ? Math.min(100, (100 * run.elapsed_s) / run.total_s) : 0;
     $("run-bar").style.width = `${pct}%`;
-    $("run-time").textContent = `${run.elapsed_s.toFixed(0)} of ${run.total_s.toFixed(0)} s`;
+    $("run-time").textContent =
+      run.total_s > 0
+        ? `${run.elapsed_s.toFixed(0)} of ${run.total_s.toFixed(0)} s`
+        : `${run.elapsed_s.toFixed(0)} s`;
+    $("run-detail").textContent = run.detail;
     $("in-rms").textContent = run.input_rms_dbfs.toFixed(1);
     $("in-peak").textContent = run.input_peak_dbfs.toFixed(1);
   } else {
     $("run-kind").textContent = "";
     $("run-phase").textContent = "";
     $("run-time").textContent = "";
+    $("run-detail").textContent = "";
     $("run-bar").style.width = "0";
     if (wasRunning) {
       say(run.message, run.failed);
@@ -233,6 +244,12 @@ async function init() {
   $("id-tone").value = settings.id_tone_hz;
   $("id-dbfs").value = settings.id_dbfs;
   $("listen-minutes").value = settings.listen_minutes;
+  $("level-start").value = settings.level_start_dbfs;
+  $("level-error").value = settings.level_error_db;
+  $("level-step").value = String(settings.level_step_ms);
+  $("level-ladders").value = settings.level_ladders;
+  $("level-probes").value = settings.level_probes;
+  $("reply-dbfs").value = settings.reply_dbfs;
   for (const o of $("profile").options) {
     o.disabled = !s.sequences.includes(o.value);
     if (o.disabled) o.textContent += " (not in this installation)";
@@ -248,6 +265,8 @@ async function init() {
   $("btn-tone").addEventListener("click", () => start("tone"));
   $("btn-send").addEventListener("click", () => start("send"));
   $("btn-listen").addEventListener("click", () => start("listen"));
+  $("btn-level").addEventListener("click", () => start("level"));
+  $("btn-answer").addEventListener("click", () => start("answer"));
   $("btn-stop").addEventListener("click", () => invoke("stop"));
   $("btn-folder").addEventListener("click", () =>
     invoke("open_folder").catch((e) => say(String(e), true)),

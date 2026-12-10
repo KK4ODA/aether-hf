@@ -287,9 +287,10 @@ jobs:
         working-directory: app/fm-bench/src-tauri
         run: cargo clippy --all-targets -- -D warnings
 
+      # release: the level test's simulation runs Aether HF's receiver, ~20x slower in debug
       - name: Tests
         working-directory: app/fm-bench/src-tauri
-        run: cargo test
+        run: cargo test --release
 
       - name: The page parses
         run: node --check app/fm-bench/ui/app.js

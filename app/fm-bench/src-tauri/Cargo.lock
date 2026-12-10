@@ -17,8 +17,9 @@ dependencies = [
 
 [[package]]
 name = "aether-fm-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "aether-phy",
  "aetherd",
  "serde",
  "serde_json",

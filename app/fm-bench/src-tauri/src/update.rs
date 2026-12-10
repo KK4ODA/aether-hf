@@ -75,8 +75,13 @@ pub async fn check(app: AppHandle) {
             .map_err(|e| e.to_string())?;
         match checker.check().await {
             Ok(found) => Ok(found),
-            // nothing published yet reads as "nothing newer"
-            Err(tauri_plugin_updater::Error::ReleaseNotFound) => Ok(None),
+            // nothing published yet, or nothing built for this system (the bench ships for
+            // Windows), reads as "nothing newer"
+            Err(
+                tauri_plugin_updater::Error::ReleaseNotFound
+                | tauri_plugin_updater::Error::TargetNotFound(_)
+                | tauri_plugin_updater::Error::TargetsNotFound(_),
+            ) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }

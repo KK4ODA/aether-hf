@@ -12,6 +12,7 @@
 
 mod engine;
 mod files;
+mod level;
 mod log;
 mod plan;
 mod settings;
@@ -224,7 +225,7 @@ fn status(app: State<'_, App>, updates: State<'_, Updates>) -> Snapshot {
 }
 
 #[tauri::command]
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]
 fn start(handle: tauri::AppHandle, app: State<'_, App>, kind: String) -> Result<(), String> {
     let s = app.settings();
     let dir = app.recordings();
@@ -287,6 +288,49 @@ fn start(handle: tauri::AppHandle, app: State<'_, App>, kind: String) -> Result<
                 plan: plan::tone_test(&s.identity(), 1000.0, -20.0 + s.level_db, 5.0),
                 note: Value::Null,
                 name: None,
+            }
+        }
+        "level" | "answer" => {
+            s.ready_to_transmit()?;
+            let common = level::session::Common {
+                callsign: s.callsign.trim().to_owned(),
+                id_audio: s.identity().audio(),
+                frame_dbfs: s.reply_dbfs,
+                last_id: None,
+                owes_id: false,
+            };
+            let mut note = header(
+                &handle,
+                &s,
+                if kind == "level" { "level" } else { "answer" },
+            );
+            let role = if kind == "level" {
+                let config = level::session::CallerConfig {
+                    profile: s.profile.clone(),
+                    step_s: f64::from(s.level_step_ms) / 1000.0,
+                    start_dbfs: s.level_start_dbfs + s.level_error_db,
+                    ladders: s.level_ladders,
+                    probes: s.level_probes,
+                    seed: files::now_ms(),
+                };
+                note["level"] = json!({
+                    "profile": config.profile,
+                    "step_s": config.step_s,
+                    "start_dbfs": s.level_start_dbfs,
+                    "error_db": s.level_error_db,
+                    "ladders": config.ladders,
+                    "probes": config.probes,
+                    "reply_dbfs": s.reply_dbfs,
+                });
+                engine::Role::Caller(level::session::Caller::new(common, config))
+            } else {
+                note["level"] = json!({"reply_dbfs": s.reply_dbfs});
+                engine::Role::Answerer(level::session::Answerer::new(common))
+            };
+            Job::Level {
+                role: Box::new(role),
+                name: format!("{stamp}Z_{call}_{kind}"),
+                note,
             }
         }
         other => return Err(format!("No such test: {other}")),

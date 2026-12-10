@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::{
     files::{self, WavWriter},
+    level::session::Out,
     log::Log,
     plan::{FS, MAX_KEY_S, Plan, phase_at},
     settings::{Keying, Settings},
@@ -44,6 +45,8 @@ pub struct Status {
     pub input_rms_dbfs: f64,
     /// Its loudest sample in that time, dBFS.
     pub input_peak_dbfs: f64,
+    /// A run's own reading: the level test's level and exchange.
+    pub detail: String,
     /// How the last run ended, in a sentence.
     pub message: String,
     /// It ended badly.
@@ -158,6 +161,108 @@ impl Meter {
 /// How far ahead of the card the plan is queued.
 const QUEUE_S: f64 = 0.3;
 
+/// A plan being played: what is queued, and whether the key is up, by the card's clock.
+pub struct Player {
+    plan: Plan,
+    base: u64,
+    fed: usize,
+    margin: usize,
+    keyed_at: Option<usize>,
+    /// Each keying, in seconds of the plan.
+    pub keys: Vec<(f64, f64)>,
+}
+
+impl Player {
+    /// Queue the plan's start and note where its first sample plays.
+    pub fn start(card: &mut dyn AudioIo, plan: Plan) -> Self {
+        let fs = f64::from(FS);
+        // the key stays up until the last sample has left the card, not just the queue
+        let latency = card.output_latency_s().unwrap_or(0.05).clamp(0.0, 0.5);
+        let first = ((fs * QUEUE_S) as usize).min(plan.audio.len());
+        card.playback(&plan.audio[..first]);
+        let base = card.drains_at().saturating_sub(first as u64);
+        Self {
+            plan,
+            base,
+            fed: first,
+            margin: ((latency + 0.06) * fs) as usize,
+            keyed_at: None,
+            keys: Vec::new(),
+        }
+    }
+
+    /// The plan's sample now playing.
+    #[must_use]
+    pub fn position(&self, card: &dyn AudioIo) -> usize {
+        card.played().saturating_sub(self.base) as usize
+    }
+
+    /// Whether the key is up.
+    #[must_use]
+    pub fn keyed(&self) -> bool {
+        self.keyed_at.is_some()
+    }
+
+    /// What is under way.
+    #[must_use]
+    pub fn phase(&self, card: &dyn AudioIo) -> &str {
+        phase_at(&self.plan, self.position(card)).unwrap_or("")
+    }
+
+    /// Keep the card fed and the key where the plan wants it. `Ok(true)` once the plan has
+    /// played and the key is down.
+    ///
+    /// # Errors
+    /// The radio would not key or unkey, or the key was up too long (it is released).
+    pub fn step(&mut self, card: &mut dyn AudioIo, keyer: &mut Keyer) -> Result<bool, String> {
+        let fs = f64::from(FS);
+        let total = self.plan.audio.len();
+        while self.fed < total && (card.queued() as f64) < fs * QUEUE_S {
+            let n = (total - self.fed).min(2_400);
+            card.playback(&self.plan.audio[self.fed..self.fed + n]);
+            self.fed += n;
+        }
+        let now = self.position(card);
+        let due = self
+            .plan
+            .keys
+            .iter()
+            .any(|k| now >= k.start && now < k.end + self.margin);
+        if due && self.keyed_at.is_none() {
+            keyer
+                .set(true)
+                .map_err(|e| format!("The radio would not key: {e}"))?;
+            self.keyed_at = Some(now);
+        } else if !due && let Some(at) = self.keyed_at {
+            keyer
+                .set(false)
+                .map_err(|e| format!("The radio would not unkey: {e}"))?;
+            self.keys.push((at as f64 / fs, now as f64 / fs));
+            self.keyed_at = None;
+        }
+        if let Some(at) = self.keyed_at
+            && (now - at) as f64 > MAX_KEY_S * fs
+        {
+            self.abort(card, keyer);
+            return Err(format!(
+                "The key was up {MAX_KEY_S} s, the most a run allows; released."
+            ));
+        }
+        Ok(now >= total + self.margin && self.keyed_at.is_none())
+    }
+
+    /// Key down now and drop what is queued.
+    pub fn abort(&mut self, card: &mut dyn AudioIo, keyer: &mut Keyer) {
+        if let Some(at) = self.keyed_at.take() {
+            let now = self.position(card);
+            let _ = keyer.set(false);
+            self.keys
+                .push((at as f64 / f64::from(FS), now as f64 / f64::from(FS)));
+        }
+        card.clear();
+    }
+}
+
 /// Play `plan` and key over its windows, by the card's clock. `wait` passes a few
 /// milliseconds; the tests make it move a simulated card.
 pub fn play_plan(
@@ -168,78 +273,36 @@ pub fn play_plan(
     status: &Mutex<Status>,
     wait: &mut dyn FnMut(),
 ) -> Played {
-    let fs = f64::from(FS);
-    let total = plan.audio.len();
-    // the key stays up until the last sample has left the card, not just the queue
-    let latency = card.output_latency_s().unwrap_or(0.05).clamp(0.0, 0.5);
-    let margin = ((latency + 0.06) * fs) as usize;
     let mut outcome = Played::default();
     let mut meter = Meter::default();
-    let first = ((fs * QUEUE_S) as usize).min(total);
-    card.playback(&plan.audio[..first]);
-    let mut fed = first;
-    // where the plan's first sample plays on the card's clock
-    let base = card.drains_at().saturating_sub(first as u64);
-    let mut keyed_at: Option<usize> = None;
+    let mut player = Player::start(card, plan.clone());
     loop {
         if stop.load(Ordering::SeqCst) {
+            player.abort(card, keyer);
             outcome.stopped = true;
             break;
         }
-        while fed < total && (card.queued() as f64) < fs * QUEUE_S {
-            let n = (total - fed).min(2_400);
-            card.playback(&plan.audio[fed..fed + n]);
-            fed += n;
-        }
-        let now = card.played().saturating_sub(base) as usize;
-        let due = plan
-            .keys
-            .iter()
-            .any(|k| now >= k.start && now < k.end + margin);
-        if due && keyed_at.is_none() {
-            if let Err(e) = keyer.set(true) {
-                outcome.error = Some(format!("The radio would not key: {e}"));
-                break;
-            }
-            keyed_at = Some(now);
-        } else if !due && let Some(at) = keyed_at {
-            if let Err(e) = keyer.set(false) {
-                outcome.error = Some(format!("The radio would not unkey: {e}"));
-                break;
-            }
-            outcome.keys.push((at as f64 / fs, now as f64 / fs));
-            keyed_at = None;
-        }
-        if let Some(at) = keyed_at
-            && (now - at) as f64 > MAX_KEY_S * fs
-        {
-            outcome.error = Some(format!(
-                "The key was up {MAX_KEY_S} s, the most a run allows; released."
-            ));
-            break;
-        }
+        let progress = player.step(card, keyer);
         meter.feed(&card.capture());
         let _ = card.capture_gap();
         if let Ok(mut s) = status.lock() {
-            s.elapsed_s = now as f64 / fs;
-            s.keyed = keyed_at.is_some();
-            phase_at(plan, now).unwrap_or("").clone_into(&mut s.phase);
+            s.elapsed_s = player.position(card) as f64 / f64::from(FS);
+            s.keyed = player.keyed();
+            player.phase(card).clone_into(&mut s.phase);
             (s.input_rms_dbfs, s.input_peak_dbfs) = meter.levels();
         }
-        if now >= total + margin && keyed_at.is_none() {
-            break;
+        match progress {
+            Ok(true) => break,
+            Ok(false) => {}
+            Err(e) => {
+                player.abort(card, keyer);
+                outcome.error = Some(e);
+                break;
+            }
         }
         wait();
     }
-    if let Some(at) = keyed_at {
-        let now = card.played().saturating_sub(base) as usize;
-        if let Err(e) = keyer.set(false) {
-            outcome
-                .error
-                .get_or_insert(format!("The radio would not unkey: {e}"));
-        }
-        outcome.keys.push((at as f64 / fs, now as f64 / fs));
-    }
+    outcome.keys = player.keys;
     card.clear();
     outcome
 }
@@ -256,6 +319,15 @@ pub enum Job {
         note: Value,
         /// The note's file name, or none for a test that leaves no file.
         name: Option<String>,
+    },
+    /// The level test, at either end: it records everything it hears.
+    Level {
+        /// The caller or the answerer.
+        role: Box<Role>,
+        /// The recording's and the record's name, without the extension.
+        name: String,
+        /// The record's fields.
+        note: Value,
     },
     /// Record what the radio hears for this many seconds, or until stopped.
     Listen {
@@ -319,6 +391,7 @@ impl Engine {
         let (kind, total) = match &job {
             Job::Plan { kind, plan, .. } => (kind.clone(), plan.audio.len() as f64 / f64::from(FS)),
             Job::Listen { seconds, .. } => ("listen".to_owned(), *seconds),
+            Job::Level { role, .. } => (role.kind().to_owned(), 0.0),
         };
         if let Ok(mut s) = self.status.lock() {
             *s = Status {
@@ -436,6 +509,216 @@ fn run(
             name,
             note,
         } => listen(&mut card, seconds, dir, &name, note, status, stop),
+        Job::Level { role, name, note } => {
+            let mut keyer = match Keyer::open(settings) {
+                Ok(k) => k,
+                Err(e) => return (format!("The keying line would not open: {e}"), true),
+            };
+            let mut role = *role;
+            level_test(
+                &mut card, &mut keyer, &mut role, dir, &name, note, log, status, stop,
+            )
+        }
+    }
+}
+
+/// A level test's end, either one.
+pub enum Role {
+    /// The station whose level is calibrated.
+    Caller(crate::level::session::Caller),
+    /// The far station.
+    Answerer(crate::level::session::Answerer),
+}
+
+impl Role {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Caller(_) => "level test",
+            Self::Answerer(_) => "answering level tests",
+        }
+    }
+
+    fn heard(&mut self, block: &[f32], at: usize) -> Vec<Out> {
+        match self {
+            Self::Caller(c) => c.heard(block, at),
+            Self::Answerer(a) => a.heard(block, at),
+        }
+    }
+
+    fn sent(&mut self, now: usize) -> Vec<Out> {
+        match self {
+            Self::Caller(c) => c.sent(now),
+            Self::Answerer(a) => a.sent(now),
+        }
+    }
+
+    fn stop(&mut self, now: usize) -> Vec<Out> {
+        match self {
+            Self::Caller(c) => c.stop(now),
+            Self::Answerer(a) => a.stop(now),
+        }
+    }
+
+    fn detail(&self) -> String {
+        match self {
+            Self::Caller(c) => c.detail(),
+            Self::Answerer(a) => a.detail(),
+        }
+    }
+}
+
+/// Key-up silence before a level test's transmission, and the tail after it.
+const LEVEL_KEY_UP_S: f64 = 0.5;
+const LEVEL_TAIL_S: f64 = 0.3;
+
+fn transmission(audio: &[f32], what: &str) -> Plan {
+    let up = (LEVEL_KEY_UP_S * f64::from(FS)) as usize;
+    let tail = (LEVEL_TAIL_S * f64::from(FS)) as usize;
+    let mut all = vec![0.0; up];
+    all.extend_from_slice(audio);
+    all.extend(vec![0.0; tail]);
+    let end = all.len();
+    all.extend(vec![0.0; (0.2 * f64::from(FS)) as usize]);
+    Plan {
+        audio: all,
+        keys: vec![crate::plan::KeyWindow { start: 0, end }],
+        phases: vec![crate::plan::Phase {
+            start: 0,
+            end,
+            label: what.to_owned(),
+        }],
+        sequence_at: None,
+    }
+}
+
+/// Run a level test's end until it finishes or is stopped: everything it hears goes to a WAV,
+/// every exchange to its record.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn level_test(
+    card: &mut SoundCard,
+    keyer: &mut Keyer,
+    role: &mut Role,
+    dir: &std::path::Path,
+    name: &str,
+    note: Value,
+    log: &Log,
+    status: &Mutex<Status>,
+    stop: &AtomicBool,
+) -> (String, bool) {
+    let mut writer = match WavWriter::create(&dir.join(format!("{name}.wav")), FS) {
+        Ok(w) => w,
+        Err(e) => return (format!("The recording would not open: {e}"), true),
+    };
+    let started = files::rfc3339_now();
+    let mut meter = Meter::default();
+    let mut captured = 0usize;
+    let mut records: Vec<Value> = Vec::new();
+    let mut queue: std::collections::VecDeque<(Vec<f32>, String)> =
+        std::collections::VecDeque::new();
+    let mut player: Option<(Player, String)> = None;
+    let mut finished: Option<String> = None;
+    let mut stopping = false;
+    let mut error: Option<String> = None;
+    let mut outs: Vec<Out> = match role {
+        Role::Caller(c) => c.start(0),
+        Role::Answerer(_) => Vec::new(),
+    };
+    loop {
+        if stop.load(Ordering::SeqCst) && !stopping {
+            // the first Stop ends the test and sends the closing ID; a second ends it at once
+            stopping = true;
+            stop.store(false, Ordering::SeqCst);
+            if let Some((mut p, _)) = player.take() {
+                p.abort(card, keyer);
+            }
+            queue.clear();
+            outs.extend(role.stop(captured));
+        } else if stop.load(Ordering::SeqCst) {
+            if let Some((mut p, _)) = player.take() {
+                p.abort(card, keyer);
+            }
+            finished.get_or_insert_with(|| "Stopped; the key is down.".into());
+            break;
+        }
+        let x = card.capture();
+        let gap = card.capture_gap();
+        let mut block = vec![0.0f32; gap];
+        block.extend(&x);
+        if let Err(e) = writer.write(&block) {
+            error = Some(format!("The recording stopped: {e}"));
+            break;
+        }
+        meter.feed(&x);
+        outs.extend(role.heard(&block, captured));
+        captured += block.len();
+        for out in outs.drain(..) {
+            match out {
+                Out::Transmit { audio, what } => queue.push_back((audio, what)),
+                Out::Say(text) => log.say(text),
+                Out::Record(mut value) => {
+                    value["recording_at_s"] = json!(captured as f64 / f64::from(FS));
+                    records.push(value);
+                }
+                Out::Finished(text) => finished = Some(text),
+            }
+        }
+        if player.is_none()
+            && let Some((audio, what)) = queue.pop_front()
+        {
+            player = Some((Player::start(card, transmission(&audio, &what)), what));
+        }
+        if let Some((p, _)) = player.as_mut() {
+            match p.step(card, keyer) {
+                Ok(true) => {
+                    player = None;
+                    outs.extend(role.sent(captured));
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    error = Some(e);
+                    break;
+                }
+            }
+        }
+        if let Some(failure) = card.failure() {
+            error = Some(failure);
+            break;
+        }
+        if let Ok(mut s) = status.lock() {
+            s.elapsed_s = captured as f64 / f64::from(FS);
+            s.keyed = player.as_ref().is_some_and(|(p, _)| p.keyed());
+            s.phase = player
+                .as_ref()
+                .map_or_else(|| "Listening".to_owned(), |(_, what)| what.clone());
+            s.detail = role.detail();
+            (s.input_rms_dbfs, s.input_peak_dbfs) = meter.levels();
+        }
+        if finished.is_some() && player.is_none() && queue.is_empty() && outs.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    if let Some((mut p, _)) = player.take() {
+        p.abort(card, keyer);
+    }
+    let seconds = writer.seconds(FS);
+    if let Err(e) = writer.finish(FS) {
+        error.get_or_insert(format!("The recording did not close: {e}"));
+    }
+    let mut doc = note;
+    doc["started"] = json!(started);
+    doc["seconds"] = json!(seconds);
+    doc["exchanges"] = json!(records);
+    doc["outcome"] = json!(error.clone().or_else(|| finished.clone()));
+    if let Err(e) = files::write_json(&dir.join(format!("{name}.json")), &doc) {
+        error.get_or_insert(format!("The record would not save: {e}"));
+    }
+    match error {
+        Some(e) => (e, true),
+        None => (
+            finished.unwrap_or_else(|| "Level test ended.".into()),
+            false,
+        ),
     }
 }
 

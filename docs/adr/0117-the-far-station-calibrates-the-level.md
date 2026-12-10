@@ -146,7 +146,26 @@ The results go to `docs/research/aether-fm/04-calibration.md` with their curves 
 
 A narrow miss goes to the author with its trace, case by case. It does not pass by rule.
 
-## 6. Consequences
+## 6. On the air before Aether FM (2026-12-10)
+
+The author asked for this feature to be tested on the air between two stations before the FM
+modem exists. Aether FM Bench (`app/fm-bench/src/level/`) runs Stage 1 and Stage 2 as written
+here, with three differences a bench needs:
+
+- The headers and reports go in Aether HF frames (the 2300 Hz air's rung 8, BPSK ½, 70 bytes),
+  because FM's own frames wait for ADR-0116.
+- The report carries every step's SNDR and received level, not only the decision, so each
+  exchange can be judged afterwards.
+- A step is 120, 250 or 500 ms, the operator's choice; §2.2's 120 ms is one of them.
+
+The far station's SNDR is a least-squares filter fitted to the known steps, the rest counted as
+noise and distortion, inside the training signal's band. Stage 2 drives Δ to zero. On a curve
+that rises 1 dB/dB below its peak and falls 2.5 dB/dB above it, Δ is zero 0.64 dB under the
+peak, close to Stage 1's 1 dB back-off. The bench's simulation (a soft limiter and noise, both
+ends through real Aether HF frames) settled from −38 and −14 dBFS at −23.4 and −23.8 dBFS. These
+runs are not step 10.3's: that step runs §5's grid on the FM channel model, after Gate 2.
+
+## 7. Consequences
 
 - FM-6 (learned profiles) keeps what Stage 1 finds: the local radio's knee, and each peer's
   offset from it.

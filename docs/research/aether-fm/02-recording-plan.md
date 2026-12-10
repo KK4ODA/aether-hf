@@ -120,7 +120,15 @@ changed the signal; the settings past it measure the leak.
    3. Write the setting in **Notes** at both stations before the next run ("40 dB").
 4. **Repeat the first setting at the end.** The two runs show whether the path held still during
    the session.
-5. **Send to the project** at both stations. The upload carries the recordings, the run notes,
+5. **The level test** (ADR-0117), with no attenuation and again at the deepest setting that still
+   leaves the signal well above the hiss:
+   1. **Answer level tests** at the mountain.
+   2. **Start level test** at home with **Start error** 0, then +10 dB, then −10 dB. Each run is
+      two ladders and ten probes, about four minutes. Note the level each run ends at: from
+      the three starts they should end within a decibel or two of each other.
+   3. Swap: **Answer** at home, **Start** at the mountain, the same three starts.
+   4. **Stop** the answering station: it sends its closing Morse ID.
+6. **Send to the project** at both stations. The upload carries the recordings, the run notes,
    the log and the settings.
 
 A setting takes about six minutes, so a full session of eight settings takes about an hour. Both

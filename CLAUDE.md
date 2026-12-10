@@ -4079,6 +4079,24 @@ and ALSA's `jack` and `oss` are opened only when a JACK server's socket (`/dev/s
 list the same. Not built from the same uploads: the rate and slot findings (the rate controller
 waits for the air).
 
+**Aether FM Bench, and the recordings on the air (2026-12-10; the author: Windows apps with
+installers that update themselves, driven over Remote Desktop; and test the level feedback).**
+Step 10.2b's recordings are made over the air between home and the Stone Mountain station
+(145.530 MHz, about 7 miles; a Yaesu FTM-6000 on a Digirig and a fanless PC at the mountain, its
+RMS gateway down for the tests), each radio on its own antenna, with the 40 dB power attenuator
+and the pads in the home antenna line for the weak end; `02-recording-plan.md` *Over the air* is
+the procedure and ADR-0115 §3 gained three rules for such recordings. The tool is **Aether FM
+Bench** (`app/fm-bench/`, its own Tauri package): the sequence keyed by RTS/DTR or VOX between two
+Morse IDs, Listen, key and tone tests, the **level test** (ADR-0117 §6: Stage 1 ladders and Stage 2
+probes, the far station's SNDR from a least-squares fit, headers and reports in Aether HF rung-8
+frames; `src/level/`), and **Send to the project** (the daemon's upload). It borrows `aetherd` and
+`aether-phy` as libraries. **Publishing a version** is raising `version` in its `Cargo.toml` and
+`tauri.conf.json` and pushing to master: `fm-bench.yml` builds and signs the NSIS installer (Aether
+HF's updater key), publishes the pre-release `fm-bench-v<version>` (never latest) and points the
+rolling `fm-bench` release's `latest.json` at it; the app reads that at every start. A push that
+leaves the version alone builds nothing. CI's `fm-bench` job (Linux) lints and tests it
+(`cargo test --release`: its simulation runs the HF receiver).
+
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
 tag a release by its commit hash when master has moved past it.
