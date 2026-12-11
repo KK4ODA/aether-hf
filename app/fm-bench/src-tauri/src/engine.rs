@@ -690,6 +690,8 @@ fn level_test(
         Role::Caller(c) => c.start(0),
         Role::Answerer(_) => Vec::new(),
     };
+    let mut dry_before = card.starved();
+    let mut holes: Vec<Value> = Vec::new();
     loop {
         if stop.load(Ordering::SeqCst) && !stopping {
             // the first Stop ends the test and sends the closing ID; a second ends it at once
@@ -734,8 +736,23 @@ fn level_test(
         {
             player = Some((Player::start(card, transmission(&audio, &what)), what));
         }
-        if let Some((p, _)) = player.as_mut() {
-            match p.step(card, keyer) {
+        if let Some((p, what)) = player.as_mut() {
+            let stepped = p.step(card, keyer);
+            // a hole in what this station sends spoils the step the far station measures
+            let now = card.starved();
+            if now > dry_before {
+                let ms = (now - dry_before) as f64 * 1000.0 / f64::from(FS);
+                log.say(format!(
+                    "The sound card ran dry during {what}: {ms:.0} ms of silence sent."
+                ));
+                holes.push(json!({
+                    "at_s": captured as f64 / f64::from(FS),
+                    "ms": ms,
+                    "during": what.clone(),
+                }));
+                dry_before = now;
+            }
+            match stepped {
                 Ok(true) => {
                     player = None;
                     outs.extend(role.sent(captured));
@@ -776,6 +793,12 @@ fn level_test(
     doc["started"] = json!(started);
     doc["seconds"] = json!(seconds);
     doc["exchanges"] = json!(records);
+    doc["starved"] = json!(holes);
+    let skips = card.capture_skips();
+    doc["capture_skips"] = json!({
+        "lost": skips.lost, "lost_s": skips.lost_s, "largest_s": skips.largest_s,
+        "padded": skips.padded, "padded_s": skips.padded_s,
+    });
     doc["outcome"] = json!(error.clone().or_else(|| finished.clone()));
     if let Err(e) = files::write_json(&dir.join(format!("{name}.json")), &doc) {
         error.get_or_insert(format!("The record would not save: {e}"));

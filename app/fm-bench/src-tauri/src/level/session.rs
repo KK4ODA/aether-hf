@@ -73,17 +73,22 @@ pub struct Common {
 }
 
 impl Common {
-    fn with_id_if_due(&mut self, mut audio: Vec<f32>, now: usize) -> Vec<f32> {
+    /// The ID goes first, before the frame: the far station times its answer from the frame,
+    /// so an ID after it would still be on the air when the answer keys, and the answer would
+    /// go out while this station, transmitting, could not hear it (every first report of the
+    /// 2026-12-10 session was lost that way).
+    fn with_id_if_due(&mut self, audio: Vec<f32>, now: usize) -> Vec<f32> {
         let due = self
             .last_id
             .is_none_or(|at| now.saturating_sub(at) as f64 > ID_EVERY_S * f64::from(FS));
+        // what follows an ID still wants one at the end of the test
+        self.owes_id = true;
         if due && !self.id_audio.is_empty() {
-            audio.extend(vec![0.0; samples(0.5)]);
-            audio.extend(&self.id_audio);
+            let mut first = self.id_audio.clone();
+            first.extend(vec![0.0; samples(0.5)]);
+            first.extend(audio);
             self.last_id = Some(now);
-            self.owes_id = false;
-        } else {
-            self.owes_id = true;
+            return first;
         }
         audio
     }
@@ -669,9 +674,13 @@ mod tests {
     }
 
     fn common(call: &str) -> Common {
+        // a Morse ID's length of tone: three seconds, as a seven-character call at 20 wpm
+        let id_audio = (0..samples(3.0))
+            .map(|i| 0.1 * (std::f32::consts::TAU * 700.0 * i as f32 / FS as f32).sin())
+            .collect();
         Common {
             callsign: call.into(),
-            id_audio: Vec::new(),
+            id_audio,
             frame_dbfs: -20.0,
             last_id: None,
             owes_id: false,
@@ -711,21 +720,23 @@ mod tests {
         let block = 960;
         for _ in 0..(400 * 50) {
             // each side sends a block (or silence) and hears the other's through the path
-            let emit = |s: &mut Station| -> (Vec<f32>, bool) {
+            // a station keyed hears nothing of the other: the radios are half duplex
+            let emit = |s: &mut Station| -> (Vec<f32>, bool, bool) {
                 if s.sent < s.sending.len() {
                     let end = (s.sent + block).min(s.sending.len());
                     let mut out = s.sending[s.sent..end].to_vec();
                     out.resize(block, 0.0);
                     s.sent = end;
-                    (out, s.sent >= s.sending.len())
+                    (out, s.sent >= s.sending.len(), true)
                 } else {
-                    (vec![0.0; block], false)
+                    (vec![0.0; block], false, false)
                 }
             };
-            let (from_a, a_done) = emit(&mut a);
-            let (from_b, b_done) = emit(&mut b);
-            let to_b = path(&from_a, 0.3, &mut noise, 0.004);
-            let to_a = path(&from_b, 0.3, &mut noise, 0.004);
+            let (from_a, a_done, a_keyed) = emit(&mut a);
+            let (from_b, b_done, b_keyed) = emit(&mut b);
+            let deaf = |heard: Vec<f32>, keyed: bool| if keyed { vec![0.0; block] } else { heard };
+            let to_b = deaf(path(&from_a, 0.3, &mut noise, 0.004), b_keyed);
+            let to_a = deaf(path(&from_b, 0.3, &mut noise, 0.004), a_keyed);
             let (ha, hb) = (a.heard, b.heard);
             a.heard += block;
             b.heard += block;
@@ -767,6 +778,8 @@ mod tests {
                 .filter(|l| l.starts_with("W4MTN answers"))
                 .count();
             assert_eq!(answered, 6, "{note}");
+            // and at its first try: the IDs both ends owe at the start cost no exchange
+            assert!(!log.iter().any(|l| l.starts_with("No report")), "{note}");
         }
         // the limiter's knee is near 0.3 of full scale: an RMS a crest under it, about
         // −20 dBFS. Both starts end within 3 dB of each other and of that

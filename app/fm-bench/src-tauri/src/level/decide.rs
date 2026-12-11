@@ -63,6 +63,10 @@ const SCATTER_DB: f64 = 1.5;
 const FLAT_SPAN_DB: f64 = 1.0;
 /// Within this of the maximum counts as on the plateau.
 const PLATEAU_DB: f64 = 1.0;
+/// A top step this far under the one before it, 3 dB lower, is a disturbance, not the
+/// limiter: the radios of the 2026-12-10 session fell 1-3 dB a 3 dB step past their peak, a
+/// hard limiter at 2.5 dB/dB falls 7.5, and the step that dropped out that night fell 12.5.
+const SUDDEN_FALL_DB: f64 = 10.0;
 
 /// Stage 1: the class and the change from a ladder's steps, `offsets` dB from the level in
 /// use (ascending, equally spaced) and their SNDRs. A step not measured (NaN) makes the ladder
@@ -75,6 +79,12 @@ pub fn stage1(offsets: &[f64], sndr: &[f64]) -> Choice {
     };
     if offsets.len() < 3 || offsets.len() != sndr.len() || sndr.iter().any(|v| !v.is_finite()) {
         return keep;
+    }
+    // a top step that dropped out is left out, and the ladder judged on the rest: taken as a
+    // peak, one such step stopped a test 7 dB under its level (2026-12-10, the mountain's −10)
+    let n = sndr.len();
+    if n > 3 && sndr[n - 1] < sndr[n - 2] - SUDDEN_FALL_DB {
+        return stage1(&offsets[..n - 1], &sndr[..n - 1]);
     }
     let (top, best) =
         sndr.iter().enumerate().fold(
@@ -258,6 +268,13 @@ mod tests {
         let knee = stage1(&OFFSETS, &[12.0, 15.0, 18.0, 20.0, 20.2, 19.9]);
         assert_eq!(knee.class, Class::Flat);
         assert!((knee.change_db - 1.5).abs() < 1e-9);
+        // the mountain's second ladder of 2026-12-10: the top step dropped out, the rest rose
+        let dropped = stage1(&OFFSETS, &[-1.38, 2.21, 4.55, 7.76, 9.48, -3.06]);
+        assert_eq!(dropped.class, Class::Rising);
+        assert!((dropped.change_db - 4.5).abs() < 1e-9);
+        // a real fall past the peak is still a peak
+        let real = stage1(&OFFSETS, &[8.0, 10.5, 11.8, 11.0, 9.5, 7.0]);
+        assert_eq!(real.class, Class::Peaked);
         let bumpy = stage1(&OFFSETS, &[12.0, 22.0, 13.0, 21.0, 14.0, 20.0]);
         assert_eq!(bumpy.class, Class::Irregular);
         assert_eq!(

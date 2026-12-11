@@ -32,7 +32,10 @@ At every start the app looks for a newer version. When there is one, a bar at th
   this station moves its level by it; then probes (steps 1.5 dB under and over) fine-tune it,
   one exchange each. The headers and reports go in Aether HF frames (2300 Hz air, BPSK ½).
   **Start error** begins off the start level on purpose, to see whether the test finds its way
-  back. Both ends record everything they hear and keep each exchange in a note file.
+  back. Both ends record everything they hear and keep each exchange in a note file, with
+  `starved` and `capture_skips` as above. A station's Morse ID goes before its first frame, so
+  the far station's answer never keys while it is still sending. A ladder's top step more than
+  10 dB under the one before it (a burst, a dropout) is left out of the decision.
 - **Send to the project**: zips every file not sent yet, with the log and the settings, and
   uploads it to the project's Drive (the same upload Aether HF uses).
 

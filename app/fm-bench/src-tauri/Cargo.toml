@@ -4,7 +4,7 @@
 [package]
 name = "aether-fm-bench"
 description = "Aether FM Bench: the test sequence and the level-feedback test between two FM stations"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
