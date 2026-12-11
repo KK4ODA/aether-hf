@@ -447,6 +447,62 @@ the ladder was called peaked, and the probes, at half a decibel a round, could n
 first transmission ended with its Morse ID, and the answer keyed over it (0.2.2 sends the ID
 first). Six other reports of 72 were lost and sent again.
 
+## The second session on the air (2026-12-11)
+
+The same stations, levels and frequency as the first session, with Aether FM Bench 0.2.2 at both
+ends. The mountain PC also ran EchoLink and YAAC on another radio and other sound devices, which
+were off the night before. The uploads are the session's `fmbench-*` zips of 2026-12-11
+20:40-23:48Z. Times below are UTC (Eastern is five hours behind).
+
+**The 40 dB reference, mountain to home**, opened and closed the session:
+
+| Time | Peak SNDR | At drive | Floor under the peak |
+|---|---|---|---|
+| 20:40Z, sunny afternoon | 11.6 dB | −16.6 dBFS | −12.9 dB |
+| 23:46Z, evening | 9.7 dB | −16.9 dBFS | −12.5 dB |
+| 2026-12-11 01:00Z (first session) | 9.8 dB | −13.5 dBFS | |
+
+The two runs of the day differ by 1.9 dB, so they fail ADR-0115's 1 dB repeat. The evening run
+matches the first session's evening run within 0.1 dB. Both of the day's runs had the same floor,
+the same received level at the peak, the same clock (−53 and −54 ppm) and the same keying times,
+so the difference is in the distortion at the top of the curve. Its cause is not known: the time
+of day, the mountain's audio or another station on the path would each do it. A model fitted to
+one run is off by up to 2 dB at the other, and Gate 2 has to say which run it fits.
+
+**Home to mountain** was heard only with no attenuation. At 20 dB the mountain heard the opening
+Morse ID once and then nothing, and nothing at all on a second run; at 10 dB, nothing. The author
+heard the D710 transmit on a handheld each time. With no attenuation the sequence peaked at
+12.6 dB at −32.2 dBFS drive (12.0 dB at −31 the night before), with two steps lost to dropouts
+(at −30 and about −13 dBFS drive) and the first key to audio at 0.30 s, the others about 0.05 s.
+So the FTM-6000's fixed squelch leaves under 10 dB of margin home to mountain, against more than
+40 dB mountain to home. A level test needs both stations to hear each other, so every level test
+ran with no attenuation.
+
+**The level test** with no attenuation (start −25 dBFS, the starting error as shown):
+
+| Caller | Error | Ended at | The night before |
+|---|---|---|---|
+| Mountain | 0 dB | −20.0 dBFS | −17.5 dBFS |
+| Mountain | +10 dB | −18.4 dBFS | −18.0 dBFS |
+| Mountain | −10 dB | −17.6 dBFS | −20.2 dBFS |
+| Home | 0 dB | −30.0 dBFS | −30.2 dBFS |
+| Home | +10 dB | −30.5 dBFS | −30.5 dBFS |
+| Home | −10 dB | −30.2 dBFS | −30.4 dBFS |
+
+A separate run from the mountain (start −35, error −10) at the start of the session ended at
+−17.4 dBFS with every report answered at its first try: the first session's miss, redone, ended
+where the others did, and the Morse ID before the first frame (0.2.2) saved the first report.
+Five of the six ended within 1 dB of the first session. The sixth (mountain, error 0) ended 2.5 dB
+short: both its ladders read irregular, so the probes started from the starting level and ran out
+of rounds climbing at half a decibel a round. That is the first session's miss in another form:
+when no ladder can be read, the test can only move at probe speed. Whether a spoiled ladder
+should be sent again, or the probes take larger steps, is the author's call.
+
+**At the mountain** low-frequency thumps hit full scale four times across the level tests, as the
+night before with nothing keyed. In the home-calling test with error 0 the clip spoiled the first
+ladder (every step read 0.0 dB); the test still ended within 1 dB of the others. Whether EchoLink, YAAC or their radio cause
+the thumps or the dropouts has not been checked: their logs were not taken.
+
 ## Checked so far
 
 - The sequence and the analysis are checked on the model (`model/tests/test_fm_bench.py`). The
@@ -460,7 +516,8 @@ first). Six other reports of 72 were lost and sent again.
   step), and Aether FM Bench 0.2.1 queues a second ahead and logs each time its card ran dry.
   With 0.2.1 the session's later runs showed one jump each at most.
 - The level test settles where the sequence peaks, from starts 10 dB either side (the session
-  above). Not yet run with attenuation.
+  above), and did so again on 2026-12-11 in five runs of six. Not yet run with attenuation: home
+  to mountain is not heard at 10 dB.
 - `play` has not run on real sound cards yet.
 - Aether FM Bench keyed both radios on Windows through Digirigs (RTS). Key to audio measured
   4-66 ms on the D710 and 1-27 ms on the FTM-6000; release to the carrier gone 17-23 ms on the
