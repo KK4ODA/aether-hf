@@ -31,6 +31,16 @@
 //! `WD5EMA`'s gap a step at each such call, 75 → 575 ms over two sessions (report 19 §7). So
 //! each answer is watched from the moment it is keyed, and a call or probe counts against it
 //! only when it began after that.
+//!
+//! Nor is a call heard again always the gap's doing when the other station hears this one
+//! weakly. KG9NI heard KK4ODA-1 at -16 to -21 dB on 80 m (2026-12-10 and 12-11), at the tone
+//! floor's control threshold, and every acceptance it missed there raised its gap, to the 2 s
+//! ceiling: each exchange with it then waited 1.3 s longer than its declared 700 ms turnaround
+//! asked. So a raise from a lost acceptance is provisional until the session that follows says
+//! how the caller hears this station (the other station's report, ADR-0021): a reading under
+//! the threshold of the family the acceptance went in, plus [`WEAK_MARGIN_DB`], says the path
+//! lost it, and the raise is taken back. A session that ends with no report keeps the raise,
+//! as before: nothing tells the two apart then.
 
 use std::collections::HashMap;
 
@@ -55,6 +65,11 @@ pub const PROBE_AGAIN_S: f64 = 60.0;
 /// How long after an acceptance a second call from the same station says it was lost: a
 /// caller tries again within a few of its frames, and later is a new call.
 pub const CALL_AGAIN_S: f64 = 60.0;
+/// How far over the control threshold of the family an acceptance went in the other
+/// station must hear this one for a lost acceptance to count against the gap, dB: the
+/// threshold is the family's 10 % frame-error point, and a reading under it plus this is a
+/// path that loses such frames by itself.
+pub const WEAK_MARGIN_DB: f64 = 3.0;
 
 /// Which kind of answer went on the air.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,12 +90,28 @@ struct Answered {
     /// When the answer was keyed, in the station's seconds: until then nothing the other
     /// station sends can say it was missed.
     aired_s: Option<f64>,
+    /// The control threshold of the family the answer went in, dB, once keyed.
+    threshold_db: Option<f64>,
     /// Whether this answer's loss has been counted already: a caller that never hears the
     /// acceptance calls three or four times, and that is one lost answer, not four.
     counted: bool,
     /// Whether an answer before this one, in the same exchange, was lost: a session that came
     /// up on a second acceptance says nothing in the gap's favour.
     after_loss: bool,
+}
+
+/// A raise from a lost acceptance, waiting for the other station's report of how it hears
+/// this one.
+#[derive(Debug, Clone, PartialEq)]
+struct Provisional {
+    /// The other station's base callsign.
+    callsign: String,
+    /// Its gap before the raise, seconds; none when it had none.
+    before_s: Option<f64>,
+    /// The control threshold of the family the lost acceptance went in, dB: the lowest of the
+    /// acceptances lost in this exchange, since one lost in a family the path carries is the
+    /// gap's.
+    threshold_db: f64,
 }
 
 /// The gaps learned, and what is being watched.
@@ -95,6 +126,8 @@ pub struct LearnedGaps {
     /// The station whose call or probe to this one was heard last: whom an answer goes to
     /// when no session is up.
     last_asker: Option<String>,
+    /// The raises from lost acceptances not yet judged by the other station's report.
+    provisional: Option<Provisional>,
     /// The gaps that changed, for the stations-heard list to keep.
     changes: Vec<Learned>,
 }
@@ -107,7 +140,7 @@ pub struct Learned {
     /// Its gap now, seconds.
     pub gap_s: f64,
     /// Why it changed.
-    pub why: &'static str,
+    pub why: String,
 }
 
 impl LearnedGaps {
@@ -161,14 +194,16 @@ impl LearnedGaps {
             callsign,
             at_s,
             aired_s: None,
+            threshold_db: None,
             counted: false,
             after_loss,
         });
     }
 
-    /// The answer of `kind` this station decided last was keyed at `at_s`. The first keying
-    /// after the decision is the one that carries it; a later one changes nothing.
-    pub fn aired(&mut self, kind: Answer, at_s: f64) {
+    /// The answer of `kind` this station decided last was keyed at `at_s`, in a family whose
+    /// control threshold is `threshold_db`. The first keying after the decision is the one
+    /// that carries it; a later one changes nothing.
+    pub fn aired(&mut self, kind: Answer, at_s: f64, threshold_db: f64) {
         let answered = match kind {
             Answer::Call => self.accepted.as_mut(),
             Answer::Probe => self.probed.as_mut(),
@@ -178,6 +213,7 @@ impl LearnedGaps {
             && at_s >= answered.at_s
         {
             answered.aired_s = Some(at_s);
+            answered.threshold_db = Some(threshold_db);
         }
     }
 
@@ -187,6 +223,7 @@ impl LearnedGaps {
             callsign: base_callsign(callsign).to_ascii_uppercase(),
             at_s,
             aired_s: None,
+            threshold_db: None,
             counted: false,
             after_loss: false,
         });
@@ -201,7 +238,48 @@ impl LearnedGaps {
             .as_mut()
             .filter(|a| a.callsign == call && !a.counted && asks_again(a, began_s, CALL_AGAIN_S))?;
         lost.counted = true;
-        Some(self.raise(&call, "it called again after its call was accepted"))
+        let threshold_db = lost.threshold_db.unwrap_or(f64::NEG_INFINITY);
+        let before_s = self.gaps.get(&call).copied();
+        match &mut self.provisional {
+            Some(p) if p.callsign == call => p.threshold_db = p.threshold_db.min(threshold_db),
+            _ => {
+                self.provisional = Some(Provisional {
+                    callsign: call.clone(),
+                    before_s,
+                    threshold_db,
+                });
+            }
+        }
+        self.raise(&call, "it called again after its call was accepted")
+    }
+
+    /// The other station of the session up, `callsign`, reports hearing this one at
+    /// `heard_db`: the raises its lost acceptances made are kept when the path carried them,
+    /// and taken back when it did not. Once a session; nothing when there was no raise.
+    pub fn heard_there(&mut self, callsign: &str, heard_db: f64) -> Option<Learned> {
+        let call = base_callsign(callsign).to_ascii_uppercase();
+        let raised = self.provisional.take_if(|p| p.callsign == call)?;
+        if heard_db >= raised.threshold_db + WEAK_MARGIN_DB {
+            return None;
+        }
+        match raised.before_s {
+            Some(before) => self.gaps.insert(call.clone(), before),
+            None => self.gaps.remove(&call),
+        };
+        Some(Learned {
+            callsign: call,
+            gap_s: raised.before_s.unwrap_or(0.0),
+            why: format!(
+                "raise taken back: it hears this station at {heard_db:.0} dB, so its acceptance was lost to the \
+                 path, not to a gap"
+            ),
+        })
+    }
+
+    /// The session with `callsign` ended: a raise still provisional stands.
+    pub fn session_ended(&mut self, callsign: &str) {
+        let call = base_callsign(callsign).to_ascii_uppercase();
+        self.provisional.take_if(|p| p.callsign == call);
     }
 
     /// A probe to this station from `callsign` that began on the air at `began_s`: when it
@@ -212,7 +290,7 @@ impl LearnedGaps {
             a.callsign == call && !a.counted && asks_again(a, began_s, PROBE_AGAIN_S)
         })?;
         lost.counted = true;
-        Some(self.raise(&call, "it probed again after its probe was answered"))
+        self.raise(&call, "it probed again after its probe was answered")
     }
 
     /// A frame of the session with `callsign` that is not a call: the session went on after
@@ -237,7 +315,7 @@ impl LearnedGaps {
         Some(Learned {
             callsign: call,
             gap_s,
-            why: "its call was accepted the first time",
+            why: "its call was accepted the first time".to_owned(),
         })
     }
 
@@ -250,14 +328,17 @@ impl LearnedGaps {
         .and_then(|a| a.aired_s)
     }
 
-    fn raise(&mut self, call: &str, why: &'static str) -> Learned {
+    /// Raise a station's gap a step; nothing when it is at the ceiling already (it was said
+    /// "now 2000 ms" again at each lost acceptance).
+    fn raise(&mut self, call: &str, why: &str) -> Option<Learned> {
         let gap = self.gaps.entry(call.to_owned()).or_insert(0.0);
+        let before = *gap;
         *gap = (*gap + STEP_S).min(MOST_S);
-        Learned {
+        (*gap > before).then(|| Learned {
             callsign: call.to_owned(),
             gap_s: *gap,
-            why,
-        }
+            why: why.to_owned(),
+        })
     }
 }
 
@@ -273,18 +354,21 @@ fn asks_again(answered: &Answered, began_s: f64, window: f64) -> bool {
 mod tests {
     use super::*;
 
+    /// The tone floor's control threshold, dB.
+    const FLOOR: f64 = aether_link::rate::TONE_CONTROL_THRESHOLD_DB;
+
     #[test]
     fn each_lost_acceptance_raises_that_stations_gap_once() {
         let mut gaps = LearnedGaps::default();
         gaps.accepted("KE4QCM", 10.0);
-        gaps.aired(Answer::Call, 11.0);
+        gaps.aired(Answer::Call, 11.0, FLOOR);
         // the caller never heard it, and tries again: one lost answer, however many tries
         let learned = gaps.called("KE4QCM", 17.0).expect("a lost acceptance");
         assert!((learned.gap_s - STEP_S).abs() < 1e-9, "{}", learned.gap_s);
         assert!(gaps.called("KE4QCM", 24.0).is_none(), "one lost answer");
         // the station answers the try with its acceptance again, and that one is lost too
         gaps.accepted("KE4QCM", 24.0);
-        gaps.aired(Answer::Call, 25.0);
+        gaps.aired(Answer::Call, 25.0, FLOOR);
         let learned = gaps
             .called("KE4QCM", 31.0)
             .expect("a second lost acceptance");
@@ -302,12 +386,12 @@ mod tests {
     fn a_call_from_another_station_or_much_later_says_nothing() {
         let mut gaps = LearnedGaps::default();
         gaps.accepted("KE4QCM", 10.0);
-        gaps.aired(Answer::Call, 10.5);
+        gaps.aired(Answer::Call, 10.5, FLOOR);
         assert!(gaps.called("ND1J", 15.0).is_none());
         assert!(gaps.called("KE4QCM", 10.5 + CALL_AGAIN_S + 1.0).is_none());
         // and a call before the acceptance is the one it accepted
         gaps.accepted("KE4QCM", 100.0);
-        gaps.aired(Answer::Call, 100.5);
+        gaps.aired(Answer::Call, 100.5, FLOOR);
         assert!(gaps.called("KE4QCM", 99.0).is_none());
     }
 
@@ -324,7 +408,7 @@ mod tests {
             "before the acceptance was keyed"
         );
         gaps.accepted("WD5EMA", 38.0); // the station watches the try heard again
-        gaps.aired(Answer::Call, 38.4);
+        gaps.aired(Answer::Call, 38.4, FLOOR);
         assert!(
             gaps.called("WD5EMA", 31.6).is_none(),
             "decoded after the keying, begun before it"
@@ -348,10 +432,10 @@ mod tests {
         // the first keying after the decision is the answer's; one before it, or a later one,
         // is not
         gaps.accepted("KE4QCM", 100.0);
-        gaps.aired(Answer::Call, 99.0);
+        gaps.aired(Answer::Call, 99.0, FLOOR);
         assert_eq!(gaps.aired_s(Answer::Call), None);
-        gaps.aired(Answer::Call, 101.0);
-        gaps.aired(Answer::Call, 105.0);
+        gaps.aired(Answer::Call, 101.0, FLOOR);
+        gaps.aired(Answer::Call, 105.0, FLOOR);
         assert_eq!(gaps.aired_s(Answer::Call), Some(101.0));
         assert!(gaps.called("KE4QCM", 103.0).is_some());
     }
@@ -360,13 +444,13 @@ mod tests {
     fn a_second_probe_after_an_answer_raises_it_too() {
         let mut gaps = LearnedGaps::default();
         gaps.probe_answered("KE4QCM", 0.0);
-        gaps.aired(Answer::Probe, 0.5);
+        gaps.aired(Answer::Probe, 0.5, FLOOR);
         let learned = gaps.probed("KE4QCM", 20.0).expect("a lost answer");
         assert!((learned.gap_s - STEP_S).abs() < 1e-9, "{}", learned.gap_s);
         assert!(gaps.probed("KE4QCM", 30.0).is_none());
         // a probe a long while later is a new question
         gaps.probe_answered("KE4QCM", 100.0);
-        gaps.aired(Answer::Probe, 100.5);
+        gaps.aired(Answer::Probe, 100.5, FLOOR);
         assert!(gaps.probed("KE4QCM", 100.5 + PROBE_AGAIN_S + 1.0).is_none());
     }
 
@@ -376,13 +460,13 @@ mod tests {
         for i in 0..20 {
             let t = f64::from(i) * 100.0;
             gaps.accepted("KE4QCM", t);
-            gaps.aired(Answer::Call, t + 1.0);
+            gaps.aired(Answer::Call, t + 1.0, FLOOR);
             gaps.called("KE4QCM", t + 5.0);
         }
         assert_eq!(gaps.gap_s("KE4QCM"), Some(MOST_S));
         // a session whose acceptance was lost does not ease it
         gaps.accepted("KE4QCM", 5000.0);
-        gaps.aired(Answer::Call, 5001.0);
+        gaps.aired(Answer::Call, 5001.0, FLOOR);
         gaps.called("KE4QCM", 5005.0);
         assert!(gaps.session_went_on("KE4QCM").is_none());
         // one heard the first time does, a step smaller than a raise
@@ -397,7 +481,7 @@ mod tests {
     fn an_eased_gap_is_forgotten_at_zero_and_ssids_are_one_station() {
         let mut gaps = LearnedGaps::default();
         gaps.accepted("KE4QCM-1", 0.0);
-        gaps.aired(Answer::Call, 1.0);
+        gaps.aired(Answer::Call, 1.0, FLOOR);
         gaps.called("KE4QCM", 5.0);
         assert_eq!(gaps.gap_s("ke4qcm-7"), Some(STEP_S));
         // ten clean sessions undo one raise (the first, after the raise, eases nothing)
@@ -420,6 +504,62 @@ mod tests {
         gaps.remember("KE4QCM", 9.0);
         gaps.remember("ND1J", 0.0);
         assert_eq!(gaps.gap_s("KE4QCM"), Some(MOST_S));
+        assert_eq!(gaps.gap_s("ND1J"), None);
+    }
+
+    #[test]
+    fn a_raise_is_taken_back_when_the_caller_hears_this_station_under_the_floor() {
+        // KG9NI on 80 m, 2026-12-11 05:04Z: its gap at 1925 ms, two acceptances on the floor
+        // lost, and its headers then said it heard KK4ODA-1 at -21 dB
+        let mut gaps = LearnedGaps::default();
+        gaps.remember("KG9NI", 1.925);
+        gaps.accepted("KG9NI", 10.0);
+        gaps.aired(Answer::Call, 10.5, FLOOR);
+        let raised = gaps.called("KG9NI", 20.0).expect("raised to the ceiling");
+        assert!((raised.gap_s - MOST_S).abs() < 1e-9);
+        gaps.accepted("KG9NI", 20.0);
+        gaps.aired(Answer::Call, 20.5, FLOOR);
+        // at the ceiling already: nothing to say
+        assert!(gaps.called("KG9NI", 33.0).is_none());
+        gaps.accepted("KG9NI", 33.0);
+        assert!(gaps.session_went_on("KG9NI").is_none());
+        let back = gaps.heard_there("KG9NI", -21.0).expect("taken back");
+        assert!((back.gap_s - 1.925).abs() < 1e-9, "{back:?}");
+        assert_eq!(gaps.gap_s("KG9NI"), Some(1.925));
+        // once a session
+        assert!(gaps.heard_there("KG9NI", -21.0).is_none());
+    }
+
+    #[test]
+    fn a_raise_stands_when_the_path_carried_the_acceptance_or_nothing_says() {
+        // heard well: the acceptance was lost to the caller's hold, not to the path
+        let mut gaps = LearnedGaps::default();
+        gaps.accepted("KE4QCM", 10.0);
+        gaps.aired(Answer::Call, 10.5, FLOOR);
+        gaps.called("KE4QCM", 17.0).expect("raised");
+        assert!(gaps.heard_there("KE4QCM", FLOOR + WEAK_MARGIN_DB).is_none());
+        assert_eq!(gaps.gap_s("KE4QCM"), Some(STEP_S));
+        // a session that ends with no report keeps it
+        gaps.accepted("KE4QCM", 100.0);
+        gaps.aired(Answer::Call, 100.5, FLOOR);
+        gaps.called("KE4QCM", 107.0).expect("raised");
+        gaps.session_ended("KE4QCM");
+        assert!(gaps.heard_there("KE4QCM", -30.0).is_none());
+        assert_eq!(gaps.gap_s("KE4QCM"), Some(2.0 * STEP_S));
+    }
+
+    #[test]
+    fn an_ordinary_acceptance_is_judged_against_its_own_threshold() {
+        // an OFDM acceptance lost while the caller hears this station at -3 dB: 2 dB over the
+        // ordinary control frame's 10 % point, a path that loses it; a gap first learned is
+        // forgotten again
+        let ordinary = aether_link::rate::CONTROL_THRESHOLD_DB[0];
+        let mut gaps = LearnedGaps::default();
+        gaps.accepted("ND1J", 10.0);
+        gaps.aired(Answer::Call, 10.5, ordinary);
+        gaps.called("ND1J", 17.0).expect("raised");
+        let back = gaps.heard_there("ND1J", -3.0).expect("taken back");
+        assert!(back.gap_s.abs() < 1e-9);
         assert_eq!(gaps.gap_s("ND1J"), None);
     }
 }

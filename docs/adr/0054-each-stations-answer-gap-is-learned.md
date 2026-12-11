@@ -83,3 +83,38 @@ decided and never keyed (the rules refused it, its slot passed) says nothing.
 
 No wire change, no configuration key. A gap already learned this way is eased by clean sessions, as
 any other.
+
+## 6. Amendment (2026-12-11): a raise waits for the caller's word on the path
+
+KK4ODA-1's learned gap for KG9NI stood at 1925 ms on 2026-12-10 and went to the 2 s ceiling at
+05:04Z on 12-11, after two of its acceptances on the tone floor were lost. KG9NI declares a
+700 ms turnaround. Its headers in the session that followed said it heard KK4ODA-1 at -21 dB, and
+its disconnect at -21 dB; the stations-heard history shows it at -16 to -21 dB on 80 m on other
+evenings too. The tone floor's control threshold is -19.5 dB, its 10 % frame-error point. The
+acceptances were lost to the path, and each raise cost every later exchange with KG9NI 0.25 s.
+
+Now a raise from a lost acceptance is provisional until the session that follows reports how the
+caller hears this station (ADR-0021). A reading under the control threshold of the family the
+acceptance went in, plus `WEAK_MARGIN_DB` (3 dB), takes the raise back: the gap is put back to
+what it was, and the log says *answer gap for KG9NI now 1925 ms: raise taken back: it hears this
+station at -21 dB, so its acceptance was lost to the path, not to a gap*. A reading at or over it
+keeps the raise. So does a session that ends with no report, as before: nothing tells the two
+apart then, and the VOX caller that never hears an acceptance is the case the raise is for.
+
+* `LearnedGaps::aired(Answer, at_s, threshold_db)`: the threshold of the family the answer went in
+  (`answer_in` says whether it went on the floor). `heard_there(callsign, heard_db)` judges the
+  provisional raise once; `session_ended` lets it stand.
+* The station passes the other station's report each pass while the session is up, and its
+  disconnect's report at the session's end (`gap_heard_there`, `finish_session`).
+* A raise at the ceiling says nothing: the log had said "now 2000 ms" again at each lost
+  acceptance.
+* Probes are unchanged: no session follows a probe, and none reports.
+* Tests: `a_raise_is_taken_back_when_the_caller_hears_this_station_under_the_floor`,
+  `a_raise_stands_when_the_path_carried_the_acceptance_or_nothing_says` and
+  `an_ordinary_acceptance_is_judged_against_its_own_threshold` (`gaps.rs`).
+
+What it costs: a VOX caller that also hears this station under the threshold plus 3 dB learns no
+gap. Its acceptances are lost to the path as much as to its hold, and a longer gap would not bring
+it through. A gap already raised on a weak path is not taken back by this change; clean sessions
+ease it 25 ms each. No wire change, no configuration
+key.

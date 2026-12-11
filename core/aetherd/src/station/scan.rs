@@ -472,6 +472,11 @@ pub(super) struct Scanner {
     /// fed it the longest tone frame of silence (rule 2), about 0.4 s of work on a 4-core mini
     /// PC, and is not the modem falling behind (report 19 §8).
     restarted: bool,
+    /// The scan asked the radio for a dial since the run loop last asked: that pass waited on
+    /// the radio's keying interface for the move, 660-680 ms on KK4ODA-1's FTDX10 through
+    /// rigctld at every change of band to 80 m (about 4 800 warnings on 2026-12-10), and is the
+    /// radio's time, not the modem falling behind.
+    moved: bool,
 }
 
 impl<P: Ptt> Station<P> {
@@ -974,6 +979,7 @@ impl<P: Ptt> Station<P> {
         let Some(&dial) = scan.dials.get(index) else {
             return;
         };
+        self.scanner.moved = true;
         if let Err(error) = self.ptt.inner_mut().set_frequency_hz(dial) {
             self.move_failed(index, dial, &error, now);
             return;
@@ -1245,6 +1251,12 @@ impl<P: Ptt> Station<P> {
     /// own (rule 2) and comes at every move.
     pub fn take_receiver_restart(&mut self) -> bool {
         std::mem::take(&mut self.scanner.restarted)
+    }
+
+    /// Whether the scan asked the radio for a dial since the last call: the run loop counts
+    /// that pass apart from the slow ones too, since its wait is the radio's, at every move.
+    pub fn take_scan_move(&mut self) -> bool {
+        std::mem::take(&mut self.scanner.moved)
     }
 
     /// How much silence the receiver is given behind it on a new dial (rule 2): the longest
@@ -1729,21 +1741,26 @@ mod tests {
     }
 
     #[test]
-    fn each_move_restarts_the_receiver_once_and_the_run_loop_is_told() {
+    fn each_move_and_its_restart_are_told_to_the_run_loop_once() {
         // the run loop counts the pass that started the receiver again apart from the slow
         // ones (report 19 §8): told once a move, and never without one
         let (mut station, rig) = scanning_station();
         listen(&mut station, 1.0);
         assert!(!station.take_receiver_restart(), "no scan, no restart");
+        assert!(!station.take_scan_move(), "no scan, no move");
         station.scan_start(gateway(), &DIALS).expect("a scan");
         let mut restarts = 0;
+        let mut told_moves = 0;
         let end = station.now() + 3.0 * (dwell(&station) + DWELL_JITTER_S) + 1.0;
         while station.now() < end {
             listen(&mut station, 0.1);
             restarts += usize::from(station.take_receiver_restart());
+            told_moves += usize::from(station.take_scan_move());
         }
         let moves = rig.lock().expect("rig").set.len();
         assert!(moves >= 3, "{moves} moves");
+        // each move's own pass, which waited on the radio, is told too (2026-12-10)
+        assert_eq!(told_moves, moves, "{moves} moves, {told_moves} told");
         assert!(
             (moves - 1..=moves).contains(&restarts),
             "{moves} moves, {restarts} restarts"

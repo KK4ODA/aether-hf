@@ -1207,7 +1207,9 @@ fn seed_from_heard(station: &mut Station<Box<dyn Ptt>>, heard: &aetherd::heard::
 /// apart, with its own slowest: the restart feeds the new receiver the longest tone frame of
 /// silence, about 0.4 s of work on KK4ODA-1's 4-core mini PC, at every move. Counted as slow,
 /// those were 1 556 of the gateway's "slow" passes in three hours and every warning in its log
-/// (report 19 §8).
+/// (report 19 §8). A pass in which the scan asked the radio for a dial (`moved`) is counted
+/// apart the same way: a change of band through rigctld held KK4ODA-1's loop 660-680 ms on the
+/// radio's keying interface at every move to 80 m, about 4 800 warnings on 2026-12-10.
 fn note_pass(
     daemon: &mut DaemonState,
     last_logged: &mut Option<std::time::Instant>,
@@ -1215,10 +1217,16 @@ fn note_pass(
     [commands_ms, capture_ms, playback_ms]: [f64; 3],
     machine_late_ms: Option<f64>,
     restarted: bool,
+    moved: bool,
 ) {
     // what the pass waited on outside the modem: taken every pass, said when it was slow
     let [radio_ms, recording_ms, card_ms] = aetherd::waits::take();
     let total_ms = commands_ms + capture_ms + playback_ms;
+    if moved {
+        daemon.loop_scan_moves += 1;
+        daemon.loop_scan_move_slowest_ms = daemon.loop_scan_move_slowest_ms.max(total_ms);
+        return;
+    }
     if restarted {
         daemon.loop_scan_restarts += 1;
         daemon.loop_scan_restart_slowest_ms = daemon.loop_scan_restart_slowest_ms.max(total_ms);
@@ -1510,6 +1518,7 @@ fn serve(
         fill_card(station, audio, backlog, block, daemon, &mut last_ptt_fault);
         let playback_ms = pass_began.elapsed().as_secs_f64() * 1000.0 - commands_ms - capture_ms;
         let restarted = station.take_receiver_restart();
+        let moved = station.take_scan_move();
         note_pass(
             daemon,
             &mut last_stall_logged,
@@ -1517,6 +1526,7 @@ fn serve(
             [commands_ms, capture_ms, playback_ms],
             heartbeat.take_ms(),
             restarted,
+            moved,
         );
 
         // frames before the state they produced: a host learns the SNR of the frame that
