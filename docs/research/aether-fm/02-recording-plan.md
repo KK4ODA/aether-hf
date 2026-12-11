@@ -397,6 +397,56 @@ ADR-0115 §3's limits:
 
 A radio the model cannot fit is a finding: a stage is missing, and it gets added.
 
+## The first session on the air (2026-12-10)
+
+Home (TM-D710 on L, a J-pole 21 ft up, Digirig on COM15, RTS keying) and Stone Mountain
+(FTM-6000 at 50 W, Digirig on COM10) on 145.530 MHz, about 7 miles. Windows levels: the D710's
+output 30 %, the FTM-6000's input 30 %. The uploads are the session's `fmbench-*` zips of
+2026-12-11 01:00-02:35Z.
+
+**The sequence, mountain to home**, by the attenuation in the home antenna line (the 40 dB power
+attenuator, a 10 dB pad, or a 30 dB pad), the D710's squelch open from 40 dB down:
+
+| Attenuation | Peak SNDR | At drive |
+|---|---|---|
+| 0 dB | 12.8, then 12.5 dB | −15.8, −17.5 dBFS |
+| 30 dB | 11.7 dB | −19.0 dBFS |
+| 40 dB | 9.8 dB | −13.5 dBFS |
+| 50 dB | not heard | |
+
+The curve barely moves from 0 to 30 dB and falls off between 40 and 50: FM's threshold on this
+path lies there. At 40 dB the carrier still quieted the D710 by 13.7 dB, against 28 dB with no
+attenuation.
+
+**Home to mountain** peaked at 12.0 dB at −31 dBFS drive with no attenuation. At 40 dB the
+FTM-6000's squelch stayed shut and its data jack gave nothing; it cannot be opened from home, so
+the weak end was measured mountain to home only.
+
+**What limits the strong end** is the audio, not the radio link. The D710's limiter acts from
+about −30 dBFS drive: from there to −10.5 dBFS the level heard at the mountain rose 5 dB and the
+SNDR fell from 12 to 8 dB. The FTM-6000's receive audio has a floor at −40 dBFS in the band, the
+same with and without a carrier, which rose with the input gain (−40.2 dBFS at 30 %, −34.5 at
+60 %), so it enters before the sound card: hum and hiss from the radio, the Digirig or a ground
+loop. Low-frequency thumps hit full scale at the mountain a few times a minute with nothing keyed.
+
+**The level test** (ADR-0117 Stage 1 and 2, two ladders and ten probes, 250 ms steps):
+
+| Caller | Start | Ended at |
+|---|---|---|
+| Home | −25 dBFS | −30.2 dBFS |
+| Home | −15 dBFS | −30.5 dBFS |
+| Home | −35 dBFS | −30.4 dBFS |
+| Mountain | −25 dBFS | −17.5 dBFS |
+| Mountain | −15 dBFS | −18.0 dBFS |
+| Mountain | −35 dBFS | −20.2 dBFS |
+
+Five of the six ended within 0.8 dB of each other and of the sequence's peak. The sixth stopped
+2.5 dB short: the top step of its second ladder read −3.1 dB against 9.5 dB for the step before,
+the ladder was called peaked, and the probes, at half a decibel a round, could not climb back
+(Aether FM Bench 0.2.2 leaves such a step out). Every run lost its first report: each station's
+first transmission ended with its Morse ID, and the answer keyed over it (0.2.2 sends the ID
+first). Six other reports of 72 were lost and sent again.
+
 ## Checked so far
 
 - The sequence and the analysis are checked on the model (`model/tests/test_fm_bench.py`). The
@@ -408,8 +458,10 @@ A radio the model cannot fit is a finding: a stage is missing, and it gets added
   noise (an SNDR of −16 dB); measured between the jumps, the mountain to home peaked at 12–13 dB.
   The analysis now finds the jumps (`model/tests/test_fm_bench.py` puts 30 ms of silence into a
   step), and Aether FM Bench 0.2.1 queues a second ahead and logs each time its card ran dry.
-- `play` has not run on real sound cards yet. The first bench session will show whether its
-  keying times need work.
-- Aether FM Bench keys by the sound card's own clock and holds the key past the last sample by
-  the card's output latency (its tests, with a simulated card). It has not run on a Windows
-  sound card or a Digirig yet: the first Key test is that check.
+  With 0.2.1 the session's later runs showed one jump each at most.
+- The level test settles where the sequence peaks, from starts 10 dB either side (the session
+  above). Not yet run with attenuation.
+- `play` has not run on real sound cards yet.
+- Aether FM Bench keyed both radios on Windows through Digirigs (RTS). Key to audio measured
+  4-66 ms on the D710 and 1-27 ms on the FTM-6000; release to the carrier gone 17-23 ms on the
+  D710 and 19-45 ms on the FTM-6000 (each heard at the other station).
