@@ -153,7 +153,9 @@ or an AppImage, `aether-hf_<version>_amd64.AppImage`, which runs from wherever y
 Capture and **AetherSDR TX** for Playback. These devices run at 24 kHz; Aether converts their
 audio while keeping its modem at 48 kHz. Leave `audio.sample_rate = 48000`; the AetherSDR
 driver needs no changes. A device offering native 48 kHz uses that rate instead. Setup
-identifies directions using conversion. See [the radio-interface setup](../manual/manual.md#step-2-radio-interface).
+identifies directions using conversion. Physical-device conversion was tested on macOS with
+AetherSDR DAX; the shared adapter also applies on Windows and Linux, where hardware validation
+is outstanding. See [the radio-interface setup](../manual/manual.md#step-2-radio-interface).
 
 `aether-hf_<version>_aarch64.dmg` runs on Apple Silicon (any Mac from 2020 on, macOS 11 or
 later). Open it and drag *Aether HF* into *Applications*.

@@ -131,6 +131,6 @@ mod tests {
         assert!((amplitude(1500.0) - 1.0).abs() < 0.001);
         assert!(amplitude(22_500.0) < 0.0001);
         filter.reset();
-        assert_eq!(filter.up(0.0), [0.0; 2]);
+        assert_eq!(filter.up(0.0).map(f32::to_bits), [0.0_f32.to_bits(); 2]);
     }
 }

@@ -497,10 +497,11 @@ fn capture_half_rate(
     filter: &mut HalfRate,
     mono: &[f32],
     since_last: Option<(f64, usize)>,
+    rate: f64,
     limit: usize,
 ) {
     let pad = since_last.map_or(0, |(elapsed, frames)| {
-        shared.skips.note(elapsed, frames, 24_000.0)
+        shared.skips.note(elapsed, frames, rate)
     });
     for sample in std::iter::repeat_n(0.0, pad).chain(mono.iter().copied()) {
         push_into(shared, &filter.up(sample), limit);
@@ -1073,7 +1074,7 @@ impl SoundCard {
                         .map(|(at, frames)| (seconds_between(at, captured_at), frames));
                     last = Some((captured_at, mono.len()));
                     if let Some(filter) = &mut capture_filter {
-                        capture_half_rate(&mut shared, filter, &mono, since_last, limit);
+                        capture_half_rate(&mut shared, filter, &mono, since_last, in_rate, limit);
                     } else {
                         capture_into(&mut shared, &mono, since_last, in_rate, limit);
                     }
@@ -2131,7 +2132,7 @@ mod tests {
     fn dax_capture_padding_and_queue_drops_use_the_modem_clock() {
         let mut shared = Shared::default();
         let mut filter = HalfRate::new();
-        capture_half_rate(&mut shared, &mut filter, &[0.0; 240], None, 4800);
+        capture_half_rate(&mut shared, &mut filter, &[0.0; 240], None, 24_000.0, 4800);
         assert_eq!(shared.samples.len(), 480);
         // 20 ms between callbacks holding 10 ms: pad 240 device frames = 480 modem samples.
         capture_half_rate(
@@ -2139,11 +2140,12 @@ mod tests {
             &mut filter,
             &[0.0; 240],
             Some((0.02, 240)),
+            24_000.0,
             4800,
         );
         assert_eq!(shared.samples.len(), 1440);
         assert!((shared.skips.padded_s - 0.01).abs() < 1e-9);
-        capture_half_rate(&mut shared, &mut filter, &[0.0; 240], None, 1500);
+        capture_half_rate(&mut shared, &mut filter, &[0.0; 240], None, 24_000.0, 1500);
         assert_eq!(shared.samples.len(), 1500);
         assert_eq!(shared.dropped, 420);
     }
@@ -2175,7 +2177,7 @@ mod tests {
             let mut stereo = vec![0.0; frames * 2];
             fill_playback(&mut shared, &mut stereo, 2, Instant::now(), 24_000.0);
             for frame in stereo.chunks_exact(2) {
-                assert_eq!(frame[0], frame[1]);
+                assert_eq!(frame[0].to_bits(), frame[1].to_bits());
                 actual.push(frame[0]);
             }
         }
@@ -2263,7 +2265,7 @@ mod tests {
                     let mut device = vec![0.0; frames * 2];
                     fill_playback(&mut tx, &mut device, 2, Instant::now(), 24_000.0);
                     let mono: Vec<_> = device.iter().step_by(2).copied().collect();
-                    capture_half_rate(&mut rx, &mut filter, &mono, None, usize::MAX);
+                    capture_half_rate(&mut rx, &mut filter, &mono, None, 24_000.0, usize::MAX);
                     callback += 1;
                 }
                 let heard: Vec<_> = rx.samples.into_iter().collect();

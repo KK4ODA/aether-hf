@@ -563,6 +563,9 @@ recordings and signal on the air stay at their usual rates; leave `audio.sample_
 No change to the AetherSDR driver is needed. Other device rates, including 44.1 kHz, still need
 to be changed in the sound settings.
 
+The shared 24 kHz adapter also applies on Windows and Linux. Physical-device conversion has
+been tested on macOS with AetherSDR DAX; Windows and Linux hardware validation is outstanding.
+
 **Sound cards on Linux.** With a sound server running (PipeWire, or PulseAudio), Aether lists
 its devices first by the names the server shows, after **sound server:**, a name set in
 WirePlumber included: `sound server: FTDX10`. Pick the radio's output for **Playback** and its
