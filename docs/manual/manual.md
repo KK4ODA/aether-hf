@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.51.1 |
-| **Updated** | 2026-12-10 |
+| **Version** | 1.52.0 |
+| **Updated** | 2026-12-11 |
 | **Describes** | Aether HF 0.2.0-beta.199 |
 | **Licence** | CC BY 4.0 |
 
@@ -682,7 +682,8 @@ quiet leaves the signal inside the sound card's own noise.
 - **Answer gap**: the least time between the end of the other station's transmission and yours.
   Leave it at 0 unless the other station keys by VOX and has not set its own turnaround; then
   500 to 800 ms gives its radio time to get back to receive. Aether also learns a gap for each
-  station that keeps calling again after being answered.
+  station that keeps calling again after being answered, and takes it back when that station then
+  reports hearing yours too weakly: its answer was lost to the path, not to the gap.
 - **Longest key**: the watchdog's limit on one transmission, 30 s by default. Aether sizes its
   transmissions to fit inside it.
 - **Identify by**: how your station sends its callsign at the end of each session, the last thing
@@ -1069,6 +1070,11 @@ These lines are worth knowing:
   that placed the call. Aether reads it from the gaps between transmissions and from the noise
   under the other station's tone frames, where another station's signal on part of the channel
   shows, and from how little the other station's data delivered (ADR-0147).
+- An **advice** line also says when the other station hears yours too weakly for your data to
+  cross: *KG9NI hears this station at -21 dB, under the -19.5 dB the slowest rung needs: 52 bytes
+  have waited 60 s with nothing acknowledged, and may take minutes more or not cross*. It comes at
+  most once a session, after a minute with nothing acknowledged. Aether keeps trying; more power,
+  a better antenna or another band is what helps.
 - A **keying** line says how long your radio takes to key and how long Aether takes to prepare a
   transmission. Aether starts its transmissions that much sooner, so its answers reach the air on
   time. The line comes back only when those times change.
@@ -2120,3 +2126,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.50.0 | 2026-12-08 | [Step 2](#step-2-radio-interface): on Linux the sound server's devices are listed by the names the server shows, a name set in WirePlumber included, as **sound server:** and the name (ADR-0148); the `~/.asoundrc` block of 1.49.0 is no longer needed for Aether. A device that runs at a span of rates, such as `pipewire` or `default`, is no longer said not to run at 48 kHz. |
 | 1.51.0 | 2026-12-09 | From K5DAT's sessions of 2026-12-08. The **Scans channels** banner: an external program that steps the radio between channels of two bandwidths while Setup step 5's **Scans channels** is off is said, with **Turn it on**; the box's words name linbpq. The clipping banner also counts audio flat at a peak below full scale, which is how a clipped stereo channel reaches Aether through PipeWire. The keyed-audio warning no longer comes for a radio that sends silence whenever it is keyed, by Aether or by another program. On Linux ALSA's `jack` and `oss` are opened to be listed only when a JACK server runs and `/dev/dsp` exists, and ALSA's messages while devices are listed stay out of the log: 56 lines a listing on a machine with ALSA's plugins and no JACK server, none now. |
 | 1.51.1 | 2026-12-10 | The Help tab's picture retaken: **About** thanks KG9NI and K5DAT for their on-air testing too. |
+| 1.52.0 | 2026-12-11 | From the sessions of 2026-12-10 and 12-11. [The Log tab](#12-the-log-tab-and-sending-files): an **advice** line when the other station hears yours under what the slowest rung needs and your data has waited a minute unacknowledged; KG9NI's 52-byte reply took 6 min on 80 m with nothing to say why. [Step 4](#step-4-modem-settings)'s **Answer gap**: a gap learned from a station calling again is taken back when that station reports hearing yours too weakly; KK4ODA-1's gap for KG9NI had climbed to 2 s that way. A scan's move of the radio is no longer logged as a slow pass: a change of band through rigctld held the loop 0.7 s at each move to 80 m. |

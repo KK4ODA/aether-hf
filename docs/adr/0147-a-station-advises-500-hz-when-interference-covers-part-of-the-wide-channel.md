@@ -431,3 +431,20 @@ The frames' threshold is 3 dB. On data not run before, clean paths read within 0
 under the frames (6 clean harness stations, 6 nightly stations, 959 model frames, six receive
 filters), and every station under the harness's signal read a run at +3.3 to +6.9 dB. It gave the
 callers their advice, which the gaps could not, 24 to 125 s after their first data frame.
+
+## 10. Added: advice that the path is too weak for the data (2026-12-11)
+
+KG9NI called KK4ODA-1 on 80 m at 05:03Z on 2026-12-11 and heard it at -16 to -21 dB. RadioPost
+Gateway's 52-byte reply went at rung 0 every 21 s, KG9NI decoded one data frame in thirteen, and
+the reply was acknowledged 6 min 12 s after it was handed over. KG9NI's operator disconnected 11 s
+later. Nothing on either screen had said the path was the trouble.
+
+Now, once a session at either bandwidth, when the station's data has waited `weak_path::AFTER_S`
+(60 s, three exchanges at rung 0) with nothing of it acknowledged and the other station's last
+report says it hears this one under the floor's control threshold plus `weak_path::MARGIN_DB`
+(3 dB), the station logs an **advice** line (*KG9NI hears this station at -21 dB, under the
+-19.5 dB the slowest rung needs: 52 bytes have waited 60 s with nothing acknowledged, and may take
+minutes more or not cross*) and publishes the `advice` event with `kind` `weak_path`
+(`remote`, `dial_hz`, `heard_there_db`, `needs_db`, `waiting_s`, `bytes`). Nothing changes by
+itself: that reply crossed in the end, and ending the session would have lost it. A program
+decides what to show. `station/weak_path.rs`, tested by its own two tests.

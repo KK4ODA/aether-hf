@@ -832,3 +832,17 @@ rigctld slower than 500 ms took. No wire change, no configuration key.
 rigctld that answers every command after 0.9 s: the move is taken, and a key on the same
 connection after it is still given up on before 0.8 s). It fails with `F` given the old wait, and
 with the longer wait left in place after the answer.
+
+## 21. Amended: the pass that moves the radio is counted apart (2026-12-11)
+
+KK4ODA-1's log of 2026-12-10 held about 4 800 warnings *a pass took 660-680 ms … it waited on the
+radio's keying interface*, one at each move to 3.590 MHz: the FTDX10 takes that long, through
+rigctld, to change band to 80 m. Moves to 7.101 and 14.107 MHz were quick. The wait is the radio's,
+at every such move, as the receiver's restart is (§16's instrument, report 19 §8), and the warnings
+hid any pass that was the modem's own.
+
+Now the pass in which the scan asks the radio for a dial is counted apart (`Station::take_scan_move`,
+the diagnostic bundle's `loop.scan_moves` and `loop.scan_move_slowest_ms`) and is not logged as
+slow. The move itself is unchanged: the card holds the capture meanwhile, and the 119 capture skips
+of that day fell within 3 s of a move no more often than chance (43 of 119). Tested in
+`each_move_and_its_restart_are_told_to_the_run_loop_once`. No wire change, no configuration key.

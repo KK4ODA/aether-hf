@@ -36,6 +36,7 @@ mod radio_mode;
 mod radio_reads;
 mod reserve;
 mod scan;
+mod weak_path;
 pub use bandwidth::{
     KNOWN_LIMIT, Mismatch, RETURN_QUIET_S, Why as BandwidthWhy, base_callsign, params_for,
 };
@@ -1195,6 +1196,9 @@ pub struct Station<P: Ptt> {
     advice_rates: [aether_link::RateController; 2],
     /// The advice given in this contact, for the programs ([`Self::advice_given`]).
     advice_given: Option<serde_json::Value>,
+    /// Whether the other station hears this one too weakly for its data to cross
+    /// (`weak_path.rs`).
+    weak_path: weak_path::WeakPath,
     /// The radio's mode, as last read, and the changes asked of it.
     rig_mode: radio_mode::ModeWatch,
     /// Whether the radio's audio changes when it is keyed (`keyed_audio.rs`): watched only on
@@ -1298,7 +1302,7 @@ pub struct Station<P: Ptt> {
     /// The answer the transmission rendered last carries — a call's acceptance or a probe's
     /// answer — told to the learned gaps when it is keyed: until then nothing the other
     /// station sends can say it was missed (ADR-0054, report 19 §7).
-    answer_rendered: Option<gaps::Answer>,
+    answer_rendered: Option<(gaps::Answer, bool)>,
     /// The engine's acknowledged-plus-delivered count when `moved` was last fed.
     crossed: usize,
     frequency: FrequencyCache,
@@ -1459,6 +1463,7 @@ impl<P: Ptt> Station<P> {
                 aether_link::rate_controller_for(&crate::air::hf::phy_timing(params), hz == 2300)
             }),
             advice_given: None,
+            weak_path: weak_path::WeakPath::default(),
             rig_mode: radio_mode::ModeWatch::default(),
             keyed_audio: None,
             released_at: f64::NEG_INFINITY,
@@ -3470,6 +3475,7 @@ impl<P: Ptt> Station<P> {
         self.advance_scan(now);
         self.advance_dial_watch(now);
         self.advance_advice(now);
+        self.advance_weak_path(now);
         self.read_radio(now);
         Ok(())
     }
@@ -3480,8 +3486,13 @@ impl<P: Ptt> Station<P> {
     fn note_keyed(&mut self, now: f64) {
         self.transmitting = true;
         self.keyed_at = now;
-        if let Some(kind) = self.answer_rendered.take() {
-            self.gaps.aired(kind, now);
+        if let Some((kind, floor)) = self.answer_rendered.take() {
+            let thresholds = self
+                .air
+                .timing()
+                .control_threshold_db
+                .unwrap_or(aether_link::rate::CONTROL_THRESHOLD_DB);
+            self.gaps.aired(kind, now, thresholds[usize::from(floor)]);
         }
         if let Some(watch) = &mut self.keyed_audio {
             watch.keyed(now);
@@ -4309,6 +4320,11 @@ impl<P: Ptt> Station<P> {
             }
             None => {}
         }
+        self.note_gaps(changed);
+    }
+
+    /// Say and keep the learned gaps that changed.
+    fn note_gaps(&mut self, changed: Vec<gaps::Learned>) {
         for learned in changed {
             self.note(
                 "gap",
@@ -4321,6 +4337,18 @@ impl<P: Ptt> Station<P> {
             );
             self.gaps.changed(learned);
         }
+    }
+
+    /// The other station of the session reports how it hears this one: a raise its lost
+    /// acceptances made is judged by it (ADR-0054 §6).
+    fn gap_heard_there(&mut self, heard_db: f64) {
+        let remote = self.engine.remote_call.clone();
+        let changed: Vec<_> = self
+            .gaps
+            .heard_there(&remote, heard_db)
+            .into_iter()
+            .collect();
+        self.note_gaps(changed);
     }
 
     /// Describe a frame for the displays, and keep its constellation. `rung` is the rung of
@@ -4536,6 +4564,16 @@ impl<P: Ptt> Station<P> {
         let (Some(notes), Some(link)) = (self.session_notes.take(), self.link) else {
             return;
         };
+        // the other station's disconnect may be its first word on how it hears this one
+        if let Some(heard) = self.engine.ended_peer_snr_db() {
+            let changed: Vec<_> = self
+                .gaps
+                .heard_there(&notes.remote, heard)
+                .into_iter()
+                .collect();
+            self.note_gaps(changed);
+        }
+        self.gaps.session_ended(&notes.remote);
         let session = crate::sessions::Session {
             remote: notes.remote,
             started_ms: 0,
@@ -4803,6 +4841,7 @@ impl<P: Ptt> Station<P> {
             && let Some(heard) = self.engine.peer_snr_db()
         {
             notes.heard_there_db = Some(heard);
+            self.gap_heard_there(heard);
         }
         self.note_arrivals();
         self.drop_acknowledged_payload();
@@ -5429,6 +5468,49 @@ impl<P: Ptt> Station<P> {
             "predicted_bps": judged.predicted_bps,
             "now_bps": judged.now_bps,
             "reading_db": judged.reading_db,
+        }));
+    }
+
+    /// Say once a session when data has waited a minute unacknowledged and the other station
+    /// hears this one under the floor's control threshold (`weak_path.rs`): a log line, and the
+    /// `advice` event with `kind` `weak_path`.
+    fn advance_weak_path(&mut self, now: f64) {
+        if !self.engine.connected() {
+            self.weak_path.reset();
+            return;
+        }
+        let floor_db = self
+            .air
+            .timing()
+            .control_threshold_db
+            .unwrap_or(aether_link::rate::CONTROL_THRESHOLD_DB)[1];
+        let Some(weak) = self.weak_path.look(
+            now,
+            self.queued_bytes(),
+            self.engine.stats.bytes_acked,
+            self.engine.peer_snr_db(),
+            floor_db,
+        ) else {
+            return;
+        };
+        let remote = self.engine.remote_call.clone();
+        self.note(
+            "advice",
+            &format!(
+                "{remote} hears this station at {:.0} dB, under the {:.1} dB the slowest rung \
+                 needs: {} bytes have waited {:.0} s with nothing acknowledged, and may take \
+                 minutes more or not cross",
+                weak.heard_db, weak.needs_db, weak.bytes, weak.waiting_s
+            ),
+        );
+        self.advice_given = Some(serde_json::json!({
+            "kind": "weak_path",
+            "remote": remote,
+            "dial_hz": self.frequency.value,
+            "heard_there_db": weak.heard_db,
+            "needs_db": weak.needs_db,
+            "waiting_s": weak.waiting_s,
+            "bytes": weak.bytes,
         }));
     }
 
@@ -6779,14 +6861,17 @@ fn identified_as(frames: &[aether_link::TxFrame]) -> Option<String> {
     (!texts.is_empty()).then(|| texts.concat())
 }
 
-/// The answer a transmission carries to a call or a probe, if any: what the learned gaps
-/// watch from the moment it is keyed (ADR-0054).
-fn answer_in(frames: &[aether_link::TxFrame]) -> Option<gaps::Answer> {
+/// The answer a transmission carries to a call or a probe, if any, and whether it goes on
+/// the tone floor: what the learned gaps watch from the moment it is keyed (ADR-0054). A
+/// probe's answer is a floor frame (ADR-0035).
+fn answer_in(frames: &[aether_link::TxFrame]) -> Option<(gaps::Answer, bool)> {
     frames.iter().find_map(|frame| match frame.container {
-        Container::Control if is_acceptance(&frame.payload) => Some(gaps::Answer::Call),
+        Container::Control if is_acceptance(&frame.payload) => {
+            Some((gaps::Answer::Call, frame.floor))
+        }
         Container::Data => match decode_data(&frame.payload).map(|(header, _)| header.kind) {
-            Ok(DataKind::ConnectAck) => Some(gaps::Answer::Call),
-            Ok(DataKind::ProbeAck) => Some(gaps::Answer::Probe),
+            Ok(DataKind::ConnectAck) => Some((gaps::Answer::Call, true)),
+            Ok(DataKind::ProbeAck) => Some((gaps::Answer::Probe, true)),
             _ => None,
         },
         Container::Control => None,
