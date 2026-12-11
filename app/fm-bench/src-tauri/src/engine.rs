@@ -122,6 +122,13 @@ pub struct Played {
     pub stopped: bool,
     /// Why it ended early.
     pub error: Option<String>,
+    /// Each time the sound card ran dry while the plan still had samples to play: where, in
+    /// seconds of the plan, and how many samples of silence it played. Every one is a hole in
+    /// what was sent, and everything after it went out that much later (2026-12-10: holes of
+    /// 15–100 ms in the first session on the air, which nothing reported).
+    pub starved: Vec<(f64, usize)>,
+    /// What the playback stream's own timestamps say it skipped while the plan played.
+    pub skipped: aetherd::audio::PlaybackSkips,
 }
 
 /// A meter over the input: RMS and peak of the last tenth of a second.
@@ -158,8 +165,10 @@ impl Meter {
     }
 }
 
-/// How far ahead of the card the plan is queued.
-const QUEUE_S: f64 = 0.3;
+/// How far ahead of the card the plan is queued: a second, so a PC that stalls (a remote
+/// desktop session, a busy disk) for less than that leaves no hole in what is sent. The key
+/// follows the card's clock, not the queue, so a longer queue moves no keying.
+const QUEUE_S: f64 = 1.0;
 
 /// A plan being played: what is queued, and whether the key is up, by the card's clock.
 pub struct Player {
@@ -179,6 +188,7 @@ impl Player {
         // the key stays up until the last sample has left the card, not just the queue
         let latency = card.output_latency_s().unwrap_or(0.05).clamp(0.0, 0.5);
         let first = ((fs * QUEUE_S) as usize).min(plan.audio.len());
+        card.set_playing(true);
         card.playback(&plan.audio[..first]);
         let base = card.drains_at().saturating_sub(first as u64);
         Self {
@@ -221,6 +231,10 @@ impl Player {
             let n = (total - self.fed).min(2_400);
             card.playback(&self.plan.audio[self.fed..self.fed + n]);
             self.fed += n;
+        }
+        if self.fed >= total {
+            // the rest is queued: silence after it is the plan's end, not a hole
+            card.set_playing(false);
         }
         let now = self.position(card);
         let due = self
@@ -276,6 +290,7 @@ pub fn play_plan(
     let mut outcome = Played::default();
     let mut meter = Meter::default();
     let mut player = Player::start(card, plan.clone());
+    let mut starved = card.starved();
     loop {
         if stop.load(Ordering::SeqCst) {
             player.abort(card, keyer);
@@ -283,6 +298,12 @@ pub fn play_plan(
             break;
         }
         let progress = player.step(card, keyer);
+        let now = card.starved();
+        if now > starved {
+            let at = player.position(card) as f64 / f64::from(FS);
+            outcome.starved.push((at, now - starved));
+            starved = now;
+        }
         meter.feed(&card.capture());
         let _ = card.capture_gap();
         if let Ok(mut s) = status.lock() {
@@ -303,6 +324,8 @@ pub fn play_plan(
         wait();
     }
     outcome.keys = player.keys;
+    outcome.skipped = card.playback_skips();
+    card.set_playing(false);
     card.clear();
     outcome
 }
@@ -494,14 +517,27 @@ fn run(
                 doc["transmissions"] = json!(sequence_keys);
                 doc["stopped"] = json!(played.stopped);
                 doc["error"] = json!(played.error);
+                doc["starved"] = json!(starved_json(&played.starved, zero));
+                doc["starved_ms"] = json!(starved_ms(&played.starved));
+                doc["playback_skips"] = json!({
+                    "skipped": played.skipped.skipped,
+                    "skipped_s": played.skipped.skipped_s,
+                    "largest_s": played.skipped.largest_s,
+                    "repeated": played.skipped.repeated,
+                    "repeated_s": played.skipped.repeated_s,
+                });
                 if let Err(e) = files::write_json(&dir.join(format!("{name}.json")), &doc) {
                     return (format!("The run's note would not save: {e}"), true);
                 }
             }
+            let dry = dry_note(&played.starved);
+            if !dry.is_empty() {
+                log.say(format!("{kind}:{dry}"));
+            }
             match (&played.error, played.stopped) {
                 (Some(e), _) => (e.clone(), true),
-                (None, true) => (format!("{kind}: stopped; the key is down."), false),
-                (None, false) => (format!("{kind}: done."), false),
+                (None, true) => (format!("{kind}: stopped; the key is down.{dry}"), false),
+                (None, false) => (format!("{kind}: done.{dry}"), false),
             }
         }
         Job::Listen {
@@ -519,6 +555,37 @@ fn run(
                 &mut card, &mut keyer, &mut role, dir, &name, note, log, status, stop,
             )
         }
+    }
+}
+
+/// The holes as the run's note keeps them: in seconds of the sequence when there is one (of the
+/// plan otherwise), and milliseconds.
+fn starved_json(starved: &[(f64, usize)], zero: Option<f64>) -> Vec<Value> {
+    starved
+        .iter()
+        .map(|(at, n)| {
+            json!({
+                "at_s": at - zero.unwrap_or(0.0),
+                "ms": *n as f64 * 1000.0 / f64::from(FS),
+            })
+        })
+        .collect()
+}
+
+fn starved_ms(starved: &[(f64, usize)]) -> f64 {
+    starved.iter().map(|(_, n)| *n as f64).sum::<f64>() * 1000.0 / f64::from(FS)
+}
+
+/// What the operator is told about holes, after the run's own sentence; empty for none.
+fn dry_note(starved: &[(f64, usize)]) -> String {
+    match starved.len() {
+        0 => String::new(),
+        n => format!(
+            " The sound card ran dry {n} time{} ({:.0} ms of silence in what was sent): \
+             leave this PC alone while a run plays.",
+            if n == 1 { "" } else { "s" },
+            starved_ms(starved)
+        ),
     }
 }
 
@@ -779,6 +846,17 @@ fn listen(
     doc["peak_dbfs"] = json!(peak);
     doc["rms_dbfs"] = json!(rms);
     doc["lost_samples"] = json!(lost);
+    let skips = card.capture_skips();
+    doc["capture_skips"] = json!({
+        "lost": skips.lost,
+        "lost_s": skips.lost_s,
+        "largest_s": skips.largest_s,
+        "padded": skips.padded,
+        "padded_s": skips.padded_s,
+        "repeated": skips.repeated,
+        "repeated_s": skips.repeated_s,
+        "small_s": skips.small_s,
+    });
     if let Err(e) = files::write_json(&dir.join(format!("{name}.json")), &doc) {
         error.get_or_insert(e);
     }
@@ -814,6 +892,8 @@ mod tests {
         played: u64,
         heard: Vec<f32>,
         changes: Vec<(bool, u64)>,
+        playing: bool,
+        starved: usize,
     }
 
     type Shared = Arc<Mutex<Fake>>;
@@ -843,9 +923,11 @@ mod tests {
         fn output_latency_s(&self) -> Option<f64> {
             Some(0.02)
         }
-        fn set_playing(&mut self, _: bool) {}
+        fn set_playing(&mut self, playing: bool) {
+            self.0.lock().unwrap().playing = playing;
+        }
         fn starved(&self) -> usize {
-            0
+            self.0.lock().unwrap().starved
         }
         fn clear(&mut self) {
             self.0.lock().unwrap().queue.clear();
@@ -877,7 +959,14 @@ mod tests {
     fn advance(fake: &Shared, n: usize) {
         let mut f = fake.lock().unwrap();
         for _ in 0..n {
-            let x = f.queue.pop_front().unwrap_or(0.0);
+            let x = if let Some(x) = f.queue.pop_front() {
+                x
+            } else {
+                if f.playing {
+                    f.starved += 1;
+                }
+                0.0
+            };
             f.heard.push(x);
             f.played += 1;
         }
@@ -940,6 +1029,50 @@ mod tests {
             f.heard.iter().filter(|x| x.abs() > 0.05).count(),
             p.audio.len()
         );
+    }
+
+    #[test]
+    fn a_card_that_runs_dry_is_reported_where_and_for_how_long() {
+        let fake: Shared = Arc::new(Mutex::new(Fake::default()));
+        let mut card = Card(Arc::clone(&fake));
+        let mut keyer = Keyer::over(Box::new(Line(Arc::clone(&fake))));
+        let status = Mutex::new(Status::default());
+        let stop = AtomicBool::new(false);
+        let clock = Arc::clone(&fake);
+        let mut steps = 0;
+        // the PC stalls once, a second into the plan, for what is queued and 30 ms more
+        let mut wait = move || {
+            steps += 1;
+            let n = if steps == 400 {
+                clock.lock().unwrap().queue.len() + (f64::from(FS) * 0.03) as usize
+            } else {
+                120
+            };
+            advance(&clock, n);
+        };
+        let played = play_plan(&mut card, &mut keyer, &plan(), &stop, &status, &mut wait);
+        assert_eq!(played.error, None);
+        assert_eq!(played.starved.len(), 1, "{:?}", played.starved);
+        let (at, n) = played.starved[0];
+        assert_eq!(n, (f64::from(FS) * 0.03) as usize);
+        assert!((at - 1.0).abs() < 0.1 + QUEUE_S + 0.03, "{at}");
+        // the silence after the last sample is the plan's end, not a hole
+        assert!(!fake.lock().unwrap().playing);
+        assert!(dry_note(&played.starved).contains("ran dry 1 time (30 ms"));
+    }
+
+    #[test]
+    fn a_clean_run_reports_no_hole() {
+        let fake: Shared = Arc::new(Mutex::new(Fake::default()));
+        let mut card = Card(Arc::clone(&fake));
+        let mut keyer = Keyer::over(Box::new(Line(Arc::clone(&fake))));
+        let status = Mutex::new(Status::default());
+        let stop = AtomicBool::new(false);
+        let clock = Arc::clone(&fake);
+        let mut wait = move || advance(&clock, 120);
+        let played = play_plan(&mut card, &mut keyer, &plan(), &stop, &status, &mut wait);
+        assert!(played.starved.is_empty(), "{:?}", played.starved);
+        assert_eq!(dry_note(&played.starved), "");
     }
 
     #[test]

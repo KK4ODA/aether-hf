@@ -20,8 +20,12 @@ At every start the app looks for a newer version. When there is one, a bar at th
 - **Tone test**: a 1 kHz tone for 5 s at −20 dBFS plus the gain, then the Morse ID.
 - **Send sequence**: the Morse ID, the test sequence (117 s in eight transmissions, the same as
   `tools/fm_bench.py make`), the Morse ID again. It writes a note file with the times it keyed.
+  The sequence is queued a second ahead of the sound card. If the card still runs dry (the PC
+  stalled for longer), the run's message says so, and the note file's `starved` lists each hole:
+  where in the sequence, and how many milliseconds of silence went out.
 - **Listen**: records the radio's receive audio for the minutes set, or until **Stop**, to a
-  48 kHz WAV with a note file beside it.
+  48 kHz WAV with a note file beside it. The note's `lost_samples` and `capture_skips` say what
+  the sound card dropped while recording.
 - **Level test** (ADR-0117): **Answer level tests** at the far station, then **Start level
   test** here. This station sends ladders (six steps of the training signal 3 dB apart around
   its level), the far station measures the SNDR of each step and answers with a report, and

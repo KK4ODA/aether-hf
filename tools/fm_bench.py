@@ -30,6 +30,7 @@ is the procedure.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import sys
@@ -231,11 +232,22 @@ def _keyed_mask(m: Manifest, n: int) -> NDArray[np.bool_]:
 
 
 @dataclass
+class Gap:
+    """A place where the recording's timing against the sequence jumps: a sound card that ran
+    dry (playback) or dropped audio (capture) for an instant."""
+
+    at_s: float
+    """Where, in seconds of the sequence."""
+    jump_ms: float
+    """How far: positive when the audio after it arrives later."""
+
+
+@dataclass
 class Result:
     port: str
     clock_ppm: float
     delay_s: float
-    steps: list[dict[str, float]]
+    steps: list[dict[str, float | None]]
     peak_level_dbfs: float
     peak_sndr_db: float
     response_hz: list[float]
@@ -246,6 +258,7 @@ class Result:
     key_to_audio_s: list[float]
     release_to_noise_s: list[float]
     release_to_silence_s: list[float]
+    gaps: list[Gap] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
 
@@ -276,31 +289,227 @@ def _peak(levels: list[float], sndr: list[float]) -> tuple[float, float]:
     return levels[i], sndr[i]
 
 
+# Alignment. The sequence is tracked through the recording a quarter second at a time, so a
+# sound card that runs dry for an instant (the sender's playback, or the recorder's capture)
+# shows as a jump and is measured around, not smeared over everything after it (2026-12-10:
+# both PCs of the first on-air session jumped 15–100 ms between and inside transmissions, and
+# one delay and one clock for the whole recording read the curve as noise).
+TRACK_S = 0.25
+"""The window the delay is read on, and twice the hop between readings."""
+TRACK_NEAR_S = 0.2
+"""How far from the last reading the next is looked for first."""
+TRACK_FAR_S = 1.0
+"""How far it is looked for when nothing correlates near."""
+TRACK_RHO = (0.2, 0.25)
+"""The normalised correlation a window must reach to be read, near and far. Noise reaches about
+0.15 over the far search; a lowest step at an SNDR of −10 dB still correlates about 0.25."""
+JUMP_SAMPLES = 3.0
+"""Readings further apart than this, plus what any clock could drift between them, are pieces
+either side of a jump."""
+CLOCK_BOUND_PPM = 500.0
+STEP_MIN_S = 1.5
+"""A step is measured on the longest stretch between jumps; under this it is not measured."""
+MARKER_RHO = 0.5
+
+
+@dataclass
+class _Piece:
+    """Readings with no jump between them: delay = ``offset`` + slope · t."""
+
+    t: list[float]
+    d: list[float]
+    offset: float = 0.0
+    span: tuple[float, float] = (0.0, 0.0)
+    """Where the piece's delay holds. A window read with the delay before a jump has at least
+    half of it before the jump, so beside another piece the span ends at the reading's centre."""
+
+
+def _norm_correlate(seg: FloatArray, ref: FloatArray) -> FloatArray:
+    c = signal.correlate(seg, ref, mode="valid", method="fft")
+    energy = signal.fftconvolve(seg**2, np.ones(len(ref)), mode="valid")
+    # a floor under the energy: over digital silence the sums' rounding is all there is
+    floor = max(1e-3 * float(np.mean(energy)), 1e-30)
+    return np.asarray(
+        c / (math.sqrt(float(np.sum(ref**2))) * np.sqrt(np.maximum(energy, floor))),
+        dtype=np.float64,
+    )
+
+
+def _sub_sample(c: FloatArray, k: int) -> float:
+    if 0 < k < len(c) - 1:
+        y0, y1, y2 = abs(c[k - 1]), abs(c[k]), abs(c[k + 1])
+        den = y0 - 2.0 * y1 + y2
+        return k + (0.5 * (y0 - y2) / den if den != 0.0 else 0.0)
+    return float(k)
+
+
+def _first_delay(m: Manifest, heard: FloatArray) -> int:
+    """The delay of the sequence's start, from every marker the recording holds: each marker heard
+    votes for the delay that puts it on one of the manifest's markers, and the delay most markers
+    agree on wins (the markers are all the same chirp, so one alone cannot say which it is)."""
+    mk = marker(m.port)
+    c = np.abs(_norm_correlate(heard, mk))
+    peaks: list[int] = []
+    cc = c.copy()
+    while len(peaks) < 4 * len(m.markers):
+        k = int(np.argmax(cc))
+        if cc[k] < MARKER_RHO:
+            break
+        peaks.append(k)
+        cc[max(0, k - FS) : k + FS] = 0.0
+    if not peaks:
+        raise SystemExit("no marker found in the recording: is it a recording of this sequence?")
+    votes: dict[int, set[int]] = {}
+    tol = round(0.15 * FS)
+    for k in peaks:
+        for t in m.markers:
+            lag = k - round(t * FS)
+            key = next((v for v in votes if abs(v - lag) <= tol), lag)
+            votes.setdefault(key, set()).add(k)
+    best = max(votes, key=lambda v: (len(votes[v]), -v))
+    return best
+
+
+def _track(x: FloatArray, heard: FloatArray, lag0: int) -> list[_Piece]:
+    """Read the delay window by window over every stretch the sequence sends audio in, and cut
+    the readings into pieces where it jumps."""
+    w = round(TRACK_S * FS)
+    hop = w // 2
+    near, far = round(TRACK_NEAR_S * FS), round(TRACK_FAR_S * FS)
+    loud = float(np.max(np.abs(x))) * 1e-3
+    readings: list[tuple[float, float]] = []
+    d = float(lag0)
+    # the radios may turn the audio over; once a strong reading says which way, only peaks of
+    # that sign count (with either, a carrier's half-cycle away is a second peak)
+    sign = 0.0
+    for a in range(0, len(x) - w, hop):
+        ref = x[a : a + w]
+        if float(np.sqrt(np.mean(ref**2))) < loud * 0.1 or np.count_nonzero(ref) < w // 2:
+            continue
+        for reach, rho in zip((near, far), TRACK_RHO, strict=True):
+            lo = max(0, a + round(d) - reach)
+            hi = min(len(heard), a + round(d) + w + reach)
+            if hi - lo < w + 2:
+                break
+            c = _norm_correlate(heard[lo:hi], ref)
+            k = int(np.argmax(c * sign if sign else np.abs(c)))
+            if abs(c[k]) >= rho and (sign == 0.0 or c[k] * sign > 0):
+                if sign == 0.0 and abs(c[k]) >= MARKER_RHO:
+                    sign = math.copysign(1.0, float(c[k]))
+                d = lo + _sub_sample(c, k) - a
+                readings.append((a + w / 2, d))
+                break
+
+    def fits(p: _Piece, t: float, dd: float) -> bool:
+        return abs(dd - p.d[-1]) <= JUMP_SAMPLES + CLOCK_BOUND_PPM * 1e-6 * (t - p.t[-1])
+
+    # a reading that fits neither the piece before it nor the reading after it is an outlier
+    pieces: list[_Piece] = []
+    pending: _Piece | None = None
+    for t, dd in readings:
+        if pending is not None and fits(pending, t, dd):
+            pieces.append(pending)
+            pending = None
+        if pieces and fits(pieces[-1], t, dd):
+            pieces[-1].t.append(t)
+            pieces[-1].d.append(dd)
+            pending = None
+        else:
+            pending = _Piece([t], [dd])
+    # pieces the same delay apart (an outlier between them) are one
+    merged: list[_Piece] = []
+    for p in pieces:
+        if merged and fits(merged[-1], p.t[0], p.d[0]):
+            merged[-1].t.extend(p.t)
+            merged[-1].d.extend(p.d)
+        else:
+            merged.append(p)
+    kept = [p for p in merged if len(p.t) >= 2]
+    half = TRACK_S * FS / 2
+    for i, p in enumerate(kept):
+        p.span = (
+            p.t[0] - half if i == 0 else p.t[0],
+            p.t[-1] + half if i == len(kept) - 1 else p.t[-1],
+        )
+    return kept
+
+
+def _clock(pieces: list[_Piece]) -> float:
+    """One slope for all the pieces, each with its own offset: the clocks' ratio, which no jump
+    changes."""
+    num = den = 0.0
+    for p in pieces:
+        t, d = np.asarray(p.t), np.asarray(p.d)
+        num += float(np.sum((t - t.mean()) * (d - d.mean())))
+        den += float(np.sum((t - t.mean()) ** 2))
+    slope = num / den if den > 0 else 0.0
+    for p in pieces:
+        p.offset = float(np.mean(np.asarray(p.d) - slope * np.asarray(p.t)))
+    return slope
+
+
+def _nearest(pieces: list[_Piece], t: FloatArray) -> NDArray[np.int64]:
+    dist = np.full((len(pieces), len(t)), np.inf)
+    for i, p in enumerate(pieces):
+        a, b = p.span
+        dist[i] = np.maximum(0.0, np.maximum(a - t, t - b))
+    return np.asarray(np.argmin(dist, axis=0), dtype=np.int64)
+
+
+def _aligned(heard: FloatArray, n: int, pieces: list[_Piece], slope: float) -> FloatArray:
+    """The recording put on the sequence's samples, each stretch by its own piece's delay."""
+    t = np.arange(n, dtype=np.float64)
+    which = _nearest(pieces, t)
+    offsets = np.asarray([p.offset for p in pieces])
+    pos = t + offsets[which] + slope * t
+    out = np.interp(pos, np.arange(len(heard), dtype=np.float64), heard, left=0.0, right=0.0)
+    return np.asarray(out, dtype=np.float64)
+
+
+def _within_one_piece(pieces: list[_Piece], a: int, b: int) -> tuple[int, int] | None:
+    """The longest part of ``a … b`` that one piece covers."""
+    best: tuple[int, int] | None = None
+    for p in pieces:
+        lo, hi = p.span
+        ra, rb = max(a, math.ceil(lo)), min(b, math.floor(hi))
+        if rb > ra and (best is None or rb - ra > best[1] - best[0]):
+            best = (ra, rb)
+    return best
+
+
 def analyse(m: Manifest, heard: FloatArray, keys: list[Transmission] | None = None) -> Result:
     """Measure a recording of the sequence (or the model's output) with ``aether_model.fm.measure``.
 
     ``keys`` are the key times as played, when ``play`` logged them; otherwise the manifest's."""
     x = rebuild(m)
     notes: list[str] = []
-    mk = marker(m.port)
-    first = round(m.markers[0] * FS)
-    last = round(m.markers[-1] * FS)
-    # coarse: where the first marker landed (a recording starts before the playback)
-    search = heard[: first + len(mk) + 10 * FS]
-    lag0 = me.delay(mk, search[first:], min(len(search) - first - len(mk), 10 * FS))
-    ppm, d0 = me.clock_ppm(mk, heard, first + lag0, last + lag0, 6000)
-    ppm_total = ppm
-    fixed = me.resample(heard, ppm_total)
-    lag = lag0 + d0
-    lag = first + me.delay(mk, fixed[first + max(0, lag - 200) :], 400) + max(0, lag - 200) - first
-    aligned = fixed[lag:]
-    if len(aligned) < len(x):
-        aligned = np.concatenate([aligned, np.zeros(len(x) - len(aligned))])
-    aligned = aligned[: len(x)]
-    steps: list[dict[str, float]] = []
+    lag0 = _first_delay(m, heard)
+    pieces = _track(x, heard, lag0)
+    if not pieces:
+        raise SystemExit("the recording does not follow the sequence anywhere")
+    slope = _clock(pieces)
+    aligned = _aligned(heard, len(x), pieces, slope)
+    gaps = [
+        Gap(
+            round(0.5 * (p.t[-1] + q.t[0]) / FS, 3),
+            round((q.offset - p.offset) / FS * 1000.0, 1),
+        )
+        for p, q in itertools.pairwise(pieces)
+    ]
+    if gaps:
+        notes.append(
+            f"the audio jumped {len(gaps)} time(s) against the sequence (a sound card ran dry or "
+            "dropped audio); each step is measured between the jumps"
+        )
+    steps: list[dict[str, float | None]] = []
     for st in m.steps:
         a = round((st.start_s + STEP_SKIP_S) * FS)
         b = round(st.end_s * FS)
+        part = _within_one_piece(pieces, a, b)
+        if part is None or part[1] - part[0] < STEP_MIN_S * FS:
+            steps.append({"level_dbfs": st.level_dbfs, "sndr_db": None, "heard_dbfs": None})
+            continue
+        a, b = part
         r = me.sndr(x[a:b], aligned[a:b], m.band)
         steps.append(
             {
@@ -309,17 +518,26 @@ def analyse(m: Manifest, heard: FloatArray, keys: list[Transmission] | None = No
                 "heard_dbfs": round(me.level_db(aligned[a:b], 1.0), 3),
             }
         )
-    levels = [s["level_dbfs"] for s in steps]
-    sndr = [s["sndr_db"] for s in steps]
+    measured = [s for s in steps if s["sndr_db"] is not None]
+    missing = len(steps) - len(measured)
+    if missing:
+        notes.append(f"{missing} step(s) not measured: a jump left under {STEP_MIN_S} s of them")
+    if not measured:
+        raise SystemExit("no step could be measured")
+    levels = [float(s["level_dbfs"] or 0.0) for s in measured]
+    sndr = [float(s["sndr_db"] or 0.0) for s in measured]
     peak_level, peak_sndr = _peak(levels, sndr)
     if int(np.argmax(sndr)) == len(sndr) - 1:
         notes.append("still rising at the top step: the drive never reached the limiter")
     if int(np.argmax(sndr)) == 0:
         notes.append("falling from the first step: the drive was too high throughout")
     pa, pb = round(m.probe.start_s * FS), round(m.probe.end_s * FS)
+    part = _within_one_piece(pieces, pa, pb)
+    if part is not None and part[1] - part[0] >= FS:
+        pa, pb = part
     f, h = me.response(x[pa:pb], aligned[pa:pb], m.probe_band)
     grid = np.arange(math.ceil(m.probe_band[0] / 50) * 50, m.probe_band[1] + 1, 50.0)
-    peak_heard = steps[int(np.argmax(sndr))]["heard_dbfs"]
+    peak_heard = float(measured[int(np.argmax(sndr))]["heard_dbfs"] or 0.0)
     fa, fb = round(m.floor.start_s * FS), round(m.floor.end_s * FS)
     na, nb = round(m.noise.start_s * FS), round(m.noise.end_s * FS)
     floor = me.level_db(aligned[fa:fb], 1.0) - peak_heard
@@ -348,10 +566,11 @@ def analyse(m: Manifest, heard: FloatArray, keys: list[Transmission] | None = No
             c = _first(env[u:late] <= quiet + 6.0)
             if c is not None:
                 shut.append(round(c, 4))
+    first = pieces[0]
     return Result(
         port=m.port,
-        clock_ppm=round(ppm_total, 3),
-        delay_s=round(lag / FS, 6),
+        clock_ppm=round(slope * 1e6, 3),
+        delay_s=round(first.offset / FS, 6),
         steps=steps,
         peak_level_dbfs=round(peak_level, 3),
         peak_sndr_db=round(peak_sndr, 3),
@@ -363,6 +582,7 @@ def analyse(m: Manifest, heard: FloatArray, keys: list[Transmission] | None = No
         key_to_audio_s=up,
         release_to_noise_s=burst,
         release_to_silence_s=shut,
+        gaps=gaps,
         notes=notes,
     )
 
@@ -545,8 +765,11 @@ def _print(result: Result) -> None:
     print(f"clock {result.clock_ppm:+.2f} ppm, delay {result.delay_s * 1000:.1f} ms")
     print(f"peak SNDR {result.peak_sndr_db:.1f} dB at {result.peak_level_dbfs:.1f} dBFS")
     for s in result.steps:
-        bar = "#" * max(0, round(s["sndr_db"]))
-        print(f"  {s['level_dbfs']:6.1f} dBFS  {s['sndr_db']:5.1f} dB  {bar}")
+        v = s["sndr_db"]
+        if v is None:
+            print(f"  {s['level_dbfs']:6.1f} dBFS    not measured (a jump)")
+            continue
+        print(f"  {s['level_dbfs']:6.1f} dBFS  {v:5.1f} dB  {'#' * max(0, round(v))}")
     shut = "squelch closes" if result.squelch_closes else "squelch open"
     print(f"floor {result.floor_db:.1f} dB, no carrier {result.noise_db:.1f} dB ({shut}),")
     print("  both against the received level at the peak")
@@ -554,6 +777,8 @@ def _print(result: Result) -> None:
     print(f"release to the carrier gone {result.release_to_noise_s} s")
     if result.squelch_closes:
         print(f"release to silence {result.release_to_silence_s} s")
+    for g in result.gaps:
+        print(f"jump at {g.at_s:.2f} s of the sequence: {g.jump_ms:+.1f} ms")
     for n in result.notes:
         print("note:", n)
 

@@ -89,3 +89,26 @@ def test_the_flat_port_sequence_runs_through_the_flat_model() -> None:
     assert r.clock_ppm == pytest.approx(0.0, abs=0.5)
     assert not r.squelch_closes  # a data port with no squelch
     assert r.peak_sndr_db > 20.0
+
+
+def test_a_sound_card_that_runs_dry_shows_as_a_jump_and_is_measured_around() -> None:
+    # 2026-12-10, the first session on the air: the sending PCs' playback ran dry for 15–100 ms
+    # between and inside transmissions, and one delay for the whole recording read it as noise
+    m, _ = fm_bench.make("voice", 1)
+    base = ch.wide_voice(cnr=18.0, seed=4)
+    cfg = replace(base, transmitter=replace(base.transmitter, gain_db=20.0))
+    clean = fm_bench.run_model(m, cfg, lead_s=14.0)
+    whole = fm_bench.analyse(m, clean)
+    # 30 ms of silence inside the step at −27 dBFS (three-quarters of a second into it)
+    at = round((14.0 + m.steps[12].start_s + 0.75) * fm_bench.FS)
+    dry = np.concatenate([clean[:at], np.zeros(round(0.03 * fm_bench.FS)), clean[at:]])
+    r = fm_bench.analyse(m, dry)
+    assert r.delay_s == pytest.approx(14.0, abs=0.002)
+    assert len(r.gaps) == 1
+    assert r.gaps[0].jump_ms == pytest.approx(30.0, abs=0.5)
+    assert r.gaps[0].at_s == pytest.approx(m.steps[12].start_s + 0.75, abs=0.3)
+    # the step the jump falls in is measured on its longer side, every other step as before
+    for a, b in zip(whole.steps, r.steps, strict=True):
+        assert b["sndr_db"] is not None and a["sndr_db"] is not None
+        assert b["sndr_db"] == pytest.approx(a["sndr_db"], abs=1.0)
+    assert r.peak_sndr_db == pytest.approx(whole.peak_sndr_db, abs=0.3)

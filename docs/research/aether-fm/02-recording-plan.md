@@ -36,6 +36,9 @@ The sequence is 117 s long, in eight transmissions:
 3. The last is a marker alone.
 
 Every transmission opens with a marker, so the recording can be lined up and the clocks compared.
+The analysis follows the sequence through the recording a quarter second at a time. Where the
+timing jumps (a sound card ran dry or dropped audio for an instant), it lists the jump and
+measures each step between jumps; a step a jump leaves under 1.5 s of is not measured.
 
 ## Over the air: home and Stone Mountain
 
@@ -400,6 +403,11 @@ A radio the model cannot fit is a finding: a stage is missing, and it gets added
   model's sound cards were set 60 ppm fast and 90 ppm slow, and the recording started 0.37 s
   early. The analysis found −150 ppm and 0.37 s, and read back the curve, the band, the squelch
   and the times the model was built with.
+- The first session on the air (2026-12-10) found jumps of 15 to 100 ms between and inside
+  transmissions, at both PCs. One delay and one clock for the whole recording read the curve as
+  noise (an SNDR of −16 dB); measured between the jumps, the mountain to home peaked at 12–13 dB.
+  The analysis now finds the jumps (`model/tests/test_fm_bench.py` puts 30 ms of silence into a
+  step), and Aether FM Bench 0.2.1 queues a second ahead and logs each time its card ran dry.
 - `play` has not run on real sound cards yet. The first bench session will show whether its
   keying times need work.
 - Aether FM Bench keys by the sound card's own clock and holds the key past the last sample by
