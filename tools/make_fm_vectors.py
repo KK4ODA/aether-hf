@@ -266,6 +266,120 @@ def detect_case() -> dict[str, Any]:
     }
 
 
+WORD_ROWS = [0, 1, 63, 64, 130, 255]
+
+FRAMES = [
+    # word (rung or None, copy, following), payload seed, lead, gain, ppm, echo, noise, seed
+    ((None, 0, 2), 300, 4100, 0.4, 0.0, (0, 0.0), 0.05, 51),
+    ((0, 0, 0), 301, 6000, 0.3, 90.0, (0, 0.0), 0.3, 52),
+    ((3, 2, 1), 302, 5200, 0.4, -60.0, (23, 0.25), 0.03, 53),
+    ((8, 3, 3), 303, 4700, 0.4, 20.0, (0, 0.0), 0.003, 54),
+]
+
+HARQ_NOISE = 1.1
+"""Noise on the HARQ case: one copy of 16-QAM 1/2 fails, copies 0 and 2 together decode."""
+
+
+def frame_word_cases() -> dict[str, Any]:
+    """The words, the value table, every copy of a codeword, frames with words received, and two
+    copies combined."""
+    p = wf.ScFdeParams(word=cd.WORD_SYMBOLS)
+    sc = wf.ScFde(p)
+    table = []
+    for v in range(256):
+        fw = cd.FrameWord.of(v)
+        table.append(
+            None
+            if fw is None
+            else {"value": v, "rung": fw.rung, "copy": fw.copy, "following": fw.following}
+        )
+    cw = cd.frame_codeword(cd.LADDER[3], p.data)
+    data = payload(cw.payload_bytes, 200)
+    bits = np.unpackbits(np.frombuffer(data, dtype=np.uint8))
+    info = np.zeros(cw.code.k, dtype=np.uint8)
+    info[: cw.info_bits] = cd.PAYLOAD_CRC.attach(bits)
+    mother = cw.code.encode(info)
+    copies = []
+    for c in range(4):
+        e = cw.matchers[c].match(mother)
+        interleaved = np.empty_like(e)
+        interleaved[cw._perm] = e
+        copies.append(np.packbits(interleaved).tobytes().hex())
+    frames = []
+    for (rung, copy, following), p_seed, lead, gain, ppm, echo, noise, n_seed in FRAMES:
+        fw = cd.FrameWord(rung, copy, following)
+        fcw = cd.frame_codeword(cd.LADDER[rung or 0], p.data)
+        sent = payload(fcw.payload_bytes, p_seed)
+        symbols = fcw.encode(sent, 0, copy)
+        blocks = [symbols[: p.data], symbols[p.data :]]
+        heard = impaired(sc.audio(blocks, fw.value), lead, gain, ppm, echo, noise, n_seed, 2400)
+        r = sc.receive(heard, lead + 37, 2)
+        assert r is not None
+        full = fcw.soft(np.concatenate(r.symbols), np.concatenate(r.noise_var), 0, copy)
+        decoded = fcw.decode_soft(full)
+        frames.append(
+            {
+                "word": fw.value,
+                "payload_seed": p_seed,
+                "lead": lead,
+                "gain": gain,
+                "clock_ppm": ppm,
+                "echo": [echo[0], echo[1]],
+                "noise": noise,
+                "noise_seed": n_seed,
+                "tail": 2400,
+                "given_start": lead + 37,
+                "audio_len": len(heard),
+                "found_word": r.word,
+                "word_margin": r.word_margin,
+                "start": r.start,
+                "snr_db": r.snr_db,
+                "noise_var": [float(v[0]) for v in r.noise_var],
+                "symbols": [cpx(b[::13]) for b in r.symbols],
+                "soft_stride": 97,
+                "soft": full[::97].tolist(),
+                "decoded": decoded.hex() if decoded is not None else None,
+                "sent": sent.hex(),
+            }
+        )
+    # two copies of one frame, each too noisy alone
+    harq = []
+    buffer = None
+    for i, c in enumerate((0, 2)):
+        symbols = cw.encode(data, 0, c)
+        blocks = [symbols[: p.data], symbols[p.data :]]
+        word = cd.FrameWord(3, c, 0).value
+        heard = impaired(sc.audio(blocks, word), 3000, 0.4, 0.0, (0, 0.0), HARQ_NOISE, 60 + i, 2400)
+        r = sc.receive(heard, 3000, 2)
+        assert r is not None
+        sym = np.concatenate(r.symbols)
+        nv = np.concatenate(r.noise_var)
+        alone = cw.decode(sym, nv, 0, c)
+        buffer = cw.soft(sym, nv, 0, c, buffer)
+        harq.append(
+            {
+                "copy": c,
+                "word": word,
+                "noise_seed": 60 + i,
+                "alone": alone.hex() if alone is not None else None,
+                "combined": (lambda d: d.hex() if d is not None else None)(cw.decode_soft(buffer)),
+            }
+        )
+    assert harq[0]["alone"] is None and harq[1]["combined"] == data.hex(), harq
+    return {
+        "length": cd.WORD_SYMBOLS,
+        "rows": WORD_ROWS,
+        "words": [cpx(sc.words[k]) for k in WORD_ROWS],
+        "table": table,
+        "copies_rung": cd.LADDER[3].name,
+        "copies_payload": data.hex(),
+        "copies": copies,
+        "frames": frames,
+        "harq_noise": HARQ_NOISE,
+        "harq": harq,
+    }
+
+
 def silence_case() -> dict[str, Any]:
     """A closed squelch's exact zeros: the receiver says it heard nothing."""
     sc = wf.ScFde()
@@ -289,6 +403,7 @@ def main() -> int:
         "receive": receive_cases(),
         "detect": detect_case(),
         "silence": silence_case(),
+        "frame_words": frame_word_cases(),
         "sample_tolerance": 1e-9,
         "receive_tolerance": 1e-7,
         "llr_tolerance": 1e-9,

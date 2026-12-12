@@ -4,10 +4,10 @@
 
 #![allow(clippy::many_single_char_names)] // the generator's names, kept to compare line by line
 use aether_phy_fm::Complex64;
-use aether_phy_fm::coding::{Codeword, Constellation, LADDER, Modulation, Rung};
+use aether_phy_fm::coding::{Codeword, Constellation, FrameWord, LADDER, Modulation, Rung};
 use aether_phy_fm::detect::{self, THRESHOLD};
-use aether_phy_fm::params::{FLAT, NARROW, VOICE};
-use aether_phy_fm::scfde::ScFde;
+use aether_phy_fm::params::{FLAT, NARROW, VOICE, VOICE_FRAMES};
+use aether_phy_fm::scfde::{ScFde, word_codebook};
 use serde_json::Value;
 
 fn vectors() -> Value {
@@ -233,7 +233,7 @@ fn the_transmitter_makes_the_models_audio() {
     let tol = f(&v["sample_tolerance"]);
     let sc = ScFde::new(VOICE).unwrap();
     let (_, blocks) = frame(&sc, rung(case["rung"].as_str().unwrap()), 7);
-    let audio = sc.audio(&blocks);
+    let audio = sc.audio(&blocks, None);
     assert_eq!(audio.len(), u(&case["length"]));
     let stride = u(&case["stride"]);
     for (k, want) in floats(&case["samples"]).iter().enumerate() {
@@ -258,7 +258,7 @@ fn the_receiver_reads_what_the_model_reads() {
         let (sent, blocks) = frame(&sc, r, case["payload_seed"].as_u64().unwrap());
         assert_eq!(sent, hex(case["sent"].as_str().unwrap()), "{name}: payload");
         let heard = impaired(
-            &sc.audio(&blocks),
+            &sc.audio(&blocks, None),
             u(&case["lead"]),
             f(&case["gain"]),
             f(&case["clock_ppm"]),
@@ -316,7 +316,7 @@ fn the_detector_finds_what_the_model_finds() {
     {
         let (_, blocks) = frame(&sc, LADDER[0], 50 + i as u64);
         x.extend(std::iter::repeat_n(0.0, gap));
-        x.extend(sc.audio(&blocks).iter().map(|a| a * gain));
+        x.extend(sc.audio(&blocks, None).iter().map(|a| a * gain));
     }
     x.extend(std::iter::repeat_n(0.0, u(&case["after"])));
     let noise = f(&case["noise"]);
@@ -348,4 +348,178 @@ fn silence_is_heard_as_nothing() {
     let n = case["audio_len"].as_u64().unwrap() as usize;
     let got = sc.receive(&vec![0.0; n], f(&case["start"]), 2);
     assert_eq!(got.is_some(), case["received"].as_bool().unwrap());
+}
+
+fn bits_hex(bits: &[u8]) -> String {
+    use std::fmt::Write;
+    bits.chunks(8).fold(String::new(), |mut out, c| {
+        let byte = c.iter().fold(0u8, |acc, &b| (acc << 1) | b) << (8 - c.len());
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
+}
+
+fn spread(noise_var: &[f64], per_block: usize) -> Vec<f64> {
+    noise_var
+        .iter()
+        .flat_map(|&n| std::iter::repeat_n(n, per_block))
+        .collect()
+}
+
+#[test]
+fn the_frame_words_are_the_models() {
+    let v = vectors();
+    let w = &v["frame_words"];
+    let tol = f(&v["sample_tolerance"]);
+    let words = word_codebook(u(&w["length"]));
+    assert_eq!(words.len(), 4 * u(&w["length"]));
+    for (row, want) in w["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(w["words"].as_array().unwrap())
+    {
+        for (a, b) in words[u(row)].iter().zip(complexes(want)) {
+            close_c(*a, b, tol, "word");
+        }
+    }
+    for (value, entry) in w["table"].as_array().unwrap().iter().enumerate() {
+        let got = FrameWord::of(value);
+        if entry.is_null() {
+            assert_eq!(got, None, "value {value}");
+            continue;
+        }
+        let got = got.expect("a word");
+        assert_eq!(
+            got.rung,
+            entry["rung"].as_u64().map(|r| r as usize),
+            "{value}"
+        );
+        assert_eq!(
+            u64::from(got.copy),
+            entry["copy"].as_u64().unwrap(),
+            "{value}"
+        );
+        assert_eq!(
+            u64::from(got.following),
+            entry["following"].as_u64().unwrap(),
+            "{value}"
+        );
+        assert_eq!(got.value(), value);
+    }
+}
+
+#[test]
+fn every_copy_codes_the_models_bits() {
+    let v = vectors();
+    let w = &v["frame_words"];
+    let cw = Codeword::frame(rung(w["copies_rung"].as_str().unwrap()), VOICE.data()).unwrap();
+    let data = hex(w["copies_payload"].as_str().unwrap());
+    for (c, want) in w["copies"].as_array().unwrap().iter().enumerate() {
+        let bits = cw.encode_copy_bits(&data, c as u8).unwrap();
+        assert_eq!(bits_hex(&bits), want.as_str().unwrap(), "copy {c}");
+    }
+}
+
+#[test]
+fn frames_with_words_are_read_as_the_model_reads_them() {
+    let v = vectors();
+    let tol = f(&v["receive_tolerance"]);
+    let sc = ScFde::new(VOICE_FRAMES).unwrap();
+    let data = VOICE_FRAMES.data();
+    for case in v["frame_words"]["frames"].as_array().unwrap() {
+        let word = FrameWord::of(u(&case["word"])).unwrap();
+        let r = LADDER[word.rung.unwrap_or(0)];
+        let cw = Codeword::frame(r, data).unwrap();
+        let sent = payload(cw.payload_bytes(), case["payload_seed"].as_u64().unwrap());
+        assert_eq!(sent, hex(case["sent"].as_str().unwrap()));
+        let symbols = cw.encode_copy(&sent, 0, word.copy).unwrap();
+        let blocks = vec![symbols[..data].to_vec(), symbols[data..].to_vec()];
+        let heard = impaired(
+            &sc.audio(&blocks, Some(word.value())),
+            u(&case["lead"]),
+            f(&case["gain"]),
+            f(&case["clock_ppm"]),
+            (u(&case["echo"][0]), f(&case["echo"][1])),
+            f(&case["noise"]),
+            case["noise_seed"].as_u64().unwrap(),
+            u(&case["tail"]),
+        );
+        assert_eq!(heard.len(), u(&case["audio_len"]));
+        let got = sc
+            .receive(&heard, f(&case["given_start"]), 2)
+            .expect("received");
+        assert_eq!(got.word, Some(u(&case["found_word"])));
+        close(got.word_margin, f(&case["word_margin"]), tol, "margin");
+        close(got.start, f(&case["start"]), tol, "start");
+        close(got.snr_db, f(&case["snr_db"]), tol, "snr");
+        for (a, b) in got.noise_var.iter().zip(floats(&case["noise_var"])) {
+            close(*a, b, tol, "noise");
+        }
+        for (b, want) in case["symbols"].as_array().unwrap().iter().enumerate() {
+            for (k, w) in complexes(want).iter().enumerate() {
+                close_c(got.symbols[b][k * 13], *w, tol, "symbols");
+            }
+        }
+        let full = cw
+            .soft(
+                &got.symbols.concat(),
+                &spread(&got.noise_var, data),
+                0,
+                word.copy,
+                None,
+            )
+            .unwrap();
+        let stride = u(&case["soft_stride"]);
+        for (k, want) in floats(&case["soft"]).iter().enumerate() {
+            close(
+                full[k * stride],
+                *want,
+                f(&v["llr_tolerance"]).max(tol),
+                "soft",
+            );
+        }
+        let decoded = cw.decode_soft(&full).unwrap();
+        assert_eq!(decoded, case["decoded"].as_str().map(hex));
+    }
+}
+
+#[test]
+fn two_copies_combine_where_one_does_not() {
+    let v = vectors();
+    let w = &v["frame_words"];
+    let sc = ScFde::new(VOICE_FRAMES).unwrap();
+    let data = VOICE_FRAMES.data();
+    let cw = Codeword::frame(rung(w["copies_rung"].as_str().unwrap()), data).unwrap();
+    let sent = hex(w["copies_payload"].as_str().unwrap());
+    let mut buffer: Option<Vec<f64>> = None;
+    for case in w["harq"].as_array().unwrap() {
+        let copy = case["copy"].as_u64().unwrap() as u8;
+        let symbols = cw.encode_copy(&sent, 0, copy).unwrap();
+        let blocks = vec![symbols[..data].to_vec(), symbols[data..].to_vec()];
+        let heard = impaired(
+            &sc.audio(&blocks, Some(u(&case["word"]))),
+            3000,
+            0.4,
+            0.0,
+            (0, 0.0),
+            f(&w["harq_noise"]),
+            case["noise_seed"].as_u64().unwrap(),
+            2400,
+        );
+        let got = sc.receive(&heard, 3000.0, 2).expect("received");
+        let sym = got.symbols.concat();
+        let nv = spread(&got.noise_var, data);
+        let alone = cw
+            .decode_soft(&cw.soft(&sym, &nv, 0, copy, None).unwrap())
+            .unwrap();
+        assert_eq!(alone, case["alone"].as_str().map(hex), "copy {copy} alone");
+        let full = cw.soft(&sym, &nv, 0, copy, buffer.as_deref()).unwrap();
+        assert_eq!(
+            cw.decode_soft(&full).unwrap(),
+            case["combined"].as_str().map(hex),
+            "copy {copy} combined"
+        );
+        buffer = Some(full);
+    }
 }

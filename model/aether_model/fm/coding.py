@@ -193,16 +193,21 @@ class Codeword:
         self.z = select_lifting_size(self.bg, self.info_bits)
         self.code = nr_ldpc_code(self.bg, self.z)
         self.matcher = RateMatcher(self.code, self.info_bits, self.coded_bits)
+        # one matcher a copy (redundancy version): a copy sends another part of the mother
+        # code, and the receiver adds each copy's LLRs into one buffer (HARQ)
+        self.matchers = [self.matcher] + [
+            RateMatcher(self.code, self.info_bits, self.coded_bits, rv) for rv in (1, 2, 3)
+        ]
         self.constellation = constellation(rung.modulation)
         stride = coprime_stride(self.coded_bits)
         k = np.arange(self.coded_bits, dtype=np.int64)
         self._perm = (k * stride) % self.coded_bits
 
-    def encode(self, payload: bytes, first: int = 0) -> ComplexArray:
+    def encode(self, payload: bytes, first: int = 0, copy: int = 0) -> ComplexArray:
         bits = np.unpackbits(np.frombuffer(payload, dtype=np.uint8))
         info = np.zeros(self.code.k, dtype=np.uint8)
         info[: self.info_bits] = PAYLOAD_CRC.attach(bits)
-        e = self.matcher.match(self.code.encode(info))
+        e = self.matchers[copy].match(self.code.encode(info))
         interleaved = np.empty_like(e)
         interleaved[self._perm] = e
         return self.constellation.map(interleaved, first)
@@ -211,12 +216,29 @@ class Codeword:
         return self.matcher.recover(llr_interleaved[self._perm])
 
     def decode(
-        self, symbols: ComplexArray, noise_var: float | FloatArray, first: int = 0
+        self, symbols: ComplexArray, noise_var: float | FloatArray, first: int = 0, copy: int = 0
     ) -> bytes | None:
         """The payload, or None when the CRC fails or the block is all zeros. Each symbol's
         noise is read near it (:meth:`Constellation.track_noise`), as Gate 3 measured."""
+        return self.decode_soft(self.soft(symbols, noise_var, first, copy))
+
+    def soft(
+        self,
+        symbols: ComplexArray,
+        noise_var: float | FloatArray,
+        first: int = 0,
+        copy: int = 0,
+        buffer: FloatArray | None = None,
+    ) -> FloatArray:
+        """The mother code's LLRs from one copy, added to ``buffer`` when one is given (the
+        copies of a frame combine there). Each symbol's noise is read near it."""
         noise = self.constellation.track_noise(symbols, noise_var, first)
-        full = self._full(self.constellation.llr(symbols, noise, first))
+        llr = self.constellation.llr(symbols, noise, first)
+        return self.matchers[copy].recover(llr[self._perm], buffer)
+
+    def decode_soft(self, full: FloatArray) -> bytes | None:
+        """The payload from the mother code's LLRs, or None when the CRC fails or the block is
+        all zeros."""
         hard, _, _ = self.code.decode(full)
         block = hard[: self.info_bits]
         if not PAYLOAD_CRC.check(block) or not block.any():
@@ -265,3 +287,41 @@ LADDER: tuple[Rung, ...] = tuple(
 def frame_codeword(rung: Rung, data_per_block: int) -> Codeword:
     """The codeword of one frame at ``rung``: :data:`FRAME_BLOCKS` blocks of data symbols."""
     return Codeword(rung, FRAME_BLOCKS * data_per_block)
+
+
+WORD_SYMBOLS = 64
+"""The frame word's length (ADR-0116 §8.2): 256 words, one a value of :class:`FrameWord`."""
+
+MAX_COPY = 3
+MAX_FOLLOWING = 3
+
+
+@dataclass(frozen=True)
+class FrameWord:
+    """What a frame's word says (ADR-0116 §8.2): the rung its codeword is at (``None`` for a
+    control frame, which is always at the lowest), the copy (the redundancy version) and how
+    many frames of the transmission follow it. Value: the rung plus one in the top four bits,
+    the copy in the next two, the count in the last two; 0 to 175 in use."""
+
+    rung: int | None
+    copy: int = 0
+    following: int = 0
+
+    def __post_init__(self) -> None:
+        if self.rung is not None and not 0 <= self.rung < len(LADDER):
+            raise ValueError(f"no rung {self.rung}")
+        if not 0 <= self.copy <= MAX_COPY or not 0 <= self.following <= MAX_FOLLOWING:
+            raise ValueError("a copy and a count from 0 to 3")
+
+    @property
+    def value(self) -> int:
+        top = 0 if self.rung is None else self.rung + 1
+        return top << 4 | self.copy << 2 | self.following
+
+    @classmethod
+    def of(cls, value: int) -> FrameWord | None:
+        """The word a value names, or ``None`` for a value no frame sends."""
+        top = value >> 4
+        if not 0 <= value < 256 or top > len(LADDER):
+            return None
+        return cls(None if top == 0 else top - 1, value >> 2 & 3, value & 3)

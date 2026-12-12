@@ -15,6 +15,8 @@ pub struct ScFdeParams {
     pub guard: usize,
     /// Length of each of the preamble's two repeated sync sequences.
     pub sync: usize,
+    /// Length of the frame word after the preamble (ADR-0116 §8.2), symbols; 0 for none.
+    pub word: usize,
 }
 
 impl ScFdeParams {
@@ -22,6 +24,16 @@ impl ScFdeParams {
     #[must_use]
     pub fn data(&self) -> usize {
         self.n - self.guard
+    }
+
+    /// Symbols the frame word's block takes, its unique word included (0 without a word).
+    #[must_use]
+    pub fn word_block(&self) -> usize {
+        if self.word == 0 {
+            0
+        } else {
+            self.word + self.guard
+        }
     }
 
     /// A block's length, seconds.
@@ -45,7 +57,11 @@ pub const VOICE: ScFdeParams = ScFdeParams {
     n: 512,
     guard: 32,
     sync: 64,
+    word: 0,
 };
+
+/// [`VOICE`] with the frame word: what the FM link sends (ADR-0116 §8.2).
+pub const VOICE_FRAMES: ScFdeParams = ScFdeParams { word: 64, ..VOICE };
 
 /// 1 600 Bd, for a narrow audio path (ADR-0119 §2.3: offered later, per path).
 pub const NARROW: ScFdeParams = ScFdeParams {

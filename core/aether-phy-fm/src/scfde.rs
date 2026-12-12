@@ -44,6 +44,10 @@ pub struct Received {
     pub start: f64,
     /// The sound cards' clock offset, parts per million.
     pub clock_ppm: f64,
+    /// The frame word's value, when the numerology has a word.
+    pub word: Option<usize>,
+    /// How far the best word stands above the next, per symbol (1 for a clean word).
+    pub word_margin: f64,
 }
 
 /// The modem for one numerology.
@@ -61,6 +65,55 @@ pub struct ScFde {
     ifft_sync: Arc<dyn Fft<f64>>,
     fft_block: Arc<dyn Fft<f64>>,
     ifft_block: Arc<dyn Fft<f64>>,
+    words: Vec<Vec<Complex64>>,
+    fft_word: Arc<dyn Fft<f64>>,
+    ifft_word: Arc<dyn Fft<f64>>,
+}
+
+/// The frame words (ADR-0116 §8.2; the model's `word_codebook`): `4·length` words, word `k` the
+/// Walsh-Hadamard row `k mod length` turned a quarter `k / length` times, chip by chip times a
+/// Chu sequence of root 3.
+///
+/// # Panics
+/// If `length` is not a power of two.
+#[must_use]
+pub fn word_codebook(length: usize) -> Vec<Vec<Complex64>> {
+    assert!(
+        length.is_power_of_two(),
+        "a frame word's length is a power of two"
+    );
+    let c = chu(length, 3);
+    let turns = [
+        Complex64::new(1.0, 0.0),
+        Complex64::new(0.0, 1.0),
+        Complex64::new(-1.0, 0.0),
+        Complex64::new(0.0, -1.0),
+    ];
+    let mut out = Vec::with_capacity(4 * length);
+    for t in turns {
+        for row in 0..length {
+            out.push(
+                (0..length)
+                    .map(|col| {
+                        let sign = if (row & col).count_ones() % 2 == 0 {
+                            1.0
+                        } else {
+                            -1.0
+                        };
+                        t * sign * c[col]
+                    })
+                    .collect(),
+            );
+        }
+    }
+    out
+}
+
+/// What [`ScFde::equalised`] needs of the preamble's channel reading.
+struct Channel<'a> {
+    h_t: &'a [Complex64],
+    xp: &'a [f64],
+    fp: &'a [f64],
 }
 
 impl std::fmt::Debug for ScFde {
@@ -109,6 +162,7 @@ impl ScFde {
             .find(|k| audio_sps % k == 0)
             .unwrap_or(audio_sps);
         let mut planner = FftPlanner::new();
+        let word_block = p.word_block().max(1);
         Ok(Self {
             p,
             uw: chu(p.guard, 1),
@@ -122,6 +176,13 @@ impl ScFde {
             ifft_sync: planner.plan_fft_inverse(p.sync),
             fft_block: planner.plan_fft_forward(p.n),
             ifft_block: planner.plan_fft_inverse(p.n),
+            words: if p.word == 0 {
+                Vec::new()
+            } else {
+                word_codebook(p.word)
+            },
+            fft_word: planner.plan_fft_forward(word_block),
+            ifft_word: planner.plan_fft_inverse(word_block),
         })
     }
 
@@ -163,18 +224,29 @@ impl ScFde {
 
     // transmit
 
-    /// A transmission's symbols.
+    /// A transmission's symbols: the frame word `word` after the preamble when the numerology
+    /// has one.
     ///
     /// # Panics
-    /// If a block does not carry [`ScFdeParams::data`] symbols.
+    /// If a block does not carry [`ScFdeParams::data`] symbols, or `word` is not one of the
+    /// numerology's (none when it has none).
     #[must_use]
-    pub fn symbols(&self, blocks: &[Vec<Complex64>]) -> Vec<Complex64> {
+    pub fn symbols(&self, blocks: &[Vec<Complex64>], word: Option<usize>) -> Vec<Complex64> {
         let p = &self.p;
-        let mut out = Vec::with_capacity(2 * p.guard + 2 * p.sync + blocks.len() * p.n);
+        let mut out =
+            Vec::with_capacity(2 * p.guard + 2 * p.sync + p.word_block() + blocks.len() * p.n);
         out.extend_from_slice(&self.sync[p.sync - p.guard..]);
         out.extend_from_slice(&self.sync);
         out.extend_from_slice(&self.sync);
         out.extend_from_slice(&self.uw);
+        match word {
+            Some(v) => {
+                assert!(v < self.words.len(), "no frame word {v}");
+                out.extend_from_slice(&self.words[v]);
+                out.extend_from_slice(&self.uw);
+            }
+            None => assert!(p.word == 0, "this numerology sends a frame word"),
+        }
         for b in blocks {
             assert_eq!(b.len(), p.data(), "a block carries {} symbols", p.data());
             out.extend_from_slice(b);
@@ -186,15 +258,19 @@ impl ScFde {
     /// Audio samples of a transmission of `n_blocks`, the filter's tails included.
     #[must_use]
     pub fn length(&self, n_blocks: usize) -> usize {
-        let n_sym = 2 * self.p.guard + 2 * self.p.sync + n_blocks * self.p.n;
+        let p = &self.p;
+        let n_sym = 2 * p.guard + 2 * p.sync + p.word_block() + n_blocks * p.n;
         n_sym * self.audio_sps + self.audio_taps.len() - 1
     }
 
     /// The transmission's audio, unit RMS for unit-power symbols (a fixed scale,
     /// `sqrt(2·audio_sps)`, so the level does not depend on what a transmission carries).
     #[must_use]
-    pub fn audio(&self, blocks: &[Vec<Complex64>]) -> Vec<f64> {
-        let s = self.symbols(blocks);
+    ///
+    /// # Panics
+    /// As [`symbols`](Self::symbols).
+    pub fn audio(&self, blocks: &[Vec<Complex64>], word: Option<usize>) -> Vec<f64> {
+        let s = self.symbols(blocks, word);
         let len = s.len() * self.audio_sps + self.audio_taps.len() - 1;
         let mut bb = vec![Complex64::new(0.0, 0.0); len];
         for (k, &v) in s.iter().enumerate() {
@@ -284,9 +360,13 @@ impl ScFde {
             .collect();
         let t_sync = lo as f64 + peak(&c);
         // the UWs: each found near where a fixed clock puts it, then one line through them
-        let uw_at: Vec<f64> = (0..=n_blocks)
-            .map(|i| (p.guard + 2 * p.sync + i * p.n) as f64)
-            .collect();
+        let base = p.guard + 2 * p.sync;
+        let wb = p.word_block();
+        let mut uw_at: Vec<f64> = Vec::with_capacity(n_blocks + 2);
+        if wb > 0 {
+            uw_at.push(base as f64);
+        }
+        uw_at.extend((0..=n_blocks).map(|i| (base + wb + i * p.n) as f64));
         let origin = t_sync - (p.guard * sps) as f64;
         let uw_len = p.guard * sps;
         let mut slope = sps as f64;
@@ -319,7 +399,7 @@ impl ScFde {
         anchors.insert(0, p.guard as f64);
         values.insert(0, t_sync);
         (slope, icept) = robust_line(&anchors, &values, 1.0);
-        let n_sym = 2 * p.guard + 2 * p.sync + n_blocks * p.n;
+        let n_sym = 2 * p.guard + 2 * p.sync + wb + n_blocks * p.n;
         let positions: Vec<f64> = (0..n_sym).map(|k| icept + slope * k as f64).collect();
         let mut r = sinc_interp(z, &positions);
         // a clock off by ε moves the carrier by ε·fc: the UWs' phases, one line through them
@@ -358,63 +438,57 @@ impl ScFde {
             .collect();
         // the impulse response, kept inside a window as long as the guard and a half
         fft_in_place(&self.ifft_sync, &mut h_s, 1.0 / ns as f64);
-        let (pre, post) = (p.guard / 4, p.guard + p.guard / 4);
-        let mut h = vec![Complex64::new(0.0, 0.0); p.n];
-        h[..post].copy_from_slice(&h_s[..post]);
-        h[p.n - pre..].copy_from_slice(&h_s[ns - pre..]);
-        self.fft_block.process(&mut h);
         let f_s = fftfreq(ns);
-        let f_n = fftfreq(p.n);
         let weight: Vec<f64> = sf.iter().map(|v| v.norm()).collect();
         let level = smooth_noise(&noise_s, &f_s, Some(&weight));
         let mut order: Vec<usize> = (0..ns).collect();
         order.sort_by(|&a, &b| f_s[a].total_cmp(&f_s[b]));
         let xp: Vec<f64> = order.iter().map(|&k| f_s[k]).collect();
         let fp: Vec<f64> = order.iter().map(|&k| level[k]).collect();
-        let noise: Vec<f64> = f_n.iter().map(|&f| interp(f, &xp, &fp)).collect();
-        let ortho_n = 1.0 / (p.n as f64).sqrt();
-        let w: Vec<Complex64> = h
-            .iter()
-            .zip(&noise)
-            .map(|(hk, nk)| hk.conj() / (hk.norm_sqr() + nk))
-            .collect();
-        let mu = w.iter().zip(&h).map(|(a, b)| (a * b).re).sum::<f64>() / p.n as f64;
-        // a channel estimate that carries nothing (silence, a closed squelch)
-        if mu.is_nan() || mu <= 1e-12 {
-            return None;
+        let channel = Channel {
+            h_t: &h_s,
+            xp: &xp,
+            fp: &fp,
+        };
+        let (mut word, mut word_margin) = (None, 0.0);
+        if wb > 0 {
+            let (x, _, _) = self.equalised(
+                &r[base + p.guard..base + p.guard + wb],
+                &channel,
+                &self.fft_word,
+                &self.ifft_word,
+            )?;
+            let mut scores: Vec<(f64, usize)> = self
+                .words
+                .iter()
+                .enumerate()
+                .map(|(k, c)| {
+                    let s = c
+                        .iter()
+                        .zip(&x[..p.word])
+                        .map(|(a, b)| (a.conj() * b).re)
+                        .sum::<f64>();
+                    (s / p.word as f64, k)
+                })
+                .collect();
+            scores.sort_by(|a, b| b.0.total_cmp(&a.0));
+            word = Some(scores[0].1);
+            word_margin = scores[0].0 - scores[1].0;
         }
         let mut symbols = Vec::with_capacity(n_blocks);
         let mut errs = Vec::with_capacity(n_blocks);
+        let mut model = 0.0;
         for b in 0..n_blocks {
-            let a = 2 * p.guard + 2 * p.sync + b * p.n;
-            let mut y = r[a..a + p.n].to_vec();
-            fft_in_place(&self.fft_block, &mut y, ortho_n);
-            for (v, wk) in y.iter_mut().zip(&w) {
-                *v *= wk;
-            }
-            fft_in_place(&self.ifft_block, &mut y, ortho_n / mu);
-            let g = y[p.n - p.guard..]
-                .iter()
-                .zip(&self.uw)
-                .map(|(x, u)| x * u.conj())
-                .sum::<Complex64>()
-                / p.guard as f64;
-            for v in &mut y {
-                *v /= g;
-            }
-            let err = y[p.n - p.guard..]
-                .iter()
-                .zip(&self.uw)
-                .map(|(x, u)| (x - u).norm_sqr())
-                .sum::<f64>()
-                / p.guard as f64;
+            let a = base + p.guard + wb + b * p.n;
+            let (mut y, err, m) =
+                self.equalised(&r[a..a + p.n], &channel, &self.fft_block, &self.ifft_block)?;
+            model = m;
             errs.push(err);
             y.truncate(p.data());
             symbols.push(y);
         }
         // the UW's error is read from 32 symbols: one scale for the transmission from the
         // median block, and a block's own only where it stands well above it (a click)
-        let model = (1.0 - mu) / mu;
         let ratios: Vec<f64> = errs.iter().map(|e| e / model).collect();
         let scale = median(&ratios).max(1.0);
         let noise_var = errs
@@ -432,7 +506,66 @@ impl ScFde {
             snr_db,
             start: start_s,
             clock_ppm: (slope / sps as f64 - 1.0) * 1e6,
+            word,
+            word_margin,
         })
+    }
+
+    /// The symbols of one block `seg` (its last `guard` the unique word), equalised by MMSE with
+    /// the preamble's channel and turned by the unique word's gain; with the unique word's
+    /// error and the MMSE's own noise, `(1 − μ)/μ`. `None` when the channel carries nothing
+    /// (silence, a closed squelch).
+    fn equalised(
+        &self,
+        seg: &[Complex64],
+        channel: &Channel<'_>,
+        fft: &Arc<dyn Fft<f64>>,
+        ifft: &Arc<dyn Fft<f64>>,
+    ) -> Option<(Vec<Complex64>, f64, f64)> {
+        let p = &self.p;
+        let m = seg.len();
+        let ns = p.sync;
+        let (pre, post) = (p.guard / 4, p.guard + p.guard / 4);
+        let mut h = vec![Complex64::new(0.0, 0.0); m];
+        h[..post].copy_from_slice(&channel.h_t[..post]);
+        h[m - pre..].copy_from_slice(&channel.h_t[ns - pre..]);
+        fft.process(&mut h);
+        let noise: Vec<f64> = fftfreq(m)
+            .iter()
+            .map(|&f| interp(f, channel.xp, channel.fp))
+            .collect();
+        let w: Vec<Complex64> = h
+            .iter()
+            .zip(&noise)
+            .map(|(hk, nk)| hk.conj() / (hk.norm_sqr() + nk))
+            .collect();
+        let mu = w.iter().zip(&h).map(|(a, b)| (a * b).re).sum::<f64>() / m as f64;
+        if mu.is_nan() || mu <= 1e-12 {
+            return None;
+        }
+        let ortho = 1.0 / (m as f64).sqrt();
+        let mut y = seg.to_vec();
+        fft_in_place(fft, &mut y, ortho);
+        for (v, wk) in y.iter_mut().zip(&w) {
+            *v *= wk;
+        }
+        fft_in_place(ifft, &mut y, ortho / mu);
+        let g = y[m - p.guard..]
+            .iter()
+            .zip(&self.uw)
+            .map(|(x, u)| x * u.conj())
+            .sum::<Complex64>()
+            / p.guard as f64;
+        for v in &mut y {
+            *v /= g;
+        }
+        let err = y[m - p.guard..]
+            .iter()
+            .zip(&self.uw)
+            .map(|(x, u)| (x - u).norm_sqr())
+            .sum::<f64>()
+            / p.guard as f64;
+        Some((y, err, (1.0 - mu) / mu))
     }
 }
 

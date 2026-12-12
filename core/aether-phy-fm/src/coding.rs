@@ -400,6 +400,15 @@ impl Codeword {
     /// # Errors
     /// If the payload is not [`payload_bytes`](Self::payload_bytes) long.
     pub fn encode_bits(&self, payload: &[u8]) -> Result<Vec<u8>, FecError> {
+        self.encode_copy_bits(payload, 0)
+    }
+
+    /// The interleaved coded bits of one copy (redundancy version 0–3) of a payload: each copy
+    /// sends another part of the mother code, and a receiver adds them up (HARQ).
+    ///
+    /// # Errors
+    /// If the payload is not [`payload_bytes`](Self::payload_bytes) long, or `copy` is over 3.
+    pub fn encode_copy_bits(&self, payload: &[u8], copy: u8) -> Result<Vec<u8>, FecError> {
         if payload.len() != self.payload_bytes {
             return Err(FecError::BadLength {
                 expected: self.payload_bytes,
@@ -413,7 +422,7 @@ impl Codeword {
         let mut info = CRC24A.attach(&bits);
         info.resize(self.code.k, 0);
         let codeword = self.code.encode(&info)?;
-        let matcher = RateMatcher::new(&self.code, self.info_bits, self.coded_bits, 0)?;
+        let matcher = RateMatcher::new(&self.code, self.info_bits, self.coded_bits, copy)?;
         let e = matcher.match_bits(&codeword)?;
         let mut out = vec![0u8; self.coded_bits];
         for (k, &b) in e.iter().enumerate() {
@@ -427,7 +436,22 @@ impl Codeword {
     /// # Errors
     /// As [`encode_bits`](Self::encode_bits).
     pub fn encode(&self, payload: &[u8], first: usize) -> Result<Vec<Complex64>, FecError> {
-        Ok(self.constellation.map(&self.encode_bits(payload)?, first))
+        self.encode_copy(payload, first, 0)
+    }
+
+    /// One copy's symbols (see [`encode_copy_bits`](Self::encode_copy_bits)).
+    ///
+    /// # Errors
+    /// As [`encode_copy_bits`](Self::encode_copy_bits).
+    pub fn encode_copy(
+        &self,
+        payload: &[u8],
+        first: usize,
+        copy: u8,
+    ) -> Result<Vec<Complex64>, FecError> {
+        Ok(self
+            .constellation
+            .map(&self.encode_copy_bits(payload, copy)?, first))
     }
 
     /// The payload, or `None` when the CRC fails or the block is all zeros. Each symbol's
@@ -441,6 +465,24 @@ impl Codeword {
         noise_var: &[f64],
         first: usize,
     ) -> Result<Option<Vec<u8>>, FecError> {
+        let full = self.soft(symbols, noise_var, first, 0, None)?;
+        self.decode_soft(&full)
+    }
+
+    /// The mother code's LLRs from one copy, added to `buffer` when one is given (the copies of
+    /// a frame combine there). Each symbol's noise is read near it.
+    ///
+    /// # Errors
+    /// If the symbols are not the codeword's count, `copy` is over 3, or the buffer is not the
+    /// mother code's length.
+    pub fn soft(
+        &self,
+        symbols: &[Complex64],
+        noise_var: &[f64],
+        first: usize,
+        copy: u8,
+        buffer: Option<&[f64]>,
+    ) -> Result<Vec<f64>, FecError> {
         let expected = self.coded_bits / self.rung.modulation.bits_per_symbol();
         if symbols.len() != expected || noise_var.len() != expected {
             return Err(FecError::BadLength {
@@ -451,9 +493,17 @@ impl Codeword {
         let noise = self.constellation.track_noise(symbols, noise_var, first);
         let interleaved = self.constellation.llr(symbols, &noise, first);
         let llr_e: Vec<f64> = self.perm.iter().map(|&p| interleaved[p]).collect();
-        let matcher = RateMatcher::new(&self.code, self.info_bits, self.coded_bits, 0)?;
-        let full = matcher.recover(&llr_e, None)?;
-        let decoded = self.code.decode(&full, 25, 0.8)?;
+        let matcher = RateMatcher::new(&self.code, self.info_bits, self.coded_bits, copy)?;
+        matcher.recover(&llr_e, buffer)
+    }
+
+    /// The payload from the mother code's LLRs, or `None` when the CRC fails or the block is
+    /// all zeros.
+    ///
+    /// # Errors
+    /// If `full` is not the mother code's length.
+    pub fn decode_soft(&self, full: &[f64]) -> Result<Option<Vec<u8>>, FecError> {
+        let decoded = self.code.decode(full, 25, 0.8)?;
         let block = &decoded.bits[..self.info_bits];
         if !CRC24A.check(block) || block.iter().all(|&b| b == 0) {
             return Ok(None);
@@ -463,6 +513,46 @@ impl Codeword {
             .map(|c| c.iter().fold(0u8, |acc, &b| (acc << 1) | (b & 1)))
             .collect();
         Ok(Some(payload))
+    }
+}
+
+/// The frame word's length (ADR-0116 §8.2).
+pub const WORD_SYMBOLS: usize = 64;
+
+/// What a frame's word says (ADR-0116 §8.2; the model's `FrameWord`): the rung its codeword is
+/// at (`None` for a control frame, always at the lowest rung), the copy and how many frames of
+/// the transmission follow it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameWord {
+    /// Index into [`LADDER`], or `None` for a control frame.
+    pub rung: Option<usize>,
+    /// The redundancy version, 0–3.
+    pub copy: u8,
+    /// Frames of the transmission after this one, 0–3.
+    pub following: u8,
+}
+
+impl FrameWord {
+    /// The word's value: the rung plus one in the top four bits, the copy in the next two, the
+    /// count in the last two.
+    #[must_use]
+    pub fn value(self) -> usize {
+        let top = self.rung.map_or(0, |r| r + 1);
+        top << 4 | usize::from(self.copy & 3) << 2 | usize::from(self.following & 3)
+    }
+
+    /// The word a value names, or `None` for a value no frame sends.
+    #[must_use]
+    pub fn of(value: usize) -> Option<Self> {
+        let top = value >> 4;
+        if value >= 256 || top > LADDER.len() {
+            return None;
+        }
+        Some(Self {
+            rung: top.checked_sub(1),
+            copy: (value >> 2 & 3) as u8,
+            following: (value & 3) as u8,
+        })
     }
 }
 

@@ -53,6 +53,22 @@ def chu(length: int, root: int = 1) -> ComplexArray:
     return np.asarray(np.exp(-1j * math.pi * root * n * n / length), dtype=np.complex128)
 
 
+def word_codebook(length: int) -> ComplexArray:
+    """The frame words (ADR-0116 §8.2): ``4·length`` words of ``length`` symbols, word ``k`` the
+    Walsh-Hadamard row ``k mod length`` turned a quarter ``k // length`` times, chip by chip times
+    a Chu sequence of root 3 so that every word's spectrum is flat. Any two words are
+    ``2·length`` apart in squared distance or more."""
+    if length < 1 or length & (length - 1):
+        raise ValueError("a frame word's length is a power of two")
+    i = np.arange(length)
+    # Sylvester's Hadamard matrix: (-1) to the number of bits row and column share
+    shared = np.bitwise_and(i[:, None], i[None, :])
+    ones = np.array([bin(int(v)).count("1") for v in shared.ravel()]).reshape(length, length)
+    rows = np.where(ones % 2 == 0, 1.0, -1.0) * chu(length, 3)[None, :]
+    turns = np.array([1, 1j, -1, -1j])
+    return np.asarray(np.concatenate([t * rows for t in turns]), dtype=np.complex128)
+
+
 def _ortho_fft(x: ComplexArray) -> ComplexArray:
     return np.asarray(np.fft.fft(x, norm="ortho"), dtype=np.complex128)
 
@@ -150,6 +166,11 @@ class Received:
     snr_db: float
     start: float
     clock_ppm: float
+    word: int | None = None
+    """The frame word's value (:func:`word_codebook`), when the transmission has one."""
+    word_margin: float = 0.0
+    """How far the best word stands above the next, per symbol, in units of the symbols' power:
+    1 for a clean word, near 0 for a guess."""
 
 
 # ── Candidate A: SC-FDE ────────────────────────────────────────────────
@@ -167,6 +188,9 @@ class ScFdeParams:
     """UW length: the cyclic prefix and pilot of each block."""
     sync: int = 64
     """Length of each of the preamble's two repeated sync sequences."""
+    word: int = 0
+    """Length of the frame word that follows the preamble (ADR-0116 §8.2), in symbols; the UW
+    after it makes it a block of its own. 0: no word (the transmissions Gate 3 measured)."""
 
     @property
     def data(self) -> int:
@@ -183,6 +207,11 @@ class ScFdeParams:
     @property
     def preamble_s(self) -> float:
         return (self.guard + 2 * self.sync + self.guard) / self.rate
+
+    @property
+    def word_block(self) -> int:
+        """Symbols the frame word's block takes, its UW included: 0 when there is no word."""
+        return self.word + self.guard if self.word else 0
 
     @property
     def block_s(self) -> float:
@@ -210,6 +239,7 @@ class ScFde:
         self.p = p
         self.uw = chu(p.guard, 1)
         self.sync = chu(p.sync, 1)
+        self.words = word_codebook(p.word) if p.word else np.zeros((0, 0), dtype=np.complex128)
         audio_sps = FS / p.rate
         if abs(audio_sps - round(audio_sps)) > 1e-9:
             raise ValueError(f"rate {p.rate} is not a whole number of samples at {FS}")
@@ -224,23 +254,30 @@ class ScFde:
 
     # transmit
 
-    def symbols(self, blocks: list[ComplexArray]) -> ComplexArray:
-        """The transmission's symbols: the sync's cyclic prefix, the sync twice, a UW, and
-        each block's data followed by a UW."""
+    def symbols(self, blocks: list[ComplexArray], word: int | None = None) -> ComplexArray:
+        """The transmission's symbols: the sync's cyclic prefix, the sync twice, a UW, the
+        frame word and a UW when the profile has one, and each block's data followed by a
+        UW."""
         p = self.p
         parts = [self.sync[-p.guard :], self.sync, self.sync, self.uw]
+        if p.word:
+            if word is None or not 0 <= word < len(self.words):
+                raise ValueError(f"a frame word from 0 to {len(self.words) - 1}, not {word}")
+            parts += [self.words[word], self.uw]
+        elif word is not None:
+            raise ValueError("this profile has no frame word")
         for b in blocks:
             if len(b) != p.data:
                 raise ValueError(f"a block carries {p.data} symbols, not {len(b)}")
             parts += [np.asarray(b, dtype=np.complex128), self.uw]
         return np.concatenate(parts)
 
-    def audio(self, blocks: list[ComplexArray]) -> FloatArray:
+    def audio(self, blocks: list[ComplexArray], word: int | None = None) -> FloatArray:
         """The transmission's audio, unit RMS for unit-power symbols: the filter has unit
         energy at ``audio_sps`` samples a symbol, and the real part of the carrier halves the
         power, so the scale is ``sqrt(2·audio_sps)``. Fixed, so the level does not depend on
         what a transmission carries."""
-        s = self.symbols(blocks)
+        s = self.symbols(blocks, word)
         up = np.zeros(len(s) * self.audio_sps, dtype=np.complex128)
         up[:: self.audio_sps] = s
         bb = np.convolve(up, self.audio_taps)
@@ -250,7 +287,8 @@ class ScFde:
 
     def length(self, n_blocks: int) -> int:
         """Audio samples of a transmission of ``n_blocks`` (the filter's tails included)."""
-        n_sym = 2 * self.p.guard + 2 * self.p.sync + n_blocks * self.p.n
+        p = self.p
+        n_sym = 2 * p.guard + 2 * p.sync + p.word_block + n_blocks * p.n
         return n_sym * self.audio_sps + len(self.audio_taps) - 1
 
     # receive
@@ -285,8 +323,11 @@ class ScFde:
         c = np.abs(signal.correlate(seg, ref, mode="valid", method="fft"))
         t_sync = lo + _peak(c)
         # the UWs: each found near where a fixed clock puts it, then one line through them
+        base = p.guard + 2 * p.sync
+        wb = p.word_block
         uw_at = np.array(
-            [p.guard + 2 * p.sync + i * p.n for i in range(n_blocks + 1)], dtype=np.float64
+            ([base] if wb else []) + [base + wb + i * p.n for i in range(n_blocks + 1)],
+            dtype=np.float64,
         )
         origin = t_sync - p.guard * self.sps  # sample of symbol 0 (the sync's prefix)
         ref_uw = np.zeros(p.guard * self.sps, dtype=np.complex128)
@@ -312,7 +353,7 @@ class ScFde:
         anchors = np.concatenate([[p.guard], uw_at[ok]])
         values = np.concatenate([[t_sync], found_a[ok]])
         slope, icept = _robust_line(anchors, values, 1.0)
-        n_sym = p.guard * 2 + 2 * p.sync + n_blocks * p.n
+        n_sym = p.guard * 2 + 2 * p.sync + wb + n_blocks * p.n
         r = _sinc_interp(z, np.asarray(icept + slope * np.arange(n_sym), dtype=np.float64))
         # a clock off by ε moves the carrier by ε·fc: the UWs' phases, one line through them
         uw_ph = []
@@ -333,36 +374,49 @@ class ScFde:
         # the impulse response, kept inside a window as long as the guard and a half
         h_t = np.fft.ifft(h_s)
         pre, post = p.guard // 4, p.guard + p.guard // 4
-        h_full = np.zeros(p.n, dtype=np.complex128)
-        h_full[:post] = h_t[:post]
-        h_full[-pre:] = h_t[-pre:]
-        h = np.fft.fft(h_full)
         f_s = np.fft.fftfreq(p.sync)
-        f_n = np.fft.fftfreq(p.n)
         level = _smooth_noise(noise_s, f_s, weight=np.abs(sf))
         order = np.argsort(f_s)
-        noise = np.interp(f_n, f_s[order], level[order])
-        symbols = []
-        noises = []
-        snrs = []
-        gains = []
-        for b in range(n_blocks):
-            a = p.guard + 2 * p.sync + p.guard + b * p.n
-            y = _ortho_fft(r[a : a + p.n])
+
+        def equalised(a: int, m: int) -> tuple[ComplexArray, float, float] | None:
+            """The ``m`` symbols from ``r[a]`` (a block whose last ``guard`` are the UW),
+            equalised and turned by the UW's gain, with the UW's error and the MMSE's own."""
+            h_full = np.zeros(m, dtype=np.complex128)
+            h_full[:post] = h_t[:post]
+            h_full[-pre:] = h_t[-pre:]
+            h = np.fft.fft(h_full)
+            f_n = np.fft.fftfreq(m)
+            noise = np.interp(f_n, f_s[order], level[order])
+            y = _ortho_fft(r[a : a + m])
             w = np.conj(h) / (np.abs(h) ** 2 + noise)
             mu = float(np.mean(np.real(w * h)))
             if not mu > 1e-12:
                 return None
             x = _ortho_ifft(w * y) / mu
-            uw = x[-p.guard :]
-            g = np.sum(uw * np.conj(self.uw)) / p.guard
-            gains.append(g)
+            g = np.sum(x[-p.guard :] * np.conj(self.uw)) / p.guard
             x = x / g
             err = float(np.mean(np.abs(x[-p.guard :] - self.uw) ** 2))
-            model = (1 - mu) / mu
+            return x, err, (1 - mu) / mu
+
+        word: int | None = None
+        word_margin = 0.0
+        if wb:
+            got = equalised(base + p.guard, wb)
+            if got is None:
+                return None
+            scores = np.real(np.conj(self.words) @ got[0][: p.word]) / p.word
+            best = np.argsort(scores)[::-1]
+            word = int(best[0])
+            word_margin = float(scores[best[0]] - scores[best[1]])
+        symbols = []
+        noises = []
+        for b in range(n_blocks):
+            got = equalised(base + p.guard + wb + b * p.n, p.n)
+            if got is None:
+                return None
+            x, err, model = got
             symbols.append(x[: p.data])
             noises.append(np.array([err, model]))
-            snrs.append(err)
         errs = np.array([e[0] for e in noises])
         models = np.array([e[1] for e in noises])
         # the UW's error is read from 32 symbols: one scale for the transmission from the
@@ -376,7 +430,15 @@ class ScFde:
             out_noise.append(np.full(p.data, v))
         snr = -10 * math.log10(max(float(np.median(models * scale)), 1e-12))
         start_s = (icept - delay) * self._up / self._down
-        return Received(symbols, out_noise, snr, float(start_s), (slope / self.sps - 1) * 1e6)
+        return Received(
+            symbols,
+            out_noise,
+            snr,
+            float(start_s),
+            (slope / self.sps - 1) * 1e6,
+            word,
+            word_margin,
+        )
 
 
 # ── Candidate B: CP-OFDM ───────────────────────────────────────────────

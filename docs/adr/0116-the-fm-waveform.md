@@ -215,3 +215,27 @@ The runs and their tables are `docs/research/aether-fm/05-waveform.md`; the judg
   from more places: 2 400 Bd measured 6 to 20 % more on three of four recorded directions and
   2 to 4 % less on the IC-9700's receive (05-waveform.md). Adding a rate is then a new value in
   that field, not a new protocol version.
+
+### 8.2 The frame, as built in Phase D (the author's choices, 2026-12-12)
+
+- **Two blocks a frame.** Every frame, data or control, is one LDPC codeword over two blocks:
+  960 data symbols, 0.51 s of data at 2 000 Bd. The lowest rung (π/2-BPSK 1/5) carries 21
+  bytes, the top (256-QAM 5/6) 797.
+- **The frame word.** Gate 3 left open how a receiver learns a frame's rung. A 64-symbol word
+  follows the preamble, with the unique word after it, so it is equalised as a block of its own
+  (`ScFdeParams.word`, `word_codebook`). It names one of 256 values: the rung plus one (0 for a
+  control frame), the copy (redundancy version 0 to 3) and the frames of the transmission that
+  follow (0 to 3) (`FrameWord`). Word `k` is Walsh-Hadamard row `k mod 64`, turned a quarter
+  `k / 64` times, chip by chip times a Chu sequence of root 3; any two words are 128 apart in
+  squared distance. The receiver takes the word that correlates best after equalisation.
+  It costs 96 symbols (48 ms) a frame, about 7 %. The other two ways were turned down: the
+  word coded into the second sync block halves what the detector correlates, and the word
+  inside the first block shrinks every rung and ties the word to the codeword.
+- **Measured on the model** (AWGN, the lowest rung's frame): the word read right 40 of 40
+  wherever the codeword decoded, and 34 of 40 at the noise where the codeword decoded 2 of 40.
+  The detector found 52 of 52 frames carrying words across the codebook, with no detection
+  inside a word.
+- **Copies.** A frame's copy is the NR rate matcher's redundancy version; the receiver adds the
+  copies' LLRs in one buffer (`Codeword.soft`, `decode_soft`). On the vectors' case, 16-QAM 1/2
+  with copies 0 and 2 decodes where neither copy does alone.
+- **The port** (`core/aether-phy-fm`) is held to the model by `tools/make_fm_vectors.py`.
