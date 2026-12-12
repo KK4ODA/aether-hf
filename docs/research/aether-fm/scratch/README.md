@@ -24,3 +24,26 @@ python -m uv run python run_sweep.py     # about two minutes; then summarize.py
 ```
 
 `sweep.json` is the run behind the proposal's tables, kept so they can be checked without rerunning.
+
+## Gate 2 (`gate2/`, 2026-12-12)
+
+The fit behind `../04-gate2-fit.md`. `runs/` holds each heard run's manifest (from the sender's
+`*_send-voice.json`) and `analyse` result; the recordings themselves stay in the git-ignored
+`field/inbox/fmlv/`. `fit-*.json` are the four directions' fitted numbers.
+
+| File | What it does |
+|---|---|
+| `pairs.py` | Pairs each `*_listen` recording with its sender's manifest |
+| `floor.py` | In-band power of the floor, the no-carrier stretch and the best step |
+| `fitlib.py` | One direction as an `FmLinkConfig`; the model run and its steps against a recording |
+| `fit.py` | Nelder-Mead on SNDR, heard level and floor (`RESP=1` adds the response) |
+| `fitresp.py` | The filters alone, on the response |
+| `judge.py` | A run against a fit, criterion by criterion |
+| `cnr.py` | The mountain-to-home CNR offset against the attenuated runs |
+
+```
+python -m uv run python judge.py 20261212-000350Z_WD5EMA_listen fit-D.json
+python -m uv run python judge.py 20261211-014552Z_KK4ODA_listen fit-A4.json '{"cnr": 6}'
+```
+
+A model run takes about 8 s; a fit 40 to 110 of them.
