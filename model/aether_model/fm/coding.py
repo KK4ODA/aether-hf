@@ -62,6 +62,12 @@ def _points(name: str) -> ComplexArray:
     raise ValueError(f"unknown modulation {name}")
 
 
+TRACK_WINDOW = 8
+"""Symbols over which :meth:`Constellation.track_noise` reads the noise (4 ms at 2 000 Bd)."""
+TRACK_FACTOR = 2.0
+"""The decision error's scale in :meth:`Constellation.track_noise`."""
+
+
 class Constellation:
     """Mapper and max-log demapper for one of :data:`MODULATIONS`.
 
@@ -97,6 +103,30 @@ class Constellation:
         y = self.derotate(symbols, first)
         idx = np.argmin(np.abs(y[:, None] - self.points[None, :]), axis=1)
         return np.asarray(self.points[idx] * self._rotation(len(y), first), dtype=np.complex128)
+
+    def track_noise(
+        self,
+        symbols: ComplexArray,
+        noise_var: float | FloatArray,
+        first: int = 0,
+        window: int = TRACK_WINDOW,
+        factor: float = TRACK_FACTOR,
+    ) -> FloatArray:
+        """Each symbol's noise variance read near it in time: the decision error over
+        ``window`` symbols, scaled by ``factor``, never under the pilots' reading.
+
+        Fading on the radio path reaches the audio as noise that swells and fades over a few
+        milliseconds; a block's one figure from its pilots makes the symbols inside a fade
+        overconfident. The decision error underestimates the noise when decisions go wrong,
+        so the pilots' figure stays the floor.
+        """
+        e = np.abs(symbols - self.nearest(symbols, first)) ** 2
+        kernel = np.ones(window) / window
+        local = np.convolve(
+            np.pad(e, (window // 2, window - 1 - window // 2), mode="edge"), kernel, "valid"
+        )
+        floor = np.broadcast_to(np.asarray(noise_var, dtype=np.float64), e.shape)
+        return np.asarray(np.maximum(floor, factor * local), dtype=np.float64)
 
     def llr(
         self, symbols: ComplexArray, noise_var: float | FloatArray, first: int = 0

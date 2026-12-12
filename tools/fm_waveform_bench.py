@@ -207,7 +207,12 @@ def _run(point: Point) -> dict[str, object]:
     try:
         if point.family.startswith("A"):
             r = sc.receive(heard, lead, point.codewords)
-            llr = np.stack([con.llr(s, nv) for s, nv in zip(r.symbols, r.noise_var, strict=True)])
+            llr = np.stack(
+                [
+                    con.llr(s, con.track_noise(s, nv))
+                    for s, nv in zip(r.symbols, r.noise_var, strict=True)
+                ]
+            )
             snr = r.snr_db
             mer = _mer(np.concatenate(r.symbols), np.concatenate(blocks))
             out["mer_blocks"] = " ".join(
@@ -221,8 +226,9 @@ def _run(point: Point) -> dict[str, object]:
             # each codeword was mapped on its own (π/2-BPSK's rotation starts again with it)
             llr = np.stack(
                 [
-                    con.llr(s_all[i * n_sym : (i + 1) * n_sym], nv_all[i * n_sym : (i + 1) * n_sym])
+                    con.llr(cs, con.track_noise(cs, nv_all[i * n_sym : (i + 1) * n_sym]))
                     for i in range(point.codewords)
+                    for cs in [s_all[i * n_sym : (i + 1) * n_sym]]
                 ]
             )
             snr = r.snr_db

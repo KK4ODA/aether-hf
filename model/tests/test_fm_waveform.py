@@ -167,3 +167,15 @@ def test_stage_2_moves_by_the_reported_delta_within_its_limits() -> None:
     assert tight.level == -13.5  # the probe's high frames stay under the ceiling
     assert lv.quantise_delta(0.37) == 0.25
     assert lv.quantise_delta(99.0) == pytest.approx(31 * 0.25)
+
+
+def test_the_noise_is_read_near_each_symbol_and_never_under_the_pilots() -> None:
+    con = cd.constellation("qpsk")
+    rng = np.random.default_rng(5)
+    sym = con.map(_bits(rng, 2 * 400))
+    noisy = sym.copy()
+    noisy[200:240] += rng.normal(0, 0.5, 40) + 1j * rng.normal(0, 0.5, 40)  # a fade's burst
+    nv = con.track_noise(noisy, 0.01)
+    assert np.all(nv >= 0.01)
+    assert np.median(nv[210:230]) > 10 * np.median(nv[:150])
+    assert np.median(nv[:150]) == pytest.approx(0.01)
