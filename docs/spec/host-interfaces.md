@@ -290,6 +290,12 @@ position (68 bytes with the callsign and type) is three fragments, 16 s on the a
 longest frame a datagram carries at tone-36 is 520 bytes (sixteen fragments). A faster rung
 carries more, sooner, to fewer stations.
 
+On the FM air (ADR-0125, stage P-a) the port is also a receive-only packet TNC: the daemon
+listens for 1200 baud AFSK (Bell 202, AX.25) on the same audio as Aether FM and hands each frame
+whose FCS checks to every client as a plain type 0 frame, as a hardware TNC hands it to an APRS
+or monitoring program. A frame a client writes still goes as a datagram until stage P-b, which
+sends it in AFSK.
+
 ### 8.4 Beside the VARA-compatible port
 
 VARA gives a program on its command port a say over its KISS port, and Aether does the same:

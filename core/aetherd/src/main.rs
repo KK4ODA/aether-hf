@@ -1808,6 +1808,7 @@ fn publish_station(
         report_regulatory(station, control, daemon, &decision);
     }
     publish_datagrams(station, control, daemon);
+    publish_packets(station, control, daemon);
     publish_beacons(station, control, daemon);
     let received = station.take_received();
     if !received.is_empty() {
@@ -1818,6 +1819,50 @@ fn publish_station(
         control.publish(&Event::new(
             "data",
             json!({"data": aetherd::control::methods::to_base64(&received)}),
+        ));
+    }
+}
+
+/// Legacy packet heard on the FM air (ADR-0125 stage P-a): each AX.25 frame goes to the clients
+/// as a `packet` event, which the KISS port hands its clients as a type 0 frame. The log names
+/// the frame's addresses and length, never its information field.
+fn publish_packets(
+    station: &mut Station<Box<dyn Ptt>>,
+    control: &aetherd::control::ControlChannel,
+    daemon: &mut DaemonState,
+) {
+    for packet in station.take_packets() {
+        let read = aether_packet::ax25::decode(&packet.frame).ok();
+        let route = read.as_ref().map_or_else(
+            || "an AX.25 frame with addresses it could not read".to_owned(),
+            |f| {
+                let mut route = format!("{}>{}", f.source, f.dest);
+                for a in &f.via {
+                    route.push(',');
+                    route.push_str(&a.to_string());
+                    if a.flag {
+                        route.push('*');
+                    }
+                }
+                route
+            },
+        );
+        daemon.log.record(
+            Level::Info,
+            "packet",
+            &format!("heard {route}, {} bytes", packet.frame.len()),
+            &state_name(station),
+        );
+        control.publish(&Event::new(
+            "packet",
+            json!({
+                "data": aetherd::control::methods::to_base64(&packet.frame),
+                "bytes": packet.frame.len(),
+                "source": read.as_ref().map(|f| f.source.to_string()),
+                "dest": read.as_ref().map(|f| f.dest.to_string()),
+                "monitor": read.as_ref().map(aether_packet::ax25::Frame::monitor),
+                "end_s": packet.end_s,
+            }),
         ));
     }
 }

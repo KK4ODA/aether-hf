@@ -55,6 +55,7 @@ version = "0.2.0-beta.200"
 dependencies = [
  "aether-fec",
  "aether-link",
+ "aether-packet",
  "aether-phy",
  "aether-phy-fm",
  "alsa",

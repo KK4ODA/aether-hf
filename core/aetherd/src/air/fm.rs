@@ -33,8 +33,8 @@ use aether_phy_fm::{
 };
 
 use super::{
-    Air, AirInfo, Arrival, ChannelSense, FrameDecoder, Heard, HeardFrame, Listening, Rendered,
-    RungInfo,
+    Air, AirInfo, Arrival, ChannelSense, FrameDecoder, Heard, HeardFrame, HeardPacket, Listening,
+    Rendered, RungInfo,
 };
 use crate::busy::BusyReason;
 
@@ -348,6 +348,10 @@ pub struct FmAir {
     heard_beacons: Vec<HeardBeacon>,
     /// The station's clock at the block taken last, seconds.
     now: f64,
+    /// Legacy packet heard on the same audio (ADR-0125 stage P-a), and its frames not yet
+    /// taken.
+    packet: aether_packet::afsk::Receiver,
+    packets: Vec<HeardPacket>,
 }
 
 impl FmAir {
@@ -391,6 +395,9 @@ impl FmAir {
             last_ladder: None,
             heard_beacons: Vec::new(),
             now: 0.0,
+            packet: aether_packet::afsk::Receiver::new(AUDIO_RATE as u32)
+                .expect("the air's rate is a multiple of the packet receiver's"),
+            packets: Vec::new(),
         }
     }
 
@@ -472,6 +479,7 @@ impl FmAir {
 
     /// Append heard audio and run the receiver over what is new.
     fn hear(&mut self, samples: &[f64], heard: &mut Heard) {
+        self.hear_packet(samples);
         self.buffer.extend_from_slice(samples);
         self.seen += samples.len();
         let keep = (KEEP_S * AUDIO_RATE as f64) as usize;
@@ -485,6 +493,17 @@ impl FmAir {
             self.scan(heard);
         }
         self.receive_found(heard);
+    }
+
+    /// Run the packet receiver over the same audio; its clock is the station's, since both
+    /// count every sample from the start, lost ones as silence.
+    fn hear_packet(&mut self, samples: &[f64]) {
+        for h in self.packet.push(samples) {
+            self.packets.push(HeardPacket {
+                frame: h.frame,
+                end_s: h.end as f64 / AUDIO_RATE as f64,
+            });
+        }
     }
 
     /// Find preambles in the audio heard since the last scan.
@@ -879,6 +898,10 @@ impl Air for FmAir {
         }))
     }
 
+    fn take_packets(&mut self) -> Vec<HeardPacket> {
+        std::mem::take(&mut self.packets)
+    }
+
     fn sense(&self) -> &dyn ChannelSense {
         &self.squelch
     }
@@ -890,6 +913,7 @@ impl Air for FmAir {
     fn restart_front_end(&mut self) {}
 
     fn lose_captured(&mut self, samples: usize) {
+        self.hear_packet(&vec![0.0; samples]);
         self.seen += samples;
         self.buffer.clear();
         self.buffer_start = self.seen;
@@ -1113,6 +1137,42 @@ mod tests {
             a.level_db() < -14.0 && a.level_db() > -30.0,
             "level {} from {report:?}",
             a.level_db()
+        );
+    }
+
+    #[test]
+    fn legacy_packet_on_the_same_audio_is_heard_and_timed() {
+        let mut rx = FmAir::new("KK4ODA");
+        let frame = aether_packet::ax25::ui_frame("KK4ODA-9", "APRS", b"!3349.00N/08423.00W-", &[])
+            .expect("a frame");
+        let afsk = aether_packet::afsk::modulate(
+            std::slice::from_ref(&frame),
+            AUDIO_RATE as u32,
+            16,
+            2,
+            0.3,
+        );
+        let mut heard: Vec<f32> = vec![0.0; AUDIO_RATE];
+        heard.extend(afsk.iter().map(|&s| s as f32));
+        heard.extend(vec![0.0f32; AUDIO_RATE / 2]);
+        let mut packets = Vec::new();
+        for (i, chunk) in heard.chunks(960).enumerate() {
+            if i == 10 {
+                // a capture gap keeps the packet receiver on the station's clock
+                rx.lose_captured(480);
+            }
+            rx.take_block(chunk, Listening::Hearing { sense: true }, 0.0);
+            let _ = rx.listen_next();
+            packets.extend(rx.take_packets());
+        }
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].frame, frame);
+        let end = 1.0 + 480.0 / AUDIO_RATE as f64 + afsk.len() as f64 / AUDIO_RATE as f64;
+        // the frame's last bit is read a couple of flags before the audio ends
+        assert!(
+            packets[0].end_s < end && packets[0].end_s > end - 0.03,
+            "ended at {} s, audio to {end} s",
+            packets[0].end_s
         );
     }
 

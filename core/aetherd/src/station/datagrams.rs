@@ -412,6 +412,11 @@ impl<P: Ptt> Station<P> {
         self.datagrams.take_received()
     }
 
+    /// Legacy packet frames the air heard since the last call (ADR-0125).
+    pub fn take_packets(&mut self) -> Vec<crate::air::HeardPacket> {
+        self.air.take_packets()
+    }
+
     /// What became of datagrams sent with a reference, since the last call.
     pub fn take_datagram_reports(&mut self) -> Vec<DatagramReport> {
         self.datagrams.take_reports()

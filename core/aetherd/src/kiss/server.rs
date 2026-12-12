@@ -761,6 +761,23 @@ fn spawn_hub(shared: Arc<Shared>, handle: &ControlHandle) -> Result<(), String> 
                             )
                         });
                     }
+                    "packet" => {
+                        // legacy packet heard on the FM air (ADR-0125): a plain AX.25 frame,
+                        // type 0, as a TNC hands it to APRS and monitoring programs
+                        let Some(frame) = event.data["data"].as_str().and_then(from_base64)
+                        else {
+                            continue;
+                        };
+                        let wire = framing::encode(0, 0, &frame);
+                        let sent = broadcast(&shared, &wire);
+                        shared.trace(|| {
+                            format!(
+                                "a {}-byte packet frame from {} sent to {sent} client(s)",
+                                frame.len(),
+                                event.data["source"].as_str().unwrap_or("?")
+                            )
+                        });
+                    }
                     "datagram-sent" => {
                         if let Some(reference) = event.data["ref"].as_str()
                             && event.data["sent"].as_bool() == Some(true)
@@ -1047,6 +1064,29 @@ mod tests {
             assert_eq!(frames[0].data, frame, "exact length and content");
         }
         assert_eq!(server.status().frames_out, 2);
+    }
+
+    #[test]
+    fn packet_heard_on_the_fm_air_goes_to_every_client_as_type_0() {
+        let (server, stub) = server(
+            16,
+            Duration::from_secs(60),
+            &loopback(),
+            HostFlags::default(),
+        );
+        let mut client = connect(&server);
+        wait_for(|| server.status().clients.len() == 1, "the client");
+        let frame = ax25(40);
+        stub.publish
+            .send(Event::new(
+                "packet",
+                json!({"source": "KK4XYZ-9", "data": to_base64(&frame)}),
+            ))
+            .expect("publish");
+        let frames = read_frames(&mut client, Duration::from_millis(600));
+        assert_eq!(frames.len(), 1);
+        assert_eq!((frames[0].port, frames[0].command), (0, 0));
+        assert_eq!(frames[0].data, frame);
     }
 
     #[test]

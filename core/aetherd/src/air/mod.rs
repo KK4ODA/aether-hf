@@ -131,6 +131,15 @@ pub struct Arrival {
     pub detect_confidence: f64,
 }
 
+/// An AX.25 frame the air's packet receiver decoded (ADR-0125), beside the air's own frames.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeardPacket {
+    /// The frame, address field to information, without its FCS.
+    pub frame: Vec<u8>,
+    /// Where its last bit was read, on the station's clock, seconds.
+    pub end_s: f64,
+}
+
 /// What the receiver found in a piece of a block.
 pub struct Heard {
     /// Frames it finished with, in the order found.
@@ -241,6 +250,12 @@ pub trait Air {
         _start_s: f64,
         _levels: Option<&aether_link::BeaconLevels>,
     ) {
+    }
+
+    /// AX.25 frames heard since the last call, for an air that listens for legacy packet too
+    /// (ADR-0125).
+    fn take_packets(&mut self) -> Vec<HeardPacket> {
+        Vec::new()
     }
 
     /// Whether someone else is on the frequency.
