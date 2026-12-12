@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Results; one decision open (the probe) |
+| Status | Results; decided 2026-12-12 (ADR-0117 §9) |
 | Phase | D, step 10.4 |
 | Updated | 2026-12-12 |
 | Tool | `tools/fm_c7_bench.py` |

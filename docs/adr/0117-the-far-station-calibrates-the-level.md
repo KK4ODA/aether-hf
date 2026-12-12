@@ -1,6 +1,6 @@
 # ADR-0117: The far station calibrates the level, in the call and on the data
 
-**Status:** accepted 2026-12-12 at Gate 3, with C7's rung clause carried to Phase D (§8);
+**Status:** accepted 2026-12-12 at Gate 3, with C7's rung clause carried to Phase D (§8) and judged there (§9);
 proposed 2026-11-14. This is the Aether FM proposal's FM-5
 (`docs/research/aether-fm/00-proposal.md` §E, §J, §K, §L), from the author's request of
 2026-10-24 (roadmap Phase 10, *Level tolerance*). It registers the design and the criteria before
@@ -219,3 +219,14 @@ a rung change. The freeze on interference stays.
 50 exchanges with the level held still, so the turns are its own; FM's rate controller has to
 judge that clause. FM Bench keeps its curve classes and resend until the FM modem's own level
 loop replaces them.
+
+## 9. C7 on the real engine (Phase D, 2026-12-12)
+
+Judged with two `GrantedEngine` on FM's timing (`tools/fm_c7_bench.py`,
+`docs/research/aether-fm/07-c7-engine.md`). The author's decision: FM's rate controller guesses
+with its own 3 dB prior (ADR-0119 §7), and Stage 2's probe stays ±1.5 dB on every data
+transmission, so C2 and C4 hold as in §8. C7's rung clause is amended: the calibrated session's
+rung turns at most the held session's plus 2, since the rate controller tries the rung above
+with the level held still. Accepted: 4 cells of 56 over C7's 5 % (worst 1.128, wide 18 dB
+Rician; pooled 1.011), and 5 to 10 level turns in 50 exchanges on the recorded radios at 12 dB
+Rician, where the loop follows Δ's noise.
