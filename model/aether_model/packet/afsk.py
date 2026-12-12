@@ -23,7 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from . import hdlc
+from . import hdlc, il2p
 
 BAUD = 1200.0
 MARK_HZ = 1200.0
@@ -90,7 +90,19 @@ def modulate(
     frames: list[bytes], rate: int, preamble: int = 32, postamble: int = 2, amplitude: float = 0.5
 ) -> NDArray[np.float64]:
     """The audio of one transmission: `preamble` flags, the frames, `postamble` flags."""
-    levels = hdlc.nrzi_encode(hdlc.frame_bits(frames, preamble, postamble))
+    return tones(hdlc.nrzi_encode(hdlc.frame_bits(frames, preamble, postamble)), rate, amplitude)
+
+
+def modulate_il2p(
+    frames: list[bytes], rate: int, preamble: int = 64, crc: bool = True, amplitude: float = 0.5
+) -> NDArray[np.float64]:
+    """The audio of one IL2P transmission: `preamble` alternating bits, then each frame's sync
+    word and packet. Mark is 1, with no differential encoding (IL2P draft 0.6)."""
+    return tones(il2p.packet_bits(frames, preamble, crc), rate, amplitude)
+
+
+def tones(levels: list[int], rate: int, amplitude: float) -> NDArray[np.float64]:
+    """Line levels as Bell 202 tones, mark 1, a continuous-phase sine of `amplitude`."""
     per_bit = rate / BAUD
     out = np.empty(math.ceil(len(levels) * per_bit), dtype=np.float64)
     phase = 0.0
@@ -150,10 +162,20 @@ def tone_envelopes(x: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray
 def slice_bits(d: NDArray[np.float64]) -> list[tuple[int, int]]:
     """The NRZI-decoded bits of one slicer's decision signal, each with the receiver sample it
     was read at. Positive is mark."""
+    out: list[tuple[int, int]] = []
+    last_level = 1
+    for level, n in slice_levels(d):
+        out.append((1 if level == last_level else 0, n))
+        last_level = level
+    return out
+
+
+def slice_levels(d: NDArray[np.float64]) -> list[tuple[int, int]]:
+    """The line levels one slicer reads from its decision signal (mark 1), each with the
+    receiver sample it was read at."""
     step = BAUD / DEMOD_RATE
     phase = 0.0
     prev = 0.0
-    last_level = 1
     out: list[tuple[int, int]] = []
     for n in range(len(d)):
         v = float(d[n])
@@ -166,9 +188,7 @@ def slice_bits(d: NDArray[np.float64]) -> list[tuple[int, int]]:
             err = at - 1.0 if at >= 0.5 else at
             phase -= PLL_PULL * err
         if before < 0.5 <= phase:
-            level = 1 if v > 0.0 else 0
-            out.append((1 if level == last_level else 0, n))
-            last_level = level
+            out.append((1 if v > 0.0 else 0, n))
         if phase >= 1.0:
             phase -= 1.0
         prev = v
@@ -176,7 +196,8 @@ def slice_bits(d: NDArray[np.float64]) -> list[tuple[int, int]]:
 
 
 def demodulate(audio: NDArray[np.float64], rate: int) -> list[Heard]:
-    """Every frame in `audio` whose FCS checks, once each, in the order they ended.
+    """Every frame in `audio` whose FCS checks, or which came in IL2P and decoded, once each, in
+    the order they ended.
 
     Frames are judged in the order a stream meets them (by the sample they ended at, then by
     slicer), so a streaming receiver keeps the same copy of each."""
@@ -187,8 +208,14 @@ def demodulate(audio: NDArray[np.float64], rate: int) -> list[Heard]:
     for k, db in enumerate(SLICER_DB):
         gain = 10.0 ** (db / 20.0)
         deframer = hdlc.Deframer()
-        for bit, n in slice_bits(mark - gain * space):
-            frame = deframer.push(bit)
+        il2p_deframer = il2p.Deframer()
+        last_level = 1
+        for level, n in slice_levels(mark - gain * space):
+            frame = deframer.push(1 if level == last_level else 0)
+            last_level = level
+            if frame is not None:
+                candidates.append((n, k, frame))
+            frame = il2p_deframer.push(level)
             if frame is not None:
                 candidates.append((n, k, frame))
     candidates.sort(key=lambda c: (c[0], c[1]))

@@ -9,6 +9,7 @@
 use std::f64::consts::PI;
 
 use crate::hdlc::{self, Deframer};
+use crate::il2p;
 
 /// Bits a second.
 pub const BAUD: f64 = 1200.0;
@@ -109,7 +110,41 @@ pub fn modulate(
     postamble: usize,
     amplitude: f64,
 ) -> Vec<f64> {
-    let levels = hdlc::nrzi_encode(&hdlc::frame_bits(frames, preamble, postamble), 1);
+    tones(
+        &hdlc::nrzi_encode(&hdlc::frame_bits(frames, preamble, postamble), 1),
+        rate,
+        amplitude,
+    )
+}
+
+/// The audio of one IL2P transmission: `preamble` alternating bits, then each frame's sync word
+/// and packet, with the header's Max FEC bit set ([`il2p::encode`]). Mark is 1, with no
+/// differential encoding (IL2P draft 0.6).
+///
+/// # Errors
+/// [`il2p::TooLong`] for a frame IL2P cannot carry.
+pub fn modulate_il2p(
+    frames: &[Vec<u8>],
+    rate: u32,
+    preamble: usize,
+    crc: bool,
+    amplitude: f64,
+) -> Result<Vec<f64>, il2p::TooLong> {
+    Ok(tones(
+        &il2p::packet_bits(frames, preamble, crc, true)?,
+        rate,
+        amplitude,
+    ))
+}
+
+/// Line levels as Bell 202 tones, mark 1, a continuous-phase sine of `amplitude`.
+#[must_use]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+pub fn tones(levels: &[u8], rate: u32, amplitude: f64) -> Vec<f64> {
     let per_bit = f64::from(rate) / BAUD;
     let total = (levels.len() as f64 * per_bit).ceil() as usize;
     let mut out = Vec::with_capacity(total);
@@ -223,6 +258,7 @@ struct Slicer {
     prev: f64,
     last_level: u8,
     deframer: Deframer,
+    il2p: il2p::Deframer,
 }
 
 impl Slicer {
@@ -233,11 +269,12 @@ impl Slicer {
             prev: 0.0,
             last_level: 1,
             deframer: Deframer::new(),
+            il2p: il2p::Deframer::new(),
         }
     }
 
-    /// The decision at receiver sample `n`; the NRZI-decoded bit, when one is read there.
-    fn bit(&mut self, v: f64, n: u64) -> Option<u8> {
+    /// The decision at receiver sample `n`; the line level, when one is read there.
+    fn level(&mut self, v: f64, n: u64) -> Option<u8> {
         let step = BAUD / f64::from(DEMOD_RATE);
         let before = self.phase;
         self.phase += step;
@@ -254,9 +291,7 @@ impl Slicer {
         }
         let mut out = None;
         if before < 0.5 && 0.5 <= self.phase {
-            let level = u8::from(v > 0.0);
-            out = Some(u8::from(level == self.last_level));
-            self.last_level = level;
+            out = Some(u8::from(v > 0.0));
         }
         if self.phase >= 1.0 {
             self.phase -= 1.0;
@@ -386,20 +421,27 @@ impl Receiver {
         let mut bits = Vec::new();
         for k in 0..self.slicers.len() {
             let slicer = &mut self.slicers[k];
-            let bit = slicer.bit(mark - slicer.gain * space, n);
+            let level = slicer.level(mark - slicer.gain * space, n);
+            let bit = level.map(|level| {
+                let bit = u8::from(level == slicer.last_level);
+                slicer.last_level = level;
+                bit
+            });
             if self.traced.is_some() {
                 bits.push(bit);
             }
-            let Some(bit) = bit else { continue };
-            let Some(frame) = slicer.deframer.push(bit) else {
+            let (Some(level), Some(bit)) = (level, bit) else {
                 continue;
             };
-            if self.recent.iter().any(|h| h.frame == frame) {
-                continue;
+            let frames = [slicer.deframer.push(bit), slicer.il2p.push(level)];
+            for frame in frames.into_iter().flatten() {
+                if self.recent.iter().any(|h| h.frame == frame) {
+                    continue;
+                }
+                let heard = Heard { frame, end };
+                self.recent.push(heard.clone());
+                out.push(heard);
             }
-            let heard = Heard { frame, end };
-            self.recent.push(heard.clone());
-            out.push(heard);
         }
         if let Some(trace) = &mut self.traced {
             trace.push((

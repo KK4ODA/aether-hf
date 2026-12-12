@@ -4,7 +4,8 @@
 
 The model (``aether_model.packet``) is the specification; ``core/aether-packet`` is its port.
 Exact: FCS bytes, stuffed bits, NRZI levels, AX.25 frames and their monitor form, the bits each
-slicer reads and the frames the receiver decodes. To a tolerance: filter taps, the modulator's
+slicer reads and the frames the receiver decodes; IL2P's scrambler, Reed-Solomon parity and
+corrections, packets, packet bits and the frames deframed from damaged bits. To a tolerance: filter taps, the modulator's
 audio, the front end's output and the tone envelopes.
 
 The noisy audio adds SplitMix64 draws uniform in ``[−1, 1)``, which both languages compute alike.
@@ -22,7 +23,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 
-from aether_model.packet import afsk, ax25, hdlc
+from aether_model.packet import afsk, ax25, hdlc, il2p, rs
 
 MASK64 = (1 << 64) - 1
 
@@ -97,6 +98,7 @@ def build() -> dict[str, Any]:
             }
         )
     return {
+        "il2p": build_il2p(),
         "fcs": [{"data": list(d), "fcs": list(hdlc.fcs(d))} for d in fcs_cases],
         "stuffed": [{"data": list(f), "bits": hdlc.stuffed(f)} for f in frames],
         "frame_bits": {"frames": [list(f) for f in frames], "bits": bits},
@@ -107,6 +109,89 @@ def build() -> dict[str, Any]:
             "band": floats(afsk.bandpass_taps(afsk.BAND_HZ, afsk.DEMOD_RATE, afsk.BAND_TAPS)),
         },
         "modems": modems,
+    }
+
+
+def _damage(word: bytes, rng: np.random.Generator, count: int) -> bytes:
+    out = bytearray(word)
+    for i in rng.choice(len(out), count, replace=False):
+        out[i] ^= int(rng.integers(1, 256))
+    return bytes(out)
+
+
+def build_il2p() -> dict[str, Any]:
+    rng = np.random.default_rng(125)
+    rs_cases = []
+    for parity, n, errors in ((2, 13, 1), (16, 100, 8), (16, 239, 5), (16, 50, 9), (2, 13, 2)):
+        data = bytes(rng.integers(0, 256, n, dtype=np.uint8))
+        word = data + rs.encode(data, parity)
+        damaged = _damage(word, rng, errors)
+        fixed = rs.decode(damaged, parity)
+        rs_cases.append(
+            {
+                "data": list(data),
+                "parity": parity,
+                "check": list(rs.encode(data, parity)),
+                "damaged": list(damaged),
+                "decoded": None if fixed is None else list(fixed),
+            }
+        )
+    scrambled = [bytes(rng.integers(0, 256, n, dtype=np.uint8)) for n in (1, 13, 200)]
+    frames = [
+        ax25.ui_frame("KK4ODA-1", "APRS", b"!3349.00N/08423.00W-", ("WIDE1-1",)),
+        ax25.ui_frame("KK4ODA-1", "APZ001", bytes(rng.integers(0, 256, 400, dtype=np.uint8))),
+        bytes.fromhex("96 82 64 88 8A AE E4 96 96 68 90 8A 94 6F 81"),
+        bytes.fromhex("86 A2 40 40 40 40 60 96 96 68 90 8A 94 FF 03 F0"),
+        bytes.fromhex("96 82 64 88 8A AE E4 96 96 68 90 8A 94 65 B8 CF 30 31 32 33 34 35 36 37 38"),
+        ax25.ui_frame("N0CALL", "CQ", b""),
+    ]
+    packets = [
+        {
+            "frame": list(f),
+            "crc": crc,
+            "max_fec": max_fec,
+            "packet": list(il2p.encode(f, crc, max_fec)),
+        }
+        for f in frames
+        for crc, max_fec in ((True, True), (False, False))
+    ]
+    bits = il2p.packet_bits(frames, preamble=16)
+    damaged = list(bits)
+    for at in rng.choice(len(bits), 40, replace=False):
+        damaged[at] ^= 1
+    inverted = [b ^ 1 for b in damaged]
+    # one bit wrong in every sync word, nothing else: each is taken (23 of 24 bits right)
+    sync_hit = list(bits)
+    at = 16
+    for f in frames:
+        sync_hit[at + int(rng.integers(0, il2p.SYNC_BITS))] ^= 1
+        at += il2p.SYNC_BITS + 8 * len(il2p.encode(f))
+    rate = 48_000
+    audio = afsk.modulate_il2p(frames[:2], rate, preamble=32)
+    audio = audio + 0.35 * draws(len(audio), 4)
+    heard = afsk.demodulate(audio, rate)
+    return {
+        "hamming": [il2p.hamming_decode(c) for c in range(128)],
+        "rs": rs_cases,
+        "scramble": [{"data": list(d), "out": list(il2p.scramble(d))} for d in scrambled],
+        "descramble": [{"data": list(d), "out": list(il2p.descramble(d))} for d in scrambled],
+        "packets": packets,
+        "bits": {"frames": [list(f) for f in frames], "bits": bits},
+        "deframed": {
+            "levels": damaged,
+            "frames": [list(f) for f in il2p.deframe(damaged)],
+            "inverted_frames": [list(f) for f in il2p.deframe(inverted)],
+            "sync_hit": sync_hit,
+            "sync_hit_frames": [list(f) for f in il2p.deframe(sync_hit)],
+        },
+        "modem": {
+            "rate": rate,
+            "noise": 0.35,
+            "seed": 4,
+            "audio_head": floats(audio[:400]),
+            "audio_len": len(audio),
+            "heard": [{"frame": list(h.frame), "end": h.end} for h in heard],
+        },
     }
 
 

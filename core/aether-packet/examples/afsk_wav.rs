@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `afsk_wav FILE COUNT`: COUNT UI frames, each its own transmission with a second of silence
-//! after it, as a 48 kHz 16-bit mono WAV, for a packet decoder of another make to read (ADR-0125
-//! stage P-b: Dire Wolf's `atest` is the instrument).
+//! `afsk_wav FILE COUNT [il2p]`: COUNT UI frames, each its own transmission with a second of
+//! silence after it, as a 48 kHz 16-bit mono WAV, for a packet decoder of another make to read
+//! (ADR-0125 stage P-b: Dire Wolf's `atest` is the instrument). With `il2p` the frames go in IL2P
+//! with its trailing CRC, every other one with a digipeater (so type 0 and type 1 headers both
+//! go).
 
 use std::io::Write;
 
@@ -15,15 +17,24 @@ fn main() -> std::io::Result<()> {
         args.get(1),
         args.get(2).and_then(|c| c.parse::<usize>().ok()),
     ) else {
-        eprintln!("usage: afsk_wav FILE COUNT");
+        eprintln!("usage: afsk_wav FILE COUNT [il2p]");
         std::process::exit(2);
     };
+    let il2p = args.get(3).is_some_and(|a| a == "il2p");
     let mut samples: Vec<i16> = Vec::new();
     for n in 0..count {
         let info = format!(">Aether packet test frame {n:04} {}", "x".repeat(n % 200));
-        let frame =
-            ax25::ui_frame("W4ODA-7", "APZAET", info.as_bytes(), &["WIDE1-1"]).expect("a frame");
-        let audio = afsk::modulate(&[frame], RATE, 45, 3, 0.5);
+        let via: &[&str] = if il2p && n % 2 == 1 {
+            &[]
+        } else {
+            &["WIDE1-1"]
+        };
+        let frame = ax25::ui_frame("W4ODA-7", "APZAET", info.as_bytes(), via).expect("a frame");
+        let audio = if il2p {
+            afsk::modulate_il2p(&[frame], RATE, 64, true, 0.5).expect("a frame IL2P carries")
+        } else {
+            afsk::modulate(&[frame], RATE, 45, 3, 0.5)
+        };
         #[allow(clippy::cast_possible_truncation)]
         samples.extend(audio.iter().map(|s| (s * 32767.0).round() as i16));
         samples.extend(std::iter::repeat_n(0, RATE as usize));

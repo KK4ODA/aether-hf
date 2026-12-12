@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from aether_model.packet import afsk, ax25, hdlc
+from aether_model.packet import afsk, ax25, hdlc, il2p, rs
 
 
 def test_the_fcs_is_crc16_x25():
@@ -59,3 +59,117 @@ def test_a_tilted_channel_is_read_by_another_slicer():
     spec *= np.clip(f / afsk.MARK_HZ, 0.5, 4.0)
     tilted = np.fft.irfft(spec, len(audio))
     assert [h.frame for h in afsk.demodulate(tilted, rate)] == frames
+
+
+# ── IL2P (draft 0.6) ────────────────────────────────────────────────────
+
+# The draft's three example packets: the AX.25 frame and the IL2P packet after its sync word,
+# trailing CRC included. The draft's examples leave the header's reserved bit clear.
+IL2P_EXAMPLES = (
+    (
+        "96 82 64 88 8A AE E4 96 96 68 90 8A 94 6F 81",
+        "26 57 4D 57 F1 D2 A8 F0 6A F2 7B AD 23 BD C0 7F 00 1D 2B",
+    ),
+    (
+        "86 A2 40 40 40 40 60 96 96 68 90 8A 94 FF 03 F0",
+        "6A EA 9C C2 01 11 FC 14 1F DA 6E F2 53 91 BD 47 6C 54 54",
+    ),
+    (
+        "96 82 64 88 8A AE E4 96 96 68 90 8A 94 65 B8 CF 30 31 32 33 34 35 36 37 38",
+        "26 13 6D 02 8C FE FB E8 AA 94 2D 6A 34 43 35 3C 69 9F 0C 75 5A 38 A1 7F A5 DA D8 F6 EA"
+        " 57 37 3D B1 2A B0 DE 44 A8 20 D0 1D 5A 2B 38",
+    ),
+)
+
+
+def test_il2p_encodes_the_drafts_three_examples_exactly():
+    for ax, packet in IL2P_EXAMPLES:
+        assert il2p.encode(bytes.fromhex(ax), max_fec=False) == bytes.fromhex(packet)
+
+
+def test_il2p_on_the_air_sets_the_max_fec_bit_and_nothing_else():
+    ax = bytes.fromhex(IL2P_EXAMPLES[2][0])
+    on_air = il2p.encode(ax)
+    header = il2p.descramble(on_air[:13])
+    plain = il2p.descramble(il2p.encode(ax, max_fec=False)[:13])
+    assert header[0] == plain[0] | 0x80 and header[1:] == plain[1:]
+
+
+def test_the_scrambler_and_descrambler_are_inverses():
+    rng = np.random.default_rng(11)
+    for n in (1, 13, 100, 239):
+        data = bytes(rng.integers(0, 256, n, dtype=np.uint8))
+        assert il2p.descramble(il2p.scramble(data)) == data
+
+
+def test_hamming_decodes_every_codeword_with_one_bit_wrong():
+    for nibble, code in enumerate(il2p.HAMMING):
+        assert il2p.hamming_decode(code) == nibble
+        for bit in range(7):
+            assert il2p.hamming_decode(code ^ 1 << bit) == nibble
+
+
+def test_reed_solomon_corrects_up_to_half_its_parity_and_refuses_more():
+    rng = np.random.default_rng(3)
+    for parity in (2, 16):
+        for _ in range(200):
+            data = bytes(rng.integers(0, 256, int(rng.integers(1, 240)), dtype=np.uint8))
+            word = bytearray(data + rs.encode(data, parity))
+            wrong = rng.choice(len(word), parity // 2, replace=False)
+            for i in wrong:
+                word[i] ^= int(rng.integers(1, 256))
+            assert rs.decode(bytes(word), parity) == data + rs.encode(data, parity)
+    # 12 errors against 16 parity bytes: refused, never miscorrected into another codeword
+    for _ in range(100):
+        data = bytes(rng.integers(0, 256, 100, dtype=np.uint8))
+        word = bytearray(data + rs.encode(data, 16))
+        for i in rng.choice(len(word), 12, replace=False):
+            word[i] ^= int(rng.integers(1, 256))
+        assert rs.decode(bytes(word), 16) is None
+
+
+def test_block_sizes_put_the_large_blocks_first():
+    assert il2p.block_sizes(0) == []
+    assert il2p.block_sizes(239) == [239]
+    assert il2p.block_sizes(240) == [120, 120]
+    assert il2p.block_sizes(1023) == [205, 205, 205, 204, 204]
+
+
+def _il2p_frames() -> list[bytes]:
+    return [
+        ax25.ui_frame("KK4ODA-1", "APRS", b"!3349.00N/08423.00W-", ("WIDE1-1",)),  # type 0
+        ax25.ui_frame("KK4ODA-1", "APZ001", b"x" * 400),  # type 1, two blocks
+        *(bytes.fromhex(ax) for ax, _ in IL2P_EXAMPLES),
+    ]
+
+
+def test_il2p_frames_deframe_back_either_polarity_and_through_byte_errors():
+    frames = _il2p_frames()
+    bits = il2p.packet_bits(frames, preamble=32)
+    assert il2p.deframe(bits) == frames
+    assert il2p.deframe([b ^ 1 for b in bits]) == frames
+    # a wrong byte in each block and one sync bit wrong: still read
+    damaged = list(bits)
+    damaged[32] ^= 1
+    start = 32 + 24
+    for byte in (3, 20, 40):
+        for k in range(8):
+            damaged[start + 8 * byte + k] ^= 1
+    assert il2p.deframe(damaged)[0] == frames[0]
+
+
+def test_a_frame_with_digipeaters_goes_as_type_0_and_one_with_fields_as_type_1():
+    digi = _il2p_frames()[0]
+    plain = ax25.ui_frame("KK4ODA-1", "APRS", b"hello")
+    for frame, kind in ((digi, 0), (plain, 1)):
+        decoded = il2p.decode_header(il2p.encode(frame)[:15])
+        assert decoded is not None and decoded[1] == kind
+
+
+def test_il2p_frames_cross_the_modem_through_noise():
+    rng = np.random.default_rng(5)
+    frames = _il2p_frames()[:2]
+    rate = 48000
+    audio = afsk.modulate_il2p(frames, rate)
+    noisy = audio + rng.normal(0, 0.05, len(audio))
+    assert [h.frame for h in afsk.demodulate(noisy, rate)] == frames

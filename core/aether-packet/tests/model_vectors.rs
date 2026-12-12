@@ -3,7 +3,7 @@
 //! the vectors only for a deliberate change to the model.
 
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-use aether_packet::{afsk, ax25, hdlc};
+use aether_packet::{afsk, ax25, hdlc, il2p, rs};
 use serde_json::Value;
 
 fn vectors() -> Value {
@@ -199,4 +199,87 @@ fn the_modem_reads_what_the_model_reads() {
         assert_eq!(heard, model, "frames heard at {rate} Hz, noise {noise}");
         assert_eq!(afsk::demodulate(&audio, rate).unwrap(), model);
     }
+}
+
+fn frames_of(v: &Value) -> Vec<Vec<u8>> {
+    v.as_array().unwrap().iter().map(bytes).collect()
+}
+
+#[test]
+fn il2p_codes_and_packets_are_the_models() {
+    let v = &vectors()["il2p"];
+    let hamming: Vec<u8> = (0..128).map(il2p::hamming_decode).collect();
+    assert_eq!(hamming, bytes(&v["hamming"]), "hamming decode");
+    for case in v["rs"].as_array().unwrap() {
+        let parity = case["parity"].as_u64().unwrap() as usize;
+        assert_eq!(
+            rs::encode(&bytes(&case["data"]), parity),
+            bytes(&case["check"])
+        );
+        let decoded = rs::decode(&bytes(&case["damaged"]), parity);
+        let model = (!case["decoded"].is_null()).then(|| bytes(&case["decoded"]));
+        assert_eq!(decoded, model, "a correction");
+    }
+    for case in v["scramble"].as_array().unwrap() {
+        assert_eq!(il2p::scramble(&bytes(&case["data"])), bytes(&case["out"]));
+    }
+    for case in v["descramble"].as_array().unwrap() {
+        assert_eq!(il2p::descramble(&bytes(&case["data"])), bytes(&case["out"]));
+    }
+    for case in v["packets"].as_array().unwrap() {
+        let packet = il2p::encode(
+            &bytes(&case["frame"]),
+            case["crc"].as_bool().unwrap(),
+            case["max_fec"].as_bool().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(packet, bytes(&case["packet"]), "a packet");
+    }
+    let frames = frames_of(&v["bits"]["frames"]);
+    assert_eq!(
+        il2p::packet_bits(&frames, 16, true, true).unwrap(),
+        bytes(&v["bits"]["bits"])
+    );
+    let levels = bytes(&v["deframed"]["levels"]);
+    assert_eq!(il2p::deframe(&levels), frames_of(&v["deframed"]["frames"]));
+    let inverted: Vec<u8> = levels.iter().map(|b| b ^ 1).collect();
+    assert_eq!(
+        il2p::deframe(&inverted),
+        frames_of(&v["deframed"]["inverted_frames"])
+    );
+    assert_eq!(
+        il2p::deframe(&bytes(&v["deframed"]["sync_hit"])),
+        frames_of(&v["deframed"]["sync_hit_frames"]),
+        "sync words one bit wrong"
+    );
+}
+
+#[test]
+fn the_modem_reads_il2p_as_the_model_does() {
+    let v = &vectors()["il2p"];
+    let frames = frames_of(&v["bits"]["frames"]);
+    let case = &v["modem"];
+    let rate = case["rate"].as_u64().unwrap() as u32;
+    let noise = case["noise"].as_f64().unwrap();
+    let clean = afsk::modulate_il2p(&frames[..2], rate, 32, true, 0.5).unwrap();
+    assert_eq!(clean.len() as u64, case["audio_len"].as_u64().unwrap());
+    let audio: Vec<f64> = clean
+        .iter()
+        .zip(draws(clean.len(), case["seed"].as_u64().unwrap()))
+        .map(|(a, d)| a + noise * d)
+        .collect();
+    close(&audio[..400], &floats(&case["audio_head"]), "IL2P audio");
+    let model: Vec<afsk::Heard> = case["heard"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| afsk::Heard {
+            frame: bytes(&h["frame"]),
+            end: h["end"].as_u64().unwrap(),
+        })
+        .collect();
+    assert_eq!(afsk::demodulate(&audio, rate).unwrap(), model);
+    let mut rx = afsk::Receiver::new(rate).unwrap();
+    let heard: Vec<afsk::Heard> = audio.chunks(733).flat_map(|c| rx.push(c)).collect();
+    assert_eq!(heard, model, "fed in blocks");
 }

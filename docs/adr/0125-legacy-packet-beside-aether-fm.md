@@ -100,4 +100,16 @@ The crate, the model, the vectors, the two ports' packet modes, and Setup's pack
   (`Air::packet_audio`). It goes through the datagram queue, so it keeps the client's DCD and
   persistence, the regulatory gate (judged as 600 to 2800 Hz of audio) and ACKMODE. A frame that
   does not read as AX.25 is refused. Dire Wolf's `atest` decodes 200 of 200 frames of
-  `aether-packet`'s `afsk_wav` example. FX.25 and IL2P are next.
+  `aether-packet`'s `afsk_wav` example.
+- **P-b, IL2P (2026-12-12).** IL2P after its specification draft 0.6 (TARPN), model
+  (`packet/il2p.py`, `packet/rs.py`) and port (`il2p.rs`, `rs.rs`), held to the draft's three
+  example packets byte for byte and to `packet_vectors.json`. Every slicer runs an IL2P deframer
+  beside HDLC's on the line levels, so the FM air hears IL2P whenever it hears packet, either
+  polarity, a sync word with one bit wrong. The header's reserved bit (Max FEC in drafts 0.4 and
+  0.5) is set on transmit: Dire Wolf 1.7 reads a clear bit as the older, weaker parity and decoded
+  5 of 100 such packets, against 100 of 100 with it set. Measured with Dire Wolf 1.7: its `atest`
+  decodes 100 of 100 of `afsk_wav … il2p` (type 0 and type 1 headers, trailing CRC); on its own
+  `gen_packets -I 1 -n 50` file the port decodes 43 (atest 45), inverted 44 (atest 44). Not read:
+  IL2P's older baseline parity (`-I 0`), modulo-128 control fields (taken as modulo 8), and the
+  trailing CRC on receive (a packet is complete at its count). The FM air still transmits AFSK
+  with HDLC: a Setup choice between that, IL2P and FX.25 comes once FX.25 is built.
