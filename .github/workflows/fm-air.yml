@@ -1,0 +1,76 @@
+name: FM air
+
+# A portable Windows build of the FM air (aetherd --air fm) for the Phase E sessions on the
+# air: a zip with the daemon, the panel and the two stations' files (deploy/fm-air/), published
+# as the pre-release fm-air-<commit>, never marked latest. No installer: one would replace
+# Aether HF, and the updater would bring HF back.
+#
+# The FM air stays off master until the HF stable release (O9), and a dispatch needs the file
+# on the default branch, so a push to the Phase E or Phase D branch that changes this file
+# builds once; once it is on master, Run workflow builds any branch. About 15 Windows minutes.
+
+on:
+  push:
+    branches: [claude/project-thread-n6am2a, claude/project-thread-cc5ps1]
+    paths:
+      - ".github/workflows/fm-air.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fm-air
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: aetherd --air fm · windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+
+      - name: Build
+        working-directory: core
+        run: cargo build --release -p aetherd
+
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          short="$(git rev-parse --short=8 HEAD)"
+          name="aether-fm-${short}-windows"
+          mkdir -p "dist/$name"
+          cp core/target/release/aetherd.exe "dist/$name/"
+          cp -r app/ui "dist/$name/ui"
+          cp deploy/fm-air/* "dist/$name/"
+          cp LICENSE-MIT LICENSE-APACHE "dist/$name/"
+          python -c "import shutil; shutil.make_archive('dist/$name', 'zip', 'dist', '$name')"
+          rm -r "dist/$name"
+          (cd dist && sha256sum "$name.zip" > "$name.zip.sha256")
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          ls -l dist
+
+      - name: Publish the pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="fm-air-${{ steps.package.outputs.short }}"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --prerelease --latest=false \
+              --target "${{ github.sha }}" --title "Aether FM air ${{ steps.package.outputs.short }} (Phase E, not a release)" \
+              --notes "A portable build of aetherd --air fm from ${{ github.ref_name }} for the Phase E sessions. Unzip to C:\\Dev\\AetherFM\\ and read README.txt. Not for general use: it installs nothing and is not on any update channel."
+          fi
