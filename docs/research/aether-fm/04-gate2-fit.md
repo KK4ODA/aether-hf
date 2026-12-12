@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Judged twice. The second judging, with two stages added and ADR-0115 §3's amended rules, still misses: narrowly on the FTM-6000 and TM-D710, by 4.3 dB on the IC-9700's receive response. Waiting on the author's decision (end of the next section) |
+| Status | Gate 2 accepted with limits (the author's choice, 2026-12-12; ADR-0115 §3, *Gate 2's result*). Judged twice: the second judging still missed narrowly on the FTM-6000 and TM-D710, and by 4.3 dB on the IC-9700's receive response |
 | Date | 2026-12-12 |
 | Model | `model/aether_model/fm/` at `c575251` for the first judging; filter orders and a receive tone stage added for the second |
 | Recordings | the three Phase A sessions of `02-recording-plan.md` (2026-12-10/11, 2026-12-11, 2026-12-12) |
@@ -100,7 +100,7 @@ threshold, clicks come and go, and the curve's scatter is 2 to 3 dB.
 **The floors that miss are station effects**, as in the first judging: the mountain PC's 14 dB
 lower transmit noise on 00:19:51Z, and a dropout in session 2's floor segment.
 
-### The decision for the author
+### The decision for the author (the author chose the first way)
 
 1. **Accept Gate 2 with these limits written down** (recommended). The FTM-6000 and TM-D710
    profiles are kept as fitted, the IC-9700's with its receive response marked 4.3 dB off below

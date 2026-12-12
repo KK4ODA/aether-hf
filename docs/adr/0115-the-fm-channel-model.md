@@ -1,6 +1,6 @@
 # ADR-0115: The FM channel model, a radio at each end, calibrated against recordings
 
-**Status:** proposed, 2026-11-14. This is the Aether FM proposal's FM-3
+**Status:** accepted 2026-12-12 at Gate 2, with limits (§3, *Gate 2's result*); proposed 2026-11-14. This is the Aether FM proposal's FM-3
 (`docs/research/aether-fm/00-proposal.md` §D.1, §J, §K, §L). Built uncalibrated in step 10.2a
 (§7). It is accepted at Gate 2, when the model reproduces the recordings of step 10.2b within
 §5's limits. No wire change, no configuration key, nothing in the daemon.
@@ -217,6 +217,22 @@ receiver's audio (§2.3). The criteria are judged this way:
    audio path, not the radio's, so it is not part of the radio's profile.
 
 A miss on these rules is reported with the stage or the station effect that causes it, as before.
+
+**Gate 2's result (2026-12-12, the author's decision).** Accepted with limits, on three radios:
+the Yaesu FTM-6000, the Kenwood TM-D710 and the Icom IC-9700
+(`docs/research/aether-fm/04-gate2-fit.md`, *The second judging*). The profiles are
+`scratch/gate2/fit-A7.json` to `fit-D7.json`. The limits:
+
+1. The IC-9700's receive response (FM-D, FIL1, USB audio) is a shelf about 5 dB down above
+   1.5 kHz, which the model does not draw. The model misses it by up to 4.3 dB.
+2. The IC-9700's transmit edge above 3.2 kHz is steeper than any Butterworth. The model misses
+   it by 2.9 dB at 3250 Hz.
+3. Near the FM threshold (CNR 6), the model does not draw the recordings' roll-off at the top of
+   the drive.
+4. Elsewhere, the misses run 0.1 to 0.9 dB over the tolerance. Repeat recordings of one radio pair
+   on one day place the drive edges 3 to 5 dB apart, so these misses are within that spread.
+5. Each FM figure taken from these profiles is a figure for the Stone Mountain station's audio
+   path. Its sound card puts the ceiling near 12 dB SNDR.
 
 ## 4. What this removes
 
