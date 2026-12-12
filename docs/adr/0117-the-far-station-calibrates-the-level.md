@@ -4,7 +4,9 @@
 (`docs/research/aether-fm/00-proposal.md` §E, §J, §K, §L), from the author's request of
 2026-10-24 (roadmap Phase 10, *Level tolerance*). It registers the design and the criteria before
 any run. Step 10.3 builds it on the FM channel model, beside the waveform runs (ADR-0116), and
-Gate 3 accepts it on §5's criteria. Nothing is built for it yet.
+Gate 3 accepts it on §5's criteria. **Built and judged on the model 2026-12-12** (§8,
+`docs/research/aether-fm/06-calibration.md`): C1 to C6 and C8 pass, C7 but its rung clause,
+which waits for FM's rate controller. C8 took five parts of §2 out; §8 lists them.
 
 ## 1. Context
 
@@ -120,7 +122,7 @@ Step 10.3 runs on the FM channel model after Gate 2. Each trial is a call and a 
 - static paths and 13.5 Hz Rician fading;
 - 50 seeds a cell.
 
-The results go to `docs/research/aether-fm/04-calibration.md` with their curves under
+The results go to `docs/research/aether-fm/06-calibration.md` (the name `04-` went to Gate 2's fit) with their curves under
 `bench/baselines/`.
 
 **E.7, the proposal's criteria:**
@@ -177,6 +179,42 @@ control law will set it; nothing does yet. ADR-0113 §8 has the checks.
 
 - FM-6 (learned profiles) keeps what Stage 1 finds: the local radio's knee, and each peer's
   offset from it.
-- FM-7 carries §3's fields, and its gap terms include the ladder's 0.3–0.7 s in the call.
+- FM-7 carries §3's fields, and its gap terms include the ladder's 2.75 s in the call and in the
+  acceptance (§8).
 - The panel names the side at fault. For example, "KK4ODA-1 hears you compressed, about 4 dB", or
   "your receive audio is clipping", rather than one level bar.
+
+## 8. As built and judged (2026-12-12)
+
+Step 10.3 built §2 on the FM channel model (`model/aether_model/fm/level.py`) and judged it with
+`tools/fm_level_bench.py`. The results are `docs/research/aether-fm/06-calibration.md`. The
+design that passes differs from §2 as follows.
+
+**Changed:**
+- The ladder has 11 steps, not six, 3 dB apart: ±15 dB, so a start anywhere in C1's range lands
+  on it. Six steps left C2 unreachable from starts beyond about ±9 dB.
+- A step is 250 ms, not 120: a 120 ms step's reading moves several decibels with one block's fade
+  (C2 0.75 to 0.94 in the Rician cells). The ladder takes 2.75 s.
+- The far station takes the parabola through the best step and its neighbours, 1 dB under, and
+  nothing else. The report carries the offset and the SNDR, no class.
+- Stage 2 reads each frame's SNDR from its unique words once the frame is found, decoded or not.
+  Decoded frames alone left too few high frames at a level too high, and the loop stalled. The
+  unique words are known symbols, so ADR-0069 §2.5 (only decoded content changes state) holds.
+
+**Added:**
+- A call's second try goes 9 dB louder under the ceiling, and so does the acceptance to a try
+  heard again (`RETRY_UP_DB`). Without it, C1 fell to 0.71 on the flat profile at 12 dB.
+- The faults are named from the received level beside the SNDR: a compressor where four steps
+  or more near the best show a level rising under 0.2 dB a dB; an AGC where the steps under the
+  best show a level following under a quarter of the signal over the noise; receive clipping
+  where a step has 10⁻³ of its samples at 0.99 of full scale.
+
+**Taken out by C8** (each failed no criterion when taken out): the curve classes and their
+responses (§2.2's table), the seek after a rising or falling ladder, the resend of an irregular
+ladder, the freeze while the rate controller tries a rung, and the freeze for one exchange after
+a rung change. The freeze on interference stays.
+
+**Left to Phase D:** C7's rung clause. The bench's rate stand-in turns its rung 11 to 23 times in
+50 exchanges with the level held still, so the turns are its own; FM's rate controller has to
+judge that clause. FM Bench keeps its curve classes and resend until the FM modem's own level
+loop replaces them.
