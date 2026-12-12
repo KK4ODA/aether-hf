@@ -264,6 +264,15 @@ pub trait Air {
         None
     }
 
+    /// Send packet as `format` from the next transmission on (`[kiss] packet_format`); an air
+    /// that sends no packet ignores it.
+    fn set_packet_format(&mut self, _format: crate::config::PacketFormat) {}
+
+    /// How this air sends packet now; `None` for an air that sends none.
+    fn packet_format(&self) -> Option<crate::config::PacketFormat> {
+        None
+    }
+
     /// Whether someone else is on the frequency.
     fn sense(&self) -> &dyn ChannelSense;
     /// The same, to tell it what the station knows.

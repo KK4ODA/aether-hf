@@ -1063,6 +1063,14 @@
                 </select>
                 <label class="check" title="Hold a KISS frame until the channel is clear, as VARA's KISS port does; an external program's IGNOREKISSDCD turns this off while it is attached"><input id="kiss-wait" title="Hold a KISS frame until the channel is clear" type="checkbox" checked /> Wait for clear</label>
               </div>
+              <div class="row" id="kiss-packet-row" hidden>
+                <label for="kiss-packet" title="How the FM air sends a KISS program's frames as 1200 Bd packet">Packet format</label>
+                <select id="kiss-packet" class="narrow" title="FX.25: error-correcting blocks that a TNC without FX.25 still reads as plain AX.25. HDLC: plain AX.25, which every TNC reads. IL2P: only a TNC that knows IL2P hears it">
+                  <option value="fx25">FX.25</option>
+                  <option value="hdlc">HDLC</option>
+                  <option value="il2p">IL2P</option>
+                </select>
+              </div>
               <div class="row">
                 <label for="btn-kiss-disconnect" title="The KISS port's state">KISS port</label>
                 <span class="kiss-state" id="kiss-state" title="Whether the KISS port is listening, and where" role="status">off</span>

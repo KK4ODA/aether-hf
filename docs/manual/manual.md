@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.53.0 |
+| **Version** | 1.54.0 |
 | **Updated** | 2026-12-12 |
-| **Describes** | Aether HF 0.2.0-beta.201 |
+| **Describes** | Aether HF 0.2.0-beta.202 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -1699,6 +1699,11 @@ change.
   connect again by itself (RMS Packet).
 - Keep the address at `127.0.0.1` unless the program runs on another computer of yours on a network
   you trust: anyone who can reach the port can make your station transmit.
+- On Aether FM's air (a test build, not yet released), a frame from a KISS program goes as 1200 Bd
+  packet, and **Packet format** appears under the rung. **FX.25** (the default) wraps each frame in
+  error-correcting blocks that a TNC without FX.25 still reads as plain AX.25. **HDLC** is plain
+  AX.25. **IL2P** is heard only by a TNC that knows IL2P. A change takes effect with the next frame.
+  On HF the row is hidden.
 
 [KISS programs](../user/kiss.md) has the details for each program.
 
@@ -2136,3 +2141,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.51.1 | 2026-12-10 | The Help tab's picture retaken: **About** thanks KG9NI and K5DAT for their on-air testing too. |
 | 1.52.0 | 2026-12-11 | From the sessions of 2026-12-10 and 12-11. [The Log tab](#12-the-log-tab-and-sending-files): an **advice** line when the other station hears yours under what the slowest rung needs and your data has waited a minute unacknowledged; KG9NI's 52-byte reply took 6 min on 80 m with nothing to say why. [Step 4](#step-4-modem-settings)'s **Answer gap**: a gap learned from a station calling again is taken back when that station reports hearing yours too weakly; KK4ODA-1's gap for KG9NI had climbed to 2 s that way. A scan's move of the radio is no longer logged as a slow pass: a change of band through rigctld held the loop 0.7 s at each move to 80 m. |
 | 1.53.0 | 2026-12-12 | [Step 2. Radio interface](#step-2-radio-interface): on Windows, Aether keys nothing while another program plays on its output device and for half a second after, and the Log says so once (ADR-0150). |
+| 1.54.0 | 2026-12-12 | [KISS programs](#24-kiss-programs): on Aether FM's air, **Packet format** chooses FX.25, HDLC or IL2P for the packet a KISS program's frames go as (configuration schema 18, `kiss.packet_format`). |

@@ -196,6 +196,15 @@ priority (below) holds every frame it writes here: use one door at a time.
 * Nothing waits forever: sixteen datagrams can wait at most; past that the port stops reading the
   program until there is room, so a fast program is slowed down, not cut off.
 
+**On Aether FM's air** (a test build, `aetherd --air fm`, not yet released) a frame is not a
+datagram: it goes as 1200 Bd AFSK packet, which any packet TNC and APRS digipeater on the channel
+hears, and every packet heard on the channel goes to the KISS programs (ADR-0125). Setup step 5's
+**Packet format** (`[kiss] packet_format`) chooses how it goes: `fx25` (the default: FX.25 blocks
+with 16 check bytes, which a TNC without FX.25 still reads as plain AX.25), `hdlc` (plain AX.25)
+or `il2p` (IL2P with its Max FEC bit set and no CRC, as Dire Wolf 1.7 reads it; a frame over
+1023 bytes goes as plain AX.25). Aether hears all three whatever it sends. A change takes effect
+with the next frame.
+
 **Winlink priority.** While a program holds Aether's host interface without having said
 `CHAT ON`, frames from KISS programs are **not sent** — so APRS beacons cannot key the radio in
 the middle of a Winlink station's listening, as VARA does it. Winlink Express never says

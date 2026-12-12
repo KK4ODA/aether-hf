@@ -495,6 +495,32 @@ const CHECKS = [
     })()`,
   },
   {
+    scene: "setup",
+    what: "on the HF air, which sends no packet, Setup step 5 hides Packet format",
+    page: `(async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      return document.getElementById("kiss-packet-row").hidden ? [] : ["Packet format shows on the HF air"];
+    })()`,
+  },
+  {
+    // ADR-0125 stage P-b: the FM air sends a KISS program's frames as packet, FX.25 unless set
+    scene: "the FM air's packet format",
+    define: {timeline: "idle", packetFormat: "fx25"},
+    what: "on the FM air Setup step 5 shows Packet format, set from the configuration, with its three choices",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      await sleep(3000);
+      const row = $("kiss-packet-row"), pick = $("kiss-packet");
+      if (row.hidden) out.push("Packet format is hidden on the FM air");
+      if (pick.value !== "fx25") out.push("Packet format starts at '" + pick.value + "', not FX.25");
+      if (!pick.title || !row.querySelector("label").title) out.push("Packet format has no tooltip");
+      if ([...pick.options].map((o) => o.value).join() !== "fx25,hdlc,il2p")
+        out.push("Packet format offers " + [...pick.options].map((o) => o.value).join());
+      return out;
+    })()`,
+  },
+  {
     scene: "radio moved during a call",
     define: {timeline: "idle", dialMoved: {from_hz: 3590000, to_hz: 7101300, during: "call", remote: "KK4ODA-1", at_ms: 1764950017000}},
     what: "the radio moved by another program during a call: the banner says from where to where, and its × keeps it away for that move",

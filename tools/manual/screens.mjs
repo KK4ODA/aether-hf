@@ -137,7 +137,7 @@ function config({callsign = ME, configured = true, bandwidth = 2300} = {}) {
     control: {enabled: true, bind: "127.0.0.1:8515", token: null, ui_dir: null},
     host: {enabled: false, bind: "127.0.0.1:8300", trace: false},
     kiss: {enabled: false, bind: "127.0.0.1:8100", rung: 1, wait_for_clear: true,
-           max_clients: 4, trace: false},
+           max_clients: 4, trace: false, packet_format: "fx25"},
     log: {format: "text", file: "aetherd.log", keep: 500},
     update: {channel: "beta", check: true},
     record: {dir: null, auto: configured, notes: "", tx_audio: false, send_to_project: true},
@@ -856,7 +856,9 @@ function world(scene) {
          steps_channels: scene.stepsChannels ?? null, scans: false}
       : {enabled: false, connected: false},
     kiss: {listening: false, address: null, error: null, clients: [], enabled: false,
-           bind: "127.0.0.1:8100", rung: 1, wait_for_clear: true, ignore_dcd: false},
+           bind: "127.0.0.1:8100", rung: 1, wait_for_clear: true, ignore_dcd: false,
+           // how the air sends packet: the FM air says, HF's says null (ADR-0125)
+           packet_format: scene.packetFormat ?? null},
     // the sound card's state (ADR-0137): a check's own scene sets these, no screenshot does
     audio_fault: scene.audioFault ?? null,
     audio_card: scene.audioCard ?? null,

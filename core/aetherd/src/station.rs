@@ -1937,6 +1937,13 @@ impl<P: Ptt> Station<P> {
         &self.engine
     }
 
+    /// How the air sends packet now (`[kiss] packet_format`); `None` for an air that sends
+    /// none, as HF's.
+    #[must_use]
+    pub fn packet_format(&self) -> Option<crate::config::PacketFormat> {
+        self.air.packet_format()
+    }
+
     /// `capabilities` for an air of one width (FM, ADR-0119): its own ladder, thresholds and
     /// width, its name `aether-fm` (`RadioPost`'s RP-0 §9.4). `None` on HF, whose table the
     /// control API builds from the waveform it runs.
@@ -2523,6 +2530,7 @@ impl<P: Ptt> Station<P> {
         self.config.external_port = config.external_port();
         self.config.program_scans = config.host.scans;
         self.config.rig_mode = config.radio.rig_mode;
+        self.air.set_packet_format(config.kiss.packet_format);
         self.set_regulatory(config.regulatory_in_force());
         // the identifier: on, off and its speed, from the next session on
         let tone_hz = self

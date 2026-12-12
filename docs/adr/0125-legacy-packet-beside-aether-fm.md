@@ -127,4 +127,11 @@ The crate, the model, the vectors, the two ports' packet modes, and Setup's pack
   reach. On Dire Wolf's noisy files (`gen_packets -X n -n 100`) the receiver decodes 86, 85 and
   88 of 100 for 16, 32 and 64 check bytes (atest 81, 87, 85); its `atest` decodes 100 of 100 of
   `afsk_wav … fx25`, all through FX.25. A frame no block holds (over 239 data bytes stuffed, or
-  191 with 64 check bytes) goes as plain AX.25. The FM air still transmits AFSK with HDLC.
+  191 with 64 check bytes) goes as plain AX.25.
+- **P-b, the format sent (2026-12-12, the author's choice: FX.25, choosable in Setup).** The FM
+  air sends a KISS program's frames as FX.25 with 16 check bytes, as plain HDLC, or as IL2P (Max
+  FEC bit set, no CRC, a frame over 1023 bytes as plain HDLC), by `[kiss] packet_format`
+  (configuration schema 18, live; default `fx25`; Setup step 5's **Packet format**, shown only
+  while the air sends packet: `status.kiss.packet_format`, null on HF). FX.25 is the default
+  because a TNC without it still reads the AX.25 frame inside. The air's own receiver hears each
+  format once (`fm.rs` and `tests/fm_air.rs`).

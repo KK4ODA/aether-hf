@@ -631,6 +631,12 @@ fn daemon_status<P: Ptt>(station: &mut Station<P>, daemon: Option<&DaemonState>)
     result["host"]["steps_channels"] = station.channels_stepped_json();
     result["host"]["scans"] = json!(station.config().program_scans);
     result["kiss"] = kiss_status(daemon);
+    // how this air sends a program's frames as packet: FM's word, null on HF (ADR-0125)
+    result["kiss"]["packet_format"] = json!(
+        station
+            .packet_format()
+            .map(crate::config::PacketFormat::name)
+    );
     result["audio_fault"] = json!(daemon.and_then(|d| d.audio_fault.clone()));
     result["audio_card"] = json!(daemon.and_then(|d| d.audio_card.clone()));
     result["config_note"] = json!(daemon.and_then(|d| d.config_note.clone()));

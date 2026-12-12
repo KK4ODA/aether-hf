@@ -115,6 +115,12 @@ impl Air for Watched {
     fn packet_audio(&self, frames: &[Vec<u8>]) -> Option<Vec<f32>> {
         self.air.packet_audio(frames)
     }
+    fn set_packet_format(&mut self, format: aetherd::config::PacketFormat) {
+        self.air.set_packet_format(format);
+    }
+    fn packet_format(&self) -> Option<aetherd::config::PacketFormat> {
+        self.air.packet_format()
+    }
 }
 
 /// Two FM stations joined by a limiting channel with white noise.
@@ -381,6 +387,59 @@ fn a_kiss_clients_ax25_frame_goes_as_packet_and_is_heard() {
     assert_eq!(reports.len(), 1);
     assert!(reports[0].sent, "{reports:?}");
     assert_eq!(pair.overlaps, 0);
+}
+
+#[test]
+fn the_packet_format_setting_reaches_the_fm_air_and_every_format_is_heard() {
+    // `[kiss] packet_format` is live: the next packet goes in it, and the other station's
+    // packet receiver hears each of the three
+    let frame = aether_packet::ax25::ui_frame("W4ODA", "APRS", b"!3349.00N/08419.00W-test", &[])
+        .expect("an AX.25 frame");
+    let mut air_s = Vec::new();
+    for (word, format) in [
+        ("hdlc", aetherd::config::PacketFormat::Hdlc),
+        ("fx25", aetherd::config::PacketFormat::Fx25),
+        ("il2p", aetherd::config::PacketFormat::Il2p),
+    ] {
+        let drive = 0.25f32;
+        let limit = drive * 10f32.powf(-12.0 / 20.0);
+        let mut pair = Pair::new(limit, limit * 0.01);
+        assert_eq!(
+            pair.a.packet_format(),
+            Some(aetherd::config::PacketFormat::Fx25)
+        );
+        let mut config: aetherd::config::Config = toml::from_str(&format!(
+            "callsign = \"W4ODA\"\n[radio]\nwait_for_clear = false\n\
+             [regulatory]\nprofile = \"none\"\n[kiss]\npacket_format = \"{word}\"\n"
+        ))
+        .expect("a configuration");
+        config.audio.tx_level = f64::from(drive);
+        pair.a.apply_live(&config);
+        assert_eq!(pair.a.packet_format(), Some(format));
+        let queued = pair
+            .a
+            .send_datagram(aetherd::station::DatagramRequest {
+                frame_type: 0,
+                frame: frame.clone(),
+                reference: None,
+                rung: None,
+                wait_for_clear: true,
+                persistence: 1.0,
+                slot_s: 0.1,
+                dial_hz: None,
+            })
+            .expect("queued");
+        air_s.push(queued.air_s);
+        let quiet = |a: &Station<NullPtt>, _: &Station<NullPtt>| !a.transmitting();
+        pair.run(1.0, |_, _| false);
+        assert!(pair.run(10.0, quiet), "{word}: the packet never ended");
+        pair.run(1.0, |_, _| false);
+        let heard = pair.b.take_packets();
+        assert_eq!(heard.len(), 1, "{word}: {heard:?}");
+        assert_eq!(heard[0].frame, frame, "{word}");
+    }
+    // FX.25's tag and check bytes make it the longest of the three
+    assert!(air_s[1] > air_s[0] && air_s[1] > air_s[2], "{air_s:?}");
 }
 
 #[test]

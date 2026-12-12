@@ -3917,6 +3917,7 @@ async function loadConfig() {
   kissRungWanted = String(kiss.rung ?? 1);
   select($("kiss-rung"), kissRungWanted);
   $("kiss-wait").checked = kiss.wait_for_clear !== false;
+  select($("kiss-packet"), kiss.packet_format ?? "fx25");
   scopes.take(liveConfig.panel?.waterfall);
   noteMissingDevices();
   // the file's devices, not the profile's guess, are what the warning should be about
@@ -3982,6 +3983,7 @@ const SETTING_NAMES = {
   "kiss.bind": "KISS address",
   "kiss.rung": "KISS rung",
   "kiss.wait_for_clear": "KISS clear channel",
+  "kiss.packet_format": "Packet format",
   "update.channel": "update channel",
   "update.check": "update check",
 };
@@ -4425,6 +4427,7 @@ function formChanges() {
   }
   changes["kiss.rung"] = Number($("kiss-rung").value);
   changes["kiss.wait_for_clear"] = $("kiss-wait").checked;
+  changes["kiss.packet_format"] = $("kiss-packet").value;
   // the rules (live keys): an empty choice is sent as empty, and blocks transmitting
   changes["regulatory.profile"] = $("reg-profile").value;
   changes["regulatory.control"] = $("reg-control").value;
@@ -5427,6 +5430,8 @@ const HOST_WARNING_MS = 10 * 60_000;
 
 function applyKiss(kiss, host, datagrams) {
   const k = kiss ?? { enabled: false, listening: false, clients: [] };
+  // only an air that sends packet says how (the FM air, ADR-0125); HF's says null
+  $("kiss-packet-row").hidden = k.packet_format == null;
   const clients = k.clients ?? [];
   const count = clients.length;
   const programs = `${count} program${count === 1 ? "" : "s"}`;

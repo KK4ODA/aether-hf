@@ -68,19 +68,7 @@ pub const PACKET_POSTAMBLE_FLAGS: usize = 3;
 /// which still corrects eight bad bytes in a block.
 pub const FX25_CHECK_BYTES: usize = 16;
 
-/// How the FM air puts AX.25 frames on the air (ADR-0125 stage P-b). Every receiver here hears
-/// all three, so the choice matters only to the other station's TNC.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PacketFormat {
-    /// Plain HDLC, which every 1200 Bd TNC reads.
-    Hdlc,
-    /// Each frame in an FX.25 block: a TNC that knows FX.25 corrects it, one that does not
-    /// reads the AX.25 frame inside.
-    Fx25,
-    /// IL2P (draft 0.6), with the header's Max FEC bit set and no trailing CRC, as Dire Wolf
-    /// 1.7 reads it. A TNC without IL2P hears nothing.
-    Il2p,
-}
+pub use crate::config::PacketFormat;
 
 /// Where the level starts before any calibration, dB of the drive: the ladder around it then
 /// spans the 30 dB under the ceiling.
@@ -428,17 +416,6 @@ impl FmAir {
             packets: Vec::new(),
             packet_format: PacketFormat::Fx25,
         }
-    }
-
-    /// Send packet frames as `format` from now on.
-    pub const fn set_packet_format(&mut self, format: PacketFormat) {
-        self.packet_format = format;
-    }
-
-    /// How packet frames go out now.
-    #[must_use]
-    pub const fn packet_format(&self) -> PacketFormat {
-        self.packet_format
     }
 
     /// The level data frames go at now, dB of the drive (before the probe).
@@ -946,6 +923,14 @@ impl Air for FmAir {
         std::mem::take(&mut self.packets)
     }
 
+    fn set_packet_format(&mut self, format: PacketFormat) {
+        self.packet_format = format;
+    }
+
+    fn packet_format(&self) -> Option<PacketFormat> {
+        Some(self.packet_format)
+    }
+
     /// 1200 Bd AFSK at the level this station sends its own data at: the calibrated level is
     /// the best guess there is of the drive the radio takes cleanly, and a packet TNC on the
     /// other end reads any deviation its limiter passes. [`PACKET_PREAMBLE_FLAGS`] of flags
@@ -1230,7 +1215,7 @@ mod tests {
         let frame = aether_packet::ax25::ui_frame("KK4ODA-9", "APRS", b"!3349.00N/08423.00W-", &[])
             .expect("a frame");
         let mut tx = FmAir::new("KK4ODA");
-        assert_eq!(tx.packet_format(), PacketFormat::Fx25);
+        assert_eq!(tx.packet_format(), Some(PacketFormat::Fx25));
         let mut lengths = Vec::new();
         for format in [PacketFormat::Hdlc, PacketFormat::Fx25, PacketFormat::Il2p] {
             tx.set_packet_format(format);

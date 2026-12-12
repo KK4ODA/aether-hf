@@ -357,6 +357,13 @@ pub const RULES: &[Rule] = &[
         why: "from one program to sixteen at once",
         ..rule("kiss.max_clients")
     },
+    Rule {
+        options: &["fx25", "hdlc", "il2p"],
+        why: "how the FM air sends a program's frames as 1200 Bd packet: FX.25 blocks, which a \
+              TNC without FX.25 still reads as plain AX.25; plain AX.25; or IL2P, which only a \
+              TNC that knows it hears",
+        ..rule("kiss.packet_format")
+    },
 ];
 
 /// The rule for a key: its own, the rule of the table it is in, or the default.
@@ -471,6 +478,7 @@ rung = 1
 wait_for_clear = true
 max_clients = 4
 trace = false
+packet_format = "fx25"
 
 [log]
 format = "text"

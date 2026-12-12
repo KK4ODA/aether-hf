@@ -187,6 +187,35 @@ impl RigModeSetting {
     }
 }
 
+/// How the FM air puts AX.25 frames from a KISS program on the air (`[kiss] packet_format`,
+/// ADR-0125 stage P-b). The FM air's receiver hears all three, so the choice matters only to
+/// the other station's TNC. The HF air sends no packet and ignores it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PacketFormat {
+    /// Each frame in an FX.25 block: a TNC that knows FX.25 corrects it, one that does not
+    /// reads the plain AX.25 frame inside.
+    #[default]
+    Fx25,
+    /// Plain HDLC, which every 1200 Bd TNC reads.
+    Hdlc,
+    /// IL2P (draft 0.6), with the header's Max FEC bit set and no trailing CRC, as Dire Wolf
+    /// 1.7 reads it. A TNC without IL2P hears nothing.
+    Il2p,
+}
+
+impl PacketFormat {
+    /// The configuration's word for it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Fx25 => "fx25",
+            Self::Hdlc => "hdlc",
+            Self::Il2p => "il2p",
+        }
+    }
+}
+
 /// Which input a Kenwood keyed over CAT transmits: DATA SEND (`TX1;`) or SEND (`TX0;`), on
 /// the radios whose references give `TX1;` that meaning (`ptt::kenwood_keying`). A Kenwood
 /// that does not say what it is, a TS-2000 and an Elecraft are keyed with the plain `TX;`
@@ -569,6 +598,9 @@ pub struct KissSection {
     /// Log every frame's command, type and length and its queueing — never its contents.
     #[serde(default)]
     pub trace: bool,
+    /// How the FM air sends a program's frames as legacy packet. See [`PacketFormat`].
+    #[serde(default)]
+    pub packet_format: PacketFormat,
 }
 
 impl Default for KissSection {
@@ -580,6 +612,7 @@ impl Default for KissSection {
             wait_for_clear: true,
             max_clients: default_kiss_clients(),
             trace: false,
+            packet_format: PacketFormat::Fx25,
         }
     }
 }
@@ -1008,7 +1041,7 @@ pub struct Config {
 /// step that changes nothing) so that version starts from the copy kept before the file was
 /// brought forward, and the shell's restore puts that copy back (beta.57), rather than the
 /// station refusing to start.
-pub const SCHEMA_VERSION: u32 = 17;
+pub const SCHEMA_VERSION: u32 = 18;
 
 /// The version a file is when it does not say: the first one shipped.
 pub(crate) const fn first_schema() -> u32 {
@@ -1037,6 +1070,7 @@ pub const MIGRATIONS: &[Migration] = &[
     identify_by,
     scanning_program,
     rig_mode,
+    packet_format,
 ];
 
 /// Schema 1 → 2, the tone floor (ADR-0013): `radio.max_mode` numbers the rungs of the air's
@@ -1210,6 +1244,11 @@ fn scanning_program(_table: &mut toml::Table) {}
 /// new key whose default sets a radio found off its sideband to the data mode, and the step is
 /// for going back (`<name>.bak-v16`).
 fn rig_mode(_table: &mut toml::Table) {}
+
+/// Schema 17 → 18, the FM air's packet format (ADR-0125 stage P-b): nothing moves —
+/// `kiss.packet_format` is a new key whose default, FX.25, every TNC reads, and the step is for
+/// going back (`<name>.bak-v17`).
+fn packet_format(_table: &mut toml::Table) {}
 
 /// Whether a callsign is one the FCC assigns: a prefix of one or two letters (K, N, W, or
 /// AA–AL), a digit, and one to three letters; an SSID or a `/` indicator after it is ignored.
@@ -1743,6 +1782,8 @@ pub const LIVE_KEYS: &[&str] = &[
     "kiss.wait_for_clear",
     "kiss.max_clients",
     "kiss.trace",
+    // the FM air sends the next packet transmission in it
+    "kiss.packet_format",
 ];
 
 /// Whether two JSON values say the same thing, with `20` and `20.0` counting as the same:
@@ -1919,7 +1960,7 @@ pub const EXAMPLE: &str = r#"# Aether HF station configuration.
 # station on the default sound card, which is a good way to listen before transmitting.
 
 # The shape of this file. Leave it: a newer aetherd uses it to bring the file forward.
-schema_version = 17
+schema_version = 18
 
 # Up to nine characters of letters, digits, - and /: an SSID (KK4ODA-1) or a suffix
 # (KK4ODA/P) is part of it. A host program that names its own callsign is answered to too.
@@ -2055,6 +2096,10 @@ rung = 1                   # tone-36: heard by stations of either bandwidth
 wait_for_clear = true      # wait for a clear channel before each datagram
 max_clients = 4
 trace = false              # log every frame's type and length (never its contents)
+# How the FM air sends a program's frames as 1200 Bd packet: "fx25" (FX.25 blocks, which a TNC
+# without FX.25 still reads as plain AX.25), "hdlc" (plain AX.25) or "il2p" (only TNCs that
+# know IL2P hear it). The HF air sends no packet.
+packet_format = "fx25"
 
 [log]
 # `text` for a terminal; `json` writes one object per line for a journal or a log shipper.

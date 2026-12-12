@@ -372,7 +372,8 @@ fn station_on_its_air<P: aetherd::ptt::Ptt>(
     let seed = seed_from_callsign(&config.callsign);
     let station = station_config(config, path, simulated);
     if fm {
-        let air = aetherd::air::fm::FmAir::new(&config.callsign);
+        let mut air = aetherd::air::fm::FmAir::new(&config.callsign);
+        aetherd::air::Air::set_packet_format(&mut air, config.kiss.packet_format);
         Station::with_air(station, ptt, seed, Box::new(air))
     } else {
         Station::new(station, ptt, seed)
