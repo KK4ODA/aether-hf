@@ -94,6 +94,18 @@ impl Air for Watched {
     fn data_level_qdb(&self) -> Option<i16> {
         self.air.data_level_qdb()
     }
+    fn beacon_levels(&self) -> Option<aether_link::BeaconLevels> {
+        self.air.beacon_levels()
+    }
+    fn heard_beacon(
+        &mut self,
+        callsign: &str,
+        start_s: f64,
+        levels: Option<&aether_link::BeaconLevels>,
+    ) {
+        self.air.heard_beacon(callsign, start_s, levels);
+        self.note();
+    }
 }
 
 /// Two FM stations joined by a limiting channel with white noise.
@@ -242,6 +254,40 @@ fn two_fm_stations_calibrate_and_carry_a_session() {
         assert_eq!(station.engine().timing().floor_modes, 0);
         assert!(station.busy_detector().is_none());
     }
+}
+
+#[test]
+fn beacons_calibrate_two_stations_that_never_called() {
+    // the network calibrates the newcomer (ADR-0149): A's beacon carries a ladder; B judges it
+    // and names A in its own beacon with the level heard best; A takes it. Then A names B.
+    let drive = 0.25f32;
+    let limit = drive * 10f32.powf(-12.0 / 20.0);
+    let mut pair = Pair::new(limit, limit * 0.01);
+    let quiet = |a: &Station<NullPtt>, b: &Station<NullPtt>| !a.transmitting() && !b.transmitting();
+    pair.a.beacon(None).expect("A beacons");
+    pair.run(1.0, |_, _| false);
+    assert!(pair.run(30.0, quiet), "A's beacon never ended");
+    for seen in &pair.seen {
+        assert!(
+            !seen.borrow().calibrated,
+            "nobody named yet: {:?}",
+            seen.borrow()
+        );
+    }
+    pair.b.beacon(None).expect("B beacons");
+    pair.run(1.0, |_, _| false);
+    assert!(pair.run(30.0, quiet), "B's beacon never ended");
+    let a = *pair.seen[0].borrow();
+    assert!(a.calibrated, "B's beacon named A: {a:?}");
+    assert!(a.level_db < -14.0 && a.level_db > -30.0, "A at {a:?}");
+    assert!(!pair.seen[1].borrow().calibrated, "nobody named B yet");
+    pair.a.beacon(None).expect("A beacons again");
+    pair.run(1.0, |_, _| false);
+    assert!(pair.run(30.0, quiet), "A's second beacon never ended");
+    let b = *pair.seen[1].borrow();
+    assert!(b.calibrated, "A's beacon named B: {b:?}");
+    assert!(b.level_db < -14.0 && b.level_db > -30.0, "B at {b:?}");
+    assert_eq!(pair.overlaps, 0);
 }
 
 #[test]

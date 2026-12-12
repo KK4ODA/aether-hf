@@ -227,6 +227,21 @@ pub trait Air {
     fn data_level_qdb(&self) -> Option<i16> {
         None
     }
+    /// What this station's next beacon says of levels (ADR-0149): the middle step of the ladder
+    /// that goes ahead of it and the stations it heard best where; `None` on an air with no
+    /// level calibration.
+    fn beacon_levels(&self) -> Option<aether_link::BeaconLevels> {
+        None
+    }
+    /// A beacon heard from `callsign`, its frame beginning at `start_s` on the station's clock,
+    /// with what it said of levels (ADR-0149).
+    fn heard_beacon(
+        &mut self,
+        _callsign: &str,
+        _start_s: f64,
+        _levels: Option<&aether_link::BeaconLevels>,
+    ) {
+    }
 
     /// Whether someone else is on the frequency.
     fn sense(&self) -> &dyn ChannelSense;

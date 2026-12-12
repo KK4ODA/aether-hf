@@ -4393,6 +4393,24 @@ impl<P: Ptt> Station<P> {
         }
     }
 
+    /// A beacon heard: who sent it and what it says, for its frame report; its ladder and its
+    /// list of levels go to the air (ADR-0149).
+    fn report_beacon(&mut self, report: &mut FrameReport, body: &[u8], start_s: f64) {
+        report.kind = "beacon";
+        if let Ok(beacon) = aether_link::BeaconBody::decode(body) {
+            self.air
+                .heard_beacon(&beacon.callsign, start_s, beacon.levels.as_ref());
+            report.from = Some(beacon.callsign);
+            // an FM beacon's capability bits are a symbol rate (ADR-0119 §2.3)
+            report.bandwidth_hz = beacon
+                .bandwidth_hz
+                .filter(|_| self.air.moves_bandwidth())
+                .and_then(|hz| u32::try_from(hz).ok());
+            report.answering = beacon.answers;
+            report.position = beacon.position;
+        }
+    }
+
     fn report(&mut self, frame: &HeardFrame, rung: usize, now: f64) {
         let control = frame.control;
         let payload = frame.payload.as_deref();
@@ -4433,16 +4451,7 @@ impl<P: Ptt> Station<P> {
             }
         } else if let Some((header, body)) = payload.and_then(|p| decode_data(p).ok()) {
             match header.kind {
-                DataKind::Beacon => {
-                    report.kind = "beacon";
-                    if let Ok(beacon) = aether_link::BeaconBody::decode(&body) {
-                        report.from = Some(beacon.callsign);
-                        report.bandwidth_hz =
-                            beacon.bandwidth_hz.and_then(|hz| u32::try_from(hz).ok());
-                        report.answering = beacon.answers;
-                        report.position = beacon.position;
-                    }
-                }
+                DataKind::Beacon => self.report_beacon(&mut report, &body, span_start),
                 DataKind::ConnectReq | DataKind::ConnectAck => {
                     report.kind = if header.kind == DataKind::ConnectReq {
                         "connect"

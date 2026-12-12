@@ -1089,6 +1089,96 @@ pub struct BeaconBody {
     pub answers: Option<bool>,
     /// Where the station is, when the beacon says.
     pub position: Option<BeaconPosition>,
+    /// The level ladder ahead of the beacon and the stations its sender heard best where, on
+    /// an air whose level is calibrated (ADR-0149).
+    pub levels: Option<BeaconLevels>,
+}
+
+/// A station a beacon names, with the level its sender heard that station's beacon ladder best
+/// at (ADR-0149).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeardLevel {
+    /// The named station's code ([`beacon_code`]).
+    pub code: u16,
+    /// The level, dB of the named station's drive, its own ladder's step heard best
+    /// (half decibels on the air).
+    pub best_db: f64,
+    /// The SNDR heard there, dB (whole decibels on the air).
+    pub sndr_db: f64,
+}
+
+/// What a beacon says of levels (ADR-0149): the middle step of the ladder ahead of it, and up
+/// to [`BEACON_HEARD_MOST`] stations heard with the level each is heard best at.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BeaconLevels {
+    /// The ladder's middle step, dB of the sender's drive (half decibels on the air).
+    pub centre_db: f64,
+    /// The stations heard.
+    pub heard: Vec<HeardLevel>,
+}
+
+/// The most stations a beacon names with their levels (ADR-0149).
+pub const BEACON_HEARD_MOST: usize = 3;
+
+/// The tag that opens a beacon's level section (ADR-0149).
+const BEACON_LEVELS_TAG: u8 = 1;
+
+/// A station's code in a beacon's level section: the low sixteen bits of the CRC-32 of its
+/// packed callsign (ADR-0149).
+///
+/// # Errors
+/// If the callsign cannot be packed.
+pub fn beacon_code(call: &str) -> Result<u16, FrameError> {
+    let packed = pack_callsign(call)?;
+    Ok((crc32(&packed) & 0xFFFF) as u16)
+}
+
+/// A level as a beacon carries it: half decibels in a signed byte.
+fn half_db(db: f64) -> u8 {
+    // clamped to the byte, so the cast cannot truncate
+    #[allow(clippy::cast_possible_truncation)]
+    let q = (db * 2.0).round().clamp(-128.0, 127.0) as i8;
+    q.to_ne_bytes()[0]
+}
+
+/// A whole decibel in a signed byte.
+fn whole_db(db: f64) -> u8 {
+    #[allow(clippy::cast_possible_truncation)]
+    let q = db.round().clamp(-128.0, 127.0) as i8;
+    q.to_ne_bytes()[0]
+}
+
+/// The bytes a precision byte at `rest[0]` names, itself included; `None` for one this reader
+/// does not know.
+fn position_len(rest: &[u8]) -> Option<usize> {
+    match rest.first()? {
+        0 => Some(1),
+        1 => Some(3),
+        2 => Some(5),
+        3 => Some(7),
+        _ => None,
+    }
+}
+
+/// The level section after a beacon's position, when there is one and it is whole.
+fn levels_in(rest: &[u8]) -> Option<BeaconLevels> {
+    if rest.first() != Some(&BEACON_LEVELS_TAG) {
+        return None;
+    }
+    let signed = |b: u8| f64::from(i8::from_ne_bytes([b]));
+    let centre_db = signed(*rest.get(1)?) / 2.0;
+    let n = usize::from(*rest.get(2)?);
+    let heard = (0..n)
+        .map(|i| {
+            let e = rest.get(3 + 4 * i..7 + 4 * i)?;
+            Some(HeardLevel {
+                code: u16::from_be_bytes([e[0], e[1]]),
+                best_db: signed(e[2]) / 2.0,
+                sndr_db: signed(e[3]),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(BeaconLevels { centre_db, heard })
 }
 
 /// A Maidenhead square's indices: across and up, in squares of its own size.
@@ -1216,6 +1306,21 @@ impl BeaconBody {
                 out.extend(&step(lon + 180.0, 360.0).to_be_bytes()[1..]);
             }
         }
+        if let Some(levels) = &self.levels {
+            if self.position.is_none() {
+                // precision 0: no position, and the level section follows
+                out.push(0);
+            }
+            out.extend([
+                BEACON_LEVELS_TAG,
+                half_db(levels.centre_db),
+                u8::try_from(levels.heard.len()).map_err(|_| FrameError::OutOfRange)?,
+            ]);
+            for h in &levels.heard {
+                out.extend(h.code.to_be_bytes());
+                out.extend([half_db(h.best_db), whole_db(h.sndr_db)]);
+            }
+        }
         Ok(out)
     }
 
@@ -1231,19 +1336,27 @@ impl BeaconBody {
         let answers = caps
             .filter(|c| c & BEACON_STATES_ANSWERING != 0)
             .map(|c| c & BEACON_ANSWERS != 0);
-        let position = position_in(body.get(CALL_BYTES + 1..).unwrap_or(&[]));
+        let rest = body.get(CALL_BYTES + 1..).unwrap_or(&[]);
+        let position = position_in(rest);
+        let levels = position_len(rest)
+            .and_then(|len| rest.get(len..))
+            .and_then(levels_in);
         Ok(BeaconBody {
             callsign,
             bandwidth_hz,
             answers,
             position,
+            levels,
         })
     }
 }
 
 #[cfg(test)]
 mod beacon_tests {
-    use super::{BeaconBody, BeaconPosition, CALL_BYTES, pack_callsign, with_bandwidth};
+    use super::{
+        BeaconBody, BeaconLevels, BeaconPosition, CALL_BYTES, HeardLevel, beacon_code,
+        pack_callsign, with_bandwidth,
+    };
 
     fn body(answers: Option<bool>, position: Option<BeaconPosition>) -> BeaconBody {
         BeaconBody {
@@ -1251,7 +1364,69 @@ mod beacon_tests {
             bandwidth_hz: Some(2300),
             answers,
             position,
+            levels: None,
         }
+    }
+
+    fn levels(n: usize) -> BeaconLevels {
+        let calls = ["WD5EMA", "N0CALL", "KK4ODA-1"];
+        BeaconLevels {
+            centre_db: -20.5,
+            heard: calls[..n]
+                .iter()
+                .enumerate()
+                .map(|(i, c)| HeardLevel {
+                    code: beacon_code(c).expect("packs"),
+                    best_db: -24.0 + 1.5 * i as f64,
+                    sndr_db: 31.0 - 4.0 * i as f64,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_beacons_levels_read_back_after_any_position_or_none() {
+        for position in [
+            None,
+            Some(BeaconPosition::Grid4("EM73".into())),
+            Some(BeaconPosition::Grid6("EM73tr".into())),
+        ] {
+            for n in 0..=3 {
+                let mut b = body(Some(true), position.clone());
+                b.levels = Some(levels(n));
+                let bytes = b.encode().expect("encodes");
+                assert_eq!(BeaconBody::decode(&bytes).expect("decodes"), b);
+            }
+        }
+        // the section with no position: a precision byte 0, the tag, centre, count, four bytes
+        // a station
+        let mut b = body(Some(true), None);
+        b.levels = Some(levels(3));
+        assert_eq!(
+            b.encode().expect("encodes").len(),
+            CALL_BYTES + 1 + 1 + 3 + 12
+        );
+    }
+
+    #[test]
+    fn a_reader_from_before_the_levels_reads_the_same_position() {
+        let mut b = body(Some(true), Some(BeaconPosition::Grid6("EM73tr".into())));
+        b.levels = Some(levels(2));
+        let bytes = b.encode().expect("encodes");
+        // ADR-0142's reader takes the position and never looks past it
+        assert_eq!(
+            super::position_in(&bytes[CALL_BYTES + 1..]),
+            Some(BeaconPosition::Grid6("EM73tr".into()))
+        );
+        // and with no position, precision 0 is a precision it does not know: no position
+        let mut none = body(Some(true), None);
+        none.levels = Some(levels(1));
+        let bytes = none.encode().expect("encodes");
+        assert_eq!(super::position_in(&bytes[CALL_BYTES + 1..]), None);
+        // a section cut short says no levels; the rest still reads
+        let cut = &bytes[..bytes.len() - 1];
+        let read = BeaconBody::decode(cut).expect("decodes");
+        assert_eq!((read.answers, read.levels), (Some(true), None));
     }
 
     #[test]

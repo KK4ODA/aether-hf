@@ -18,8 +18,8 @@
 use std::{any::Any, cell::RefCell, collections::VecDeque, rc::Rc};
 
 use aether_link::{
-    Container, HarqBuffer, PhyTiming, TxFrame,
-    frames::{CAP_BANDWIDTH_MASK, FM_PROTOCOL_BASE},
+    BeaconLevels, Container, DataKind, HarqBuffer, HeardLevel, PhyTiming, TxFrame, beacon_code,
+    frames::{BEACON_HEARD_MOST, CAP_BANDWIDTH_MASK, FM_PROTOCOL_BASE, decode_data},
 };
 use aether_phy_fm::{
     Complex64,
@@ -78,6 +78,12 @@ const KEEP_S: f64 = 6.0;
 
 /// Detection runs once this much new audio has come in, seconds.
 const SCAN_EVERY_S: f64 = 0.1;
+
+/// How long a station heard in a beacon is named in this station's beacons (ADR-0149).
+const BEACON_MEMORY_S: f64 = 3600.0;
+
+/// How close a judged ladder's end must sit to a beacon's frame to be that beacon's, seconds.
+const BEACON_LADDER_SLACK_S: f64 = 0.1;
 
 /// The engine's numbers for the FM air (`fm/air.py`'s `phy_timing`).
 ///
@@ -282,6 +288,17 @@ struct Sending {
     unanswered_since: Option<f64>,
     /// Calibrated by a report since the air started.
     calibrated: bool,
+    /// The last calibration came from a beacon, not a session (ADR-0149): a session's report
+    /// replaces it, and a beacon's never replaces a session's.
+    by_beacon: bool,
+}
+
+/// A station whose beacon ladder this station judged (ADR-0149).
+struct HeardBeacon {
+    code: u16,
+    best_db: f64,
+    sndr_db: f64,
+    at_s: f64,
 }
 
 /// What the receiver keeps for the other station's level.
@@ -325,6 +342,10 @@ pub struct FmAir {
     pieces: VecDeque<Piece>,
     sending: Sending,
     hearing: Hearing,
+    /// The last ladder judged: where its frame began (seconds), the offset and SNDR found.
+    last_ladder: Option<(f64, f64, f64)>,
+    /// Stations heard in beacons, newest last (ADR-0149).
+    heard_beacons: Vec<HeardBeacon>,
     /// The station's clock at the block taken last, seconds.
     now: f64,
 }
@@ -364,8 +385,11 @@ impl FmAir {
                 ladder_mid: None,
                 unanswered_since: None,
                 calibrated: false,
+                by_beacon: false,
             },
             hearing: Hearing::default(),
+            last_ladder: None,
+            heard_beacons: Vec::new(),
             now: 0.0,
         }
     }
@@ -651,6 +675,7 @@ impl FmAir {
             .map(|r| if r.clipped { 1.0 } else { 0.0 })
             .collect();
         let judgement = level::judge_ladder(&levels, &sndr, Some(&heard), Some(&clipped));
+        self.last_ladder = Some((at / AUDIO_RATE as f64, judgement.level, judgement.sndr_db));
         self.hearing = Hearing {
             report: Some(LevelReport {
                 offset_db: judgement.level,
@@ -669,12 +694,28 @@ impl FmAir {
             self.sending.ladder_mid = None;
             self.sending.unanswered_since = None;
             self.sending.calibrated = true;
+            self.sending.by_beacon = false;
         }
         if let Some(delta) = frame.delta_db
             && self.sending.calibrated
         {
             self.sending.level.update(Some(delta), false);
         }
+    }
+
+    /// The middle step of the ladder ahead of a beacon: the level now, the ladder kept under the
+    /// ceiling (ADR-0149).
+    fn beacon_centre(&self) -> f64 {
+        level::ladder_levels(self.sending.level.level, CEILING_DB, STEP_DB)[STEPS / 2]
+    }
+
+    /// The ladder ahead of a beacon (ADR-0149): centred on the level now, never louder for a
+    /// ladder unanswered, since nobody answers a beacon.
+    fn beacon_lead(&self) -> Vec<f64> {
+        let levels = level::ladder_levels(self.sending.level.level, CEILING_DB, STEP_DB);
+        let mid = levels[STEPS / 2];
+        let offsets: Vec<f64> = levels.iter().map(|l| l - mid).collect();
+        ladder::ladder_audio(&offsets, rms_of(mid))
     }
 
     /// The ladder ahead of a call try or an acceptance, and the level its frames go at.
@@ -800,7 +841,10 @@ impl Air for FmAir {
         }
         let mut audio: Vec<f64> = Vec::new();
         let mut level_now = self.sending.level.level;
-        if lead_s > 0.0 {
+        let beacon = is_beacon(frames);
+        if beacon {
+            audio.extend(self.beacon_lead());
+        } else if lead_s > 0.0 {
             let (ladder, level) = self.lead();
             audio.extend(ladder);
             level_now = level;
@@ -812,7 +856,7 @@ impl Air for FmAir {
             } else {
                 f64::from(frame.level_qdb) / 4.0
             };
-            if frame.container == Container::Data && lead_s == 0.0 {
+            if frame.container == Container::Data && lead_s == 0.0 && !beacon {
                 level += if frame.follows % 2 == 1 {
                     PROBE_DB
                 } else {
@@ -866,6 +910,69 @@ impl Air for FmAir {
         let q = (self.sending.level.level * 4.0).round() as i16;
         Some(if q == 0 { -1 } else { q })
     }
+
+    fn beacon_levels(&self) -> Option<BeaconLevels> {
+        let heard = self
+            .heard_beacons
+            .iter()
+            .rev()
+            .filter(|h| self.now - h.at_s < BEACON_MEMORY_S)
+            .take(BEACON_HEARD_MOST)
+            .map(|h| HeardLevel {
+                code: h.code,
+                best_db: h.best_db,
+                sndr_db: h.sndr_db,
+            })
+            .collect();
+        Some(BeaconLevels {
+            centre_db: self.beacon_centre(),
+            heard,
+        })
+    }
+
+    /// The beacon's own ladder, judged as its frame was read, is kept as the level its sender
+    /// is heard best at; a beacon naming this station sets this station's level unless a
+    /// session has set it.
+    fn heard_beacon(&mut self, callsign: &str, start_s: f64, levels: Option<&BeaconLevels>) {
+        let Some(levels) = levels else {
+            return;
+        };
+        if let Some((at_s, offset_db, sndr_db)) = self.last_ladder
+            && (at_s - start_s).abs() < BEACON_LADDER_SLACK_S
+            && let Ok(code) = beacon_code(callsign)
+        {
+            self.heard_beacons.retain(|h| h.code != code);
+            self.heard_beacons.push(HeardBeacon {
+                code,
+                best_db: levels.centre_db + offset_db,
+                sndr_db,
+                at_s: start_s,
+            });
+            if self.heard_beacons.len() > 32 {
+                self.heard_beacons.remove(0);
+            }
+            // the judgement was the beacon's: no control frame owes it to anyone
+            self.hearing.report = None;
+            self.last_ladder = None;
+        }
+        let Ok(own) = beacon_code(&self.callsign) else {
+            return;
+        };
+        if let Some(mine) = levels.heard.iter().find(|h| h.code == own)
+            && (!self.sending.calibrated || self.sending.by_beacon)
+        {
+            let level = mine.best_db.min(CEILING_DB - PROBE_DB);
+            self.sending.level = LevelLoop::new(level, level, CEILING_DB);
+            self.sending.calibrated = true;
+            self.sending.by_beacon = true;
+        }
+    }
+}
+
+/// Whether a transmission is a beacon: one data frame of kind `BEACON` (ADR-0149).
+fn is_beacon(frames: &[TxFrame]) -> bool {
+    matches!(frames, [f] if f.container == Container::Data
+        && decode_data(&f.payload).is_ok_and(|(h, _)| h.kind == DataKind::Beacon))
 }
 
 #[cfg(test)]
