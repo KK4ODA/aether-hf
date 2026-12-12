@@ -6,6 +6,7 @@
 //! and the channel's occupancy ([`ChannelSense`]). Aether HF's air is [`hf::HfAir`]; Aether FM's
 //! will sit beside it (ADR-0112).
 
+pub mod fm;
 pub mod hf;
 
 use std::{any::Any, cell::RefCell, rc::Rc};
@@ -206,9 +207,26 @@ pub trait Air {
     /// Render a burst; `Ok(None)` when there is nothing to send, `Err` with what would not
     /// modulate.
     ///
+    /// `lead_s` is the engine's lead before the frames (`Action::Transmit::lead_s`): FM's level
+    /// ladder ahead of a call's try or an acceptance; 0 on HF.
+    ///
     /// # Errors
     /// A frame the air cannot modulate.
-    fn render(&mut self, frames: &[TxFrame]) -> Result<Option<Rendered>, String>;
+    fn render(&mut self, frames: &[TxFrame], lead_s: f64) -> Result<Option<Rendered>, String>;
+
+    /// The link protocol this air speaks, where it is not HF's.
+    fn link_protocol(&self) -> Option<u8> {
+        None
+    }
+    /// The capability byte the station states: what it offers, with this air's bandwidth.
+    fn capabilities(&self, offered: u8) -> u8 {
+        aether_link::frames::with_bandwidth(offered, self.info().bandwidth_hz)
+    }
+    /// The level the engine's data frames go at, in quarter decibels, on an air that sets its
+    /// own (FM's level loop, ADR-0117); `None` where the level is the station's drive.
+    fn data_level_qdb(&self) -> Option<i16> {
+        None
+    }
 
     /// Whether someone else is on the frequency.
     fn sense(&self) -> &dyn ChannelSense;
@@ -237,6 +255,11 @@ pub trait Air {
         self.lose_captured(0);
     }
 
+    /// Whether the air runs more than one bandwidth and the station may move it between them
+    /// (ADR-0026): HF's. FM runs one channel width.
+    fn moves_bandwidth(&self) -> bool {
+        false
+    }
     /// The same air in another bandwidth (ADR-0026), carrying over what carries; `None` where
     /// the air runs one bandwidth.
     fn moved_to(&mut self, _bandwidth_hz: usize, _busy: BusyConfig) -> Option<Box<dyn Air>> {

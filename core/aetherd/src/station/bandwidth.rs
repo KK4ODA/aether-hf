@@ -964,7 +964,8 @@ impl<P: Ptt> Station<P> {
     /// channel has to have been quiet for [`RETURN_QUIET_S`] first.
     pub(super) fn advance_bandwidth(&mut self, now: f64) {
         let target = self.bandwidth.target_hz();
-        if target == self.bandwidth_hz() {
+        // an air of one width (FM's) has nowhere to go
+        if target == self.bandwidth_hz() || !self.air.moves_bandwidth() {
             // a request withdrawn may leave another in force at the same bandwidth: say whose
             if matches!(
                 self.bandwidth.why,
@@ -1019,6 +1020,9 @@ impl<P: Ptt> Station<P> {
     /// If `hz` is not a bandwidth this version runs, or the engine is not idle — both are
     /// checked by every caller.
     pub(super) fn move_to(&mut self, hz: usize, why: Why) {
+        if !self.air.moves_bandwidth() {
+            return;
+        }
         let params = params_for(hz).expect("a bandwidth this version runs");
         let now = self.now();
         let from = self.bandwidth_hz();

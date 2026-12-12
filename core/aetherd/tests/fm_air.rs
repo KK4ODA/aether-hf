@@ -1,0 +1,256 @@
+//! Two stations on Aether FM's air (ADR-0116, ADR-0117, ADR-0119; Phase D, step 10.4): the
+//! daemon's station runs the native FM modem end to end. A call with its level ladder, an
+//! acceptance with the called station's, both ways of data, and the end, through a channel that
+//! limits the audio as an FM transmitter's limiter does. Each station must come out calibrated,
+//! its level under the limit, and the two must never transmit at once.
+
+use std::{cell::RefCell, f64::consts::PI, rc::Rc};
+
+use aether_link::{PhyTiming, State, TxFrame};
+use aetherd::{
+    Station, StationConfig,
+    air::{
+        Air, AirInfo, ChannelSense, FrameDecoder, Heard, HeardFrame, Listening, Rendered, RungInfo,
+        fm::FmAir,
+    },
+    ptt::NullPtt,
+};
+
+const RATE: usize = 48_000;
+const BLOCK: usize = 960;
+
+/// What a station's FM air says of its level, read after every block.
+#[derive(Debug, Clone, Copy, Default)]
+struct Seen {
+    level_db: f64,
+    calibrated: bool,
+}
+
+/// FM's air with its level watched from outside the station.
+struct Watched {
+    air: FmAir,
+    seen: Rc<RefCell<Seen>>,
+}
+
+impl Watched {
+    fn note(&self) {
+        *self.seen.borrow_mut() = Seen {
+            level_db: self.air.level_db(),
+            calibrated: self.air.calibrated(),
+        };
+    }
+}
+
+impl Air for Watched {
+    fn info(&self) -> AirInfo {
+        self.air.info()
+    }
+    fn timing(&self) -> PhyTiming {
+        self.air.timing()
+    }
+    fn ladder(&self) -> Vec<RungInfo> {
+        self.air.ladder()
+    }
+    fn take_block(&mut self, audio: &[f32], how: Listening, now: f64) -> Option<f64> {
+        self.air.take_block(audio, how, now)
+    }
+    fn listen_next(&mut self) -> Heard {
+        let heard = self.air.listen_next();
+        self.note();
+        heard
+    }
+    fn block_power(&self) -> Option<f64> {
+        self.air.block_power()
+    }
+    fn rung_of(&self, frame: &HeardFrame) -> Option<usize> {
+        self.air.rung_of(frame)
+    }
+    fn decoder(&self) -> Rc<RefCell<dyn FrameDecoder>> {
+        self.air.decoder()
+    }
+    fn render(&mut self, frames: &[TxFrame], lead_s: f64) -> Result<Option<Rendered>, String> {
+        let rendered = self.air.render(frames, lead_s);
+        self.note();
+        rendered
+    }
+    fn sense(&self) -> &dyn ChannelSense {
+        self.air.sense()
+    }
+    fn sense_mut(&mut self) -> &mut dyn ChannelSense {
+        self.air.sense_mut()
+    }
+    fn restart_front_end(&mut self) {
+        self.air.restart_front_end();
+    }
+    fn lose_captured(&mut self, samples: usize) {
+        self.air.lose_captured(samples);
+    }
+    fn link_protocol(&self) -> Option<u8> {
+        self.air.link_protocol()
+    }
+    fn capabilities(&self, offered: u8) -> u8 {
+        self.air.capabilities(offered)
+    }
+    fn data_level_qdb(&self) -> Option<i16> {
+        self.air.data_level_qdb()
+    }
+}
+
+/// Two FM stations joined by a limiting channel with white noise.
+struct Pair {
+    a: Station<NullPtt>,
+    b: Station<NullPtt>,
+    seen: [Rc<RefCell<Seen>>; 2],
+    /// The limit, as a sample's magnitude.
+    limit: f32,
+    noise: f32,
+    state: u64,
+    played: [u64; 2],
+    /// Blocks in which both stations played audio.
+    overlaps: usize,
+}
+
+impl Pair {
+    fn new(limit: f32, noise: f32) -> Self {
+        let config = |call: &str| StationConfig {
+            callsign: call.to_owned(),
+            wait_for_clear: false,
+            ..StationConfig::default()
+        };
+        let watched = |call: &str| {
+            let seen = Rc::new(RefCell::new(Seen::default()));
+            (
+                Watched {
+                    air: FmAir::new(call),
+                    seen: Rc::clone(&seen),
+                },
+                seen,
+            )
+        };
+        let (air_a, seen_a) = watched("W4ODA");
+        let (air_b, seen_b) = watched("KK4XYZ");
+        Self {
+            a: Station::with_air(config("W4ODA"), NullPtt::default(), 1, Box::new(air_a)),
+            b: Station::with_air(config("KK4XYZ"), NullPtt::default(), 2, Box::new(air_b)),
+            seen: [seen_a, seen_b],
+            limit,
+            noise,
+            state: 0x1234_5678_9abc_def0,
+            played: [0, 0],
+            overlaps: 0,
+        }
+    }
+
+    fn gauss(&mut self) -> f32 {
+        let mut draw = || {
+            self.state ^= self.state >> 12;
+            self.state ^= self.state << 25;
+            self.state ^= self.state >> 27;
+            ((self.state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64)
+                .max(1e-12)
+        };
+        let (u1, u2) = (draw(), draw());
+        ((-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).cos()) as f32
+    }
+
+    fn run(
+        &mut self,
+        seconds: f64,
+        mut done: impl FnMut(&Station<NullPtt>, &Station<NullPtt>) -> bool,
+    ) -> bool {
+        let blocks = (seconds * RATE as f64 / BLOCK as f64) as usize;
+        let mut from_a = vec![0.0f32; BLOCK];
+        let mut from_b = vec![0.0f32; BLOCK];
+        for _ in 0..blocks {
+            let [start_a, start_b] = self.played;
+            self.a.device_played(start_a);
+            self.b.device_played(start_b);
+            self.played[0] += BLOCK as u64;
+            self.played[1] += BLOCK as u64;
+            from_a.fill(0.0);
+            from_b.fill(0.0);
+            let handed_a = self.a.playback(&mut from_a).expect("playback");
+            let handed_b = self.b.playback(&mut from_b).expect("playback");
+            self.a.device_drains_at(start_a + handed_a as u64);
+            self.b.device_drains_at(start_b + handed_b as u64);
+            let loud = |audio: &[f32]| audio.iter().any(|s| s.abs() > 1e-6);
+            if loud(&from_a) && loud(&from_b) {
+                self.overlaps += 1;
+            }
+            let mut to_a = vec![0.0f32; BLOCK];
+            let mut to_b = vec![0.0f32; BLOCK];
+            for i in 0..BLOCK {
+                let (limit, na, nb) = (self.limit, self.gauss(), self.gauss());
+                to_b[i] = from_a[i].clamp(-limit, limit) + na * self.noise;
+                to_a[i] = from_b[i].clamp(-limit, limit) + nb * self.noise;
+            }
+            self.a.capture(&to_a).expect("capture");
+            self.b.capture(&to_b).expect("capture");
+            if done(&self.a, &self.b) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn bytes(n: usize, seed: u8) -> Vec<u8> {
+    (0..n)
+        .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))
+        .collect()
+}
+
+fn both_idle(a: &Station<NullPtt>, b: &Station<NullPtt>) -> bool {
+    a.state() == State::Idle && b.state() == State::Idle && !a.transmitting() && !b.transmitting()
+}
+
+#[test]
+fn two_fm_stations_calibrate_and_carry_a_session() {
+    // the limit 12 dB under the drive's sine (the station's `tx_level`, 0.25), and noise some
+    // 40 dB under the limit
+    let drive = 0.25f32;
+    let limit = drive * 10f32.powf(-12.0 / 20.0);
+    let mut pair = Pair::new(limit, limit * 0.01);
+    pair.a.connect("KK4XYZ").expect("idle");
+    assert!(
+        pair.run(60.0, |a, b| a.connected() && b.connected()),
+        "never connected"
+    );
+    let (to_b, to_a) = (bytes(3000, 1), bytes(800, 2));
+    pair.a.send(&to_b);
+    pair.b.send(&to_a);
+    let delivered = pair.run(240.0, |a, b| a.queued_bytes() == 0 && b.queued_bytes() == 0);
+    let (at_b, at_a) = (pair.b.take_received(), pair.a.take_received());
+    assert!(delivered, "the data never went");
+    assert_eq!(at_b, to_b, "what reached KK4XYZ");
+    assert_eq!(at_a, to_a, "what reached W4ODA");
+    pair.a.disconnect();
+    assert!(pair.run(120.0, both_idle), "never idle");
+
+    assert_eq!(pair.overlaps, 0, "both stations played at once");
+    for (call, seen) in ["W4ODA", "KK4XYZ"].iter().zip(&pair.seen) {
+        let seen = *seen.borrow();
+        assert!(seen.calibrated, "{call} never calibrated: {seen:?}");
+        // a frame's peaks stand some 8 dB over its RMS: under a -12 dB limit, the level the
+        // ladder finds is well under it
+        assert!(
+            seen.level_db < -14.0 && seen.level_db > -30.0,
+            "{call} at {seen:?}"
+        );
+    }
+    for station in [&pair.a, &pair.b] {
+        assert_eq!(station.engine().timing().floor_modes, 0);
+        assert!(station.busy_detector().is_none());
+    }
+}
+
+#[test]
+fn the_link_states_fm_s_protocol_and_no_hf_bandwidth() {
+    let air = FmAir::new("W4ODA");
+    assert_eq!(
+        air.link_protocol(),
+        Some(aether_link::frames::FM_PROTOCOL_BASE + 1)
+    );
+    // what an FM station states keeps none of HF's bandwidth bits
+    assert_eq!(air.capabilities(0xff) & 0x06, 0);
+}

@@ -255,7 +255,7 @@ impl Air for HfAir {
         Rc::clone(&self.decoder) as Rc<RefCell<dyn FrameDecoder>>
     }
 
-    fn render(&mut self, frames: &[TxFrame]) -> Result<Option<Rendered>, String> {
+    fn render(&mut self, frames: &[TxFrame], _lead_s: f64) -> Result<Option<Rendered>, String> {
         let mut baseband: Vec<Complex> = Vec::new();
         let mut first = 0;
         for frame in frames {
@@ -341,6 +341,10 @@ impl Air for HfAir {
     /// threshold it had, and keeps the radio's levels on quiet (ADR-0078 §5). What is left of
     /// the block being heard goes to the new receiver: a move made while a block is heard in
     /// pieces.
+    fn moves_bandwidth(&self) -> bool {
+        true
+    }
+
     fn moved_to(&mut self, bandwidth_hz: usize, busy: BusyConfig) -> Option<Box<dyn Air>> {
         let params = crate::station::params_for(bandwidth_hz)?;
         let mut moved = Self::new(
@@ -516,7 +520,7 @@ mod tests {
             level_qdb: 0,
         };
         let audio = sender
-            .render(std::slice::from_ref(&frame))
+            .render(std::slice::from_ref(&frame), 0.0)
             .expect("modulates")
             .expect("a frame")
             .audio;

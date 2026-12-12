@@ -60,7 +60,7 @@ use aether_link::{
     SoftFrame, State,
     frames::{
         AcceptFrame, ConnectBody, DataKind, IdentFrame, ProbeBody, caller_code, decode_data,
-        identification_frames, is_acceptance, is_identification, unpack_callsign, with_bandwidth,
+        identification_frames, is_acceptance, is_identification, unpack_callsign,
     },
     granted::{HEADER_UNDECODABLE_SHARE, Role},
 };
@@ -362,6 +362,8 @@ struct LinkTx {
     /// Made outside every slot — a closing identifier no slot could be had for: it waits for a
     /// clear channel as a call does.
     listen_first: bool,
+    /// The lead before the frames: FM's level ladder (`Action::Transmit::lead_s`).
+    lead_s: f64,
 }
 
 /// When a transmission may radiate, on the station's clock: an answer in a slot from the
@@ -1416,10 +1418,8 @@ impl<P: Ptt> Station<P> {
         let link = GrantConfig {
             // what this station offers, and the bandwidth it transmits in — stated, not
             // negotiated: a call claiming another bandwidth than it arrived in is ignored
-            capabilities: with_bandwidth(
-                offered_capabilities(config.compress),
-                air.info().bandwidth_hz,
-            ),
+            capabilities: air.capabilities(offered_capabilities(config.compress)),
+            protocol: air.link_protocol().unwrap_or(config.link.protocol),
             // the engine keeps the identifier's room itself, in the transmission it places it in
             max_burst_s: config
                 .link
@@ -4230,6 +4230,10 @@ impl<P: Ptt> Station<P> {
 
         self.heed_preambles(&arrivals, now);
         self.advance_call_arriving(now);
+        // an air that sets its own level (FM's loop) hands the engine what its frames go at
+        if let Some(level_qdb) = self.air.data_level_qdb() {
+            self.engine.set_data_level(level_qdb);
+        }
         self.pump();
     }
 
@@ -4741,6 +4745,7 @@ impl<P: Ptt> Station<P> {
                     identifier_s,
                     ident_frames,
                     listen_first,
+                    lead_s,
                     ..
                 } => {
                     let origin = Origin {
@@ -4770,6 +4775,7 @@ impl<P: Ptt> Station<P> {
                         identifier_s,
                         ident_frames,
                         listen_first,
+                        lead_s,
                     }));
                 }
                 Action::Deliver(bytes) => self.deliver(&bytes),
@@ -5045,6 +5051,7 @@ impl<P: Ptt> Station<P> {
         self.answer_rendered = None;
         let cuttable = matches!(outgoing, Outgoing::Drive(_));
         let mut link: Option<(KeyWindow, f64, usize)> = None;
+        let mut lead_s = 0.0;
         let (frames, origin) = match outgoing {
             // the engine's closing identifier on its own (ADR-0075)
             Outgoing::Link(tx) if tx.frames.is_empty() => {
@@ -5052,6 +5059,7 @@ impl<P: Ptt> Station<P> {
             }
             Outgoing::Link(tx) => {
                 link = Some((tx.window, tx.identifier_s, tx.ident_frames));
+                lead_s = tx.lead_s;
                 (tx.frames, tx.origin)
             }
             Outgoing::Frames(frames, origin) => (frames, origin),
@@ -5105,7 +5113,7 @@ impl<P: Ptt> Station<P> {
         let Some(crate::air::Rendered {
             audio: rendered,
             first_frame,
-        }) = self.render_frames(&frames)
+        }) = self.render_frames(&frames, lead_s)
         else {
             // nothing of an engine transmission goes out: the engine is told, as for a drop
             if link.is_some() {
@@ -5158,8 +5166,12 @@ impl<P: Ptt> Station<P> {
     /// not modulate. The engine only ever asks for payloads it sized from this same table, so
     /// that cannot happen without a bug; dropping the frame keeps a bug off the air rather than
     /// transmitting something malformed.
-    fn render_frames(&mut self, frames: &[aether_link::TxFrame]) -> Option<crate::air::Rendered> {
-        self.air.render(frames).unwrap_or_else(|error| {
+    fn render_frames(
+        &mut self,
+        frames: &[aether_link::TxFrame],
+        lead_s: f64,
+    ) -> Option<crate::air::Rendered> {
+        self.air.render(frames, lead_s).unwrap_or_else(|error| {
             self.events
                 .push(format!("error:cannot modulate frame: {error}"));
             None
@@ -5591,7 +5603,7 @@ impl<P: Ptt> Station<P> {
         if self.config.identify_by == IdentifyBy::Data {
             // in the data signal: the gate judged its frames as data (ADR-0127)
             let frames = self.setup_identification(&call);
-            let Some(rendered) = self.render_frames(&frames) else {
+            let Some(rendered) = self.render_frames(&frames, 0.0) else {
                 return;
             };
             self.playback.extend(std::iter::repeat_n(0.0f32, lead));
@@ -10912,7 +10924,7 @@ mod tests {
         let rate = station.config.params.audio_rate as f64;
         // rendered alone by an air as the station's own is now, so the station's is untouched
         let mut alone = HfAir::new(station.config.params, station.config.busy);
-        let frames = crate::air::Air::render(&mut alone, std::slice::from_ref(&frame))
+        let frames = crate::air::Air::render(&mut alone, std::slice::from_ref(&frame), 0.0)
             .expect("modulates")
             .expect("a frame")
             .audio
@@ -10924,6 +10936,7 @@ mod tests {
             identifier_s,
             ident_frames: 0,
             listen_first: false,
+            lead_s: 0.0,
         }));
         station.render_next(1.0);
         assert_eq!(station.stats.cw_ids, 1);
@@ -15363,6 +15376,7 @@ mod tests {
             identifier_s: 0.0,
             ident_frames: 0,
             listen_first: false,
+            lead_s: 0.0,
         }));
     }
 

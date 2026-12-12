@@ -1,0 +1,994 @@
+//! Aether FM's air (ADR-0112, ADR-0116, ADR-0117, ADR-0119): SC-FDE at 2 000 Bd through a
+//! voice radio's audio, one family of frames, the level calibrated by the far station.
+//!
+//! Every frame, data or control, is one codeword over two SC-FDE blocks behind a preamble and
+//! the 64-symbol frame word (`aether_phy_fm`). A call try and an acceptance carry Stage 1's level
+//! ladder ahead of their frame (the engine's `lead_s`); the far station finds the ladder before a
+//! frame it heard, measures each step's SNDR and puts its judgement in its next control frame.
+//! Data frames go ±1.5 dB either side of the level by the parity of the count of frames to
+//! follow them (Stage 2's probe); the receiver puts the difference it read in its next control
+//! frame, and the sender's loop moves the level by it. The level the engine cuts blocks at
+//! ([`Air::data_level_qdb`]) is the loop's.
+//!
+//! Levels are dB of the station's drive: 0 dB is the audio's RMS the transmit level gives a sine
+//! (`tx_level / √2`), and nothing goes above it ([`CEILING_DB`]). The air hears the radio's audio
+//! at 48 kHz as it came, with channel sense from a squelch-like level ([`FmSquelch`]): an FM
+//! receiver's squelch closes on no carrier, and the busy detector's floor is HF's.
+
+use std::{any::Any, cell::RefCell, collections::VecDeque, rc::Rc};
+
+use aether_link::{
+    Container, HarqBuffer, PhyTiming, TxFrame,
+    frames::{CAP_BANDWIDTH_MASK, FM_PROTOCOL_BASE},
+};
+use aether_phy_fm::{
+    Complex64,
+    coding::{Codeword, FRAME_BLOCKS, FrameWord, LADDER},
+    control::{ControlFrame, ENGINE_BYTES, LevelReport, MAX_CALLSIGN},
+    detect::{self, HOLD_SYMBOLS},
+    ladder,
+    level::{self, LevelLoop, PROBE_DB, RETRY_UP_DB, STEP_DB, STEPS},
+    params::VOICE_FRAMES,
+    scfde::{Received, SEARCH_S, ScFde},
+};
+
+use super::{
+    Air, AirInfo, Arrival, ChannelSense, FrameDecoder, Heard, HeardFrame, Listening, Rendered,
+    RungInfo,
+};
+use crate::busy::BusyReason;
+
+/// The sound card's rate the FM air runs at.
+pub const AUDIO_RATE: usize = 48_000;
+
+/// FM link protocol 1, as the version fields carry it (ADR-0119 §2.4).
+pub const PROTOCOL: u8 = FM_PROTOCOL_BASE + 1;
+
+/// Each rung's 10 % point in the receiver's SNR reading, slowest first (`fm/air.py`).
+pub const THRESHOLD_DB: [f64; 10] = [-3.8, 2.0, 3.7, 7.1, 10.7, 12.0, 16.1, 17.6, 20.8, 22.7];
+
+/// From a frame's last sample to the engine hearing of it (`fm/air.py`'s `DECODE_BUDGET_S`).
+pub const DECODE_BUDGET_S: f64 = 0.15;
+
+/// The width an FM frame takes in the audio, hertz: 2 000 Bd with a 0.2 roll-off.
+pub const WIDTH_HZ: usize = 2_400;
+
+/// The highest level anything goes at: the operator's drive.
+pub const CEILING_DB: f64 = 0.0;
+
+/// Where the level starts before any calibration, dB of the drive: the ladder around it then
+/// spans the 30 dB under the ceiling.
+pub const INITIAL_DB: f64 = -6.0;
+
+/// A level ladder answered by no report for this long no longer makes the next one louder.
+const RETRY_MEMORY_S: f64 = 60.0;
+
+/// The ladder is taken as present before a frame when its top step correlates this well with
+/// the training signal.
+const LADDER_FOUND: f64 = 0.5;
+
+/// How far either side of where a ladder should be it is searched for, audio samples.
+const LADDER_SEARCH: usize = 480;
+
+/// The template the ladder is found by: this many samples of its top step's training signal.
+const LADDER_TEMPLATE: usize = 600;
+
+/// The squelch opens above this block power, dB of full scale.
+const SQUELCH_OPEN_DB: f64 = -40.0;
+
+/// Captured audio kept, seconds: a ladder and the frame after it, and some.
+const KEEP_S: f64 = 6.0;
+
+/// Detection runs once this much new audio has come in, seconds.
+const SCAN_EVERY_S: f64 = 0.1;
+
+/// The engine's numbers for the FM air (`fm/air.py`'s `phy_timing`).
+///
+/// # Panics
+/// If the shipped numerology cannot be built, which a test holds it to.
+#[must_use]
+pub fn phy_timing() -> PhyTiming {
+    let sc = ScFde::new(VOICE_FRAMES).expect("the shipped numerology");
+    let frame_s = frame_samples(&sc) as f64 / AUDIO_RATE as f64;
+    let p = VOICE_FRAMES;
+    PhyTiming {
+        data_frame_s: frame_s,
+        control_frame_s: frame_s,
+        turnaround_s: 0.25,
+        detect_latency_s: DECODE_BUDGET_S,
+        tx_latency_s: 0.0,
+        preamble_detect_s: Some((p.guard + 2 * p.sync + HOLD_SYMBOLS) as f64 / p.rate),
+        data_capacity: LADDER
+            .iter()
+            .map(|&rung| {
+                Codeword::frame(rung, p.data())
+                    .expect("every rung codes")
+                    .payload_bytes()
+            })
+            .collect(),
+        mode_threshold_db: THRESHOLD_DB.to_vec(),
+        floor_data_frame_s: None,
+        floor_control_frame_s: None,
+        floor_modes: 0,
+        control_threshold_db: Some([THRESHOLD_DB[0], THRESHOLD_DB[0]]),
+        floor_preamble_detect_s: None,
+        call_lead_s: level::LADDER_S,
+        echo_limit: Vec::new(),
+    }
+}
+
+/// Audio samples of every FM frame, its filter's tails included.
+fn frame_samples(sc: &ScFde) -> usize {
+    sc.length(FRAME_BLOCKS)
+}
+
+/// A level in dB of the drive as an audio RMS.
+fn rms_of(level_db: f64) -> f64 {
+    std::f64::consts::FRAC_1_SQRT_2 * 10f64.powf(level_db / 20.0)
+}
+
+/// The codewords of every rung, shared by the air and its decoder.
+struct Codes {
+    rungs: Vec<Codeword>,
+}
+
+impl Codes {
+    fn new() -> Self {
+        Self {
+            rungs: LADDER
+                .iter()
+                .map(|&rung| Codeword::frame(rung, VOICE_FRAMES.data()).expect("every rung codes"))
+                .collect(),
+        }
+    }
+}
+
+/// A frame as heard: what the decoder combines.
+pub struct FmSoft {
+    /// A control frame, at the lowest rung under the control word.
+    control: bool,
+    rung: usize,
+    copy: u8,
+    symbols: Vec<Complex64>,
+    noise: Vec<f64>,
+}
+
+/// Decodes the FM air's frames for the link engine: a control frame to the engine's seven
+/// bytes, a data frame combined with its earlier copies.
+pub struct FmDecoder {
+    codes: Rc<Codes>,
+}
+
+impl FrameDecoder for FmDecoder {
+    fn decode(
+        &mut self,
+        frame: &dyn Any,
+        buffer: Option<&HarqBuffer>,
+    ) -> (Option<Vec<u8>>, HarqBuffer) {
+        let Some(frame) = frame.downcast_ref::<FmSoft>() else {
+            return (None, Vec::new());
+        };
+        let code = &self.codes.rungs[frame.rung];
+        // a buffer of another length is another frame's: start afresh
+        let buffer = buffer.filter(|b| !frame.control && !b.is_empty());
+        let Ok(full) = code.soft(
+            &frame.symbols,
+            &frame.noise,
+            0,
+            frame.copy,
+            buffer.map(Vec::as_slice),
+        ) else {
+            return (None, Vec::new());
+        };
+        let payload = code.decode_soft(&full).ok().flatten();
+        let payload = if frame.control {
+            payload.and_then(|p| ControlFrame::decode(&p).ok().map(|c| c.engine.to_vec()))
+        } else {
+            payload
+        };
+        (payload, full)
+    }
+}
+
+/// Channel sense from the level: an FM receiver's squelch is closed with no carrier, so audio
+/// above a fixed level is someone on the frequency; a frame holds it a moment more.
+pub struct FmSquelch {
+    level_db: f64,
+    heard_s: f64,
+    busy_until: f64,
+    reason: Option<BusyReason>,
+}
+
+impl FmSquelch {
+    const HANG_S: f64 = 0.5;
+
+    fn new() -> Self {
+        Self {
+            level_db: f64::NEG_INFINITY,
+            heard_s: 0.0,
+            busy_until: f64::NEG_INFINITY,
+            reason: None,
+        }
+    }
+
+    fn hear(&mut self, power: f64, now: f64, seconds: f64) {
+        self.level_db = 10.0 * power.max(1e-12).log10();
+        self.heard_s += seconds;
+        if self.level_db > SQUELCH_OPEN_DB {
+            self.busy_until = self.busy_until.max(now + Self::HANG_S);
+            self.reason = Some(BusyReason::Level {
+                level_db: self.level_db,
+                floor_db: SQUELCH_OPEN_DB,
+            });
+        }
+    }
+}
+
+impl ChannelSense for FmSquelch {
+    fn busy(&self, now: f64) -> bool {
+        now < self.busy_until
+    }
+
+    fn settled(&self) -> bool {
+        self.heard_s >= 1.0
+    }
+
+    fn reason(&self) -> Option<BusyReason> {
+        self.reason
+    }
+
+    fn level_db(&self) -> f64 {
+        self.level_db
+    }
+
+    fn mark_frame(&mut self, now: f64, detect_confidence: f64) {
+        self.busy_until = self.busy_until.max(now + Self::HANG_S);
+        self.reason = Some(BusyReason::Frame { detect_confidence });
+    }
+}
+
+/// A preamble found, its frame still to be received.
+#[derive(Debug, Clone, Copy)]
+struct Found {
+    /// Where its audio began, in the station's audio count.
+    start: f64,
+    rho2: f64,
+}
+
+/// What the sender keeps of its level (ADR-0117 §2, §8).
+struct Sending {
+    /// Stage 2's loop: the level now, where Stage 1 put it, the ceiling.
+    level: LevelLoop,
+    /// The middle step of the last ladder sent, dB, until a report answers it.
+    ladder_mid: Option<f64>,
+    /// When a ladder was last sent with no report since: the next one goes louder.
+    unanswered_since: Option<f64>,
+    /// Calibrated by a report since the air started.
+    calibrated: bool,
+}
+
+/// What the receiver keeps for the other station's level.
+#[derive(Default)]
+struct Hearing {
+    /// Stage 1's judgement of the last ladder heard, for the next control frame.
+    report: Option<LevelReport>,
+    /// Stage 2: the SNR of data frames heard high and low since the last control frame sent.
+    high: Vec<f64>,
+    low: Vec<f64>,
+}
+
+/// One piece of a captured block: muted (this station's transmission) or heard from a sample on.
+#[derive(Debug, Clone, Copy)]
+enum Piece {
+    Muted(usize),
+    Heard(usize),
+}
+
+/// Aether FM's physical layer.
+pub struct FmAir {
+    sc: ScFde,
+    codes: Rc<Codes>,
+    decoder: Rc<RefCell<FmDecoder>>,
+    callsign: String,
+    squelch: FmSquelch,
+    /// The training signal the ladder is made of, at unit RMS.
+    training: Vec<f64>,
+    /// Captured audio kept, and where it starts in the station's audio count.
+    buffer: Vec<f64>,
+    buffer_start: usize,
+    /// Audio samples heard since the station started, lost ones included.
+    seen: usize,
+    /// Detection is final up to here.
+    scanned_to: usize,
+    /// Preambles found whose frames are still to be received, and frames already received.
+    found: Vec<Found>,
+    received: VecDeque<f64>,
+    /// The block taken last, and its pieces still to be heard.
+    block: Vec<f64>,
+    pieces: VecDeque<Piece>,
+    sending: Sending,
+    hearing: Hearing,
+    /// The station's clock at the block taken last, seconds.
+    now: f64,
+}
+
+impl FmAir {
+    /// The air for a station of `callsign`, which every control frame carries (ADR-0123).
+    ///
+    /// # Panics
+    /// If the shipped numerology cannot be built.
+    #[must_use]
+    pub fn new(callsign: &str) -> Self {
+        let codes = Rc::new(Codes::new());
+        let callsign: String = callsign
+            .chars()
+            .filter(char::is_ascii)
+            .take(MAX_CALLSIGN)
+            .collect();
+        Self {
+            sc: ScFde::new(VOICE_FRAMES).expect("the shipped numerology"),
+            decoder: Rc::new(RefCell::new(FmDecoder {
+                codes: Rc::clone(&codes),
+            })),
+            codes,
+            callsign,
+            squelch: FmSquelch::new(),
+            training: ladder::training(ladder::SEED, ladder::ladder_samples()),
+            buffer: Vec::new(),
+            buffer_start: 0,
+            seen: 0,
+            scanned_to: 0,
+            found: Vec::new(),
+            received: VecDeque::new(),
+            block: Vec::new(),
+            pieces: VecDeque::new(),
+            sending: Sending {
+                level: LevelLoop::new(INITIAL_DB, INITIAL_DB, CEILING_DB),
+                ladder_mid: None,
+                unanswered_since: None,
+                calibrated: false,
+            },
+            hearing: Hearing::default(),
+            now: 0.0,
+        }
+    }
+
+    /// The level data frames go at now, dB of the drive (before the probe).
+    #[must_use]
+    pub fn level_db(&self) -> f64 {
+        self.sending.level.level
+    }
+
+    /// Whether a ladder's report has set the level.
+    #[must_use]
+    pub const fn calibrated(&self) -> bool {
+        self.sending.calibrated
+    }
+
+    fn frame_len(&self) -> usize {
+        frame_samples(&self.sc)
+    }
+
+    /// One frame's audio at unit RMS.
+    fn frame_audio(&self, frame: &TxFrame) -> Result<Vec<f64>, String> {
+        let (rung, word, payload) = match frame.container {
+            Container::Data => {
+                if frame.mode >= LADDER.len() {
+                    return Err(format!("no FM rung {}", frame.mode));
+                }
+                (
+                    frame.mode,
+                    FrameWord {
+                        rung: Some(frame.mode),
+                        copy: frame.rv & 3,
+                        following: frame.follows.min(3),
+                    },
+                    frame.payload.clone(),
+                )
+            }
+            Container::Control => {
+                let engine: [u8; ENGINE_BYTES] = frame
+                    .payload
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| format!("a control frame of {} bytes", frame.payload.len()))?;
+                (
+                    0,
+                    FrameWord {
+                        rung: None,
+                        copy: 0,
+                        following: 0,
+                    },
+                    Vec::from(engine),
+                )
+            }
+        };
+        let code = &self.codes.rungs[rung];
+        let payload = if frame.container == Container::Control {
+            let mut engine = [0u8; ENGINE_BYTES];
+            engine.copy_from_slice(&payload);
+            let delta = level::measure_delta(&self.hearing.high, &self.hearing.low);
+            ControlFrame {
+                engine,
+                callsign: self.callsign.clone(),
+                report: self.hearing.report,
+                delta_db: delta,
+            }
+            .encode()
+            .map_err(|e| format!("{e:?}"))?
+        } else {
+            let mut payload = payload;
+            payload.resize(code.payload_bytes(), 0);
+            payload
+        };
+        let symbols = code
+            .encode_copy(&payload, 0, word.copy)
+            .map_err(|e| e.to_string())?;
+        let data = VOICE_FRAMES.data();
+        let blocks: Vec<Vec<Complex64>> = symbols.chunks(data).map(<[_]>::to_vec).collect();
+        Ok(self.sc.audio(&blocks, Some(word.value())))
+    }
+
+    /// Append heard audio and run the receiver over what is new.
+    fn hear(&mut self, samples: &[f64], heard: &mut Heard) {
+        self.buffer.extend_from_slice(samples);
+        self.seen += samples.len();
+        let keep = (KEEP_S * AUDIO_RATE as f64) as usize;
+        if self.buffer.len() > keep + AUDIO_RATE {
+            let drop = self.buffer.len() - keep;
+            self.buffer.drain(..drop);
+            self.buffer_start += drop;
+        }
+        let end = self.buffer_start + self.buffer.len();
+        if end >= self.scanned_to + (SCAN_EVERY_S * AUDIO_RATE as f64) as usize {
+            self.scan(heard);
+        }
+        self.receive_found(heard);
+    }
+
+    /// Find preambles in the audio heard since the last scan.
+    fn scan(&mut self, heard: &mut Heard) {
+        let p = VOICE_FRAMES;
+        let sps = self.sc.audio_sps();
+        let taps = 2 * aether_phy_fm::scfde::SPAN * sps;
+        // a peak is final once the hold past it is in; one at the window's left edge was judged
+        // in the window before
+        let final_lag = (p.guard + 2 * p.sync + HOLD_SYMBOLS) * sps + taps + sps;
+        let edge = HOLD_SYMBOLS * sps + taps;
+        let end = self.buffer_start + self.buffer.len();
+        let from = self
+            .scanned_to
+            .saturating_sub(final_lag + edge + sps)
+            .max(self.buffer_start);
+        if end <= from + final_lag + edge {
+            return;
+        }
+        let window = &self.buffer[from - self.buffer_start..];
+        let length = self.frame_len() as f64;
+        for d in detect::detect(&self.sc, window, detect::THRESHOLD) {
+            if d.start < edge as f64 {
+                continue;
+            }
+            let start = from as f64 + d.start;
+            if start + final_lag as f64 > end as f64 {
+                continue;
+            }
+            let known = self
+                .found
+                .iter()
+                .map(|f| f.start)
+                .chain(self.received.iter().copied())
+                .any(|s| (s - start).abs() < length / 2.0);
+            if known {
+                continue;
+            }
+            self.found.push(Found {
+                start,
+                rho2: d.rho2,
+            });
+            let rate = AUDIO_RATE as f64;
+            heard.arrivals.push(Arrival {
+                start_s: start / rate,
+                end_s: (start + length) / rate,
+                length_s: length / rate,
+                floor: false,
+                detect_confidence: d.rho2 / detect::THRESHOLD,
+            });
+        }
+        self.scanned_to = end.saturating_sub(final_lag);
+    }
+
+    /// Receive every frame found that is wholly heard.
+    fn receive_found(&mut self, heard: &mut Heard) {
+        let end = (self.buffer_start + self.buffer.len()) as f64;
+        let length = self.frame_len() as f64;
+        let rate = AUDIO_RATE as f64;
+        let search = SEARCH_S * rate;
+        let mut waiting = Vec::new();
+        for f in std::mem::take(&mut self.found) {
+            if f.start + length + 0.01 * rate > end {
+                waiting.push(f);
+                continue;
+            }
+            let lo = (f.start - search - 2.0 * self.sc.audio_sps() as f64)
+                .max(self.buffer_start as f64)
+                .floor() as usize;
+            let slice = &self.buffer[lo - self.buffer_start..];
+            let received = self.sc.receive(slice, f.start - lo as f64, FRAME_BLOCKS);
+            match received {
+                Some(r) => {
+                    let at = lo as f64 + r.start;
+                    self.received.push_back(at);
+                    if let Some(frame) = self.read_out(&r, at, f.rho2) {
+                        heard.frames.push(frame);
+                    }
+                }
+                // its tail may still be coming
+                None if f.start + length + search > end => waiting.push(f),
+                None => {}
+            }
+        }
+        self.found = waiting;
+        while self.received.len() > 32 {
+            self.received.pop_front();
+        }
+    }
+
+    /// A frame received, read out for the station: its word, its payload when it decodes, and
+    /// what it says of the levels.
+    fn read_out(&mut self, r: &Received, at: f64, rho2: f64) -> Option<HeardFrame> {
+        let word = FrameWord::of(r.word?)?;
+        let control = word.rung.is_none();
+        let rung = word.rung.unwrap_or(0);
+        let data = VOICE_FRAMES.data();
+        let symbols: Vec<Complex64> = r.symbols.concat();
+        let noise: Vec<f64> = r
+            .noise_var
+            .iter()
+            .flat_map(|&v| std::iter::repeat_n(v, data))
+            .take(symbols.len())
+            .collect();
+        let soft = FmSoft {
+            control,
+            rung,
+            copy: if control { 0 } else { word.copy },
+            symbols,
+            noise,
+        };
+        let code = &self.codes.rungs[rung];
+        let decoded = code
+            .soft(&soft.symbols, &soft.noise, 0, soft.copy, None)
+            .ok()
+            .and_then(|full| code.decode_soft(&full).ok().flatten());
+        let ladder = self.find_ladder(at);
+        let payload = if control {
+            let frame = decoded.and_then(|p| ControlFrame::decode(&p).ok());
+            if let Some(frame) = &frame {
+                self.heard_control(frame);
+            }
+            frame.map(|c| c.engine.to_vec())
+        } else {
+            if ladder.is_none() && r.snr_db.is_finite() {
+                // Stage 2: the probe's two levels, by the parity of the frames to follow
+                if word.following % 2 == 1 {
+                    self.hearing.high.push(r.snr_db);
+                } else {
+                    self.hearing.low.push(r.snr_db);
+                }
+            }
+            decoded
+        };
+        let rate = AUDIO_RATE as f64;
+        Some(HeardFrame {
+            control,
+            floor: false,
+            rung: (!control).then_some(rung),
+            start_s: at / rate,
+            length_s: self.frame_len() as f64 / rate,
+            rv: soft.copy,
+            snr_3k_db: r.snr_db,
+            cfo_hz: 0.0,
+            mode_confidence: 1.0 + r.word_margin.max(0.0),
+            detect_confidence: rho2 / detect::THRESHOLD,
+            follows: (!control).then_some(word.following),
+            echo: None,
+            data_noise: None,
+            symbols: soft.symbols.iter().map(|c| (c.re, c.im)).collect(),
+            payload,
+            soft: Box::new(soft),
+        })
+    }
+
+    /// Stage 1 at the receiver: a level ladder ahead of the frame at `at` (a call try, an
+    /// acceptance) is measured and judged, and the judgement waits for this station's next
+    /// control frame. Returns the judgement when there was a ladder.
+    fn find_ladder(&mut self, at: f64) -> Option<level::Judgement> {
+        let n = ladder::ladder_samples();
+        let step = ladder::step_samples();
+        let top = (STEPS - 1) * step;
+        let expected = at.round() as i64 - n as i64;
+        let lo = expected - LADDER_SEARCH as i64 + top as i64;
+        if lo < self.buffer_start as i64 {
+            return None;
+        }
+        let lo = lo as usize - self.buffer_start;
+        let template = &self.training[top..top + LADDER_TEMPLATE];
+        let (found, rho) = ladder::locate(&self.buffer, template, lo, lo + 2 * LADDER_SEARCH + 1)?;
+        if rho < LADDER_FOUND || found < top {
+            return None;
+        }
+        let start = found - top;
+        let readings = ladder::measure(
+            &self.buffer,
+            start,
+            &self.training,
+            &ladder::steps(),
+            ladder::BAND,
+        );
+        let mid = (STEPS - 1) as f64 / 2.0;
+        let levels: Vec<f64> = (0..STEPS).map(|k| (k as f64 - mid) * STEP_DB).collect();
+        let sndr: Vec<f64> = readings.iter().map(|r| r.sndr_db).collect();
+        let heard: Vec<f64> = readings.iter().map(|r| r.level_db).collect();
+        let clipped: Vec<f64> = readings
+            .iter()
+            .map(|r| if r.clipped { 1.0 } else { 0.0 })
+            .collect();
+        let judgement = level::judge_ladder(&levels, &sndr, Some(&heard), Some(&clipped));
+        self.hearing = Hearing {
+            report: Some(LevelReport {
+                offset_db: judgement.level,
+                sndr_db: judgement.sndr_db,
+            }),
+            ..Hearing::default()
+        };
+        Some(judgement)
+    }
+
+    /// What a control frame heard says of this station's level.
+    fn heard_control(&mut self, frame: &ControlFrame) {
+        if let (Some(report), Some(mid)) = (frame.report, self.sending.ladder_mid) {
+            let level = (mid + report.offset_db).min(CEILING_DB - PROBE_DB);
+            self.sending.level = LevelLoop::new(level, level, CEILING_DB);
+            self.sending.ladder_mid = None;
+            self.sending.unanswered_since = None;
+            self.sending.calibrated = true;
+        }
+        if let Some(delta) = frame.delta_db
+            && self.sending.calibrated
+        {
+            self.sending.level.update(Some(delta), false);
+        }
+    }
+
+    /// The ladder ahead of a call try or an acceptance, and the level its frames go at.
+    fn lead(&mut self) -> (Vec<f64>, f64) {
+        let louder = self
+            .sending
+            .unanswered_since
+            .is_some_and(|t| self.now - t < RETRY_MEMORY_S);
+        let mut centre = self.sending.level.level;
+        if louder {
+            centre += RETRY_UP_DB;
+        }
+        let levels = level::ladder_levels(centre, CEILING_DB, STEP_DB);
+        let mid = levels[STEPS / 2];
+        let offsets: Vec<f64> = levels.iter().map(|l| l - mid).collect();
+        self.sending.ladder_mid = Some(mid);
+        if self.sending.unanswered_since.is_none() || !louder {
+            self.sending.unanswered_since = Some(self.now);
+        }
+        let audio = ladder::ladder_audio(&offsets, rms_of(mid));
+        (audio, centre.min(CEILING_DB - PROBE_DB))
+    }
+}
+
+impl Air for FmAir {
+    fn info(&self) -> AirInfo {
+        AirInfo {
+            audio_rate: AUDIO_RATE,
+            bandwidth_hz: WIDTH_HZ,
+            data_frame_s: self.frame_len() as f64 / AUDIO_RATE as f64,
+            rungs: LADDER.len(),
+        }
+    }
+
+    fn timing(&self) -> PhyTiming {
+        phy_timing()
+    }
+
+    fn ladder(&self) -> Vec<RungInfo> {
+        let s = self.frame_len() as f64 / AUDIO_RATE as f64;
+        LADDER
+            .iter()
+            .zip(&self.codes.rungs)
+            .map(|(rung, code)| RungInfo {
+                name: rung.name(),
+                payload_bytes: code.payload_bytes(),
+                duration_s: s,
+                width_hz: WIDTH_HZ as f64,
+            })
+            .collect()
+    }
+
+    fn take_block(&mut self, audio: &[f32], how: Listening, now: f64) -> Option<f64> {
+        self.now = now;
+        self.pieces.clear();
+        let ended = match how {
+            Listening::Transmitting {
+                past,
+                playback_empty,
+            } => {
+                let after = past.min(audio.len());
+                if after == 0 || !playback_empty {
+                    self.pieces.push_back(Piece::Muted(audio.len()));
+                    None
+                } else {
+                    let during = audio.len() - after;
+                    self.pieces.push_back(Piece::Muted(during));
+                    self.pieces.push_back(Piece::Heard(during));
+                    Some(now - after as f64 / AUDIO_RATE as f64)
+                }
+            }
+            Listening::Hearing { sense } => {
+                if sense {
+                    let power = audio.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>()
+                        / audio.len().max(1) as f64;
+                    self.squelch
+                        .hear(power, now, audio.len() as f64 / AUDIO_RATE as f64);
+                }
+                self.pieces.push_back(Piece::Heard(0));
+                None
+            }
+        };
+        self.block = audio.iter().map(|&s| f64::from(s)).collect();
+        ended
+    }
+
+    fn listen_next(&mut self) -> Heard {
+        let mut heard = Heard {
+            frames: Vec::new(),
+            arrivals: Vec::new(),
+        };
+        match self.pieces.pop_front() {
+            Some(Piece::Muted(n)) => self.hear(&vec![0.0; n], &mut heard),
+            Some(Piece::Heard(from)) => {
+                let rest = self.block.get(from..).unwrap_or_default().to_vec();
+                self.hear(&rest, &mut heard);
+            }
+            None => {}
+        }
+        heard
+    }
+
+    fn block_power(&self) -> Option<f64> {
+        (!self.block.is_empty())
+            .then(|| self.block.iter().map(|s| s * s).sum::<f64>() / self.block.len() as f64)
+    }
+
+    fn rung_of(&self, frame: &HeardFrame) -> Option<usize> {
+        frame.rung
+    }
+
+    fn decoder(&self) -> Rc<RefCell<dyn FrameDecoder>> {
+        Rc::clone(&self.decoder) as Rc<RefCell<dyn FrameDecoder>>
+    }
+
+    /// The level ladder first when the engine asks for a lead; then each frame at its level:
+    /// a control frame, and a data frame cut at no level of its own (a call's), at the level
+    /// now, and data at the level its block was cut at, ±[`PROBE_DB`] by the parity of the
+    /// frames to follow it.
+    fn render(&mut self, frames: &[TxFrame], lead_s: f64) -> Result<Option<Rendered>, String> {
+        if frames.is_empty() {
+            return Ok(None);
+        }
+        let mut audio: Vec<f64> = Vec::new();
+        let mut level_now = self.sending.level.level;
+        if lead_s > 0.0 {
+            let (ladder, level) = self.lead();
+            audio.extend(ladder);
+            level_now = level;
+        }
+        let mut first = 0;
+        for frame in frames {
+            let mut level = if frame.level_qdb == 0 {
+                level_now
+            } else {
+                f64::from(frame.level_qdb) / 4.0
+            };
+            if frame.container == Container::Data && lead_s == 0.0 {
+                level += if frame.follows % 2 == 1 {
+                    PROBE_DB
+                } else {
+                    -PROBE_DB
+                };
+            }
+            let gain = rms_of(level.min(CEILING_DB));
+            audio.extend(self.frame_audio(frame)?.iter().map(|s| s * gain));
+            if first == 0 {
+                first = audio.len();
+            }
+        }
+        // what was owed the other station went in this transmission's control frames
+        if frames.iter().any(|f| f.container == Container::Control) {
+            self.hearing = Hearing::default();
+        }
+        Ok(Some(Rendered {
+            audio: audio.iter().map(|&s| s as f32).collect(),
+            first_frame: first,
+        }))
+    }
+
+    fn sense(&self) -> &dyn ChannelSense {
+        &self.squelch
+    }
+
+    fn sense_mut(&mut self) -> &mut dyn ChannelSense {
+        &mut self.squelch
+    }
+
+    fn restart_front_end(&mut self) {}
+
+    fn lose_captured(&mut self, samples: usize) {
+        self.seen += samples;
+        self.buffer.clear();
+        self.buffer_start = self.seen;
+        self.scanned_to = self.seen;
+        self.found.clear();
+    }
+
+    fn link_protocol(&self) -> Option<u8> {
+        Some(PROTOCOL)
+    }
+
+    /// 2 000 Bd is code 0 of the symbol rate (ADR-0119 §2.3).
+    fn capabilities(&self, offered: u8) -> u8 {
+        offered & !CAP_BANDWIDTH_MASK
+    }
+
+    fn data_level_qdb(&self) -> Option<i16> {
+        let q = (self.sending.level.level * 4.0).round() as i16;
+        Some(if q == 0 { -1 } else { q })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_timing_is_the_models() {
+        let t = phy_timing();
+        // fm/air.py: 0.668 s a frame, the ladder 2.75 s, 27 bytes at the lowest rung
+        assert!((t.data_frame_s - 0.668).abs() < 0.001, "{}", t.data_frame_s);
+        assert!((t.call_lead_s - 2.75).abs() < 1e-12);
+        assert_eq!(
+            t.data_capacity,
+            vec![27, 117, 157, 237, 357, 397, 537, 597, 717, 797]
+        );
+    }
+
+    /// A control frame and a data frame rendered, heard through a quiet channel, and decoded.
+    #[test]
+    fn frames_rendered_are_heard_and_decode() {
+        let mut tx = FmAir::new("W4ODA");
+        let mut rx = FmAir::new("KK4XYZ");
+        let control = TxFrame {
+            container: Container::Control,
+            payload: vec![1, 2, 3, 4, 5, 6, 7],
+            mode: 0,
+            rv: 0,
+            floor: false,
+            follows: 1,
+            level_qdb: 0,
+        };
+        let data = TxFrame {
+            container: Container::Data,
+            payload: (0..117).map(|i| (i * 7 % 251) as u8).collect(),
+            mode: 1,
+            rv: 0,
+            floor: false,
+            follows: 0,
+            level_qdb: -40,
+        };
+        let audio = tx
+            .render(&[control.clone(), data.clone()], 0.0)
+            .expect("renders")
+            .expect("frames")
+            .audio;
+        let mut heard = vec![0.0f32; AUDIO_RATE / 2];
+        heard.extend(&audio);
+        heard.extend(vec![0.0f32; AUDIO_RATE / 2]);
+        let mut frames = Vec::new();
+        for chunk in heard.chunks(960) {
+            rx.take_block(chunk, Listening::Hearing { sense: true }, 0.0);
+            frames.extend(rx.listen_next().frames);
+        }
+        assert_eq!(frames.len(), 2);
+        assert!(frames[0].control);
+        assert_eq!(frames[0].payload.as_deref(), Some(&control.payload[..]));
+        assert_eq!(frames[1].rung, Some(1));
+        assert_eq!(frames[1].payload.as_deref(), Some(&data.payload[..]));
+        let (payload, _) = rx
+            .decoder()
+            .borrow_mut()
+            .decode(frames[1].soft.as_ref(), None);
+        assert_eq!(payload.as_deref(), Some(&data.payload[..]));
+        assert!(
+            (frames[0].start_s - 0.5).abs() < 0.002,
+            "{}",
+            frames[0].start_s
+        );
+    }
+
+    /// A call's ladder heard through a channel that limits the audio: the far station's
+    /// report, carried in its next control frame, puts the sender under the limit.
+    #[test]
+    fn a_ladder_heard_through_a_limiter_sets_the_senders_level() {
+        let mut a = FmAir::new("W4ODA");
+        let mut b = FmAir::new("KK4XYZ");
+        let call = TxFrame {
+            container: Container::Data,
+            payload: vec![9; 27],
+            mode: 0,
+            rv: 0,
+            floor: false,
+            follows: 0,
+            level_qdb: 0,
+        };
+        let audio = a
+            .render(&[call], level::LADDER_S)
+            .expect("renders")
+            .expect("frames")
+            .audio;
+        // a hard limit at -12 dB of the drive's sine, and a little noise
+        let limit = (10f64.powf(-12.0 / 20.0)) as f32;
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut noise = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ((state >> 11) as f64 / (1u64 << 53) as f64 - 0.5) as f32 * 0.002
+        };
+        let mut heard = vec![0.0f32; AUDIO_RATE / 2];
+        heard.extend(audio.iter().map(|s| s.clamp(-limit, limit)));
+        heard.extend(vec![0.0f32; AUDIO_RATE / 2]);
+        let heard: Vec<f32> = heard.iter().map(|s| s + noise()).collect();
+        for chunk in heard.chunks(960) {
+            b.take_block(chunk, Listening::Hearing { sense: true }, 0.0);
+            let _ = b.listen_next();
+        }
+        let report = b.hearing.report.expect("a ladder judged");
+        // the acceptance
+        let accept = TxFrame {
+            container: Container::Control,
+            payload: vec![7; 7],
+            mode: 0,
+            rv: 0,
+            floor: false,
+            follows: 0,
+            level_qdb: 0,
+        };
+        let audio = b
+            .render(&[accept], level::LADDER_S)
+            .expect("renders")
+            .expect("frames")
+            .audio;
+        let mut heard = vec![0.0f32; AUDIO_RATE / 2];
+        heard.extend(&audio);
+        heard.extend(vec![0.0f32; AUDIO_RATE / 2]);
+        let mut decoded = 0;
+        for chunk in heard.chunks(960) {
+            a.take_block(chunk, Listening::Hearing { sense: true }, 0.0);
+            decoded += a.listen_next().frames.iter().filter(|f| f.ok()).count();
+        }
+        assert_eq!(decoded, 1);
+        assert!(a.calibrated(), "report {report:?}");
+        // the frames' RMS under the limit's: a sine at -12 dB is the limit, a frame's peaks
+        // stand some 8 dB over its RMS
+        assert!(
+            a.level_db() < -14.0 && a.level_db() > -30.0,
+            "level {} from {report:?}",
+            a.level_db()
+        );
+    }
+}

@@ -586,7 +586,7 @@ impl Air for BpskAir {
 
     /// Each frame at its own level from the drive level (ADR-0117): the field the engine keeps
     /// for every block, which HF's air ignores.
-    fn render(&mut self, frames: &[TxFrame]) -> Result<Option<Rendered>, String> {
+    fn render(&mut self, frames: &[TxFrame], _lead_s: f64) -> Result<Option<Rendered>, String> {
         let mut audio = Vec::new();
         let mut first = 0;
         let mut n = 0usize;
