@@ -949,8 +949,10 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
             encoding="utf-8",
         )
         log = run.dir / who / "aetherd.out"
+        # Aether FM's air (hidden behind `--air fm` until M6): the scenario's `air = "fm"`
+        air = ["--air", "fm"] if sc.get("air") == "fm" else []
         process = subprocess.Popen(
-            [str(binary), "--config", str(config), "--channel", channel],
+            [str(binary), "--config", str(config), "--channel", channel, *air],
             stdout=log.open("wb"),
             stderr=subprocess.STDOUT,
         )

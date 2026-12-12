@@ -73,9 +73,6 @@ const LADDER_SEARCH: usize = 480;
 /// The template the ladder is found by: this many samples of its top step's training signal.
 const LADDER_TEMPLATE: usize = 600;
 
-/// The squelch opens above this block power, dB of full scale.
-const SQUELCH_OPEN_DB: f64 = -40.0;
-
 /// Captured audio kept, seconds: a ladder and the frame after it, and some.
 const KEEP_S: f64 = 6.0;
 
@@ -190,10 +187,17 @@ impl FrameDecoder for FmDecoder {
     }
 }
 
-/// Channel sense from the level: an FM receiver's squelch is closed with no carrier, so audio
-/// above a fixed level is someone on the frequency; a frame holds it a moment more.
+/// Channel sense from the level against the receive audio's own floor (ADR-0120). A receiver
+/// whose squelch is shut gives silence with no carrier; one whose squelch is open, or a radio
+/// with none (Gate 2's FTM-6000 to the D710), gives its noise, and the recorded mountain card
+/// alone sat at -32 dBFS. So the floor is learned: it falls at once to a quieter block and
+/// rises [`FmSquelch::RISE_DB_S`] a second, and audio [`FmSquelch::MARGIN_DB`] over it is
+/// someone on the frequency. A frame read holds it a moment more. An FM signal quiets an open
+/// receiver's noise, so a carrier with little audio can read as nothing here: the frames
+/// decoded say what the level cannot.
 pub struct FmSquelch {
     level_db: f64,
+    floor_db: f64,
     heard_s: f64,
     busy_until: f64,
     reason: Option<BusyReason>,
@@ -201,10 +205,17 @@ pub struct FmSquelch {
 
 impl FmSquelch {
     const HANG_S: f64 = 0.5;
+    /// How fast the floor follows the audio up.
+    const RISE_DB_S: f64 = 1.0;
+    /// Audio over the floor by this much is someone on the frequency.
+    const MARGIN_DB: f64 = 8.0;
+    /// The quietest floor counted: a shut squelch's digital silence.
+    const LOWEST_DB: f64 = -90.0;
 
     fn new() -> Self {
         Self {
             level_db: f64::NEG_INFINITY,
+            floor_db: f64::INFINITY,
             heard_s: 0.0,
             busy_until: f64::NEG_INFINITY,
             reason: None,
@@ -214,11 +225,17 @@ impl FmSquelch {
     fn hear(&mut self, power: f64, now: f64, seconds: f64) {
         self.level_db = 10.0 * power.max(1e-12).log10();
         self.heard_s += seconds;
-        if self.level_db > SQUELCH_OPEN_DB {
+        let level = self.level_db.max(Self::LOWEST_DB);
+        self.floor_db = if level < self.floor_db {
+            level
+        } else {
+            (self.floor_db + Self::RISE_DB_S * seconds).min(level)
+        };
+        if level > self.floor_db + Self::MARGIN_DB {
             self.busy_until = self.busy_until.max(now + Self::HANG_S);
             self.reason = Some(BusyReason::Level {
                 level_db: self.level_db,
-                floor_db: SQUELCH_OPEN_DB,
+                floor_db: self.floor_db,
             });
         }
     }
@@ -990,5 +1007,31 @@ mod tests {
             "level {} from {report:?}",
             a.level_db()
         );
+    }
+
+    #[test]
+    fn the_squelch_learns_an_open_receivers_noise() {
+        let mut sense = FmSquelch::new();
+        // an open receiver's noise at -32 dBFS, a block every 20 ms for 5 s: never busy
+        let noise = 10f64.powf(-32.0 / 10.0);
+        for k in 0..250 {
+            sense.hear(noise, f64::from(k) * 0.02, 0.02);
+        }
+        assert!(
+            !sense.busy(5.0),
+            "noise read as a station: {:?}",
+            sense.reason()
+        );
+        // audio 12 dB over it is someone on the frequency
+        sense.hear(noise * 16.0, 5.02, 0.02);
+        assert!(sense.busy(5.03));
+        // a shut squelch's silence, then a quiet signal: busy
+        let mut shut = FmSquelch::new();
+        for k in 0..50 {
+            shut.hear(0.0, f64::from(k) * 0.02, 0.02);
+        }
+        assert!(!shut.busy(1.0));
+        shut.hear(10f64.powf(-60.0 / 10.0), 1.02, 0.02);
+        assert!(shut.busy(1.03));
     }
 }

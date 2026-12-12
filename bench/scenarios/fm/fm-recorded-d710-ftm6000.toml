@@ -1,0 +1,30 @@
+name = "fm-recorded-d710-ftm6000"
+description = "Aether FM's air on Gate 2's recorded radios: the home TM-D710 and the mountain's FTM-6000, both ways at 30 dB CNR."
+tags = ["fm"]
+air = "fm"
+bandwidth = 2300
+seconds = 300
+seed = 2
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+
+[path.a_to_b]
+fm_profile = "d710-ftm6000"
+cnr_db = 30.0
+[path.b_to_a]
+fm_profile = "ftm6000-d710"
+cnr_db = 30.0
+
+[script]
+steps = ["connect", "message 3000", "reply 600", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0
