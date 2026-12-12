@@ -63,9 +63,9 @@
       </div>
       <label for="id-wpm">Morse ID</label>
       <div class="row">
-        <input id="id-wpm" type="number" min="5" max="25" step="1" class="num" title="The identifier's speed, words per minute"><span class="unit">wpm</span>
-        <input id="id-tone" type="number" min="300" max="2500" step="50" class="num" title="The identifier's tone"><span class="unit">Hz</span>
-        <input id="id-dbfs" type="number" min="-40" max="-6" step="1" class="num" title="The identifier's level, RMS"><span class="unit">dBFS</span>
+        <span class="pair"><input id="id-wpm" type="number" min="5" max="25" step="1" class="num" title="The identifier's speed, words per minute"><span class="unit">wpm</span></span>
+        <span class="pair"><input id="id-tone" type="number" min="300" max="2500" step="50" class="num" title="The identifier's tone"><span class="unit">Hz</span></span>
+        <span class="pair"><input id="id-dbfs" type="number" min="-40" max="-6" step="1" class="num" title="The identifier's level, RMS"><span class="unit">dBFS</span></span>
       </div>
     </div>
     <p id="device-note" class="note" hidden></p>
@@ -80,7 +80,7 @@
           <option value="voice">Voice</option>
           <option value="flat">Flat</option>
         </select>
-        <input id="level-db" type="number" min="-30" max="12" step="1" class="num" title="Gain on the sequence and the tone test. 0 dB unless the far station hears it far too loud or too quiet"><span class="unit">dB gain</span>
+        <span class="pair"><input id="level-db" type="number" min="-30" max="12" step="1" class="num" title="Gain on the sequence and the tone test. 0 dB unless the far station hears it far too loud or too quiet"><span class="unit">dB gain</span></span>
       </div>
       <label>Send</label>
       <div class="row">
@@ -88,7 +88,7 @@
       </div>
       <label for="listen-minutes">Listen</label>
       <div class="row">
-        <input id="listen-minutes" type="number" min="0.1" max="60" step="0.5" class="num" title="How long Listen records"><span class="unit">min</span>
+        <span class="pair"><input id="listen-minutes" type="number" min="0.1" max="60" step="0.5" class="num" title="How long Listen records"><span class="unit">min</span></span>
         <button id="btn-listen" class="primary" title="Record what the radio hears, for the minutes set or until Stop">Listen</button>
       </div>
       <label></label>
@@ -113,8 +113,8 @@
     <div class="grid">
       <label for="level-start">Start level</label>
       <div class="row">
-        <input id="level-start" type="number" min="-50" max="-6" step="1" class="num" title="The level the test starts from, RMS. −25 dBFS is a cautious start"><span class="unit">dBFS</span>
-        <input id="level-error" type="number" min="-20" max="20" step="1" class="num" title="An error added to the start on purpose, to see whether the test finds its way back"><span class="unit">dB error</span>
+        <span class="pair"><input id="level-start" type="number" min="-50" max="-6" step="1" class="num" title="The level the test starts from, RMS. −25 dBFS is a cautious start"><span class="unit">dBFS</span></span>
+        <span class="pair"><input id="level-error" type="number" min="-20" max="20" step="1" class="num" title="An error added to the start on purpose, to see whether the test finds its way back"><span class="unit">dB error</span></span>
       </div>
       <label for="level-step">Steps</label>
       <div class="row">
@@ -123,12 +123,12 @@
           <option value="250">250 ms</option>
           <option value="500">500 ms</option>
         </select>
-        <input id="level-ladders" type="number" min="1" max="4" step="1" class="num" title="Ladders: six steps 3 dB apart, before the probes"><span class="unit">ladders</span>
-        <input id="level-probes" type="number" min="0" max="40" step="1" class="num" title="Probes: eight steps alternating 1.5 dB under and over, one exchange each"><span class="unit">probes</span>
+        <span class="pair"><input id="level-ladders" type="number" min="1" max="4" step="1" class="num" title="Ladders: six steps 3 dB apart, before the probes"><span class="unit">ladders</span></span>
+        <span class="pair"><input id="level-probes" type="number" min="0" max="40" step="1" class="num" title="Probes: eight steps alternating 1.5 dB under and over, one exchange each"><span class="unit">probes</span></span>
       </div>
       <label for="reply-dbfs">Report level</label>
       <div class="row">
-        <input id="reply-dbfs" type="number" min="-40" max="-10" step="1" class="num" title="The level this station's own reports go at, RMS"><span class="unit">dBFS</span>
+        <span class="pair"><input id="reply-dbfs" type="number" min="-40" max="-10" step="1" class="num" title="The level this station's own reports go at, RMS"><span class="unit">dBFS</span></span>
       </div>
       <label></label>
       <div class="row">

@@ -151,6 +151,7 @@ function showRun(run) {
   if (run.running) {
     $("run-kind").textContent = run.kind[0].toUpperCase() + run.kind.slice(1);
     $("run-phase").textContent = run.phase;
+    $("run-phase").title = run.phase;
     const pct = run.total_s > 0 ? Math.min(100, (100 * run.elapsed_s) / run.total_s) : 0;
     $("run-bar").style.width = `${pct}%`;
     $("run-time").textContent =
@@ -158,6 +159,7 @@ function showRun(run) {
         ? `${run.elapsed_s.toFixed(0)} of ${run.total_s.toFixed(0)} s`
         : `${run.elapsed_s.toFixed(0)} s`;
     $("run-detail").textContent = run.detail;
+    $("run-detail").title = run.detail;
     $("in-rms").textContent = run.input_rms_dbfs.toFixed(1);
     $("in-peak").textContent = run.input_peak_dbfs.toFixed(1);
   } else {
