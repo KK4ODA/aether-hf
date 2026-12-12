@@ -219,8 +219,12 @@ The runs and their tables are `docs/research/aether-fm/05-waveform.md`; the judg
 ### 8.2 The frame, as built in Phase D (the author's choices, 2026-12-12)
 
 - **Two blocks a frame.** Every frame, data or control, is one LDPC codeword over two blocks:
-  960 data symbols, 0.51 s of data at 2 000 Bd. The lowest rung (π/2-BPSK 1/5) carries 21
-  bytes, the top (256-QAM 5/6) 797.
+  960 data symbols, 0.51 s of data at 2 000 Bd. The top rung (256-QAM 5/6) carries 797 bytes.
+- **The lowest rung is π/2-BPSK 1/4** (the author's choice, 2026-12-12): 27 bytes. At 1/5 it
+  carried 21, and a call needs 24 (the connect body, its DATA header and its length). At 1/4 the
+  call and the floor stay one rung, for about 0.7 dB at the bottom of the ladder (AWGN, 150
+  frames a point: the 10 % point moved from about −2.5 to −1.8 dB of noise added). 1/3 (37
+  bytes) cost 1.7 dB; calls at QPSK 1/2 would have needed about 7.5 dB more signal.
 - **The frame word.** Gate 3 left open how a receiver learns a frame's rung. A 64-symbol word
   follows the preamble, with the unique word after it, so it is equalised as a block of its own
   (`ScFdeParams.word`, `word_codebook`). It names one of 256 values: the rung plus one (0 for a

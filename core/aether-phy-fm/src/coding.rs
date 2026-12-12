@@ -294,7 +294,7 @@ impl Rung {
         self.numerator as f64 / self.denominator as f64
     }
 
-    /// `pi2bpsk 1/5`, as the model names it.
+    /// `pi2bpsk 1/4`, as the model names it.
     #[must_use]
     pub fn name(&self) -> String {
         format!(
@@ -306,9 +306,10 @@ impl Rung {
     }
 }
 
-/// The ladder Gate 3 accepted (ADR-0116 §8.1), slowest first.
+/// The ladder Gate 3 accepted (ADR-0116 §8.1), slowest first, its lowest rung at 1/4 so that a
+/// call fits it (§8.2).
 pub const LADDER: [Rung; 10] = [
-    Rung::new(Modulation::Pi2Bpsk, 1, 5),
+    Rung::new(Modulation::Pi2Bpsk, 1, 4),
     Rung::new(Modulation::Qpsk, 1, 2),
     Rung::new(Modulation::Qpsk, 2, 3),
     Rung::new(Modulation::Qam16, 1, 2),
@@ -566,7 +567,7 @@ mod tests {
             .iter()
             .map(|&r| Codeword::frame(r, 480).unwrap().payload_bytes())
             .collect();
-        assert_eq!(bytes, [21, 117, 157, 237, 357, 397, 537, 597, 717, 797]);
+        assert_eq!(bytes, [27, 117, 157, 237, 357, 397, 537, 597, 717, 797]);
     }
 
     #[test]

@@ -269,7 +269,7 @@ symbols at the shipped numerology, 0.51 s at 2 000 Bd; the author's choice, 2026
 LADDER: tuple[Rung, ...] = tuple(
     Rung(m, Fraction(r))
     for m, r in (
-        ("pi2bpsk", "1/5"),
+        ("pi2bpsk", "1/4"),
         ("qpsk", "1/2"),
         ("qpsk", "2/3"),
         ("qam16", "1/2"),
@@ -281,7 +281,8 @@ LADDER: tuple[Rung, ...] = tuple(
         ("qam256", "5/6"),
     )
 )
-"""The ladder Gate 3 accepted (ADR-0116 §8.1, 05-waveform.md), slowest first."""
+"""The ladder Gate 3 accepted (ADR-0116 §8.1, 05-waveform.md), slowest first, its lowest rung at
+1/4 in place of 1/5 so that a call fits it (§8.2, the author's choice, 2026-12-12)."""
 
 
 def frame_codeword(rung: Rung, data_per_block: int) -> Codeword:
