@@ -1,6 +1,7 @@
 # ADR-0116: The FM waveform, chosen on the calibrated model by criteria set now
 
-**Status:** proposed, 2026-11-14. This is the Aether FM proposal's FM-4
+**Status:** proposed, 2026-11-14; run and judged on the model 2026-12-12 (§8), awaiting the
+author's acceptance at Gate 3. This is the Aether FM proposal's FM-4
 (`docs/research/aether-fm/00-proposal.md` §D, §J, §K, §L). It registers the candidates and the
 criteria before any run. Step 10.2c runs them once the FM channel model passes Gate 2 (ADR-0115
 §3), and Gate 3 accepts this ADR on them. Nothing is built for it yet.
@@ -87,7 +88,7 @@ family's lowest rung by 2 dB or more.
 
 All runs are on the FM channel model **after Gate 2**, with every recorded radio's profile, and
 with seeds and draws fixed in the run's manifest. Each candidate gets its own best drive and the
-same receiver effort. The results go to `docs/research/aether-fm/03-waveform.md` with their
+same receiver effort. The results go to `docs/research/aether-fm/05-waveform.md` with their
 curves under `bench/baselines/`.
 
 ### 4.1 The measures
@@ -171,3 +172,31 @@ the floor is the main family's π/2-BPSK, and one family stays one family.
 - Baseband multi-level PAM in G3RUH's style: it needs a port flat to near DC, and many are not.
 - GMSK or multi-level FSK for everything: about 1 bit/s/Hz, at most 2.4 kb/s in the voice band.
 - 1 024-QAM: it needs 33 dB or more; the model's ceiling is 29–31 dB.
+
+## 8. As run and judged (2026-12-12)
+
+The runs and their tables are `docs/research/aether-fm/05-waveform.md`; the judge is
+`tools/fm_waveform_judge.py`.
+
+- **A is chosen.** W1 to W5 pass against B as registered on every profile and every recorded
+  radio as recorded: A's envelope 1.39 to 2.02 times B's, its peak MER on the median radio
+  13.8 dB against 9.9, its lowest rung at or under B's fading CNR on all four conditions (4.4 dB
+  better at 40 Hz Rayleigh), 281 against 160 bit/s at 8 dB. W3 misses on one synthetic case (the
+  IC-9700's receive with the card noise taken out: 1.5 against 7.5 dB), where the ladder's top two
+  rungs differ by 10.1 %; a narrow miss, for the author.
+- An OFDM with 10 Hz carriers, run beside B and not registered, comes within 3 % of A's
+  envelope (4 % ahead on the flat port) and stays 2.7 dB under A's peak MER.
+- **No floor of FM's own.** C's lowest rung needs 7.4 dB more than A's on 13.5 Hz Rayleigh.
+- **Guard 32 symbols.** 16 lost 0.9 dB on the longest recorded response; 64 gained nothing.
+- **Block length:** the rule as written picks 256 (two rungs lose 0.6 and 0.9 dB at 512 on 40 Hz
+  fading at +200 ppm), while 512 delivers 5 to 14 % more at every CNR. For the author;
+  recommended 512.
+- **Symbol rate:** no recorded direction's −3 dB band holds 2 000 Bd or 1 600 Bd with 50 Hz each
+  side, so the rule names no rate. By delivery, 1 600 Bd gives 11 % less than 2 000 and 2 400 Bd
+  6 to 20 % more on three directions (2 to 4 % less on the IC-9700's receive). For the author;
+  recommended 2 000 Bd, since 2 400 rests on three radio models and reaches 3.1 kHz.
+- **Preamble:** two sync blocks; detection and false alarms owed to step 10.4's detector.
+- **Ladder:** π/2-BPSK 1/5 up to 256-QAM 5/6 keeps the 1.5 dB and 10 % steps. Cut at the recorded
+  radios' 90th percentile peak MER (14.4 dB, the mountain station's audio path) it stops at
+  16-QAM 3/4; cut at the radios alone (30.2 dB) it goes to 256-QAM 5/6. For the author;
+  recommended to keep the rungs and judge the ceiling on the air.
