@@ -1249,9 +1249,12 @@ impl std::fmt::Debug for GrantedEngine {
 
 /// The rate controller on an air's table (the model's `_rate_controller`).
 /// Whether the air `config`'s capability byte states is the 2 300 Hz one, whose guess differs
-/// (ADR-0111; the model's `GrantedEngine._air_guess`).
+/// (ADR-0111; the model's `GrantedEngine._air_guess`). FM's protocols take the controller's own
+/// guess, as the 500 Hz air does: on FM's ladder the 1 dB guess turned the rung round every
+/// exchange (`docs/research/aether-fm/07-c7-engine.md`).
 fn wide_air(config: &GrantConfig) -> bool {
-    bandwidth_hz_of(config.capabilities) != Some(500)
+    config.protocol < crate::frames::FM_PROTOCOL_BASE
+        && bandwidth_hz_of(config.capabilities) != Some(500)
 }
 
 /// The rate controller an air's table gives, with the guess of the 2 300 Hz air when `wide`

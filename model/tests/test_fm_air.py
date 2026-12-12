@@ -20,7 +20,7 @@ from aether_model.fm import air
 from aether_model.fm import coding as cd
 from aether_model.fm import waveform as wf
 from aether_model.fm.frames import ControlFrame, LevelReport
-from aether_model.link.frames import CONNECT_BODY_8_BYTES, GrantFrame, GrantKind
+from aether_model.link.frames import CONNECT_BODY_8_BYTES, PROTOCOL_VERSION, GrantFrame, GrantKind
 from aether_model.link.granted import GrantConfig, GrantedEngine, State, Transmit
 from aether_model.link.phy import Container, PhyTiming, TxFrame
 from aether_model.link.sim import TwoStationSim
@@ -222,3 +222,14 @@ def test_the_ladder_goes_ahead_of_a_call_and_an_acceptance_and_the_call_connects
     # a header carries no ladder
     later = [tx for tx in sim.sent[0][1:] if tx.frames]
     assert later and all(tx.lead_s == 0.0 for tx in later)  # type: ignore[attr-defined]
+
+
+def test_fm_guesses_with_the_controllers_own_prior() -> None:
+    """FM's rate code 0 shares the capability bits with HF's 2 300 Hz air, whose guess is 1 dB.
+    On FM's ladder that guess turned the rung round every exchange with the level held still
+    (``07-c7-engine.md``), so an FM protocol takes the controller's own 3 dB and 0.5 dB."""
+    a, _ = _pair()
+    assert a.rate.prior_margin_db == 3.0
+    assert a.rate.family_gain_db == 0.5
+    hf, _ = _pair({"protocol": PROTOCOL_VERSION})
+    assert hf.rate.prior_margin_db == 1.0

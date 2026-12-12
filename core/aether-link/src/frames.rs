@@ -505,6 +505,10 @@ pub const GRANTED_VERSION: u8 = 8;
 /// a `CONNECT_ACK` data frame.
 pub const PROTOCOL_VERSION: u8 = 13;
 
+/// Version fields from here up name FM's link protocols (ADR-0119 §2.4): FM's protocol `n` is
+/// carried as `FM_PROTOCOL_BASE + n`, HF's stay under it.
+pub const FM_PROTOCOL_BASE: u8 = 32;
+
 /// A control frame's `missed` when its sender read no count for the transmission it answers, so
 /// cannot say how many of its frames it never detected (ADR-0099).
 pub const MISSED_UNKNOWN: u8 = 7;

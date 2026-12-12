@@ -20,10 +20,15 @@ from aether_model.fm import detect as dt
 from aether_model.fm import level as lv
 from aether_model.fm import waveform as wf
 from aether_model.fm.channel import FS
-from aether_model.link.frames import CAP_BANDWIDTH_MASK, CAP_BANDWIDTH_SHIFT, CAP_COMPRESSION
+from aether_model.link.frames import (
+    CAP_BANDWIDTH_MASK,
+    CAP_BANDWIDTH_SHIFT,
+    CAP_COMPRESSION,
+    FM_PROTOCOL_BASE,
+)
 from aether_model.link.phy import PhyTiming
 
-PROTOCOL_BASE = 32
+PROTOCOL_BASE = FM_PROTOCOL_BASE
 """FM's link protocol numbers start at 1 and are HF's apart (ADR-0119 §2.4): FM's protocol ``n``
 goes in the version fields as ``PROTOCOL_BASE + n``. The acceptance's field has six bits, HF's
 numbers stand at 13, and the connect body keeps its turnaround and identifier bytes from 8 up, so

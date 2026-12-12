@@ -265,6 +265,10 @@ station one slot, defined by what it states; a station keys only in a slot grant
 decoded in time. Its control frame (:class:`GrantFrame`) and its connect body's two more bytes
 are not version 7's, and neither is any of its timing."""
 
+FM_PROTOCOL_BASE = 32
+"""Version fields from here up name FM's link protocols (ADR-0119 §2.4): FM's protocol ``n`` is
+carried as ``FM_PROTOCOL_BASE + n``, HF's stay under it."""
+
 PROTOCOL_VERSION = 13
 """The link protocol a station speaks, in the connect body's version byte; what a release
 states (``link_protocol``); a station ignores a call of another, and says so. The same number

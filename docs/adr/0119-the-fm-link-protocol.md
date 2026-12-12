@@ -141,13 +141,16 @@ numbers, and two settings came in through `GrantConfig`.
   sender's callsign in ASCII (15 characters at most), and room for ADR-0117's report and
   adjustment. The engine never sees those bytes.
 
-One setting is left to judge. Rate code 0 reads as 2 300 Hz in the engine's prior, so FM takes
-the 2 300 Hz air's 1 dB margin (ADR-0111). Phase D's level calibration judges it with
-ADR-0117's C7.
+FM's rate controller guesses an unmeasured rung with its own prior, 3 dB under the reading and
+0.5 dB of family gain a frame (`GrantedEngine._air_guess`, `wide_air` in the port). Rate code 0
+had read as the 2 300 Hz air and taken that air's 1 dB (ADR-0111): judged with ADR-0117's C7 on
+the real engine, the 1 dB guess turned the rung round every exchange with the level held still,
+and the 3 dB one did not and carried data sooner (`docs/research/aether-fm/07-c7-engine.md`).
+Every version field from `FM_PROTOCOL_BASE` (32) up takes it.
 
 Checks: L4 holds. `make_granted_vectors.py` writes HF's 51 sessions and their blobs byte for byte
 as before and appends three FM sessions: `fm-air` (40 kB at 21 dB through a 6 dB fade and a
-15 s outage, a field station's timing; the ladder runs from rung 7 to 3 and back to 8),
+15 s outage, a field station's timing; the rung follows the fade down and back up),
 `fm-other-protocol` and `fm-other-rate`. The port replays all 54; with the protocol setting
 ignored in the replay, the FM sessions fail. `test_fm_air.py` runs four FM sessions in the
 simulator at 4, 8, 14 and 22 dB with a field station's timing and phantoms: all complete, with

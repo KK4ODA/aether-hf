@@ -63,6 +63,7 @@ from aether_model.link.frames import (
     CAP_COMPRESSION,
     CAP_LEVEL_MASK,
     CONNECT_BODY_8_BYTES,
+    FM_PROTOCOL_BASE,
     FRAGMENT_HEADER,
     MAX_BURST,
     MAX_FOLLOWS,
@@ -1909,8 +1910,10 @@ class GrantedEngine:
         :data:`WIDE_PRIOR_MARGIN_DB` under the reading and its family's offset moves
         :data:`WIDE_FAMILY_GAIN_DB` a frame; on the 500 Hz air, whose rungs pay the larger fading
         penalty, the controller's own (3 dB and 0.5 dB). The air is the one this station's
-        capability byte states, so a station moving between airs (ADR-0026) takes them with it."""
-        if bandwidth_hz_of(self.cfg.capabilities) == 500:
+        capability byte states, so a station moving between airs (ADR-0026) takes them with it.
+        FM's protocols take the controller's own too: on FM's ladder the 1 dB guess turned the
+        rung round every exchange with the level held still (``07-c7-engine.md``)."""
+        if self.cfg.protocol >= FM_PROTOCOL_BASE or bandwidth_hz_of(self.cfg.capabilities) == 500:
             return {}
         return {"prior_margin_db": WIDE_PRIOR_MARGIN_DB, "family_gain_db": WIDE_FAMILY_GAIN_DB}
 
