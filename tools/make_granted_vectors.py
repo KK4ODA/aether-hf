@@ -1757,6 +1757,16 @@ def fm_other_rate() -> list[Recorder]:
     return [ra, rb]
 
 
+def fm_headers() -> list[Recorder]:
+    """A pinned transfer with no reply wait, which on HF's protocol leaves headers out (R7): on
+    FM every transmission keeps its header, which names the sender (ADR-0123 §2.1)."""
+    a, b, ra, rb = _fm_pair({"reply_wait_s": 0.0})
+    a.pin_mode(4)
+    sim = TwoStationSim(a, b, snr_db=30.0, seed=84)
+    _exchange(sim, a, b, bytes(20000), b"")
+    return [ra, rb]
+
+
 SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     "clean-wide": clean_wide,
     "weak-narrow": weak_narrow,
@@ -1824,6 +1834,7 @@ SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     "fm-air": fm_session,
     "fm-other-protocol": fm_other_protocol,
     "fm-other-rate": fm_other_rate,
+    "fm-headers": fm_headers,
 }
 
 

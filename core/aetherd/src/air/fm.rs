@@ -768,6 +768,10 @@ impl FmAir {
 }
 
 impl Air for FmAir {
+    fn identifies_every_transmission(&self) -> bool {
+        true
+    }
+
     fn info(&self) -> AirInfo {
         AirInfo {
             audio_rate: AUDIO_RATE,

@@ -85,6 +85,9 @@ impl Air for Watched {
     fn lose_captured(&mut self, samples: usize) {
         self.air.lose_captured(samples);
     }
+    fn identifies_every_transmission(&self) -> bool {
+        self.air.identifies_every_transmission()
+    }
     fn link_protocol(&self) -> Option<u8> {
         self.air.link_protocol()
     }
@@ -259,6 +262,41 @@ fn two_fm_stations_calibrate_and_carry_a_session() {
     for station in [&pair.a, &pair.b] {
         assert_eq!(station.engine().timing().floor_modes, 0);
         assert!(station.busy_detector().is_none());
+        // `capabilities` is FM's own: its ladder, its width, its protocol
+        let caps = station.air_capabilities().expect("FM's capabilities");
+        assert_eq!(caps["phy"], "aether-fm");
+        assert_eq!(caps["bandwidths_hz"], serde_json::json!([2400]));
+        assert_eq!(caps["modes"].as_array().map(Vec::len), Some(10));
+        assert_eq!(caps["link_protocol"], 33);
+    }
+    // ADR-0123: each transmission names its sender in its header or control frame, a call
+    // in its body; no Morse identifier goes, and no transmission leaves its header out
+    for (call, station) in ["W4ODA", "KK4XYZ"].iter().zip([&mut pair.a, &mut pair.b]) {
+        assert!(
+            station.identifier_for(call).is_none(),
+            "{call} has an identifier"
+        );
+        let tags: Vec<serde_json::Value> = station
+            .take_tags()
+            .iter()
+            .map(|tag| serde_json::from_str(tag).expect("a tag is JSON"))
+            .collect();
+        assert!(
+            !tags.is_empty(),
+            "{call} keyed nothing: {} tags",
+            tags.len()
+        );
+        for tag in &tags {
+            assert_eq!(tag["cw_id"], false, "{call}: {tag}");
+            let frames = tag["frames"].as_array().expect("frames");
+            let first = frames
+                .first()
+                .unwrap_or_else(|| panic!("{call} keyed nothing: {tag}"));
+            assert!(
+                first["c"] == "control" || first["kind"] == "ConnectReq",
+                "{call} sent a transmission with no header: {tag}"
+            );
+        }
     }
 }
 

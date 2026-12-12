@@ -291,6 +291,13 @@ pub trait Air {
         self.lose_captured(0);
     }
 
+    /// Whether every transmission of this air names its sender, so that no identifier of its own
+    /// goes out (ADR-0123: FM's header and control frame carry the callsign). HF identifies at
+    /// a session's end (ADR-0075).
+    fn identifies_every_transmission(&self) -> bool {
+        false
+    }
+
     /// Whether the air runs more than one bandwidth and the station may move it between them
     /// (ADR-0026): HF's. FM runs one channel width.
     fn moves_bandwidth(&self) -> bool {

@@ -1937,6 +1937,48 @@ impl<P: Ptt> Station<P> {
         &self.engine
     }
 
+    /// `capabilities` for an air of one width (FM, ADR-0119): its own ladder, thresholds and
+    /// width, its name `aether-fm` (`RadioPost`'s RP-0 §9.4). `None` on HF, whose table the
+    /// control API builds from the waveform it runs.
+    #[must_use]
+    pub fn air_capabilities(&self) -> Option<serde_json::Value> {
+        if self.air.moves_bandwidth() {
+            return None;
+        }
+        let info = self.air.info();
+        let ladder = self.air.ladder();
+        let thresholds = self.air.timing().mode_threshold_db;
+        let modes: Vec<serde_json::Value> = ladder
+            .iter()
+            .enumerate()
+            .map(|(index, rung)| {
+                serde_json::json!({
+                    "index": index,
+                    "name": rung.name,
+                    "payload_bytes": rung.payload_bytes,
+                    "net_bit_rate": (rung.payload_bytes * 8) as f64 / rung.duration_s,
+                    "width_hz": rung.width_hz.round(),
+                    "floor": false,
+                    "threshold_db": thresholds.get(index),
+                })
+            })
+            .collect();
+        let payload: Vec<usize> = ladder.iter().map(|rung| rung.payload_bytes).collect();
+        let frame_s: Vec<f64> = ladder.iter().map(|rung| rung.duration_s).collect();
+        Some(serde_json::json!({
+            "api_version": "0.1",
+            "phy": "aether-fm",
+            "bandwidth_hz": info.bandwidth_hz,
+            "bandwidths_hz": [info.bandwidth_hz],
+            "modes": modes,
+            "usable_modes": aether_link::rate::usable_modes_by_rate(&thresholds, &payload, &frame_s),
+            "reports_preambles": true,
+            "snr_reference_hz": 3000,
+            "link_protocol": self.air.link_protocol(),
+            "beacon": { "program": true, "answers": true, "position": true },
+        }))
+    }
+
     /// Whether someone else is on the frequency, and the panel's reading of it.
     #[must_use]
     pub fn channel_sense(&self) -> &dyn ChannelSense {
@@ -2503,9 +2545,12 @@ impl<P: Ptt> Station<P> {
     /// operator's when the setting is on, and — for a callsign that requires one
     /// (`cwid::required_for`: a US callsign) or while a program attached has said `CWID ON`
     /// (§2.7) — one at the operator's speed whatever the setting says. `None`: this callsign
-    /// sends none.
+    /// sends none, and none on an air whose every transmission names its sender (ADR-0123).
     #[must_use]
     pub fn identifier_for(&self, call: &str) -> Option<CwId> {
+        if self.air.identifies_every_transmission() {
+            return None;
+        }
         self.config.cw_id.or_else(|| {
             (crate::cwid::required_for(call).is_some()
                 || (self.host_asks_identifier() && self.held_by_host(call)))
@@ -2574,7 +2619,10 @@ impl<P: Ptt> Station<P> {
     fn note_required_identifier(&mut self) {
         let call = self.identifying_call();
         let required = crate::cwid::required_for(&call);
-        if self.config.cw_id.is_some() || required.is_none() {
+        if self.config.cw_id.is_some()
+            || required.is_none()
+            || self.air.identifies_every_transmission()
+        {
             self.identifier.noted_required = None;
             return;
         }
@@ -2665,7 +2713,9 @@ impl<P: Ptt> Station<P> {
             "wpm": cw.map_or(self.config.cw_id_wpm, |cw| cw.wpm),
             "sent_wpm": cw.map(|cw| self.sent_wpm(cw)),
             "max_wpm": self.policy.cw_id_max_wpm(),
+            // FM names the sender in every transmission's header (ADR-0123)
             "method": match self.config.identify_by {
+                _ if self.air.identifies_every_transmission() => "header",
                 IdentifyBy::Morse => "morse",
                 IdentifyBy::Data => "data",
             },
@@ -5878,12 +5928,10 @@ impl<P: Ptt> Station<P> {
         }
         self.was_busy = busy;
         let level = self.air.sense().level_db();
-        let (margin, floor) = self
+        let floor_and_margin = self
             .air
             .busy_detector()
-            .map_or((f64::NAN, f64::NAN), |detector| {
-                (detector.config().threshold_db, detector.floor_db)
-            });
+            .map(|detector| (detector.floor_db, detector.config().threshold_db));
         // one line per transition, every quantity the decision used, in a fixed order:
         //   signal | floor | delta | margin | threshold | before -> after | reason
         let why = if busy {
@@ -5910,13 +5958,17 @@ impl<P: Ptt> Station<P> {
             .and_then(crate::busy::BusyDetector::gain_db)
             .filter(|&g| g <= -RADIO_GAIN_SHOWN_DB)
             .map_or_else(String::new, |g| format!(" | radio gain {g:.0} dB"));
-        let detail = format!(
-            "{level:.1} dBFS | floor {floor:.1} | delta {:+.1} dB | margin {margin:.1} | \
-             threshold {:.1} dBFS | {} | {why}{gain}",
-            level - floor,
-            floor + margin,
-            if busy { "OFF -> ON" } else { "ON -> OFF" },
-        );
+        let turned = if busy { "OFF -> ON" } else { "ON -> OFF" };
+        // an air with no HF busy detector (FM's squelch, ADR-0120) has no floor or margin to say
+        let detail = match floor_and_margin {
+            Some((floor, margin)) => format!(
+                "{level:.1} dBFS | floor {floor:.1} | delta {:+.1} dB | margin {margin:.1} | \
+                 threshold {:.1} dBFS | {turned} | {why}{gain}",
+                level - floor,
+                floor + margin,
+            ),
+            None => format!("{level:.1} dBFS | {turned} | {why}{gain}"),
+        };
         self.note("busy", &detail);
     }
 

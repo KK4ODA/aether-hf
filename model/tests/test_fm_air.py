@@ -233,3 +233,29 @@ def test_fm_guesses_with_the_controllers_own_prior() -> None:
     assert a.rate.family_gain_db == 0.5
     hf, _ = _pair({"protocol": PROTOCOL_VERSION})
     assert hf.rate.prior_margin_db == 1.0
+
+
+@pytest.mark.parametrize("protocol", [air.PROTOCOL, PROTOCOL_VERSION])
+def test_every_fm_transmission_keeps_its_header(protocol: int) -> None:
+    """ADR-0123 §2.1: the header carries the sender's callsign, FM's identification, so no FM
+    transmission leaves it out (R7's elision is HF's alone). The same transfer on HF's protocol
+    elides headers, so the check can fail (pinned, with no reply wait, as R7's own test)."""
+    a, b = _pair({"protocol": protocol, "reply_wait_s": 0.0}, {"protocol": protocol})
+    a.pin_mode(4)
+    sim = _Sim(a, b, snr_db=30.0, seed=3)
+    a.connect(b.my_call)
+    a.send(bytes(20000))
+    now = 0.0
+    while sim.delivered(1) != bytes(20000) and now < 600.0:
+        now += 1.0
+        sim.run(until=now)
+        a.tick(sim.t)
+        b.tick(sim.t)
+    assert sim.delivered(1) == bytes(20000)
+    # a call is a DATA frame whose body names both callsigns
+    keyed = [tx for tx in sim.sent[0] if tx.frames and tx.cause != "connect"]  # type: ignore[attr-defined]
+    headless = [tx for tx in keyed if tx.frames[0].container is Container.DATA]
+    if protocol == air.PROTOCOL:
+        assert a.stats.headers_elided == 0 and headless == []
+    else:
+        assert a.stats.headers_elided > 0

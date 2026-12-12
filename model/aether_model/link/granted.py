@@ -2789,9 +2789,11 @@ class GrantedEngine:
         """Whether this transmission may go without its header (R7): data only, nothing granted
         beyond an answer, the gap at level 0, nothing to acknowledge or recommend anew, the last
         slot heard, no measurement under way, and the answer's family one the slave surely
-        holds."""
+        holds. On FM's protocols every transmission keeps its header: the header carries the
+        sender's callsign, which is FM's identification (ADR-0123 §2.1)."""
         return (
             self.cfg.elide
+            and self.cfg.protocol < FM_PROTOCOL_BASE
             and not open_window
             and n == 0
             and self._slave_want == 0

@@ -88,3 +88,19 @@ something:
 - On the harness, every keyed FM transmission carries the sender's licensed callsign, decodable by
   a listener with only the published specification (a test decodes it with the model alone).
 - No FM session ends without a transmission carrying each station's callsign after its last data.
+
+## 6. Built (Phase D, 2026-12-12)
+
+- **The callsign:** FM's control frame carries the sender's callsign in ASCII after the engine's
+  bytes (`aether_phy_fm::control`, the model's `fm/frames.py`); a call names both in its body.
+- **Every transmission keeps its header:** R7's elision is HF's alone. The engine leaves no header
+  out on FM's protocols (`_elide` in `granted.py`, `elide` in `granted.rs`; the granted vectors'
+  `fm-headers` session, a pinned transfer that elides on HF's protocol;
+  `test_every_fm_transmission_keeps_its_header`).
+- **No Morse:** an air whose every transmission names its sender
+  (`Air::identifies_every_transmission`, FM's) gives no callsign an identifier, so the engine owes
+  none at a session's end and none after a setup; `identifier.check` answers `method` `header`.
+  The daemon's FM test checks every transmission of a session starts with a control frame or a
+  call and that none carries a Morse identifier.
+- Not built: the gate's own check of §2.1, which the engine's rule makes redundant on the
+  daemon's paths.

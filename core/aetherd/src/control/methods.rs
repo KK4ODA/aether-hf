@@ -1163,7 +1163,7 @@ fn diagnostics<P: Ptt>(
         // what `status` answers, the daemon's own part with it: whether a host program or a
         // KISS program was attached is often the first question a report raises
         "status": daemon_status(station, daemon.as_deref()),
-        "capabilities": capabilities(station.params()),
+        "capabilities": station_capabilities(station),
         // how long a transmission takes from decision to the air, as this station has learned
         "keying": station.keying_report(),
         "devices": devices,
@@ -1345,7 +1345,7 @@ fn dispatch_station<P: Ptt>(station: &mut Station<P>, request: &Request) -> Resp
     let params = &request.params;
     match request.method.as_str() {
         "status" => Response::ok(id, status(station)),
-        "capabilities" => Response::ok(id, capabilities(station.params())),
+        "capabilities" => Response::ok(id, station_capabilities(station)),
         "spectrum" => Response::ok(id, spectrum(station)),
         "constellation" => Response::ok(id, constellation(station)),
         "connect" => connect(station, request),
@@ -2893,6 +2893,15 @@ fn constellation<P: Ptt>(station: &Station<P>) -> Value {
 /// layer would answer here with its own table and nothing else would change. The table
 /// is the one of the waveform the station runs (`bandwidth_hz`); `bandwidths_hz` lists
 /// what this version has.
+#[must_use]
+fn station_capabilities<P: Ptt>(station: &Station<P>) -> Value {
+    station
+        .air_capabilities()
+        .unwrap_or_else(|| capabilities(station.params()))
+}
+
+/// HF's `capabilities`, for the waveform `params` (an FM station's are its air's,
+/// `Station::air_capabilities`).
 #[must_use]
 pub fn capabilities(params: aether_phy::waveform::WaveformParams) -> Value {
     use aether_phy::waveform::Bandwidth;
