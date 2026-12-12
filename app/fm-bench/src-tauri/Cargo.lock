@@ -10,14 +10,14 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aether-fec"
-version = "0.2.0-beta.198"
+version = "0.2.0-beta.200"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "aether-fm-bench"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "aether-phy",
  "aetherd",
@@ -33,11 +33,11 @@ dependencies = [
 
 [[package]]
 name = "aether-link"
-version = "0.2.0-beta.198"
+version = "0.2.0-beta.200"
 
 [[package]]
 name = "aether-phy"
-version = "0.2.0-beta.198"
+version = "0.2.0-beta.200"
 dependencies = [
  "aether-fec",
  "rustfft",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "aetherd"
-version = "0.2.0-beta.198"
+version = "0.2.0-beta.200"
 dependencies = [
  "aether-fec",
  "aether-link",

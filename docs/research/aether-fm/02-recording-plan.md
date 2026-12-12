@@ -550,9 +550,9 @@ test showed:
   decibels.
 
 With the first session's case (a spoiled ladder leaves only the probes, at half a decibel a
-round), these are one change to Aether FM Bench: a step that reads nothing is a lost step; a
-ladder within about 2 dB is flat; on a plateau the level goes to its middle; a spoiled ladder is
-sent again.
+round), these are one change, made in Aether FM Bench 0.2.3: a probe step more than 6 dB under
+its round's best is left out; a ladder within 2 dB is flat; a ladder that rises into a plateau
+moves the level to the plateau's middle; an unread ladder is sent again, twice at most.
 
 The mountain sometimes read 15–16 dB for a second or two where it otherwise read 11.5 (round 10
 of home's +10 run). The cap comes from the mountain's hum, so those moments are probably the hum

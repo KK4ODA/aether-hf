@@ -25,6 +25,10 @@ pub const REPORT_WAIT_S: f64 = 12.0;
 pub const ID_EVERY_S: f64 = 540.0;
 /// How many times the caller sends an exchange the far station did not answer.
 pub const TRIES: u32 = 3;
+/// How many times a ladder the far station could not read is sent again: left irregular, a test
+/// could only climb at the probes' half a decibel a round, and ended 2.5 dB short (2026-12-11,
+/// the mountain's error-0 run).
+pub const LADDER_RESENDS: u8 = 2;
 /// The header's level never goes over this: a frame's peaks stand higher than the steps'.
 const HEADER_MOST_DBFS: f64 = -12.0;
 /// The far station searches this far either side of where the steps should begin.
@@ -154,6 +158,7 @@ pub struct Caller {
     profile: Profile,
     round: u8,
     tries: u32,
+    resends: u8,
     state: CallerState,
     rng: SplitMix64,
     seed: u16,
@@ -183,6 +188,7 @@ impl Caller {
             profile,
             round: 0,
             tries: 0,
+            resends: 0,
             state: CallerState::Sending,
             seed: 0,
             sent_offsets: Vec::new(),
@@ -317,7 +323,11 @@ impl Caller {
     fn take_report(&mut self, r: &Report, now: usize) -> Vec<Out> {
         let mut out = Vec::new();
         let before = self.level.now_dbfs;
+        let unread = r.stage == Stage::Ladder
+            && r.class.unwrap_or(Class::Irregular) == Class::Irregular
+            && self.resends < LADDER_RESENDS;
         let moved = match r.stage {
+            Stage::Ladder if unread => 0.0,
             Stage::Ladder => self.level.apply_stage1(Choice {
                 class: r.class.unwrap_or(Class::Irregular),
                 change_db: r.change_db,
@@ -365,6 +375,16 @@ impl Caller {
             "heard_at": now,
         })));
         self.tries = 0;
+        if unread {
+            self.resends += 1;
+            out.push(Out::Say(format!(
+                "Ladder {} could not be read; sending it again.",
+                self.round
+            )));
+            out.extend(self.exchange(now));
+            return out;
+        }
+        self.resends = 0;
         if usize::from(self.round) >= self.config.ladders + self.config.probes {
             out.extend(self.stop(now));
         } else {
@@ -763,6 +783,55 @@ mod tests {
             unreachable!()
         };
         (c.level(), log)
+    }
+
+    #[test]
+    fn an_unread_ladder_is_sent_again_twice_at_most() {
+        let mut caller = Caller::new(
+            common("KK4ODA"),
+            CallerConfig {
+                profile: "voice".into(),
+                step_s: 0.25,
+                start_dbfs: -25.0,
+                ladders: 2,
+                probes: 4,
+                seed: 9,
+            },
+        );
+        caller.start(0);
+        let report = |class| Report {
+            round: 1,
+            stage: Stage::Ladder,
+            class: Some(class),
+            change_db: 3.0,
+            clipped: false,
+            sndr_db: vec![11.0; 6],
+            level_dbfs: vec![-30.0; 6],
+            callsign: "W4MTN".into(),
+        };
+        let said = |outs: &[Out]| {
+            outs.iter()
+                .any(|o| matches!(o, Out::Say(t) if t.contains("could not be read")))
+        };
+        for _ in 0..LADDER_RESENDS {
+            let outs = caller.take_report(&report(Class::Irregular), 0);
+            assert!(said(&outs));
+            assert_eq!(caller.round, 1);
+            assert!(
+                (caller.level().now_dbfs + 25.0).abs() < 1e-9,
+                "the level is kept"
+            );
+        }
+        // the third unread ladder is taken as it is, and the test goes on
+        let outs = caller.take_report(&report(Class::Irregular), 0);
+        assert!(!said(&outs));
+        assert_eq!(caller.round, 2);
+        // a readable ladder is taken at once, and the count starts again
+        let mut r = report(Class::Rising);
+        r.round = 2;
+        caller.take_report(&r, 0);
+        assert_eq!(caller.round, 3);
+        assert_eq!(caller.resends, 0);
     }
 
     #[test]

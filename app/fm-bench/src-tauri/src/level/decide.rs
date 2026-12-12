@@ -59,14 +59,19 @@ pub struct Choice {
 pub const BACK_OFF_DB: f64 = 1.0;
 /// A rise or fall this small between steps is the measurement's own scatter.
 const SCATTER_DB: f64 = 1.5;
-/// A ladder whose readings span less than this has no shape.
-const FLAT_SPAN_DB: f64 = 1.0;
+/// A ladder whose readings span less than this has no shape: the IC-9700's flat ladders of
+/// 2026-12-12 scattered 1.3 and 1.6 dB and were called rising, then falling, moving the level
+/// +7.5 and then −8.5 dB.
+const FLAT_SPAN_DB: f64 = 2.0;
 /// Within this of the maximum counts as on the plateau.
 const PLATEAU_DB: f64 = 1.0;
 /// A top step this far under the one before it, 3 dB lower, is a disturbance, not the
 /// limiter: the radios of the 2026-12-10 session fell 1-3 dB a 3 dB step past their peak, a
 /// hard limiter at 2.5 dB/dB falls 7.5, and the step that dropped out that night fell 12.5.
 const SUDDEN_FALL_DB: f64 = 10.0;
+/// A probe step this far under the round's best dropped out: a probe's steps are 3 dB apart,
+/// which moves the SNDR 4 dB at most on a 2.5 dB/dB limiter, and a dropout reads 0 dB or less.
+const DROPOUT_DB: f64 = 6.0;
 
 /// Stage 1: the class and the change from a ladder's steps, `offsets` dB from the level in
 /// use (ascending, equally spaced) and their SNDRs. A step not measured (NaN) makes the ladder
@@ -113,14 +118,17 @@ pub fn stage1(offsets: &[f64], sndr: &[f64]) -> Choice {
     }
     let plateau = top < last && sndr[top..].iter().all(|v| best - v < PLATEAU_DB);
     if plateau {
-        // the knee: the lowest step already within a decibel of the maximum
+        // the middle of the plateau seen, from the knee (the lowest step already within a
+        // decibel of the maximum) to the top step: the knee is the plateau's edge, where a
+        // little less drive costs several decibels (2026-12-12, the IC-9700's −10 start
+        // stopped at −35.5 dBFS with 6.2 dB at −41)
         let knee = sndr
             .iter()
             .position(|v| best - v < PLATEAU_DB)
             .unwrap_or(top);
         return Choice {
             class: Class::Flat,
-            change_db: offsets[knee],
+            change_db: f64::midpoint(offsets[knee], offsets[last]),
         };
     }
     if top == last {
@@ -145,14 +153,21 @@ pub fn stage1(offsets: &[f64], sndr: &[f64]) -> Choice {
 }
 
 /// Stage 2's reading: the mean SNDR of the frames sent high less that of the frames sent low.
-/// `None` when either group has no reading.
+/// `None` when either group has no reading. A step more than `DROPOUT_DB` under the round's
+/// best dropped out and is left out: counted, a dropout read as overdrive and moved the level
+/// down (2026-12-12, twice, 1 dB each).
 #[must_use]
 pub fn stage2(offsets: &[f64], sndr: &[f64]) -> Option<f64> {
+    let best = sndr
+        .iter()
+        .copied()
+        .filter(|s| s.is_finite())
+        .fold(f64::NEG_INFINITY, f64::max);
     let mean = |high: bool| {
         let v: Vec<f64> = offsets
             .iter()
             .zip(sndr)
-            .filter(|(o, s)| (**o > 0.0) == high && s.is_finite())
+            .filter(|(o, s)| (**o > 0.0) == high && s.is_finite() && **s > best - DROPOUT_DB)
             .map(|(_, s)| *s)
             .collect();
         (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
@@ -264,10 +279,29 @@ mod tests {
                 change_db: 0.0
             }
         );
-        // a compressor: rising, then a plateau; the knee is where it stops rising
+        // a compressor: rising, then a plateau from the knee (+1.5) to the top (+7.5); the
+        // level goes to its middle
         let knee = stage1(&OFFSETS, &[12.0, 15.0, 18.0, 20.0, 20.2, 19.9]);
         assert_eq!(knee.class, Class::Flat);
-        assert!((knee.change_db - 1.5).abs() < 1e-9);
+        assert!((knee.change_db - 4.5).abs() < 1e-9);
+        // the IC-9700's ladders of 2026-12-12: a 1.6 and a 1.3 dB scatter are flat
+        for flat in [
+            [11.2, 10.2, 11.5, 10.8, 11.0, 11.8],
+            [11.8, 10.8, 10.5, 11.0, 11.2, 11.2],
+        ] {
+            assert_eq!(
+                stage1(&OFFSETS, &flat),
+                Choice {
+                    class: Class::Flat,
+                    change_db: 0.0
+                }
+            );
+        }
+        // its −10 start's second ladder: rising into a plateau; the knee is at −1.5, the
+        // middle at +3.0
+        let edge = stage1(&OFFSETS, &[6.2, 9.5, 11.5, 12.2, 11.8, 12.2]);
+        assert_eq!(edge.class, Class::Flat);
+        assert!((edge.change_db - 3.0).abs() < 1e-9, "{}", edge.change_db);
         // the mountain's second ladder of 2026-12-10: the top step dropped out, the rest rose
         let dropped = stage1(&OFFSETS, &[-1.38, 2.21, 4.55, 7.76, 9.48, -3.06]);
         assert_eq!(dropped.class, Class::Rising);
@@ -281,6 +315,22 @@ mod tests {
             stage1(&OFFSETS, &[1.0, 2.0, f64::NAN, 4.0, 5.0, 6.0]).class,
             Class::Irregular
         );
+    }
+
+    #[test]
+    fn a_probe_step_that_dropped_out_is_left_out() {
+        let offsets = [-1.5, 1.5, -1.5, 1.5, -1.5, 1.5, -1.5, 1.5];
+        // round 12 of the mountain's error-0 run, 2026-12-12: the last steps dropped out
+        let d = stage2(&offsets, &[13.8, 13.5, 14.0, 13.2, 7.2, 0.0, 0.0, 0.0]).unwrap();
+        assert!((d - (13.35 - 13.9)).abs() < 1e-9, "{d}");
+        // every high step lost: no reading
+        assert_eq!(
+            stage2(&offsets, &[11.0, 0.0, 11.5, 0.0, 11.2, 0.0, 11.4, 0.0]),
+            None
+        );
+        // an ordinary round is read as before
+        let d = stage2(&offsets, &[10.0, 12.0, 10.0, 12.0, 10.0, 12.0, 10.0, 12.0]).unwrap();
+        assert!((d - 2.0).abs() < 1e-9);
     }
 
     #[test]

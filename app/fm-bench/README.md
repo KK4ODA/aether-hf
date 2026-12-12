@@ -35,7 +35,11 @@ At every start the app looks for a newer version. When there is one, a bar at th
   back. Both ends record everything they hear and keep each exchange in a note file, with
   `starved` and `capture_skips` as above. A station's Morse ID goes before its first frame, so
   the far station's answer never keys while it is still sending. A ladder's top step more than
-  10 dB under the one before it (a burst, a dropout) is left out of the decision.
+  10 dB under the one before it (a burst, a dropout) is left out of the decision. A ladder the
+  far station cannot read is sent again, twice at most. A ladder whose steps lie within 2 dB of
+  each other is flat and keeps the level; one that rises into a plateau moves the level to the
+  plateau's middle, not its edge. A probe step more than 6 dB under the round's best is a
+  dropout and is left out.
 - **Send to the project**: zips every file not sent yet, with the log and the settings, and
   uploads it to the project's Drive (the same upload Aether HF uses).
 
