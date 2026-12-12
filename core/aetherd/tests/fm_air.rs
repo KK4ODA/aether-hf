@@ -106,6 +106,12 @@ impl Air for Watched {
         self.air.heard_beacon(callsign, start_s, levels);
         self.note();
     }
+    fn take_packets(&mut self) -> Vec<aetherd::air::HeardPacket> {
+        self.air.take_packets()
+    }
+    fn packet_audio(&self, frames: &[Vec<u8>]) -> Option<Vec<f32>> {
+        self.air.packet_audio(frames)
+    }
 }
 
 /// Two FM stations joined by a limiting channel with white noise.
@@ -299,4 +305,61 @@ fn the_link_states_fm_s_protocol_and_no_hf_bandwidth() {
     );
     // what an FM station states keeps none of HF's bandwidth bits
     assert_eq!(air.capabilities(0xff) & 0x06, 0);
+}
+
+#[test]
+fn a_kiss_clients_ax25_frame_goes_as_packet_and_is_heard() {
+    // ADR-0125 stage P-b: on the FM air a KISS client's AX.25 frame goes as 1200 Bd AFSK,
+    // through the same limiting channel, and the other station's packet receiver reads it
+    let drive = 0.25f32;
+    let limit = drive * 10f32.powf(-12.0 / 20.0);
+    let mut pair = Pair::new(limit, limit * 0.01);
+    let frame = aether_packet::ax25::ui_frame("W4ODA", "APRS", b"!3349.00N/08419.00W-test", &[])
+        .expect("an AX.25 frame");
+    let queued = pair
+        .a
+        .send_datagram(aetherd::station::DatagramRequest {
+            frame_type: 0,
+            frame: frame.clone(),
+            reference: Some("one".to_owned()),
+            rung: None,
+            wait_for_clear: true,
+            persistence: 1.0,
+            slot_s: 0.1,
+            dial_hz: None,
+        })
+        .expect("queued");
+    assert_eq!(queued.fragments, 1);
+    // 45 flags of preamble, the frame with its FCS, 3 flags: about half a second
+    assert!(queued.air_s > 0.4 && queued.air_s < 1.0, "{queued:?}");
+    let quiet = |a: &Station<NullPtt>, _: &Station<NullPtt>| !a.transmitting();
+    pair.run(1.0, |_, _| false);
+    assert!(pair.run(10.0, quiet), "the packet never ended");
+    pair.run(1.0, |_, _| false);
+    let heard = pair.b.take_packets();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert_eq!(heard[0].frame, frame);
+    let reports = pair.a.take_datagram_reports();
+    assert_eq!(reports.len(), 1);
+    assert!(reports[0].sent, "{reports:?}");
+    assert_eq!(pair.overlaps, 0);
+}
+
+#[test]
+fn a_frame_that_is_not_ax25_is_refused_on_the_fm_air() {
+    let mut pair = Pair::new(0.1, 0.001);
+    let refused = pair.a.send_datagram(aetherd::station::DatagramRequest {
+        frame_type: 0,
+        frame: vec![1, 2, 3],
+        reference: None,
+        rung: None,
+        wait_for_clear: true,
+        persistence: 1.0,
+        slot_s: 0.1,
+        dial_hz: None,
+    });
+    assert!(
+        matches!(&refused, Err(aetherd::station::DatagramRefusal::Invalid(why)) if why.contains("AX.25")),
+        "{refused:?}"
+    );
 }

@@ -3,7 +3,7 @@
 **Status:** proposed, 2026-11-14. This is the Aether FM proposal's FM-13
 (`docs/research/aether-fm/00-proposal.md` §D.6, §L), with the author's decision 7 (legacy packet
 from the start). It is its own track: specified now, built in step 10.4 beside the core modem,
-and tested in step 10.5. Nothing is built for it yet.
+and tested in step 10.5. Built so far (§6): stage P-a and the AFSK half of stage P-b.
 
 ## 1. Context
 
@@ -87,3 +87,17 @@ The crate, the model, the vectors, the two ports' packet modes, and Setup's pack
   have prevented.
 - **K4 (bit-exactness).** The port matches the model's vectors bit for bit, as every ported layer
   does.
+
+## 6. Built
+
+- **P-a (2026-12-12).** The 1200 baud receiver, model (`model/aether_model/packet/`) and port
+  (`core/aether-packet`), held to `packet_vectors.json`: seven slicers, each with its own clock,
+  over noncoherent tone envelopes at 12 kHz. K1: 1005 of Dire Wolf's 1005 frames on track 1, 963
+  of 983 (98 %) on track 2. The FM air runs it on every captured block; the KISS port hands each
+  frame to every client as type 0.
+- **P-b, AFSK (2026-12-12).** On the FM air a KISS client's type 0 frame goes in AFSK, not as a
+  datagram: 45 flags, the frame and its FCS, 3 flags, at the station's own data level
+  (`Air::packet_audio`). It goes through the datagram queue, so it keeps the client's DCD and
+  persistence, the regulatory gate (judged as 600 to 2800 Hz of audio) and ACKMODE. A frame that
+  does not read as AX.25 is refused. Dire Wolf's `atest` decodes 200 of 200 frames of
+  `aether-packet`'s `afsk_wav` example. FX.25 and IL2P are next.

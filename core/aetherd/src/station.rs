@@ -336,6 +336,9 @@ enum Outgoing {
         reference: Option<String>,
         /// Whether it is the datagram's last burst.
         last: bool,
+        /// On an air that sends legacy packet, an AX.25 frame's audio, sent in place of
+        /// `frames` (ADR-0125 stage P-b).
+        packet: Option<Vec<f32>>,
     },
     /// Audio to play as it is: a keying test, or a tune tone.
     Audio {
@@ -969,6 +972,11 @@ const THROUGHPUT_WINDOW_S: f64 = 30.0;
 /// The audio the modem occupies is centred here: a tune tone, and the edges the rules judge a
 /// transmission of nothing by.
 pub(crate) const AUDIO_CENTER_HZ: f64 = 1500.0;
+
+/// Legacy packet's audio (ADR-0125): Bell 202's mark and space, 1200 and 2200 Hz, keyed at
+/// 1200 Bd, judged as 600 to 2800 Hz: the tones and their first keying sidebands.
+const PACKET_CENTRE_HZ: f64 = 1700.0;
+const PACKET_HALF_WIDTH_HZ: f64 = 1100.0;
 
 /// The most constellation points kept from a frame, for the display.
 const CONSTELLATION_POINTS: usize = 1024;
@@ -4893,6 +4901,15 @@ impl<P: Ptt> Station<P> {
         if !self.gate(now) {
             return;
         }
+        if matches!(
+            self.pending.front(),
+            Some(Outgoing::Datagram {
+                packet: Some(_),
+                ..
+            })
+        ) {
+            return self.render_packet(now);
+        }
         self.render_next(now);
     }
 
@@ -5077,6 +5094,7 @@ impl<P: Ptt> Station<P> {
                 frames,
                 reference,
                 last,
+                ..
             } => {
                 if last {
                     self.datagrams.on_air = Some(datagrams::OnAir { reference });
@@ -5249,6 +5267,24 @@ impl<P: Ptt> Station<P> {
     }
 
     /// [`Self::render_audio`], with its account of the air.
+    /// A KISS client's AX.25 frame in AFSK (ADR-0125 stage P-b), as its air rendered it.
+    /// Called with one at the head of the queue, judged and allowed.
+    fn render_packet(&mut self, now: f64) {
+        let Some(Outgoing::Datagram {
+            packet: Some(samples),
+            reference,
+            ..
+        }) = self.pending.pop_front()
+        else {
+            return;
+        };
+        self.answer_rendered = None;
+        // a packet is always its datagram's one and last transmission
+        self.datagrams.on_air = Some(datagrams::OnAir { reference });
+        self.render_audio(samples, false);
+        self.tx_tag = Some(self.tag(now, Origin::station("packet"), &[], false));
+    }
+
     fn render_audio_tagged(&mut self, now: f64, samples: Vec<f32>, tone: bool) {
         let what = if tone { "tune" } else { "keying test" };
         if !tone && let Some(watch) = &mut self.keyed_audio {
@@ -6205,6 +6241,15 @@ impl<P: Ptt> Station<P> {
             Outgoing::Link(LinkTx { frames, .. }) if frames.is_empty() => {
                 Ok(self.identifier_transmission(self.engine.identifier_call()))
             }
+            // legacy packet: two tones, 1200 and 2200 Hz, keyed at 1200 Bd
+            Outgoing::Datagram {
+                packet: Some(_), ..
+            } => Ok(Transmission {
+                what: "a packet frame".to_owned(),
+                kind: EmissionKind::Data,
+                audio: Edges::tone(PACKET_CENTRE_HZ, PACKET_HALF_WIDTH_HZ),
+                direction: Direction::Originate,
+            }),
             Outgoing::Link(LinkTx { frames, .. })
             | Outgoing::Frames(frames, _)
             | Outgoing::Drive(frames)

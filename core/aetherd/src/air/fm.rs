@@ -56,6 +56,14 @@ pub const WIDTH_HZ: usize = 2_400;
 /// The highest level anything goes at: the operator's drive.
 pub const CEILING_DB: f64 = 0.0;
 
+/// Flags ahead of a packet transmission: 300 ms at 1200 Bd, the TXDELAY packet TNCs send by
+/// default, so the far radio's squelch has opened before the first frame.
+pub const PACKET_PREAMBLE_FLAGS: usize = 45;
+
+/// Flags after it, so the last frame's closing flag is not the last thing the far radio
+/// passes before its squelch tail.
+pub const PACKET_POSTAMBLE_FLAGS: usize = 3;
+
 /// Where the level starts before any calibration, dB of the drive: the ladder around it then
 /// spans the 30 dB under the ceiling.
 pub const INITIAL_DB: f64 = -6.0;
@@ -900,6 +908,23 @@ impl Air for FmAir {
 
     fn take_packets(&mut self) -> Vec<HeardPacket> {
         std::mem::take(&mut self.packets)
+    }
+
+    /// 1200 Bd AFSK at the level this station sends its own data at: the calibrated level is
+    /// the best guess there is of the drive the radio takes cleanly, and a packet TNC on the
+    /// other end reads any deviation its limiter passes. [`PACKET_PREAMBLE_FLAGS`] of flags
+    /// first, for the far squelch and its receiver's clock.
+    fn packet_audio(&self, frames: &[Vec<u8>]) -> Option<Vec<f32>> {
+        // a sine's peak is its RMS times the square root of two
+        let amplitude = std::f64::consts::SQRT_2 * rms_of(self.sending.level.level.min(CEILING_DB));
+        let audio = aether_packet::afsk::modulate(
+            frames,
+            AUDIO_RATE as u32,
+            PACKET_PREAMBLE_FLAGS,
+            PACKET_POSTAMBLE_FLAGS,
+            amplitude,
+        );
+        Some(audio.iter().map(|&s| s as f32).collect())
     }
 
     fn sense(&self) -> &dyn ChannelSense {

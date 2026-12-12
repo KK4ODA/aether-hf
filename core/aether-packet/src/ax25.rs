@@ -29,6 +29,20 @@ pub enum Ax25Error {
     TooManyHops,
 }
 
+impl std::fmt::Display for Ax25Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Callsign(call) => write!(f, "{call:?} is not an AX.25 callsign"),
+            Self::Short => {
+                f.write_str("it ends inside its address field or before its control byte")
+            }
+            Self::TooManyHops => f.write_str("it names more than eight digipeaters"),
+        }
+    }
+}
+
+impl std::error::Error for Ax25Error {}
+
 impl Address {
     /// `CALL`, `CALL-SSID`, with a trailing `*` for a digipeater that has repeated.
     ///

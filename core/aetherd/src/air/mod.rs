@@ -258,6 +258,12 @@ pub trait Air {
         Vec::new()
     }
 
+    /// The audio of AX.25 `frames` sent as legacy packet, for an air that sends it (ADR-0125
+    /// stage P-b); `None` where packet is not this air's.
+    fn packet_audio(&self, _frames: &[Vec<u8>]) -> Option<Vec<f32>> {
+        None
+    }
+
     /// Whether someone else is on the frequency.
     fn sense(&self) -> &dyn ChannelSense;
     /// The same, to tell it what the station knows.
