@@ -60,7 +60,10 @@ PROBE_DB = lv.PROBE_DB
 PROBE_EVERY = 1
 RATE: dict[str, float] = {}
 """The rate controller's settings over the engine's own for this air (``--prior``)."""
-PRIORS = {"engine": {}, "narrow": {"prior_margin_db": 3.0, "family_gain_db": 0.5}}
+PRIORS = {
+    "engine": {},
+    "wide": {"prior_margin_db": 1.0, "family_gain_db": 1.0},
+}
 """``engine``: what the engine gives FM's capability byte (rate code 0 reads as the 2 300 Hz
 air, 1 dB and 1 dB); ``narrow``: the controller's own, as on HF's 500 Hz air."""
 """The probe goes on every this-many-th data transmission; the others go at the level."""

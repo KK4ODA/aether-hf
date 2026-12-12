@@ -6,7 +6,7 @@
 | Phase | D, step 10.4 |
 | Updated | 2026-12-12 |
 | Tool | `tools/fm_c7_bench.py` |
-| Results | `bench/baselines/fm_c7_*.tsv` |
+| Results | `bench/baselines/fm_c7_*.tsv` (`engine` = 1 dB, `narrow` = 3 dB: the runs came before 631c7b2; the tool's `--prior wide` is now the 1 dB arm) |
 
 FM should take the rate controller's own prior (3 dB margin, 0.5 dB family gain), not the
 2300 Hz air's 1 dB. With it and Stage 2's ±1.5 dB probe on every transmission, the calibrated
@@ -41,7 +41,7 @@ exceed the held arm's by more than 2.
 
 | Prior | Probe | Cells over 1.05 | Worst | Pooled | Level cells over 2 | Rung cells |
 |---|---|---|---|---|---|---|
-| 1 dB (engine today) | ±1.5 dB, every transmission | 9 | 1.120 | 1.023 | 9 | 22 |
+| 1 dB (FM before 631c7b2) | ±1.5 dB, every transmission | 9 | 1.120 | 1.023 | 9 | 22 |
 | 1 dB | ±1.5 dB, every 4th | 4 | 1.088 | 1.008 | 0 | 13 |
 | 1 dB | ±0.75 dB, every transmission | 1 | 1.078 | 0.999 | 6 | 12 |
 | 1 dB | ±0.75 dB, every 2nd | 4 | 1.070 | 0.997 | 3 | 10 |
