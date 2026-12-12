@@ -294,6 +294,8 @@ class Parts:
     """Stage 2 moves a ladder step an exchange after a rising or falling ladder."""
     resend: bool = True
     """An irregular ladder is sent again, twice at most."""
+    segment: float = SEGMENT_S
+    """A ladder step's length, s."""
 
 
 @dataclass
@@ -339,17 +341,11 @@ def _payload(rung: cd.Rung) -> float:
     return _PAYLOAD[rung.name]
 
 
-def _centre(curve: Curve, start: float, step: float) -> float:
-    """The ladder's centre: where the station starts, moved down so the top step and the call
-    frame stay under the ceiling."""
-    return min(start, curve.ceiling - step * (lv.STEPS - 1) / 2)
-
-
 def _ladder(
     sc: Scenario, curve: Curve, start: float, rng: np.random.Generator, parts: Parts
 ) -> lv.Judgement:
     levels = lv.ladder_levels(start, curve.ceiling, parts.step)
-    sndr = [curve.draw(x, rng, SEGMENT_S, sc.block_s) for x in levels]
+    sndr = [curve.draw(x, rng, parts.segment, sc.block_s) for x in levels]
     heard = [curve.at(curve.heard, x) for x in levels]
     if sc.agc:
         heard = [heard[0] + float(rng.normal(0, AGC_SCATTER_DB)) for _ in heard]
@@ -386,9 +382,10 @@ def session(
     callee, ``sc.curve``)."""
     rng = np.random.default_rng(seed)
     curve = sc.curve
-    held = not parts.stage1 and not parts.stage2  # C7's reference: a level held where given
-    start = start if held else _centre(curve, start, parts.step)
-    back_start = _centre(sc.back, back_start, parts.step)
+    # where each station starts: its stored level, never above the ceiling; the ladder is moved
+    # down under the ceiling by itself (lv.ladder_levels), and a kept ladder keeps this level
+    start = min(start, curve.ceiling)
+    back_start = min(back_start, sc.back.ceiling)
     # the call (two tries) and the acceptance, each at its ladder's centre
     connected = False
     for _ in range(2):
@@ -409,7 +406,7 @@ def session(
         if j.curve is not lv.Curve.IRREGULAR:
             break
         j = _ladder(sc, curve, loop.level, rng, parts)
-        run.seconds += lv.STEPS * SEGMENT_S
+        run.seconds += lv.STEPS * parts.segment
         if not j.keep:
             seek = {lv.Curve.RISING: 1, lv.Curve.FALLING: -1}.get(j.curve, 0) if parts.seek else 0
             loop = lv.LevelLoop(j.level, j.level, curve.ceiling - margin, seek=seek)
@@ -555,10 +552,15 @@ def _cell(args: tuple[Scenario, Parts, int]) -> dict[str, object]:
                 ten[e1] += abs(a.error10) <= 1.5
                 c2n += 1
     # C3: 30 kB from 10 dB off against from the best
-    t0, t10 = [], []
+    # C7: the same 30 kB with the level held at its true best
+    t0, t10, t_held = [], [], []
+    held = replace(parts, stage1=False, stage2=False, seek=False)
     for s in range(seeds):
         t0.append(
             session(sc, sc.curve.best, sc.back.best, 7000 + s, parts, SESSION_BITS, 0).seconds
+        )
+        t_held.append(
+            session(sc, sc.curve.best, sc.back.best, 7000 + s, held, SESSION_BITS, 0).seconds
         )
         t10.append(
             max(
@@ -568,8 +570,8 @@ def _cell(args: tuple[Scenario, Parts, int]) -> dict[str, object]:
                 for e in (-10.0, 10.0)
             )
         )
-    # C4, C5, C7: 50 exchanges from each start error
-    steady, above, turns_l, turns_r, deliv = [], 0, [], [], []
+    # C4, C5 and C7's turns: 50 exchanges from each start error
+    steady, above, turns_l, turns_r = [], 0, [], []
     for e in ERRORS:
         for s in range(max(seeds // 5, 4)):
             r = session(sc, sc.curve.best + e, sc.back.best, 9000 + s, parts)
@@ -577,15 +579,6 @@ def _cell(args: tuple[Scenario, Parts, int]) -> dict[str, object]:
             above += r.above_ceiling
             turns_l.append(_changes(r.levels))
             turns_r.append(_changes([float(x) for x in r.rungs]))
-            fixed = session(
-                sc,
-                sc.curve.best,
-                sc.back.best,
-                9000 + s,
-                replace(parts, stage1=False, stage2=False, seek=False),
-                exchanges=EXCHANGES,
-            )
-            deliv.append(r.bits[-1] / max(fixed.bits[-1], 1.0))
     return {
         "C1": c1 / c2n,
         "C2": c2 / c2n,
@@ -607,13 +600,15 @@ def _cell(args: tuple[Scenario, Parts, int]) -> dict[str, object]:
         "C4": float(np.median(steady)),
         "C4_90": float(np.quantile(steady, 0.9)),
         "C5": above,
-        "C7_delivery": float(np.median(deliv)),
+        "C7_time": float(np.mean(t0) / np.mean(t_held)),
         "C7_level_turns": float(np.quantile(turns_l, 0.9)),
         "C7_rung_turns": float(np.quantile(turns_r, 0.9)),
     }
 
 
-def _faults(scen: dict[tuple[str, float, str, str], Scenario], seeds: int) -> dict[str, float]:
+def _faults(
+    scen: dict[tuple[str, float, str, str], Scenario], seeds: int, parts: Parts
+) -> dict[str, float]:
     """C6: the fault named, from every start error, in each fault's scenario."""
     out: dict[str, list[bool]] = defaultdict(list)
     for (lk, cnr, fad, kind), sc in scen.items():
@@ -629,12 +624,19 @@ def _faults(scen: dict[tuple[str, float, str, str], Scenario], seeds: int) -> di
         for name, s, want in cases:
             for e in ERRORS:
                 for k in range(seeds):
-                    r = session(s, s.curve.best + e, s.back.best, 500 + k, Parts(), exchanges=1)
+                    r = session(s, s.curve.best + e, s.back.best, 500 + k, parts, exchanges=1)
                     # an AGC is told by a level that does not follow the ladder, whatever the
                     # curve: a compressor and an AGC are both "levelled" and named apart by span
                     hit = r.fault is want or (
                         want is lv.Fault.AGC and r.fault is lv.Fault.COMPRESSED
                     )
+                    if want is lv.Fault.NONE and r.fault is lv.Fault.CLIPPING:
+                        # the receive card does clip where the ladder's top reaches full
+                        # scale: on the synthetic links at a low CNR the noise lifts the audio
+                        # to -8 dBFS there. Naming it is right, not a false alarm.
+                        start = min(s.curve.best + e, s.curve.ceiling)
+                        top = max(lv.ladder_levels(start, s.curve.ceiling, parts.step))
+                        hit = s.curve.at(s.curve.clip, top) >= lv.CLIP_SHARE
                     out[f"{name} {lk} {cnr:g} {fad}"].append(hit)
     return {k: float(np.mean(v)) for k, v in out.items()}
 
@@ -648,6 +650,7 @@ def judge(
     links: list[str] | None = None,
     steps: tuple[float, ...] = (),
     faults: bool = True,
+    segment: float = SEGMENT_S,
 ) -> None:
     bank_rows = [
         r
@@ -663,15 +666,16 @@ def judge(
     scen = _scenarios(bank_rows, awgn)
     plain = {k: v for k, v in scen.items() if k[3] == "plain" and (not links or k[0] in links)}
     lines = []
-    variants: dict[str, tuple[Parts, bool]] = {"all": (Parts(), False)}
+    base = Parts(segment=segment)
+    variants: dict[str, tuple[Parts, bool]] = {"all": (base, False)}
     for name in parts_names:
         # the interference freeze is judged where there is interference, beside "all" there
         qrm = name == "freeze_interference"
         if qrm:
-            variants["all, interference"] = (Parts(), True)
-        variants[f"no {name}"] = (replace(Parts(), **{name: False}), qrm)
+            variants["all, interference"] = (base, True)
+        variants[f"no {name}"] = (replace(base, **{name: False}), qrm)
     for step in steps:
-        variants[f"step {step:g}"] = (replace(Parts(), step=step), False)
+        variants[f"step {step:g}"] = (replace(base, step=step), False)
     print("rung offsets", scen[next(iter(scen))].offsets, flush=True)
     for vname, (parts, qrm) in variants.items():
         keys = sorted(plain)
@@ -693,7 +697,7 @@ def judge(
             )
             print(line, flush=True)
             lines.append(line)
-    for k, v in sorted((_faults(scen, max(seeds // 5, 4)) if faults else {}).items()):
+    for k, v in sorted((_faults(scen, max(seeds // 5, 4), base) if faults else {}).items()):
         line = f"C6\t{k}\t{v:.3f}"
         print(line, flush=True)
         lines.append(line)
@@ -727,11 +731,22 @@ def main() -> None:
         help="Stage 1 ladder steps to try beside the ADR's 3 dB",
     )
     j.add_argument("--no-faults", action="store_true")
+    j.add_argument("--segment", type=float, default=SEGMENT_S, help="a ladder step's length, s")
     a = ap.parse_args()
     if a.cmd == "bank":
         bank(a.out, a.workers, a.seeds)
     else:
-        judge(a.bank, a.workers, a.seeds, a.ablate, a.out, a.links, tuple(a.steps), not a.no_faults)
+        judge(
+            a.bank,
+            a.workers,
+            a.seeds,
+            a.ablate,
+            a.out,
+            a.links,
+            tuple(a.steps),
+            not a.no_faults,
+            a.segment,
+        )
 
 
 if __name__ == "__main__":

@@ -30,10 +30,22 @@ UNREAD_DB = 0.0
 """SNDR under which a step is noise to the far station: below the lowest rung's reach, its
 reading scatters by several decibels and says nothing of the curve's shape."""
 """A step this far under both a lower and a higher step makes the curve irregular."""
-LEVELLED_SLOPE = 0.25
-"""A received level rising less than this many dB a dB over the ladder is levelled (a
-compressor or an AGC). A radio's own deviation limiter, near the best level, still lets
-0.45-0.6 dB a dB through on the recorded radios."""
+AGC_GAIN = 0.25
+"""Below the best step, the received level should rise as the signal over the noise does:
+``10·log10(1 + SNDR)`` on the steps the far station reads. A level that follows less than this
+share of that rise is held by an AGC at the receiver. On the recorded radios it follows
+0.4-1.0 of it, the least where the receiver's own noise floor is high (the FTM-6000)."""
+AGC_SPREAD_DB = 3.0
+"""The expected rise those steps must span before the share is read at all."""
+COMPRESSED_STEPS = 4
+COMPRESSED_KNEE_DB = 2.0
+LEVELLED_SLOPE = 0.2
+"""Across at least :data:`COMPRESSED_STEPS` steps within :data:`COMPRESSED_KNEE_DB` of the
+best SNDR (wider than the knee: a fading path scatters each step's reading by a decibel or
+more), a received level rising less than this many dB a dB is levelled at the sender (a
+compressor): the drive grew 9 dB or more and the deviation did not. The IC-9700's compressor
+lets 0.06-0.09 through. A deviation limiter past the best is no fault: the SNDR falls there, so
+few steps are within the knee, and the level still rises 0.33-0.5 dB a dB over them."""
 CLIP_PEAK = 0.99
 CLIP_SHARE = 1e-3
 """A step with this share of its samples at :data:`CLIP_PEAK` of full scale or more is the
@@ -111,12 +123,7 @@ def judge_ladder(  # noqa: PLR0911 (one return a curve class)
 
     span = float(s.max() - s.min())
     if heard_db is not None and fault is Fault.NONE:
-        h = np.asarray(heard_db, dtype=np.float64)
-        ok = np.isfinite(h)
-        if ok.sum() >= 3:
-            slope = float(np.polyfit(lv[ok], h[ok], 1)[0])
-            if slope < LEVELLED_SLOPE:
-                fault = Fault.COMPRESSED if span < FLAT_DB else Fault.AGC
+        fault = _levelled(lv, s, np.asarray(heard_db, dtype=np.float64), i)
     if not classes:
         v, sv = vertex()
         return Judgement(v - BACK_OFF_DB, Curve.PEAKED, sv, fault)
@@ -144,6 +151,25 @@ def judge_ladder(  # noqa: PLR0911 (one return a curve class)
         return Judgement(float(lv[0]), Curve.FALLING, float(s[0]), fault)
     v, sv = vertex()
     return Judgement(v - BACK_OFF_DB, Curve.PEAKED, sv, fault)
+
+
+def _levelled(lv: np.ndarray, s: np.ndarray, h: np.ndarray, best: int) -> Fault:
+    """The fault the received level names: a compressor holds it flat where the SNDR is at its
+    best, an AGC holds it flat where the SNDR still rises."""
+    # against the second best step: one step's lucky reading in a fade does not narrow it
+    top = (s >= np.sort(s)[-2] - COMPRESSED_KNEE_DB) & np.isfinite(h)
+    levelled = top.sum() >= COMPRESSED_STEPS
+    if levelled and float(np.polyfit(lv[top], h[top], 1)[0]) < LEVELLED_SLOPE:
+        return Fault.COMPRESSED
+    rising = (np.arange(len(s)) < best) & (s < s.max() - KNEE_DB) & (s > UNREAD_DB)
+    rising &= np.isfinite(h)
+    if rising.sum() >= 3:
+        expect = 10 * np.log10(1 + 10 ** (s[rising] / 10))
+        if float(np.ptp(expect)) >= AGC_SPREAD_DB:
+            gain = float(np.polyfit(expect, h[rising], 1)[0])
+            if gain < AGC_GAIN:
+                return Fault.AGC
+    return Fault.NONE
 
 
 def quantise_delta(delta: float) -> float:

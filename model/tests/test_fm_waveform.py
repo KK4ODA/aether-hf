@@ -7,6 +7,7 @@ the curve classes §2.2 names; and Stage 2's loop by its limits.
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from fractions import Fraction
 
@@ -140,16 +141,35 @@ def test_rising_falling_flat_and_irregular_curves() -> None:
     assert j.keep
 
 
+def _radio(knee: float, after: float) -> tuple[list[float], list[float]]:
+    """A recorded radio's shape on the ladder: the SNDR rises 3 dB a step to 12.5 dB at
+    ``knee`` and changes by ``after`` dB a step past it; the received level is a floor of
+    -33 dBFS plus the signal over a noise 6 dB above the SNDR's (the FTM-6000's high floor
+    lets half the rise through)."""
+    sndr = [12.5 + (x - knee if x < knee else (x - knee) * after / 3.0) for x in LADDER]
+    heard = [-33.0 + 10 * math.log10(1 + 10 ** ((min(x, knee) - knee + 6.5) / 10)) for x in LADDER]
+    rise = [max(0.0, x - knee) * 0.33 if after < 0 else 0.0 for x in LADDER]
+    heard = [h + r for h, r in zip(heard, rise, strict=True)]
+    return sndr, heard
+
+
 def test_the_received_level_names_compression_an_agc_and_clipping() -> None:
-    follows = [x + 5 for x in LEVELS]
-    held = [-20.0] * 6
-    assert lv.judge_ladder(LEVELS, _curve(-19.0), follows).fault is lv.Fault.NONE
-    assert lv.judge_ladder(LEVELS, [16.0] * 6, held).fault is lv.Fault.COMPRESSED
-    assert lv.judge_ladder(LEVELS, _curve(-19.0), held).fault is lv.Fault.AGC
-    clicks = [0.0, 0.0, 2e-4, 0.0, 0.0, 3e-4]  # a click at full scale is no clipping
-    assert lv.judge_ladder(LEVELS, _curve(-19.0), follows, clicks).fault is lv.Fault.NONE
-    clipped = [0.0, 0.0, 0.0, 0.0, 4e-3, 0.03]
-    assert lv.judge_ladder(LEVELS, _curve(-19.0), follows, clipped).fault is lv.Fault.CLIPPING
+    # a deviation limiter past the best (the D710): the SNDR falls, the level rises slowly
+    limiter, follows = _radio(-26.0, -0.8)
+    assert lv.judge_ladder(LADDER, limiter, follows).fault is lv.Fault.NONE
+    # a compressor (the IC-9700's): the SNDR and the level both stop at the knee
+    plateau, held_top = _radio(-30.0, 0.0)
+    assert lv.judge_ladder(LADDER, plateau, held_top).fault is lv.Fault.COMPRESSED
+    # an AGC: the SNDR rises through the ladder, the level does not move
+    rising = [x + 30.0 for x in LADDER]
+    held = [-20.0 + 0.2 * (k % 2) for k in range(len(LADDER))]
+    assert lv.judge_ladder(LADDER, rising, held).fault is lv.Fault.AGC
+    assert lv.judge_ladder(LADDER, rising, [x - 3 for x in LADDER]).fault is lv.Fault.NONE
+    clicks = [0.0] * len(LADDER)
+    clicks[3], clicks[8] = 2e-4, 3e-4  # a click at full scale is no clipping
+    assert lv.judge_ladder(LADDER, limiter, follows, clicks).fault is lv.Fault.NONE
+    clipped = [0.0] * (len(LADDER) - 2) + [4e-3, 0.03]
+    assert lv.judge_ladder(LADDER, limiter, follows, clipped).fault is lv.Fault.CLIPPING
 
 
 def test_stage_2_moves_by_the_reported_delta_within_its_limits() -> None:
