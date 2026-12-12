@@ -368,6 +368,8 @@ pub struct FmAir {
     packets: Vec<HeardPacket>,
     /// How packet frames go out.
     packet_format: PacketFormat,
+    /// What the level calibration did since the station last asked, for the recording.
+    notes: Vec<String>,
 }
 
 impl FmAir {
@@ -415,6 +417,7 @@ impl FmAir {
                 .expect("the air's rate is a multiple of the packet receiver's"),
             packets: Vec::new(),
             packet_format: PacketFormat::Fx25,
+            notes: Vec::new(),
         }
     }
 
@@ -712,6 +715,14 @@ impl FmAir {
             .collect();
         let judgement = level::judge_ladder(&levels, &sndr, Some(&heard), Some(&clipped));
         self.last_ladder = Some((at / AUDIO_RATE as f64, judgement.level, judgement.sndr_db));
+        self.notes.push(format!(
+            "ladder heard offset {:.2} sndr {:.2} steps {} heard {} clipped {}",
+            judgement.level,
+            judgement.sndr_db,
+            list(&sndr),
+            list(&heard),
+            list(&clipped),
+        ));
         self.hearing = Hearing {
             report: Some(LevelReport {
                 offset_db: judgement.level,
@@ -731,11 +742,19 @@ impl FmAir {
             self.sending.unanswered_since = None;
             self.sending.calibrated = true;
             self.sending.by_beacon = false;
+            self.notes.push(format!(
+                "report heard offset {:.2} sndr {:.2} mid {mid:.2} level {level:.2}",
+                report.offset_db, report.sndr_db
+            ));
         }
         if let Some(delta) = frame.delta_db
             && self.sending.calibrated
         {
             self.sending.level.update(Some(delta), false);
+            self.notes.push(format!(
+                "delta heard {delta:.2} level {:.2}",
+                self.sending.level.level
+            ));
         }
     }
 
@@ -771,6 +790,10 @@ impl FmAir {
         if self.sending.unanswered_since.is_none() || !louder {
             self.sending.unanswered_since = Some(self.now);
         }
+        self.notes.push(format!(
+            "ladder sent mid {mid:.2} centre {centre:.2}{}",
+            if louder { " louder" } else { "" }
+        ));
         let audio = ladder::ladder_audio(&offsets, rms_of(mid));
         (audio, centre.min(CEILING_DB - PROBE_DB))
     }
@@ -890,6 +913,7 @@ impl Air for FmAir {
             level_now = level;
         }
         let mut first = 0;
+        let mut levels = Vec::with_capacity(frames.len());
         for frame in frames {
             let mut level = if frame.level_qdb == 0 {
                 level_now
@@ -903,20 +927,44 @@ impl Air for FmAir {
                     -PROBE_DB
                 };
             }
+            levels.push(level.min(CEILING_DB));
             let gain = rms_of(level.min(CEILING_DB));
             audio.extend(self.frame_audio(frame)?.iter().map(|s| s * gain));
             if first == 0 {
                 first = audio.len();
             }
         }
+        let mut note = format!(
+            "sent{} levels {}",
+            if beacon { " beacon" } else { "" },
+            list(&levels)
+        );
         // what was owed the other station went in this transmission's control frames
         if frames.iter().any(|f| f.container == Container::Control) {
+            if let Some(report) = self.hearing.report {
+                note.push_str(&format!(
+                    " told offset {:.2} sndr {:.2}",
+                    report.offset_db, report.sndr_db
+                ));
+            }
+            if let Some(delta) = level::measure_delta(&self.hearing.high, &self.hearing.low) {
+                note.push_str(&format!(
+                    " told delta {delta:.2} from {} high {} low",
+                    self.hearing.high.len(),
+                    self.hearing.low.len()
+                ));
+            }
             self.hearing = Hearing::default();
         }
+        self.notes.push(note);
         Ok(Some(Rendered {
             audio: audio.iter().map(|&s| s as f32).collect(),
             first_frame: first,
         }))
+    }
+
+    fn take_level_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
     }
 
     fn take_packets(&mut self) -> Vec<HeardPacket> {
@@ -1064,6 +1112,15 @@ impl Air for FmAir {
 }
 
 /// Whether a transmission is a beacon: one data frame of kind `BEACON` (ADR-0149).
+/// Numbers for a `level` note: two decimals, comma-separated, no spaces.
+fn list(values: &[f64]) -> String {
+    values
+        .iter()
+        .map(|v| format!("{v:.2}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 fn is_beacon(frames: &[TxFrame]) -> bool {
     matches!(frames, [f] if f.container == Container::Data
         && decode_data(&f.payload).is_ok_and(|(h, _)| h.kind == DataKind::Beacon))
@@ -1208,6 +1265,18 @@ mod tests {
             "level {} from {report:?}",
             a.level_db()
         );
+        // the recording's account of it: the caller's ladder and levels, the called station's
+        // judgement and what it told, and the report heard back
+        let a_notes = a.take_level_notes();
+        let b_notes = b.take_level_notes();
+        let has = |notes: &[String], start: &str| notes.iter().any(|n| n.starts_with(start));
+        assert!(has(&a_notes, "ladder sent mid "), "{a_notes:?}");
+        assert!(has(&a_notes, "sent levels "), "{a_notes:?}");
+        assert!(has(&a_notes, "report heard offset "), "{a_notes:?}");
+        assert!(has(&b_notes, "ladder heard offset "), "{b_notes:?}");
+        let told = format!("told offset {:.2}", report.offset_db);
+        assert!(b_notes.iter().any(|n| n.contains(&told)), "{b_notes:?}");
+        assert!(a.take_level_notes().is_empty(), "taken once");
     }
 
     #[test]

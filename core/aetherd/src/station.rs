@@ -3496,6 +3496,7 @@ impl<P: Ptt> Station<P> {
             self.absorb(heard, now);
         }
         self.note_busy_transition(now);
+        self.record_level_notes(now);
         if let Some(recording) = &mut self.recording {
             if let Some(detector) = self.air.busy_detector() {
                 recording.busy_reading(now, &detector.reading(now));
@@ -5275,11 +5276,26 @@ impl<P: Ptt> Station<P> {
         frames: &[aether_link::TxFrame],
         lead_s: f64,
     ) -> Option<crate::air::Rendered> {
-        self.air.render(frames, lead_s).unwrap_or_else(|error| {
+        let rendered = self.air.render(frames, lead_s).unwrap_or_else(|error| {
             self.events
                 .push(format!("error:cannot modulate frame: {error}"));
             None
-        })
+        });
+        let now = self.now();
+        self.record_level_notes(now);
+        rendered
+    }
+
+    /// The air's level calibration notes since the last call, as the recording's `level`
+    /// events (ADR-0117 on the air, Phase E); dropped when nothing records.
+    fn record_level_notes(&mut self, now: f64) {
+        let notes = self.air.take_level_notes();
+        if let Some(recording) = &mut self.recording {
+            let state = format!("{:?}", self.engine.state());
+            for note in notes {
+                recording.event(now, "level", &note, &state);
+            }
+        }
     }
 
     /// [`Self::render_identifier`], with its account of the air.

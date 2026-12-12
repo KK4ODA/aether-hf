@@ -252,6 +252,14 @@ pub trait Air {
     ) {
     }
 
+    /// What the air's level calibration did since the last call (ADR-0117): ladders sent and
+    /// judged, reports and deltas told and heard, the levels frames went at. One line each, for
+    /// the recording's `level` events, so a session on real radios can be judged against the
+    /// model afterwards (Phase E). Empty on an air with no level calibration.
+    fn take_level_notes(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// AX.25 frames heard since the last call, for an air that listens for legacy packet too
     /// (ADR-0125).
     fn take_packets(&mut self) -> Vec<HeardPacket> {
