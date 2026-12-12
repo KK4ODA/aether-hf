@@ -63,7 +63,7 @@ ERRORS = tuple(np.arange(-15.0, 15.1, 3.0))
 SEEDS = 50
 RX_CLIP_DB = 12.0
 
-SEGMENT_S = 0.12
+SEGMENT_S = 0.25
 RESENDS = 2
 """A ladder step's length (§2.2)."""
 FRAMES = 6
@@ -294,6 +294,8 @@ class Parts:
     """Stage 2 moves a ladder step an exchange after a rising or falling ladder."""
     resend: bool = True
     """An irregular ladder is sent again, twice at most."""
+    retry_up: bool = True
+    """A call's second try, and the acceptance answering it, go :data:`lv.RETRY_UP_DB` louder."""
     segment: float = SEGMENT_S
     """A ladder step's length, s."""
 
@@ -359,12 +361,14 @@ def _connects(
     return rng.random() < dec.p(ROBUST.name, curve.draw(level, rng, block_s, block_s))
 
 
-def _rung_for(dec: Decoder, est: float) -> int:
+def _rung_for(dec: Decoder, est: float, offsets: dict[str, float] | None = None) -> int:
     """The rate controller's stand-in: the fastest rung that decodes 90 % of its frames a
-    margin under the SNDR it reads."""
+    margin under the SNDR it reads. ``est`` is read at the level; a rung whose frames go
+    under the level by its offset meets that much less."""
     best = 0
     for k, rung in enumerate(RUNGS):
-        if dec.p(rung.name, est - MARGIN_DB) >= 0.9:
+        off = offsets[rung.name] if offsets else 0.0
+        if dec.p(rung.name, est - off - MARGIN_DB) >= 0.9:
             best = k
     return best
 
@@ -388,7 +392,12 @@ def session(
     back_start = min(back_start, sc.back.ceiling)
     # the call (two tries) and the acceptance, each at its ladder's centre
     connected = False
-    for _ in range(2):
+    for k in range(2):
+        if k and parts.retry_up:
+            # a try unanswered: the caller goes louder, and so does the acceptance to a try
+            # heard again (the first was lost), each under its ceiling
+            start = min(start + lv.RETRY_UP_DB, curve.ceiling)
+            back_start = min(back_start + lv.RETRY_UP_DB, sc.back.ceiling)
         if _connects(curve, sc.decoder, start, rng, sc.block_s) and _connects(
             sc.back, sc.back_decoder, back_start, rng, sc.block_s
         ):
@@ -411,7 +420,7 @@ def session(
             seek = {lv.Curve.RISING: 1, lv.Curve.FALLING: -1}.get(j.curve, 0) if parts.seek else 0
             loop = lv.LevelLoop(j.level, j.level, curve.ceiling - margin, seek=seek)
     est = curve.at(curve.mer, loop.level)
-    rung_i = _rung_for(sc.decoder, est)
+    rung_i = _rung_for(sc.decoder, est, sc.offsets if parts.offsets else None)
     changed = False
     total = 0.0
     n = 0
@@ -455,7 +464,7 @@ def session(
         run.errors.append(curve.error(loop.level))
         # what the frames met, at the level (the probe's halves average out)
         est = 0.5 * est + 0.5 * float(np.median(met))
-        new = _rung_for(sc.decoder, est)
+        new = _rung_for(sc.decoder, est, sc.offsets if parts.offsets else None)
         if trying and decoded == FRAMES:
             new = max(new, rung_i + 1)
         changed = new != rung_i

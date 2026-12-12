@@ -51,6 +51,11 @@ CLIP_SHARE = 1e-3
 """A step with this share of its samples at :data:`CLIP_PEAK` of full scale or more is the
 receiver's own ADC clipping. A lone peak is not: FM clicks in a fade reach full scale."""
 
+RETRY_UP_DB = 9.0
+"""A call's second try goes this much louder than its first, under the ceiling, and so does
+the acceptance that answers a try heard again: a station that starts 12-15 dB under its best
+on a weak path is not heard at all, and a ladder it is not heard on calibrates nothing."""
+
 PROBE_DB = 1.5
 """Stage 2's frames go this far either side of the level, by parity."""
 DELTA_STEP_DB = 0.25
