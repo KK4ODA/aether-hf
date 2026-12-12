@@ -64,6 +64,24 @@ pub const PACKET_PREAMBLE_FLAGS: usize = 45;
 /// passes before its squelch tail.
 pub const PACKET_POSTAMBLE_FLAGS: usize = 3;
 
+/// Check bytes in each FX.25 block the FM air sends: the smallest of the three FX.25 offers,
+/// which still corrects eight bad bytes in a block.
+pub const FX25_CHECK_BYTES: usize = 16;
+
+/// How the FM air puts AX.25 frames on the air (ADR-0125 stage P-b). Every receiver here hears
+/// all three, so the choice matters only to the other station's TNC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PacketFormat {
+    /// Plain HDLC, which every 1200 Bd TNC reads.
+    Hdlc,
+    /// Each frame in an FX.25 block: a TNC that knows FX.25 corrects it, one that does not
+    /// reads the AX.25 frame inside.
+    Fx25,
+    /// IL2P (draft 0.6), with the header's Max FEC bit set and no trailing CRC, as Dire Wolf
+    /// 1.7 reads it. A TNC without IL2P hears nothing.
+    Il2p,
+}
+
 /// Where the level starts before any calibration, dB of the drive: the ladder around it then
 /// spans the 30 dB under the ceiling.
 pub const INITIAL_DB: f64 = -6.0;
@@ -360,6 +378,8 @@ pub struct FmAir {
     /// taken.
     packet: aether_packet::afsk::Receiver,
     packets: Vec<HeardPacket>,
+    /// How packet frames go out.
+    packet_format: PacketFormat,
 }
 
 impl FmAir {
@@ -406,7 +426,19 @@ impl FmAir {
             packet: aether_packet::afsk::Receiver::new(AUDIO_RATE as u32)
                 .expect("the air's rate is a multiple of the packet receiver's"),
             packets: Vec::new(),
+            packet_format: PacketFormat::Fx25,
         }
+    }
+
+    /// Send packet frames as `format` from now on.
+    pub const fn set_packet_format(&mut self, format: PacketFormat) {
+        self.packet_format = format;
+    }
+
+    /// How packet frames go out now.
+    #[must_use]
+    pub const fn packet_format(&self) -> PacketFormat {
+        self.packet_format
     }
 
     /// The level data frames go at now, dB of the drive (before the probe).
@@ -921,13 +953,37 @@ impl Air for FmAir {
     fn packet_audio(&self, frames: &[Vec<u8>]) -> Option<Vec<f32>> {
         // a sine's peak is its RMS times the square root of two
         let amplitude = std::f64::consts::SQRT_2 * rms_of(self.sending.level.level.min(CEILING_DB));
-        let audio = aether_packet::afsk::modulate(
-            frames,
-            AUDIO_RATE as u32,
-            PACKET_PREAMBLE_FLAGS,
-            PACKET_POSTAMBLE_FLAGS,
-            amplitude,
-        );
+        let rate = AUDIO_RATE as u32;
+        let hdlc = || {
+            aether_packet::afsk::modulate(
+                frames,
+                rate,
+                PACKET_PREAMBLE_FLAGS,
+                PACKET_POSTAMBLE_FLAGS,
+                amplitude,
+            )
+        };
+        let audio = match self.packet_format {
+            PacketFormat::Hdlc => hdlc(),
+            PacketFormat::Fx25 => aether_packet::afsk::modulate_fx25(
+                frames,
+                rate,
+                PACKET_PREAMBLE_FLAGS,
+                PACKET_POSTAMBLE_FLAGS,
+                FX25_CHECK_BYTES,
+                amplitude,
+            )
+            .expect("16 check bytes is an FX.25 offer"),
+            // IL2P carries at most 1023 bytes a frame: a longer one goes as plain HDLC
+            PacketFormat::Il2p => aether_packet::afsk::modulate_il2p(
+                frames,
+                rate,
+                PACKET_PREAMBLE_FLAGS * 8,
+                false,
+                amplitude,
+            )
+            .unwrap_or_else(|_| hdlc()),
+        };
         Some(audio.iter().map(|&s| s as f32).collect())
     }
 
@@ -1167,6 +1223,43 @@ mod tests {
             "level {} from {report:?}",
             a.level_db()
         );
+    }
+
+    #[test]
+    fn every_packet_format_the_air_sends_is_heard_by_a_packet_receiver() {
+        let frame = aether_packet::ax25::ui_frame("KK4ODA-9", "APRS", b"!3349.00N/08423.00W-", &[])
+            .expect("a frame");
+        let mut tx = FmAir::new("KK4ODA");
+        assert_eq!(tx.packet_format(), PacketFormat::Fx25);
+        let mut lengths = Vec::new();
+        for format in [PacketFormat::Hdlc, PacketFormat::Fx25, PacketFormat::Il2p] {
+            tx.set_packet_format(format);
+            let audio = tx
+                .packet_audio(std::slice::from_ref(&frame))
+                .expect("the FM air sends packet");
+            lengths.push(audio.len());
+            let mut rx = FmAir::new("W4ODA");
+            let mut heard: Vec<f32> = vec![0.0; AUDIO_RATE / 2];
+            heard.extend(&audio);
+            heard.extend(vec![0.0f32; AUDIO_RATE / 2]);
+            let mut packets = Vec::new();
+            for chunk in heard.chunks(960) {
+                rx.take_block(chunk, Listening::Hearing { sense: true }, 0.0);
+                let _ = rx.listen_next();
+                packets.extend(rx.take_packets());
+            }
+            // an FX.25 block holds a plain AX.25 frame too: heard once, not twice
+            assert_eq!(packets.len(), 1, "{format:?}: {} frames", packets.len());
+            assert_eq!(packets[0].frame, frame, "{format:?}");
+        }
+        // FX.25 adds its correlation tag and check bytes; IL2P is another line code
+        assert!(
+            lengths[1] > lengths[0],
+            "FX.25 {} vs HDLC {}",
+            lengths[1],
+            lengths[0]
+        );
+        assert_ne!(lengths[2], lengths[0]);
     }
 
     #[test]
