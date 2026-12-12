@@ -51,9 +51,12 @@ def numerology(family: str, link: str) -> object:
     kind = "flat" if link == "flat" else "narrow" if link == "narrow" else "voice"
     if family.startswith("A"):
         a = {"voice": wf.SCFDE_VOICE, "narrow": wf.SCFDE_NARROW, "flat": wf.SCFDE_FLAT}[kind]
-        # §4.4's variants: "A-n256" a 256-symbol block, "A-g16" a 16-symbol guard
+        # §4.4's variants: "A-n256" a 256-symbol block, "A-g16" a 16-symbol guard, "A-r2400"
+        # 2 400 Bd
         for part in family.split("-")[1:]:
-            a = replace(a, n=int(part[1:])) if part[0] == "n" else replace(a, guard=int(part[1:]))
+            field_name = {"n": "n", "g": "guard", "r": "rate"}[part[0]]
+            value = float(part[1:]) if part[0] == "r" else int(part[1:])
+            a = replace(a, **{field_name: value})
         return a
     if family == "B":
         return {"voice": wf.OFDM_VOICE, "narrow": wf.OFDM_NARROW, "flat": wf.OFDM_FLAT}[kind]

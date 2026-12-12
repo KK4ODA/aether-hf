@@ -2,7 +2,7 @@
 
 The candidates are checked on clean audio, through the FM model at a strong CNR and through
 the sound cards' clocks at ±200 ppm; the code by its round trip; the level's Stage 1 judge by
-the curve classes §2.2 names; and Stage 2's loop by its limits.
+where it puts a curve's best and the faults it names; and Stage 2's loop by its limits.
 """
 
 from __future__ import annotations
@@ -116,29 +116,17 @@ def _curve(peak: float, width: float = 4.0) -> list[float]:
     return [20.0 - ((x - peak) / width) ** 2 for x in LEVELS]
 
 
-def test_a_peaked_curve_backs_off_a_decibel_from_the_parabola() -> None:
+def test_the_level_is_a_decibel_under_the_parabolas_vertex() -> None:
     j = lv.judge_ladder(LEVELS, _curve(-19.0))
-    assert j.curve is lv.Curve.PEAKED
     assert j.level == pytest.approx(-20.0, abs=0.3)
-
-
-def test_rising_falling_flat_and_irregular_curves() -> None:
-    assert lv.judge_ladder(LEVELS, list(np.linspace(5, 20, 6))).curve is lv.Curve.RISING
-    j = lv.judge_ladder(LEVELS, list(np.linspace(20, 5, 6)))
-    assert j.curve is lv.Curve.FALLING
-    assert j.level == LEVELS[0]
-    flat = [10, 15, 16, 16.2, 16.1, 16.3]
-    j = lv.judge_ladder(LEVELS, [16.0 + 0.2 * k for k in range(6)])
-    assert j.curve is lv.Curve.FLAT
-    assert j.keep
-    j = lv.judge_ladder(LEVELS, [16.0, 16.2, 16.5, 16.4, 16.6, 16.4])
-    assert j.curve is lv.Curve.FLAT
-    j = lv.judge_ladder(LEVELS, flat)
-    assert j.curve is lv.Curve.FLAT
-    assert j.level == LEVELS[2]  # the knee
-    j = lv.judge_ladder(LEVELS, [10, 14, 6, 15, 17, 12])
-    assert j.curve is lv.Curve.IRREGULAR
-    assert j.keep
+    assert j.sndr_db == pytest.approx(20.0, abs=0.3)
+    # a best step at the ladder's end has no vertex: its own level, less the back-off
+    j = lv.judge_ladder(LEVELS, list(np.linspace(5, 20, len(LEVELS))))
+    assert j.level == pytest.approx(LEVELS[-1] - lv.BACK_OFF_DB)
+    # a spoiled step under its neighbours does not move the best
+    dip = _curve(-19.0)
+    dip[1] -= 10.0
+    assert lv.judge_ladder(LEVELS, dip).level == pytest.approx(-20.0, abs=0.3)
 
 
 def _radio(knee: float, after: float) -> tuple[list[float], list[float]]:

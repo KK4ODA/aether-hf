@@ -64,7 +64,6 @@ SEEDS = 50
 RX_CLIP_DB = 12.0
 
 SEGMENT_S = 0.25
-RESENDS = 2
 """A ladder step's length (§2.2)."""
 FRAMES = 6
 """Data frames in a transmission."""
@@ -283,17 +282,10 @@ class Parts:
 
     stage1: bool = True
     stage2: bool = True
-    classes: bool = True
     offsets: bool = True
-    freeze_try: bool = True
-    freeze_change: bool = True
     freeze_interference: bool = True
     step: float = lv.STEP_DB
     """Stage 1's ladder step."""
-    seek: bool = True
-    """Stage 2 moves a ladder step an exchange after a rising or falling ladder."""
-    resend: bool = True
-    """An irregular ladder is sent again, twice at most."""
     retry_up: bool = True
     """A call's second try, and the acceptance answering it, go :data:`lv.RETRY_UP_DB` louder."""
     segment: float = SEGMENT_S
@@ -326,7 +318,6 @@ class Run:
     seconds: float = 0.0
     above_ceiling: bool = False
     fault: lv.Fault = lv.Fault.NONE
-    curve: lv.Curve = lv.Curve.PEAKED
 
 
 RUNGS = [r for r in cd.CANDIDATE_RUNGS if r.modulation != "pi2bpsk"]
@@ -352,7 +343,7 @@ def _ladder(
     if sc.agc:
         heard = [heard[0] + float(rng.normal(0, AGC_SCATTER_DB)) for _ in heard]
     clip = [curve.at(curve.clip, x) for x in levels]
-    return lv.judge_ladder(levels, sndr, heard, clip, classes=parts.classes)
+    return lv.judge_ladder(levels, sndr, heard, clip)
 
 
 def _connects(
@@ -404,24 +395,12 @@ def session(
             connected = True
             break
     j = _ladder(sc, curve, start, rng, parts)
-    level = j.level if parts.stage1 and not j.keep else start
+    level = j.level if parts.stage1 else start
     margin = max(sc.offsets.values()) if parts.offsets else 0.0
-    seek = {lv.Curve.RISING: 1, lv.Curve.FALLING: -1}.get(j.curve, 0) if parts.seek else 0
-    loop = lv.LevelLoop(level, level, curve.ceiling - margin, seek=seek)
-    run = Run(connected, curve.error(loop.level), 0.0, fault=j.fault, curve=j.curve)
-    # a spoiled (irregular) ladder is sent again in the next exchanges, twice at most (FM
-    # Bench 0.2.3's rule, the author's choice of 2026-12-12)
-    for _ in range(RESENDS if parts.stage1 and parts.resend else 0):
-        if j.curve is not lv.Curve.IRREGULAR:
-            break
-        j = _ladder(sc, curve, loop.level, rng, parts)
-        run.seconds += lv.STEPS * parts.segment
-        if not j.keep:
-            seek = {lv.Curve.RISING: 1, lv.Curve.FALLING: -1}.get(j.curve, 0) if parts.seek else 0
-            loop = lv.LevelLoop(j.level, j.level, curve.ceiling - margin, seek=seek)
+    loop = lv.LevelLoop(level, level, curve.ceiling - margin)
+    run = Run(connected, curve.error(loop.level), 0.0, fault=j.fault)
     est = curve.at(curve.mer, loop.level)
     rung_i = _rung_for(sc.decoder, est, sc.offsets if parts.offsets else None)
-    changed = False
     total = 0.0
     n = 0
     while n < exchanges or (bits_wanted and total < bits_wanted):
@@ -453,11 +432,7 @@ def session(
         run.bits.append(total)
         run.seconds += OVERHEAD_S + FRAMES * sc.block_s
         noisy = bool(high and low and max(np.ptp(high), np.ptp(low)) > 4.0)
-        frozen = (
-            (trying and parts.freeze_try)
-            or (changed and parts.freeze_change)
-            or (noisy and parts.freeze_interference)
-        )
+        frozen = noisy and parts.freeze_interference
         delta = lv.measure_delta(high, low) if parts.stage2 else None
         loop.update(delta, frozen)
         run.levels.append(loop.level)
@@ -467,7 +442,6 @@ def session(
         new = _rung_for(sc.decoder, est, sc.offsets if parts.offsets else None)
         if trying and decoded == FRAMES:
             new = max(new, rung_i + 1)
-        changed = new != rung_i
         rung_i = new
         run.rungs.append(rung_i)
         n += 1
@@ -563,7 +537,7 @@ def _cell(args: tuple[Scenario, Parts, int]) -> dict[str, object]:
     # C3: 30 kB from 10 dB off against from the best
     # C7: the same 30 kB with the level held at its true best
     t0, t10, t_held = [], [], []
-    held = replace(parts, stage1=False, stage2=False, seek=False)
+    held = replace(parts, stage1=False, stage2=False)
     for s in range(seeds):
         t0.append(
             session(sc, sc.curve.best, sc.back.best, 7000 + s, parts, SESSION_BITS, 0).seconds

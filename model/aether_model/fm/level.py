@@ -1,9 +1,9 @@
 """The far station calibrates the level (ADR-0117, the FM proposal's FM-5).
 
-Stage 1 is a ladder of six training segments 3 dB apart in the call and in the acceptance:
-:func:`ladder_levels` places them and :func:`judge_ladder` reads what the far station measured
-into a level, a curve class and, where the received level shows one, a fault to name. Stage 2
-is a two-level probe on the data: :class:`LevelLoop` gives each data frame its level by
+Stage 1 is a ladder of :data:`STEPS` training segments 3 dB apart in the call and in the
+acceptance: :func:`ladder_levels` places them and :func:`judge_ladder` reads what the far
+station measured into a level and, where the received level shows one, a fault to name.
+Stage 2 is a two-level probe on the data: :class:`LevelLoop` gives each data frame its level by
 parity and moves the level by the Δ the far station reports.
 
 Levels are the modem's drive, the audio's RMS in dB against full scale (``fm_bench``'s
@@ -21,15 +21,11 @@ import numpy as np
 STEPS = 11
 STEP_DB = 3.0
 BACK_OFF_DB = 1.0
-FLAT_DB = 3.0
-"""A ladder whose SNDR spans less than this is flat."""
 KNEE_DB = 1.0
-"""On a flat curve, the knee is the lowest step within this of the best."""
-IRREGULAR_DB = 3.0
+"""The AGC test reads only steps more than this under the best."""
 UNREAD_DB = 0.0
 """SNDR under which a step is noise to the far station: below the lowest rung's reach, its
 reading scatters by several decibels and says nothing of the curve's shape."""
-"""A step this far under both a lower and a higher step makes the curve irregular."""
 AGC_GAIN = 0.25
 """Below the best step, the received level should rise as the signal over the noise does:
 ``10·log10(1 + SNDR)`` on the steps the far station reads. A level that follows less than this
@@ -62,14 +58,6 @@ DELTA_STEP_DB = 0.25
 DELTA_BITS = 6
 
 
-class Curve(Enum):
-    PEAKED = "peaked"
-    RISING = "rising"
-    FALLING = "falling"
-    FLAT = "flat"
-    IRREGULAR = "irregular"
-
-
 class Fault(Enum):
     NONE = "none"
     COMPRESSED = "compressed at the sender"
@@ -90,72 +78,41 @@ def ladder_levels(centre: float, ceiling: float, step: float = STEP_DB) -> list[
 class Judgement:
     level: float
     """Where the far station puts the sender's level."""
-    curve: Curve
     sndr_db: float
-    """The SNDR the ladder measured there (the best step's, or the parabola's peak)."""
+    """The SNDR the ladder measured there (the parabola's peak through the best step)."""
     fault: Fault = Fault.NONE
-    keep: bool = False
-    """True when the sender should keep the level it had (irregular, or flat throughout)."""
 
 
-def judge_ladder(  # noqa: PLR0911 (one return a curve class)
+def judge_ladder(
     levels: list[float],
     sndr: list[float],
     heard_db: list[float] | None = None,
     heard_clip: list[float] | None = None,
-    classes: bool = True,
 ) -> Judgement:
-    """Stage 1's decision from the six steps' SNDR (§2.2), and the fault the received level
-    names. ``classes`` False is C8's ablation: the parabola through the best step alone."""
+    """Stage 1's decision from the steps' SNDR (§2.2): the parabola's vertex through the best
+    step and its neighbours, :data:`BACK_OFF_DB` under, and the fault the received level names.
+
+    The curve classes §2.2 first named (peaked, rising, falling, flat, irregular) are gone:
+    with eleven steps a level 15 dB off still lands on the ladder, and taking them out failed
+    no criterion (C8, ``06-calibration.md``)."""
     lv = np.asarray(levels, dtype=np.float64)
     s = np.asarray(sndr, dtype=np.float64)
     s = np.where(np.isfinite(s), s, -30.0)
     i = int(np.argmax(s))
-    fault = Fault.NONE
     step = float(np.mean(np.diff(lv))) if len(lv) > 1 else STEP_DB
+    fault = Fault.NONE
     if heard_clip is not None and max(heard_clip) >= CLIP_SHARE:
         fault = Fault.CLIPPING
-
-    def vertex() -> tuple[float, float]:
-        if 0 < i < len(s) - 1:
-            a, b, c = s[i - 1], s[i], s[i + 1]
-            den = a - 2 * b + c
-            if den < 0:
-                x = 0.5 * (a - c) / den
-                x = max(-0.5, min(0.5, x))
-                return float(lv[i] + x * step), float(b - 0.25 * (a - c) * x)
-        return float(lv[i]), float(s[i])
-
-    span = float(s.max() - s.min())
-    if heard_db is not None and fault is Fault.NONE:
+    elif heard_db is not None:
         fault = _levelled(lv, s, np.asarray(heard_db, dtype=np.float64), i)
-    if not classes:
-        v, sv = vertex()
-        return Judgement(v - BACK_OFF_DB, Curve.PEAKED, sv, fault)
-    # irregular: a step well under steps on both sides of it
-    # (steps under UNREAD_DB read as noise and make no dip)
-    r = np.maximum(s, UNREAD_DB)
-    for j in range(1, len(r) - 1):
-        if r[j] < min(r[:j].max(), r[j + 1 :].max()) - IRREGULAR_DB:
-            return Judgement(float(lv[i]), Curve.IRREGULAR, float(s[i]), fault, keep=True)
-    # a gentle fall from the first step (a limiter's slow decline past the best): falling,
-    # however small the span; a flat curve's scatter does not tilt it 2 dB across the ladder
-    tilt = float(np.polyfit(lv, s, 1)[0]) * float(lv[-1] - lv[0])
-    if i == 0 and tilt <= -2 * KNEE_DB:
-        return Judgement(float(lv[0]), Curve.FALLING, float(s[0]), fault)
-    top = np.flatnonzero(s >= s.max() - KNEE_DB)
-    knee = int(top[0])
-    if span < FLAT_DB or (len(top) > 1 and top[-1] == len(s) - 1):
-        # flat, or rising to a flat top: the knee, the lowest step within a decibel of the best
-        if knee == 0:
-            return Judgement(float(lv[0]), Curve.FLAT, float(s[0]), fault, keep=True)
-        return Judgement(float(lv[knee]), Curve.FLAT, float(s[knee]), fault)
-    if i == len(s) - 1:
-        return Judgement(float(lv[-1]), Curve.RISING, float(s[-1]), fault)
-    if i == 0:
-        return Judgement(float(lv[0]), Curve.FALLING, float(s[0]), fault)
-    v, sv = vertex()
-    return Judgement(v - BACK_OFF_DB, Curve.PEAKED, sv, fault)
+    level, peak = float(lv[i]), float(s[i])
+    if 0 < i < len(s) - 1:
+        a, b, c = s[i - 1], s[i], s[i + 1]
+        den = a - 2 * b + c
+        if den < 0:
+            x = max(-0.5, min(0.5, 0.5 * (a - c) / den))
+            level, peak = float(lv[i] + x * step), float(b - 0.25 * (a - c) * x)
+    return Judgement(level - BACK_OFF_DB, peak, fault)
 
 
 def _levelled(lv: np.ndarray, s: np.ndarray, h: np.ndarray, best: int) -> Fault:
@@ -197,19 +154,13 @@ class LevelLoop:
     up: float = 0.5
     down: float = 1.0
     window: float = 6.0
-    seek: int = 0
-    """+1 after a rising ladder, −1 after a falling one: the best lies beyond the ladder, so
-    the level moves a ladder step an exchange that way, and the window opens that way, until
-    the far station's Δ turns or falls inside the deadband."""
     history: list[float] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.level = self._bound(self.level)
 
     def _bound(self, d: float) -> float:
-        lo = -math.inf if self.seek < 0 else self.calibrated - self.window
-        hi = math.inf if self.seek > 0 else self.calibrated + self.window
-        d = max(lo, min(hi, d))
+        d = max(self.calibrated - self.window, min(self.calibrated + self.window, d))
         return min(d, self.ceiling - PROBE_DB)
 
     def frame_level(self, index: int) -> float:
@@ -221,13 +172,9 @@ class LevelLoop:
         self.history.append(self.level)
         if delta is None or frozen:
             return self.level
-        if self.seek and (abs(delta) <= self.deadband or delta * self.seek < 0):
-            # the curve has turned: the search ends and the window centres here
-            self.seek = 0
-            self.calibrated = self.level
         if abs(delta) <= self.deadband:
             return self.level
-        step = self.seek * STEP_DB if self.seek else max(-self.down, min(self.up, self.mu * delta))
+        step = max(-self.down, min(self.up, self.mu * delta))
         self.level = self._bound(self.level + step)
         return self.level
 

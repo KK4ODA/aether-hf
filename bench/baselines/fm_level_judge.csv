@@ -1,0 +1,136 @@
+all	d710-ftm6000	12	none	best -30 plateau -31.5..-28.5 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.011	C4 0.205	C4_90 0.350	C5 0	C7_time 1.007	C7_level_turns 1.000	C7_rung_turns 22.000
+all	d710-ftm6000	12	rician	best -30 plateau -31.5..-28.5 ceiling -8.2	C1 1.000	C2 0.972	C2_3 0.998	C2_10 1.000	C2_misses -	C2_10_misses -	C3 0.997	C4 0.294	C4_90 0.393	C5 0	C7_time 0.980	C7_level_turns 6.000	C7_rung_turns 11.000
+all	d710-ftm6000	18	none	best -30 plateau -31.5..-28.5 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.003	C4 0.183	C4_90 0.300	C5 0	C7_time 0.990	C7_level_turns 1.000	C7_rung_turns 0.000
+all	d710-ftm6000	18	rician	best -30 plateau -31.5..-28.5 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.182	C4_90 0.205	C5 0	C7_time 1.010	C7_level_turns 1.000	C7_rung_turns 4.000
+all	d710-ftm6000	24	none	best -30 plateau -31.5..-28.5 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.007	C4 0.194	C4_90 0.329	C5 0	C7_time 0.997	C7_level_turns 1.000	C7_rung_turns 2.000
+all	d710-ftm6000	24	rician	best -30 plateau -31.5..-28.5 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.011	C4 0.205	C4_90 0.300	C5 0	C7_time 0.993	C7_level_turns 1.000	C7_rung_turns 2.000
+all	d710-ftm6000	30	none	best -30 plateau -31.5..-28.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.182	C4_90 0.304	C5 0	C7_time 1.000	C7_level_turns 2.000	C7_rung_turns 0.000
+all	d710-ftm6000	30	rician	best -30 plateau -31.5..-28.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 0.997	C4 0.182	C4_90 0.247	C5 0	C7_time 1.003	C7_level_turns 2.000	C7_rung_turns 1.400
+all	flat	12	none	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.918	C7_level_turns 0.000	C7_rung_turns 0.000
+all	flat	12	rician	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.001	C4 0.000	C4_90 0.000	C5 0	C7_time 0.896	C7_level_turns 0.000	C7_rung_turns 9.000
+all	flat	18	none	best -12 plateau -12..-12 ceiling -8.1	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.811	C7_level_turns 0.000	C7_rung_turns 0.000
+all	flat	18	rician	best -12 plateau -12..-12 ceiling -8.1	C1 1.000	C2 0.993	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.930	C7_level_turns 0.000	C7_rung_turns 7.000
+all	flat	24	none	best -12 plateau -12..-12 ceiling -8.1	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.896	C7_level_turns 0.000	C7_rung_turns 0.000
+all	flat	24	rician	best -12 plateau -12..-12 ceiling -8.1	C1 1.000	C2 0.998	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.011	C7_level_turns 0.000	C7_rung_turns 18.000
+all	flat	30	none	best -12 plateau -12..-12 ceiling -8.1	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.017	C7_level_turns 0.000	C7_rung_turns 17.000
+all	flat	30	rician	best -12 plateau -12..-12 ceiling -8.1	C1 1.000	C2 0.998	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.984	C7_level_turns 0.000	C7_rung_turns 0.000
+all	ftm6000-d710	12	none	best -16.5 plateau -18..-13.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.004	C4 0.197	C4_90 0.361	C5 0	C7_time 0.993	C7_level_turns 0.000	C7_rung_turns 21.000
+all	ftm6000-d710	12	rician	best -16.5 plateau -18..-13.5 ceiling -8.2	C1 1.000	C2 0.974	C2_3 0.998	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.334	C4_90 0.439	C5 0	C7_time 1.003	C7_level_turns 6.000	C7_rung_turns 5.000
+all	ftm6000-d710	18	none	best -16.5 plateau -18..-13.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.007	C4 0.301	C4_90 0.361	C5 0	C7_time 1.007	C7_level_turns 0.000	C7_rung_turns 0.000
+all	ftm6000-d710	18	rician	best -16.5 plateau -18..-13.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.003	C4 0.182	C4_90 0.470	C5 0	C7_time 1.014	C7_level_turns 0.000	C7_rung_turns 4.000
+all	ftm6000-d710	24	none	best -16.5 plateau -18..-13.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.007	C4 0.193	C4_90 0.408	C5 0	C7_time 0.986	C7_level_turns 1.000	C7_rung_turns 2.000
+all	ftm6000-d710	24	rician	best -16.5 plateau -18..-13.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.007	C4 0.203	C4_90 0.410	C5 0	C7_time 0.990	C7_level_turns 1.000	C7_rung_turns 2.000
+all	ftm6000-d710	30	none	best -16.5 plateau -18..-13.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.212	C4_90 0.404	C5 0	C7_time 0.993	C7_level_turns 1.000	C7_rung_turns 2.000
+all	ftm6000-d710	30	rician	best -16.5 plateau -18..-13.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.212	C4_90 0.463	C5 0	C7_time 0.993	C7_level_turns 0.000	C7_rung_turns 2.000
+all	ftm6000-ic9700	12	none	best -18 plateau -21..-16.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.004	C4 0.182	C4_90 0.264	C5 0	C7_time 0.997	C7_level_turns 1.000	C7_rung_turns 19.000
+all	ftm6000-ic9700	12	rician	best -18 plateau -19.5..-16.5 ceiling -8.2	C1 1.000	C2 0.986	C2_3 0.999	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.260	C4_90 0.302	C5 0	C7_time 0.990	C7_level_turns 5.000	C7_rung_turns 9.000
+all	ftm6000-ic9700	18	none	best -19.5 plateau -21..-16.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.193	C4_90 0.302	C5 0	C7_time 1.007	C7_level_turns 2.000	C7_rung_turns 0.000
+all	ftm6000-ic9700	18	rician	best -19.5 plateau -21..-16.5 ceiling -8.2	C1 1.000	C2 0.998	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.007	C4 0.190	C4_90 0.300	C5 0	C7_time 1.014	C7_level_turns 2.000	C7_rung_turns 6.000
+all	ftm6000-ic9700	24	none	best -19.5 plateau -21..-18 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.182	C4_90 0.316	C5 0	C7_time 1.000	C7_level_turns 2.000	C7_rung_turns 0.000
+all	ftm6000-ic9700	24	rician	best -19.5 plateau -21..-16.5 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.179	C4_90 0.332	C5 0	C7_time 1.000	C7_level_turns 2.000	C7_rung_turns 0.000
+all	ftm6000-ic9700	30	none	best -19.5 plateau -21..-18 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.198	C4_90 0.361	C5 0	C7_time 0.997	C7_level_turns 2.000	C7_rung_turns 0.000
+all	ftm6000-ic9700	30	rician	best -19.5 plateau -21..-18 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.182	C4_90 0.264	C5 0	C7_time 0.993	C7_level_turns 1.000	C7_rung_turns 0.000
+all	ic9700-ftm6000	12	none	best -21 plateau -34.5..-12 ceiling -8.2	C1 1.000	C2 0.997	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.004	C4 0.041	C4_90 0.325	C5 0	C7_time 1.004	C7_level_turns 0.000	C7_rung_turns 15.700
+all	ic9700-ftm6000	12	rician	best -19.5 plateau -34.5..-12 ceiling -8.2	C1 1.000	C2 0.988	C2_3 0.999	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.007	C4 0.304	C4_90 0.358	C5 0	C7_time 1.028	C7_level_turns 4.000	C7_rung_turns 11.000
+all	ic9700-ftm6000	18	none	best -18 plateau -34.5..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.010	C4 0.075	C4_90 0.510	C5 0	C7_time 0.990	C7_level_turns 0.000	C7_rung_turns 20.000
+all	ic9700-ftm6000	18	rician	best -15 plateau -34.5..-12 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.004	C4 0.092	C4_90 0.510	C5 0	C7_time 0.983	C7_level_turns 0.000	C7_rung_turns 19.000
+all	ic9700-ftm6000	24	none	best -21 plateau -36..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.007	C4 0.000	C4_90 0.325	C5 0	C7_time 0.997	C7_level_turns 0.000	C7_rung_turns 20.000
+all	ic9700-ftm6000	24	rician	best -21 plateau -36..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.003	C4 0.000	C4_90 0.325	C5 0	C7_time 0.986	C7_level_turns 0.000	C7_rung_turns 19.000
+all	ic9700-ftm6000	30	none	best -13.5 plateau -34.5..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.159	C4_90 0.325	C5 0	C7_time 0.997	C7_level_turns 0.000	C7_rung_turns 18.000
+all	ic9700-ftm6000	30	rician	best -13.5 plateau -34.5..-12 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.159	C4_90 0.325	C5 0	C7_time 0.997	C7_level_turns 0.000	C7_rung_turns 18.000
+all	narrow	12	none	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.959	C7_level_turns 0.000	C7_rung_turns 3.000
+all	narrow	12	rician	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 0.998	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.993	C7_level_turns 0.000	C7_rung_turns 11.000
+all	narrow	18	none	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.000	C7_level_turns 0.000	C7_rung_turns 0.000
+all	narrow	18	rician	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 0.998	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.989	C7_level_turns 0.000	C7_rung_turns 0.000
+all	narrow	24	none	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.924	C7_level_turns 0.000	C7_rung_turns 0.000
+all	narrow	24	rician	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.917	C7_level_turns 0.000	C7_rung_turns 0.000
+all	narrow	30	none	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.000	C7_level_turns 0.000	C7_rung_turns 0.000
+all	narrow	30	rician	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.000	C7_level_turns 0.000	C7_rung_turns 0.000
+all	wide	12	none	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.984	C7_level_turns 0.000	C7_rung_turns 0.000
+all	wide	12	rician	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 0.961	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.928	C7_level_turns 0.000	C7_rung_turns 9.000
+all	wide	18	none	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.014	C7_level_turns 0.000	C7_rung_turns 2.000
+all	wide	18	rician	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 0.842	C7_level_turns 0.000	C7_rung_turns 1.000
+all	wide	24	none	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.000	C7_level_turns 0.000	C7_rung_turns 0.000
+all	wide	24	rician	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 0.999	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.000	C7_level_turns 0.000	C7_rung_turns 0.000
+all	wide	30	none	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.000	C7_level_turns 0.000	C7_rung_turns 0.000
+all	wide	30	rician	best -12 plateau -12..-12 ceiling -8.2	C1 1.000	C2 1.000	C2_3 1.000	C2_10 1.000	C2_misses -	C2_10_misses -	C3 1.000	C4 0.000	C4_90 0.000	C5 0	C7_time 1.000	C7_level_turns 0.000	C7_rung_turns 0.000
+C6	agc ftm6000-d710 12 none	1.000
+C6	agc ftm6000-d710 12 rician	1.000
+C6	agc ftm6000-d710 18 none	1.000
+C6	agc ftm6000-d710 18 rician	1.000
+C6	agc ftm6000-d710 24 none	1.000
+C6	agc ftm6000-d710 24 rician	1.000
+C6	agc ftm6000-d710 30 none	1.000
+C6	agc ftm6000-d710 30 rician	1.000
+C6	agc wide 12 none	1.000
+C6	agc wide 12 rician	1.000
+C6	agc wide 18 none	1.000
+C6	agc wide 18 rician	1.000
+C6	agc wide 24 none	1.000
+C6	agc wide 24 rician	1.000
+C6	agc wide 30 none	1.000
+C6	agc wide 30 rician	1.000
+C6	clipping wide 12 none	1.000
+C6	clipping wide 12 rician	1.000
+C6	clipping wide 18 none	1.000
+C6	clipping wide 18 rician	1.000
+C6	clipping wide 24 none	1.000
+C6	clipping wide 24 rician	1.000
+C6	clipping wide 30 none	1.000
+C6	clipping wide 30 rician	1.000
+C6	compressor ic9700-ftm6000 12 none	1.000
+C6	compressor ic9700-ftm6000 12 rician	1.000
+C6	compressor ic9700-ftm6000 18 none	1.000
+C6	compressor ic9700-ftm6000 18 rician	1.000
+C6	compressor ic9700-ftm6000 24 none	1.000
+C6	compressor ic9700-ftm6000 24 rician	1.000
+C6	compressor ic9700-ftm6000 30 none	1.000
+C6	compressor ic9700-ftm6000 30 rician	1.000
+C6	false alarm d710-ftm6000 12 none	1.000
+C6	false alarm d710-ftm6000 12 rician	0.932
+C6	false alarm d710-ftm6000 18 none	1.000
+C6	false alarm d710-ftm6000 18 rician	1.000
+C6	false alarm d710-ftm6000 24 none	1.000
+C6	false alarm d710-ftm6000 24 rician	1.000
+C6	false alarm d710-ftm6000 30 none	1.000
+C6	false alarm d710-ftm6000 30 rician	1.000
+C6	false alarm flat 12 none	0.909
+C6	false alarm flat 12 rician	1.000
+C6	false alarm flat 18 none	1.000
+C6	false alarm flat 18 rician	1.000
+C6	false alarm flat 24 none	1.000
+C6	false alarm flat 24 rician	1.000
+C6	false alarm flat 30 none	1.000
+C6	false alarm flat 30 rician	1.000
+C6	false alarm ftm6000-d710 12 none	1.000
+C6	false alarm ftm6000-d710 12 rician	1.000
+C6	false alarm ftm6000-d710 18 none	1.000
+C6	false alarm ftm6000-d710 18 rician	1.000
+C6	false alarm ftm6000-d710 24 none	1.000
+C6	false alarm ftm6000-d710 24 rician	1.000
+C6	false alarm ftm6000-d710 30 none	1.000
+C6	false alarm ftm6000-d710 30 rician	1.000
+C6	false alarm ftm6000-ic9700 12 none	1.000
+C6	false alarm ftm6000-ic9700 12 rician	1.000
+C6	false alarm ftm6000-ic9700 18 none	1.000
+C6	false alarm ftm6000-ic9700 18 rician	1.000
+C6	false alarm ftm6000-ic9700 24 none	1.000
+C6	false alarm ftm6000-ic9700 24 rician	1.000
+C6	false alarm ftm6000-ic9700 30 none	1.000
+C6	false alarm ftm6000-ic9700 30 rician	1.000
+C6	false alarm narrow 12 none	1.000
+C6	false alarm narrow 12 rician	1.000
+C6	false alarm narrow 18 none	1.000
+C6	false alarm narrow 18 rician	1.000
+C6	false alarm narrow 24 none	1.000
+C6	false alarm narrow 24 rician	1.000
+C6	false alarm narrow 30 none	1.000
+C6	false alarm narrow 30 rician	1.000
+C6	false alarm wide 12 none	1.000
+C6	false alarm wide 12 rician	1.000
+C6	false alarm wide 18 none	1.000
+C6	false alarm wide 18 rician	1.000
+C6	false alarm wide 24 none	1.000
+C6	false alarm wide 24 rician	1.000
+C6	false alarm wide 30 none	1.000
+C6	false alarm wide 30 rician	1.000
