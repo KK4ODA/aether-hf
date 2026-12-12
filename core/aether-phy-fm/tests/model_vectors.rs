@@ -556,3 +556,78 @@ fn the_control_frames_are_the_models() {
         assert_eq!(back.delta_db, case["read_delta_db"].as_f64(), "{case}");
     }
 }
+
+#[test]
+fn the_ladder_is_made_measured_and_judged_as_the_model_does() {
+    use aether_phy_fm::{ladder, level};
+    let v = vectors();
+    let l = &v["ladder"];
+    assert_eq!(l["seed"].as_u64().unwrap(), ladder::SEED);
+    let head = ladder::training(ladder::SEED, 600);
+    for (a, b) in head.iter().zip(floats(&l["training_head"])) {
+        close(*a, b, 1e-9, "training");
+    }
+    let paths = l["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 2);
+    let reference = ladder::training(ladder::SEED, ladder::ladder_samples());
+    for p in paths {
+        let levels = level::ladder_levels(f(&p["centre"]), f(&p["ceiling"]), level::STEP_DB);
+        for (a, b) in levels.iter().zip(floats(&p["levels"])) {
+            close(*a, b, 1e-12, "levels");
+        }
+        // the path, in the generator's closed form
+        let x = ladder::ladder_audio(&levels, f(&p["rms"]));
+        let (clip, delay) = (f(&p["clip"]), u(&p["delay"]));
+        let mut y = vec![0.0; x.len() + delay + 2000];
+        let mut st = 0.0;
+        for (i, v) in x.iter().enumerate() {
+            st = 0.7 * st + 0.3 * v;
+            y[i + delay] = 0.3 * st.clamp(-clip, clip);
+        }
+        let noise = draws(y.len(), p["seed"].as_u64().unwrap());
+        for (yi, w) in y.iter_mut().zip(noise) {
+            *yi += f(&p["noise"]) * w;
+        }
+        let (found, _) = ladder::locate(
+            &y,
+            &reference[..ladder::step_samples() / 4],
+            delay - 200,
+            delay + 200,
+        )
+        .unwrap();
+        assert_eq!(found, u(&p["found"]));
+        let r = ladder::measure(&y, found, &reference, &ladder::steps(), ladder::BAND);
+        let sndr: Vec<f64> = r.iter().map(|q| q.sndr_db).collect();
+        let heard: Vec<f64> = r.iter().map(|q| q.level_db).collect();
+        for (k, q) in r.iter().enumerate() {
+            close(q.sndr_db, f(&p["sndr_db"][k]), 1e-3, "step sndr");
+            close(q.level_db, f(&p["level_db"][k]), 1e-6, "step level");
+            assert_eq!(q.clipped, p["clipped"][k].as_bool().unwrap());
+        }
+        let j = level::judge_ladder(&levels, &sndr, Some(&heard), None);
+        close(j.level, f(&p["level"]), 1e-3, "judged level");
+        close(j.sndr_db, f(&p["judged_sndr_db"]), 1e-3, "judged sndr");
+        assert_eq!(
+            format!("{:?}", j.fault).to_uppercase(),
+            p["fault"].as_str().unwrap()
+        );
+    }
+    let lp = &l["loop"];
+    let mut lo = level::LevelLoop::new(f(&lp["start"]), f(&lp["start"]), f(&lp["ceiling"]));
+    for (d, want) in lp["deltas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(floats(&lp["levels"]))
+    {
+        close(lo.update(d.as_f64(), false), want, 1e-12, "loop");
+    }
+    for pair in l["deltas"].as_array().unwrap() {
+        close(
+            level::quantise_delta(f(&pair[0])),
+            f(&pair[1]),
+            1e-12,
+            "delta",
+        );
+    }
+}

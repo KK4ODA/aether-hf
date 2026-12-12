@@ -28,6 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 
 from aether_model.fm import coding as cd
 from aether_model.fm import detect as dt
+from aether_model.fm import ladder as ld
+from aether_model.fm import level as lv
 from aether_model.fm import waveform as wf
 from aether_model.fm.frames import ControlFrame, LevelReport
 from aether_model.link.frames import CONTROL_BYTES
@@ -422,6 +424,70 @@ def control_frame_cases() -> list[dict[str, Any]]:
     return out
 
 
+LADDER_PATHS = [
+    # (centre, ceiling, rms, clip, noise, delay)
+    (-12.0, -3.0, 1.0, 0.25, 0.002, 777),
+    (-30.0, -20.0, 1.0, 0.9, 0.01, 1500),
+]
+
+
+def ladder_path(
+    offsets: list[float], rms: float, clip: float, noise: float, delay: int, seed: int
+) -> FloatArray:
+    """The ladder through a closed-form path: a one-pole low-pass (0.7, 0.3), a limiter at
+    ``clip``, ×0.3, ``delay`` zeros ahead and 2 000 behind, and SplitMix64 noise."""
+    x = ld.ladder_audio(offsets, rms)
+    y = np.zeros(len(x) + delay + 2000)
+    st = 0.0
+    for i, v in enumerate(x):
+        st = 0.7 * st + 0.3 * v
+        y[i + delay] = 0.3 * min(clip, max(-clip, st))
+    return y + noise * draws(len(y), seed)
+
+
+def ladder_cases() -> dict[str, Any]:
+    """The training signal's first samples, and ladders through two paths as the far station
+    measures and judges them; then Stage 2's loop over a run of Δ."""
+    paths = []
+    for k, (centre, ceiling, rms, clip, noise, delay) in enumerate(LADDER_PATHS):
+        levels = lv.ladder_levels(centre, ceiling)
+        y = ladder_path(levels, rms, clip, noise, delay, 7000 + k)
+        reference = ld.training(ld.SEED, ld.LADDER_SAMPLES)
+        found = ld.locate(y, reference[: ld.STEP_SAMPLES // 4], delay - 200, delay + 200)
+        assert found is not None
+        r = ld.measure(y, found[0], reference, ld.steps())
+        j = lv.judge_ladder(levels, [q.sndr_db for q in r], [q.level_db for q in r])
+        paths.append(
+            {
+                "centre": centre,
+                "ceiling": ceiling,
+                "rms": rms,
+                "clip": clip,
+                "noise": noise,
+                "delay": delay,
+                "seed": 7000 + k,
+                "levels": levels,
+                "found": found[0],
+                "sndr_db": [q.sndr_db for q in r],
+                "level_db": [q.level_db for q in r],
+                "clipped": [q.clipped for q in r],
+                "level": j.level,
+                "judged_sndr_db": j.sndr_db,
+                "fault": j.fault.name,
+            }
+        )
+    deltas = [0.8, None, -5.0, 0.4, 3.0, 3.0, 3.0, -0.6, 12.0]
+    loop = lv.LevelLoop(-20.0, -20.0, -15.0)
+    trace = [loop.update(d) for d in deltas]
+    return {
+        "seed": ld.SEED,
+        "training_head": ld.training(ld.SEED, 600).tolist(),
+        "paths": paths,
+        "loop": {"start": -20.0, "ceiling": -15.0, "deltas": deltas, "levels": trace},
+        "deltas": [[d, lv.quantise_delta(d)] for d in (0.37, -0.125, 0.125, 100.0, -100.0)],
+    }
+
+
 def silence_case() -> dict[str, Any]:
     """A closed squelch's exact zeros: the receiver says it heard nothing."""
     sc = wf.ScFde()
@@ -447,6 +513,7 @@ def main() -> int:
         "silence": silence_case(),
         "frame_words": frame_word_cases(),
         "control_frames": control_frame_cases(),
+        "ladder": ladder_cases(),
         "sample_tolerance": 1e-9,
         "receive_tolerance": 1e-7,
         "llr_tolerance": 1e-9,

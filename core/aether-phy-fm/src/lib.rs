@@ -16,6 +16,9 @@
 //!   channel, noise, MMSE equalisation).
 //! - [`detect`]: the preamble detector.
 //! - [`control`]: the control frame's air bytes (the callsign, the level's report and Δ).
+//! - [`level`]: the level's calibration (ADR-0117): Stage 1's judgement and Stage 2's loop.
+//! - [`ladder`]: Stage 1's ladder on the air: its training signal and the far station's
+//!   measurement of each step.
 
 // the model's names (z, y, h, w, p, …) are kept, so the port reads line for line against it
 #![allow(clippy::many_single_char_names)]
@@ -23,6 +26,8 @@
 pub mod coding;
 pub mod control;
 pub mod detect;
+pub mod ladder;
+pub mod level;
 pub mod numeric;
 pub mod params;
 pub mod scfde;
