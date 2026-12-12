@@ -503,6 +503,61 @@ night before with nothing keyed. In the home-calling test with error 0 the clip 
 ladder (every step read 0.0 dB); the test still ended within 1 dB of the others. Whether EchoLink, YAAC or their radio cause
 the thumps or the dropouts has not been checked: their logs were not taken.
 
+## The IC-9700 at home (2026-12-12)
+
+The author's decision of 2026-12-11 cut Phase A to three radios: the TM-D710, the FTM-6000, and
+the IC-9700, recorded once more from home. Radios the author does not own (a handheld, a
+microphone compressor, a SignaLink keyed by VOX) are left to testers' uploads once FM is in a
+beta. The session ran from 23:59Z to 00:26Z, and the mountain was unchanged. At home the IC-9700
+ran FM-D at 5 W with its USB audio and RTS keying, RF gain at maximum, preamplifier off, into a
+Diamond X50 at 40 ft (the D710 used a J-pole at 21 ft). Windows output was 30 %. No attenuation.
+
+**The sequence:**
+
+| Direction | Peak SNDR | At drive | Above the peak |
+|---|---|---|---|
+| Mountain to home | 13.7 dB | −19.5 to −18 dBFS | 10.3 dB at −10.5 dBFS |
+| Home to mountain | 12.6 dB | −33 dBFS | 11.4–11.8 dB to −10.5 dBFS |
+
+Mountain to home gained 0.9 dB over the D710 on the same path (12.8 dB). One step read 15.1 dB
+between neighbours at 8.7 and 11.6 dB, and is not taken as the peak. Home to mountain matched the
+D710 (12.6 dB) at the peak but stayed flat above it: the IC-9700 has no limiter acting in this
+range, where the D710 fell from 12 to 8 dB. The mountain's hum floor sets the cap in both cases.
+The mountain's noise read the same with and without a carrier, so its keying times could not be
+measured; at home, key to audio was 12–17 ms and the carrier was gone 35 ms after release. The
+mountain's card clipped 1 716 samples in the 138 s recording. Neither PC lost capture audio.
+
+**The level test** (start −25 dBFS):
+
+| Caller | Error | Ended at | Reports sent again |
+|---|---|---|---|
+| Mountain | 0 dB | −18.0 dBFS | 0 |
+| Mountain | +10 dB | −17.1 dBFS | 5 |
+| Mountain | −10 dB | −17.4 dBFS | 1 |
+| Home | 0 dB | −25.5 dBFS | 2 |
+| Home | +10 dB | −21.2 dBFS | 1 |
+| Home | −10 dB | −35.5 dBFS | 1 |
+
+The mountain's three ended within 0.9 dB of each other and of the sequence's peak. Home's three
+spread over 14 dB, all on the plateau, where each gives about 11.5 dB. Three faults of the level
+test showed:
+- **A dropout counts as overdrive.** A step that reads 0.0 dB because the signal dropped out pulls
+  the level down. It did so twice, by 1 dB each time (mountain, error 0; home, error −10).
+- **A flat ladder reads as a slope.** In home's error-0 run, ladders scattered by 1.6 dB were
+  called rising and then falling, and the level moved +7.5 and then −8.5 dB.
+- **The test can stop at a plateau's edge.** Home's error −10 run ended at −35.5 dBFS. The second
+  ladder read 9.5 dB at −38.5 and 6.2 dB at −41 dBFS, so a little less drive would cost several
+  decibels.
+
+With the first session's case (a spoiled ladder leaves only the probes, at half a decibel a
+round), these are one change to Aether FM Bench: a step that reads nothing is a lost step; a
+ladder within about 2 dB is flat; on a plateau the level goes to its middle; a spoiled ladder is
+sent again.
+
+The mountain sometimes read 15–16 dB for a second or two where it otherwise read 11.5 (round 10
+of home's +10 run). The cap comes from the mountain's hum, so those moments are probably the hum
+dropping. Not checked yet.
+
 ## Checked so far
 
 - The sequence and the analysis are checked on the model (`model/tests/test_fm_bench.py`). The
