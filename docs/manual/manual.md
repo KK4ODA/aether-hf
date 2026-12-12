@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.52.0 |
-| **Updated** | 2026-12-11 |
+| **Version** | 1.53.0 |
+| **Updated** | 2026-12-12 |
 | **Describes** | Aether HF 0.2.0-beta.200 |
 | **Licence** | CC BY 4.0 |
 
@@ -606,6 +606,14 @@ about the other devices while they are listed stays out of the log too.
 > program can hold a port: close a logger that holds it, or share the radio through rigctld or
 > FLRig. With CAT command, Aether keeps the port's RTS and DTR lines off, so an interface that
 > keys the radio from one of them on the same port, such as a Digirig, does not key it.
+
+On Windows Aether also listens to what its output device plays. A modem beside it on the same
+sound card, such as VARA FM or a packet soundmodem on a Winlink gateway, plays there while it
+keys the radio, and the receiver then hears nothing. While another program's audio is there,
+and for half a second after, Aether keys nothing: a call, a beacon or an answer waits, and an
+answer whose slot has gone is dropped. The Log says *another program is playing on the sound
+card* once each time. Keep system sounds off that device, or they hold Aether too. On Linux and
+macOS Aether cannot hear the output device, and this check is off.
 
 Keyed over CAT, rigctld or FLRig, Aether asks the radio after every release whether it has left
 transmit, and sends the release again if it has not. A Yaesu or a Kenwood answers nothing to its
@@ -2127,3 +2135,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.51.0 | 2026-12-09 | From K5DAT's sessions of 2026-12-08. The **Scans channels** banner: an external program that steps the radio between channels of two bandwidths while Setup step 5's **Scans channels** is off is said, with **Turn it on**; the box's words name linbpq. The clipping banner also counts audio flat at a peak below full scale, which is how a clipped stereo channel reaches Aether through PipeWire. The keyed-audio warning no longer comes for a radio that sends silence whenever it is keyed, by Aether or by another program. On Linux ALSA's `jack` and `oss` are opened to be listed only when a JACK server runs and `/dev/dsp` exists, and ALSA's messages while devices are listed stay out of the log: 56 lines a listing on a machine with ALSA's plugins and no JACK server, none now. |
 | 1.51.1 | 2026-12-10 | The Help tab's picture retaken: **About** thanks KG9NI and K5DAT for their on-air testing too. |
 | 1.52.0 | 2026-12-11 | From the sessions of 2026-12-10 and 12-11. [The Log tab](#12-the-log-tab-and-sending-files): an **advice** line when the other station hears yours under what the slowest rung needs and your data has waited a minute unacknowledged; KG9NI's 52-byte reply took 6 min on 80 m with nothing to say why. [Step 4](#step-4-modem-settings)'s **Answer gap**: a gap learned from a station calling again is taken back when that station reports hearing yours too weakly; KK4ODA-1's gap for KG9NI had climbed to 2 s that way. A scan's move of the radio is no longer logged as a slow pass: a change of band through rigctld held the loop 0.7 s at each move to 80 m. |
+| 1.53.0 | 2026-12-12 | [Step 2. Radio interface](#step-2-radio-interface): on Windows, Aether keys nothing while another program plays on its output device and for half a second after, and the Log says so once (ADR-0150). |

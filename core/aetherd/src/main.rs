@@ -1318,6 +1318,7 @@ fn read_card(
 ) {
     station.device_played(audio.played());
     station.device_latency(audio.output_latency_s());
+    station.played_elsewhere(audio.played_elsewhere_ago());
     if let Some(late) = audio.take_onset_drop() {
         if let Err(error) = station.card_dropped_late(late) {
             note_ptt_failure(daemon, station, &error, last_ptt_fault);

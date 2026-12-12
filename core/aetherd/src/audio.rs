@@ -124,6 +124,13 @@ pub trait AudioIo {
     fn card_state(&self) -> Option<crate::card::CardState> {
         None
     }
+
+    /// How many seconds ago another program last played audio on this station's output
+    /// device: the radio is being keyed by it (ADR-0150, [`crate::elsewhere`]). `None` when
+    /// none has, or the backend cannot hear the device's output.
+    fn played_elsewhere_ago(&self) -> Option<f64> {
+        None
+    }
 }
 
 /// Anything that went wrong with a sound card.
@@ -958,6 +965,11 @@ pub struct SoundCard {
     _input: cpal::Stream,
     /// The playback stream.
     _output: cpal::Stream,
+    /// The output device's own output, captured to hear other programs playing on it
+    /// (ADR-0150): on Windows only, and only when the device allows it.
+    _heard_output: Option<cpal::Stream>,
+    /// Whose audio the output device carried.
+    watch: OutputWatch,
     /// What the streams are, for a log line.
     pub description: String,
     /// Why a stream stopped, when its device went away.
@@ -1030,6 +1042,8 @@ impl SoundCard {
             )
             .map_err(|e| AudioError::Stream(format!("input: {e}")))?;
 
+        let watch = OutputWatch::new();
+        let own_audio = watch.clone();
         let play_queue = Arc::clone(&to_play);
         let out_rate = f64::from(out_config.sample_rate);
         // when the last callback's first sample left the device, and how many frames it took
@@ -1061,11 +1075,15 @@ impl SoundCard {
                     last_out = Some((stamp.playback, data.len() / out_channels.max(1)));
                     note_playback(&mut shared, since_last, out_rate);
                     fill_playback(&mut shared, data, out_channels, first_leaves, out_rate);
+                    drop(shared);
+                    own_audio.mark_own(data, out_channels, first_leaves, out_rate);
                 },
                 move |error| note_stream_error(&out_failure, "playback", &error),
                 output_device.build_timeout(),
             )
             .map_err(|e| AudioError::Stream(format!("output: {e}")))?;
+
+        let heard_output = watch.hear(&output_device);
 
         input
             .play()
@@ -1082,6 +1100,8 @@ impl SoundCard {
             playback_limit,
             _input: input,
             _output: output,
+            _heard_output: heard_output,
+            watch,
             description: format!(
                 "in {in_name} ({in_channels} ch), out {out_name} ({out_channels} ch), \
                  {} Hz",
@@ -1183,6 +1203,93 @@ impl AudioIo for SoundCard {
             .lock()
             .ok()
             .and_then(|mut shared| shared.onset_late_s.take())
+    }
+
+    fn played_elsewhere_ago(&self) -> Option<f64> {
+        self.watch.ago()
+    }
+}
+
+/// Whose audio the output device carries (ADR-0150): this station's, marked by its playback
+/// callback, or another program's, heard by capturing the device's output.
+#[derive(Clone)]
+struct OutputWatch {
+    seen: Arc<Mutex<crate::elsewhere::Elsewhere>>,
+    /// The clock `seen` keeps.
+    opened: Instant,
+}
+
+impl OutputWatch {
+    fn new() -> Self {
+        Self {
+            seen: Arc::new(Mutex::new(crate::elsewhere::Elsewhere::default())),
+            opened: Instant::now(),
+        }
+    }
+
+    /// A playback buffer that is not silence is this station's own audio until it has left
+    /// the device.
+    fn mark_own(&self, data: &[f32], channels: usize, first_leaves: Instant, rate: f64) {
+        if data.iter().any(|s| s.abs() > crate::elsewhere::LOUD)
+            && let Ok(mut seen) = self.seen.lock()
+        {
+            let frames = data.len() / channels.max(1);
+            let leaves = first_leaves.saturating_duration_since(self.opened);
+            seen.own(leaves.as_secs_f64() + frames as f64 / rate);
+        }
+    }
+
+    /// How many seconds ago another program last played on the device.
+    fn ago(&self) -> Option<f64> {
+        let heard = self.seen.lock().ok()?.heard_at()?;
+        Some((self.opened.elapsed().as_secs_f64() - heard).max(0.0))
+    }
+
+    /// Capture what the output device plays, all programs' audio mixed. Windows' shared mode
+    /// captures a playback device's mix when asked for an input stream on it (WASAPI
+    /// loopback); elsewhere no such stream opens, and none is needed for the station to run:
+    /// it then cannot tell when another program keys the radio, as before.
+    fn hear(&self, device: &Named) -> Option<cpal::Stream> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let heard = Arc::clone(&self.seen);
+        let opened = self.opened;
+        let stream = device
+            .device
+            .default_output_config()
+            .map_err(|e| e.to_string())
+            .and_then(|config| {
+                device
+                    .device
+                    .build_input_stream(
+                        config.config(),
+                        move |data: &[f32], _: &cpal::InputCallbackInfo| {
+                            if let Ok(mut seen) = heard.lock() {
+                                seen.mix(opened.elapsed().as_secs_f64(), data);
+                            }
+                        },
+                        |error| {
+                            if error.kind() != cpal::ErrorKind::Xrun {
+                                eprintln!("aetherd: output monitor stream: {error}");
+                            }
+                        },
+                        device.build_timeout(),
+                    )
+                    .map_err(|e| e.to_string())
+            })
+            .and_then(|stream| stream.play().map(|()| stream).map_err(|e| e.to_string()));
+        match stream {
+            Ok(stream) => Some(stream),
+            Err(error) => {
+                eprintln!(
+                    "aetherd: cannot hear what other programs play on {} ({error}): a program that \
+                     keys the radio beside this one goes unnoticed",
+                    device.name
+                );
+                None
+            }
+        }
     }
 }
 

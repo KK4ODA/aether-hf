@@ -640,6 +640,12 @@ impl AudioIo for ResilientCard {
         self.io_mut().take_onset_drop()
     }
 
+    fn played_elsewhere_ago(&self) -> Option<f64> {
+        self.card
+            .as_ref()
+            .and_then(|card| card.played_elsewhere_ago())
+    }
+
     fn annotate(&mut self, tag: &str) {
         self.io_mut().annotate(tag);
     }
