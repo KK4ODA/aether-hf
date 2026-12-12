@@ -8,6 +8,7 @@ name: FM air
 # The FM air stays off master until the HF stable release (O9), and a dispatch needs the file
 # on the default branch, so a push to the Phase E or Phase D branch that changes this file
 # builds once; once it is on master, Run workflow builds any branch. About 15 Windows minutes.
+# Built: fm-air-879f31fe (first), then with Stage 2 read from the decoded frames.
 
 on:
   push:

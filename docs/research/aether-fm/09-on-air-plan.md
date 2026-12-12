@@ -82,14 +82,26 @@ from `air_account.py` and `two_sides.py`.
 ## The harness before the air
 
 `bench/scenarios/fm/fm-phase-e-{right,under,over}-start.toml` are step 2 on the Gate 2 profiles
-(D710 to FTM-6000 and back, CNR 30 dB). All three pass (call 8.6–8.9 s, 10 kB in 32 s, no
-overlap), and Stage 1 puts the caller at the same absolute level from every start (−18, −7 and
-−27 dB of drives 10 dB apart). But every Stage 2 delta on the D710's path is positive (+1 to
-+2.75 dB), so the level climbs 0.5 dB an exchange: on a 60 kB transfer it reaches Stage 1 + 6 dB
-(`LevelLoop.window`) at about 110 s and stays there. C2 fails by 6 dB. The ladder's SNDR reads
-the D710's limiter as distortion and peaks mid-ladder; the data frames' SNR keeps rising past
-it. Which measure is right about what carries data is open (the author's decision card,
-2026-12-12), and decides whether a session would only repeat this.
+(D710 to FTM-6000 and back, CNR 30 dB). Stage 1 puts the caller at the same absolute level from
+every start (−18, −7 and −27 dB of drives 10 dB apart).
+
+The first runs failed C2 by 6 dB. Every Stage 2 delta on the D710's path was positive (+1 to
++2.75 dB), and on a 60 kB transfer the level climbed to Stage 1 + 6 dB (`LevelLoop.window`) and
+stayed there. The daemon read Stage 2 from the receiver's SNR, the equalised symbols' power over
+the noise read at the preamble, which does not count the limiter's distortion. ADR-0117 §2.3
+asks for the decoded frame re-encoded and its SNDR measured against it. Held at fixed levels
+(three draws each, 30 kB), the D710 path carried:
+
+| Level from Stage 1's | −6 dB | −3 dB | 0 | +3 dB | +6 dB | +9 dB |
+|---|---|---|---|---|---|---|
+| bit/s | 1128–1208 | 1661–1724 | 2467 | 2339–2432 | 1455–1524 | 1517 |
+
+Stage 1 was right. The daemon now reads each decoded data frame's SNDR against its own payload
+re-encoded (`decoded_sndr` in `air/fm.rs`); undecoded frames do not count. Rerun: the three
+starts pass C2 (+0.0 to +1.0 dB), C4 (SD 0.11–0.31 dB) and C5, and the 60 kB transfer took
+193 s against 266 s (2483 bit/s against 1802). The other five FM scenarios still pass.
+`model/aether_model/fm/` has no Stage 2 reader of its own (`tools/fm_c7_bench.py` fed the probe
+from the ladder's SNDR curve), which is why the model's C7 never saw this.
 
 ## Left out
 

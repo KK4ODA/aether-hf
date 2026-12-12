@@ -640,6 +640,13 @@ impl FmAir {
             .soft(&soft.symbols, &soft.noise, 0, soft.copy, None)
             .ok()
             .and_then(|full| code.decode_soft(&full).ok().flatten());
+        let sndr = if control {
+            None
+        } else {
+            decoded
+                .as_ref()
+                .and_then(|p| decoded_sndr(code, p, soft.copy, &soft.symbols))
+        };
         let ladder = self.find_ladder(at);
         let payload = if control {
             let frame = decoded.and_then(|p| ControlFrame::decode(&p).ok());
@@ -648,12 +655,17 @@ impl FmAir {
             }
             frame.map(|c| c.engine.to_vec())
         } else {
-            if ladder.is_none() && r.snr_db.is_finite() {
-                // Stage 2: the probe's two levels, by the parity of the frames to follow
+            // Stage 2: the probe's two levels, by the parity of the frames to follow. Each
+            // decoded frame is re-encoded and its SNDR read against what was sent (ADR-0117
+            // §2.3), so a limiter's distortion counts; the receiver's SNR reads the noise
+            // alone and kept rising past the level that carries the most data.
+            if ladder.is_none()
+                && let Some(sndr) = sndr
+            {
                 if word.following % 2 == 1 {
-                    self.hearing.high.push(r.snr_db);
+                    self.hearing.high.push(sndr);
                 } else {
-                    self.hearing.low.push(r.snr_db);
+                    self.hearing.low.push(sndr);
                 }
             }
             decoded
@@ -1113,6 +1125,39 @@ impl Air for FmAir {
 
 /// Whether a transmission is a beacon: one data frame of kind `BEACON` (ADR-0149).
 /// Numbers for a `level` note: two decimals, comma-separated, no spaces.
+/// A decoded frame's SNDR in dB: its payload re-encoded as `copy` was sent, the received
+/// symbols fitted to it by one complex gain, and the rest counted as noise and distortion.
+/// `None` when the payload cannot be encoded again or nothing was received.
+fn decoded_sndr(
+    code: &aether_phy_fm::coding::Codeword,
+    payload: &[u8],
+    copy: u8,
+    received: &[Complex64],
+) -> Option<f64> {
+    let mut payload = payload.to_vec();
+    payload.resize(code.payload_bytes(), 0);
+    let sent = code.encode_copy(&payload, 0, copy).ok()?;
+    let n = sent.len().min(received.len());
+    let (sent, received) = (&sent[..n], &received[..n]);
+    let power: f64 = sent.iter().map(Complex64::norm_sqr).sum();
+    if n == 0 || power <= 0.0 {
+        return None;
+    }
+    let gain = sent
+        .iter()
+        .zip(received)
+        .map(|(x, y)| y * x.conj())
+        .sum::<Complex64>()
+        / power;
+    let error: f64 = sent
+        .iter()
+        .zip(received)
+        .map(|(x, y)| (y - gain * x).norm_sqr())
+        .sum();
+    let signal = gain.norm_sqr() * power;
+    (error > 0.0 && signal > 0.0).then(|| 10.0 * (signal / error).log10())
+}
+
 fn list(values: &[f64]) -> String {
     values
         .iter()
@@ -1140,6 +1185,41 @@ mod tests {
             t.data_capacity,
             vec![27, 117, 157, 237, 357, 397, 537, 597, 717, 797]
         );
+    }
+
+    /// Stage 2's reading counts distortion: a frame whose symbols are squashed toward the
+    /// circle (as a limiter does) reads lower, though its noise is the same.
+    #[test]
+    fn a_decoded_frames_sndr_counts_its_distortion() {
+        let codes = &FmAir::new("W4ODA").codes;
+        let code = &codes.rungs[4];
+        let payload: Vec<u8> = (0..code.payload_bytes())
+            .map(|k| (k * 37 % 251) as u8)
+            .collect();
+        let sent = code.encode_copy(&payload, 0, 1).expect("encodes");
+        let power = sent.iter().map(Complex64::norm_sqr).sum::<f64>() / sent.len() as f64;
+        // a fixed, deterministic error 20 dB under the signal
+        let noise: Vec<Complex64> = (0..sent.len())
+            .map(|k| Complex64::from_polar((power * 0.01).sqrt(), k as f64 * 2.399))
+            .collect();
+        let clean: Vec<Complex64> = sent
+            .iter()
+            .zip(&noise)
+            .map(|(x, n)| 0.5 * x + 0.5 * n)
+            .collect();
+        let read = decoded_sndr(code, &payload, 1, &clean).expect("reads");
+        assert!((read - 20.0).abs() < 0.5, "{read}");
+        let squashed: Vec<Complex64> = clean
+            .iter()
+            .map(|y| {
+                Complex64::from_polar(y.norm().sqrt() * power.powf(0.25) * 0.5f64.sqrt(), y.arg())
+            })
+            .collect();
+        let read_squashed = decoded_sndr(code, &payload, 1, &squashed).expect("reads");
+        assert!(read_squashed < read - 3.0, "{read_squashed} against {read}");
+        // the wrong copy reads as noise
+        let wrong = decoded_sndr(code, &payload, 0, &clean).expect("reads");
+        assert!(wrong < 3.0, "{wrong}");
     }
 
     /// A control frame and a data frame rendered, heard through a quiet channel, and decoded.
