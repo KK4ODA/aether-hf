@@ -17,7 +17,7 @@ use std::{cell::RefCell, collections::VecDeque, fs, path::PathBuf};
 
 use aether_link::{
     Action, Container, GrantConfig, GrantStats, GrantedEngine, HarqBuffer, IdentifyBy, PhyTiming,
-    SoftFrame, State, TxFrame, granted::Role,
+    SoftFrame, State, TxFrame, frames::PROTOCOL_VERSION, granted::Role,
 };
 use serde_json::Value;
 
@@ -136,6 +136,10 @@ fn config(doc: &Value) -> GrantConfig {
         reencode_early_after: int(&doc["reencode_early_after"]),
         reencode_hopeless_db: num(&doc["reencode_hopeless_db"]),
         capabilities: u8::try_from(int(&doc["capabilities"])).expect("caps"),
+        // written only where it is not HF's, so HF's sessions read as before
+        protocol: doc.get("protocol").map_or(PROTOCOL_VERSION, |v| {
+            u8::try_from(int(v)).expect("protocol")
+        }),
         first_grant: int(&doc["first_grant"]),
         first_grant_predicted: doc["first_grant_predicted"]
             .as_bool()

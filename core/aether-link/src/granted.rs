@@ -413,6 +413,10 @@ pub struct GrantConfig {
     pub reencode_hopeless_db: f64,
     /// Offered in the handshake: compression (bit 0) and the bandwidth (bits 1–2).
     pub capabilities: u8,
+    /// The link protocol this station speaks, in the connect body's and the acceptance's
+    /// version field: HF's [`PROTOCOL_VERSION`], or an FM air's own number (ADR-0119 §2.4). A
+    /// call or an acceptance of another is ignored and said so.
+    pub protocol: u8,
     /// Data frames granted to the slave before it has said what it has: a gateway greets.
     pub first_grant: usize,
     /// The first grant's frames are counted in the family of the rung the four channels' mean
@@ -525,6 +529,7 @@ impl Default for GrantConfig {
             reencode_early_after: 2,
             reencode_hopeless_db: 1.0,
             capabilities: 0,
+            protocol: PROTOCOL_VERSION,
             first_grant: 2,
             first_grant_predicted: true,
             window_doublings: 1,
@@ -3263,7 +3268,7 @@ impl GrantedEngine {
             src: self.my_call.clone(),
             dst: self.my_call.clone(),
             caps: self.config.capabilities,
-            version: PROTOCOL_VERSION,
+            version: self.config.protocol,
             snr_db: None,
             turnaround_s: self.config.turnaround_s,
             identifier_s: 0.0,
@@ -3298,7 +3303,7 @@ impl GrantedEngine {
             src: self.my_call.clone(),
             dst: self.remote_call.clone(),
             caps: with_level(self.config.capabilities, u8::try_from(level).unwrap_or(3)),
-            version: PROTOCOL_VERSION,
+            version: self.config.protocol,
             snr_db: None,
             turnaround_s: self.config.turnaround_s,
             identifier_s: self.my_ident_s,
@@ -3353,7 +3358,7 @@ impl GrantedEngine {
         if !self.callsigns.contains(&req.dst) {
             return None;
         }
-        if req.version != PROTOCOL_VERSION {
+        if req.version != self.config.protocol {
             self.event(
                 "ignored",
                 format!("{} calls with link protocol {}", req.src, req.version),
@@ -3507,7 +3512,7 @@ impl GrantedEngine {
             level: u8::try_from(self.asked_level()).unwrap_or(3),
             snr_db: answer.snr_db,
             bandwidth: bandwidth_code(self.config.capabilities),
-            version: PROTOCOL_VERSION,
+            version: self.config.protocol,
             turnaround_s: self.config.turnaround_s,
             identifier_s: self.my_ident_s,
             compression: self.config.capabilities & CAP_COMPRESSION != 0,
@@ -3536,7 +3541,7 @@ impl GrantedEngine {
             self.event("ignored", format!("{remote} answers in another bandwidth"));
             return;
         }
-        if acc.version != PROTOCOL_VERSION {
+        if acc.version != self.config.protocol {
             self.event(
                 "ignored",
                 format!("{remote} answers with link protocol {}", acc.version),

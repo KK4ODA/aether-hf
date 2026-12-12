@@ -34,10 +34,12 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 
+from aether_model.fm import air as fm_air
 from aether_model.frame.modes import NARROW, WIDE, AirInterface
 from aether_model.link import bpsk_air
 from aether_model.link.fading import FadingPipe
 from aether_model.link.frames import (
+    PROTOCOL_VERSION,
     DataKind,
     GrantFrame,
     GrantKind,
@@ -131,6 +133,9 @@ def config_doc(c: GrantConfig) -> dict[str, Any]:
         "reencode_early_after": c.reencode_early_after,
         "reencode_hopeless_db": bits(c.reencode_hopeless_db),
         "capabilities": c.capabilities,
+        # an FM air's own protocol (ADR-0119 §2.4); HF's is not written, so its sessions stay
+        # byte for byte
+        **({} if c.protocol == PROTOCOL_VERSION else {"protocol": c.protocol}),
         "first_grant": c.first_grant,
         "first_grant_predicted": c.first_grant_predicted,
         "window_doublings": c.window_doublings,
@@ -1687,6 +1692,68 @@ def one_family_levels() -> list[Recorder]:
     return [ra, rb]
 
 
+def _fm_pair(
+    caller: dict[str, Any] | None = None,
+) -> tuple[GrantedEngine, GrantedEngine, Recorder, Recorder]:
+    """Two stations on the FM air (ADR-0119): its frame lengths, its ladder, its protocol and
+    its symbol rate in the capability byte; ``caller`` changes the first station's settings."""
+    timing = replace(fm_air.phy_timing(), tx_latency_s=0.35)
+
+    def config(extra: dict[str, Any]) -> GrantConfig:
+        base: dict[str, Any] = {
+            "max_burst_s": 26.0,
+            "call_tries": 2,
+            "capabilities": fm_air.capabilities(),
+            "protocol": fm_air.PROTOCOL,
+        }
+        return GrantConfig(**{**base, **extra})
+
+    a = GrantedEngine("W4ODA", timing, config(caller or {}), seed=13)
+    b = GrantedEngine("KK4XYZ", timing, config({}), seed=14)
+    return a, b, Recorder(a, 13), Recorder(b, 14)
+
+
+def fm_session() -> list[Recorder]:
+    """A session on the FM air through a fade and an outage, with a field station's timing: the
+    ladder climbs and falls on FM's thresholds, every frame two blocks long."""
+    a, b, ra, rb = _fm_pair()
+    rng = random.Random(81)
+
+    def snr(t: float) -> float:
+        return 6.0 if 15.0 <= t < 30.0 else (-30.0 if 40.0 <= t < 55.0 else 21.0)
+
+    t = a.timing
+    sim = TwoStationSim(
+        a,
+        b,
+        snr_schedule=snr,
+        seed=81,
+        thresholds=t.mode_threshold_db,
+        control_thresholds=t.control_threshold_db,
+        **_station_model(rng, t),
+    )
+    _exchange(sim, a, b, _message(rng, 40000), _message(rng, 1500))
+    return [ra, rb]
+
+
+def fm_other_protocol() -> list[Recorder]:
+    """A call of HF's protocol to an FM station is ignored and said so."""
+    a, b, ra, rb = _fm_pair({"protocol": PROTOCOL_VERSION})
+    sim = TwoStationSim(a, b, snr_db=20.0, seed=82)
+    a.connect(b.my_call)
+    _until_idle(sim, a, b, limit=120.0)
+    return [ra, rb]
+
+
+def fm_other_rate() -> list[Recorder]:
+    """A call at another symbol rate is refused (ADR-0119 §2.3)."""
+    a, b, ra, rb = _fm_pair({"capabilities": fm_air.capabilities(2400.0)})
+    sim = TwoStationSim(a, b, snr_db=20.0, seed=83)
+    a.connect(b.my_call)
+    _until_idle(sim, a, b, limit=120.0)
+    return [ra, rb]
+
+
 SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     "clean-wide": clean_wide,
     "weak-narrow": weak_narrow,
@@ -1750,6 +1817,10 @@ SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     # the same reason
     "one-family": one_family,
     "one-family-levels": one_family_levels,
+    # the FM air (ADR-0119); last, for the same reason
+    "fm-air": fm_session,
+    "fm-other-protocol": fm_other_protocol,
+    "fm-other-rate": fm_other_rate,
 }
 
 

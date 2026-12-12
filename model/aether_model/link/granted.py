@@ -464,6 +464,11 @@ class GrantConfig:
     reencode_hopeless_db: float = 1.0
     capabilities: int = 0
     """Offered in the handshake: compression (bit 0) and the bandwidth (bits 1–2)."""
+    protocol: int = PROTOCOL_VERSION
+    """The link protocol this station speaks, in the connect body's and the acceptance's version
+    field: HF's :data:`~aether_model.link.frames.PROTOCOL_VERSION`, or an FM air's own number
+    (ADR-0119 §2.4, :data:`aether_model.fm.air.PROTOCOL`). A call or an acceptance of another is
+    ignored and said so."""
     first_grant: int = 2
     """Data frames granted to the slave before it has said what it has: a gateway greets."""
     first_grant_predicted: bool = True
@@ -2157,7 +2162,7 @@ class GrantedEngine:
             self.my_call,
             self.my_call,
             caps=self.cfg.capabilities,
-            version=PROTOCOL_VERSION,
+            version=self.cfg.protocol,
             turnaround_s=self.cfg.turnaround_s,
             identifier_s=0.0,
         ).encode()
@@ -2183,7 +2188,7 @@ class GrantedEngine:
             self.my_call,
             self.remote_call,
             caps=with_level(self.cfg.capabilities, level),
-            version=PROTOCOL_VERSION,
+            version=self.cfg.protocol,
             turnaround_s=self.cfg.turnaround_s,
             identifier_s=self._my_ident_s,
         ).encode()
@@ -2227,7 +2232,7 @@ class GrantedEngine:
             return None
         if req.dst not in self.callsigns:
             return None
-        if req.version != PROTOCOL_VERSION:
+        if req.version != self.cfg.protocol:
             self.actions.append(
                 Event("ignored", f"{req.src} calls with link protocol {req.version}")
             )
@@ -2342,7 +2347,7 @@ class GrantedEngine:
             level=self._asked_level(),
             snr_db=answer.snr_db,
             bandwidth=bandwidth_code(self.cfg.capabilities),
-            version=PROTOCOL_VERSION,
+            version=self.cfg.protocol,
             turnaround_s=self.cfg.turnaround_s,
             identifier_s=self._my_ident_s,
             compression=bool(self.cfg.capabilities & CAP_COMPRESSION),
@@ -2363,7 +2368,7 @@ class GrantedEngine:
                 Event("ignored", f"{self.remote_call} answers in another bandwidth")
             )
             return
-        if acc.version != PROTOCOL_VERSION:
+        if acc.version != self.cfg.protocol:
             self.actions.append(
                 Event("ignored", f"{self.remote_call} answers with link protocol {acc.version}")
             )

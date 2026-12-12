@@ -1,0 +1,197 @@
+"""The FM air on the link engine (ADR-0119): FM's numbers, its call fields, its control frame.
+
+The engine runs unchanged in its rules on :func:`aether_model.fm.air.phy_timing`; these tests
+hold the timing to the waveform and the bench, a call to the lowest rung, the protocol and the
+symbol rate to the call's check, and run sessions in the simulator with a field station's
+timing.
+"""
+
+from __future__ import annotations
+
+import csv
+import random
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from aether_model.fm import air
+from aether_model.fm import coding as cd
+from aether_model.fm import waveform as wf
+from aether_model.fm.frames import ControlFrame, LevelReport
+from aether_model.link.frames import CONNECT_BODY_8_BYTES, GrantFrame, GrantKind
+from aether_model.link.granted import GrantConfig, GrantedEngine, State, Transmit
+from aether_model.link.phy import Container, TxFrame
+from aether_model.link.sim import TwoStationSim
+
+
+class _Sim(TwoStationSim):
+    """The simulator, keeping every transmission each station handed over."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.sent: list[list[Transmit]] = [[], []]
+
+    def _launch(self, who: int, at: float, tx: Transmit) -> None:
+        self.sent[who].append(tx)
+        super()._launch(who, at, tx)
+
+
+BENCH = Path(__file__).resolve().parents[2] / "bench" / "baselines" / "fm_ladder.csv"
+
+
+def _pair(
+    a_cfg: dict[str, object] | None = None, b_cfg: dict[str, object] | None = None
+) -> tuple[GrantedEngine, GrantedEngine]:
+    timing = air.phy_timing()
+
+    def config(extra: dict[str, object] | None) -> GrantConfig:
+        base: dict[str, object] = {
+            "max_burst_s": 26.0,
+            "capabilities": air.capabilities(),
+            "protocol": air.PROTOCOL,
+        }
+        return GrantConfig(**{**base, **(extra or {})})  # type: ignore[arg-type]
+
+    return (
+        GrantedEngine("W4ODA", timing, config(a_cfg), seed=21),
+        GrantedEngine("KK4XYZ", timing, config(b_cfg), seed=22),
+    )
+
+
+def _station(rng: random.Random) -> dict[str, object]:
+    """A field station: keying lead, a decode latency with a tail, a deaf moment after
+    transmitting, false detections now and then."""
+
+    def latency(_rx: int, _frame: TxFrame, _end: float) -> float:
+        return 0.05 + rng.expovariate(1.0 / 0.03)
+
+    return {
+        "key_lead": lambda _who: rng.uniform(0.0, 0.35),
+        "decode_latency": latency,
+        "rx_recovery_s": (0.15, 0.15),
+        "phantoms_per_min": 2.0,
+        "phantom_trusted": 0.1,
+    }
+
+
+def test_every_frame_is_as_long_as_the_waveform_makes_it() -> None:
+    t = air.phy_timing()
+    p = air.PARAMS
+    symbols = 2 * p.guard + 2 * p.sync + p.word_block + cd.FRAME_BLOCKS * p.n
+    assert t.data_frame_s == t.control_frame_s
+    # the filter adds its span either side as tails
+    assert t.data_frame_s == pytest.approx((symbols + 2 * wf.SPAN) / p.rate)
+    assert t.floor_modes == 0 and t.floor_data_frame_s is None
+
+
+def test_a_call_fits_the_lowest_rung() -> None:
+    """ADR-0116 §8.2: the lowest rung went to 1/4 so that the connect body, its DATA header and
+    its length fit it, and calls stay on the ladder's floor."""
+    a, _ = _pair()
+    assert air.capacities()[0] >= CONNECT_BODY_8_BYTES + 5
+    assert a.robust_mode(False) == 0
+
+
+def test_the_thresholds_are_the_benchs() -> None:
+    """Each rung's threshold is the receiver's reading at its 10 % point in the committed
+    bench, to a tenth of a decibel."""
+    by: dict[tuple[int, float], list[tuple[float, int]]] = {}
+    with BENCH.open() as f:
+        for row in csv.DictReader(f):
+            by.setdefault((int(row["rung"]), float(row["snr"])), []).append(
+                (float(row["reported"]), int(row["decoded"]))
+            )
+    for k, threshold in enumerate(air.THRESHOLD_DB):
+        xs = sorted(s for r, s in by if r == k)
+        fer = [1 - float(np.mean([d for _, d in by[(k, s)]])) for s in xs]
+        reads = [float(np.median([v for v, _ in by[(k, s)]])) for s in xs]
+        i = next(j for j in range(len(xs) - 1) if fer[j] > 0.1 >= fer[j + 1])
+        x = xs[i] + (xs[i + 1] - xs[i]) * (fer[i] - 0.1) / (fer[i] - fer[i + 1])
+        assert float(np.interp(x, xs, reads)) == pytest.approx(threshold, abs=0.05), k
+    assert list(air.THRESHOLD_DB) == sorted(air.THRESHOLD_DB)
+
+
+def test_the_control_frame_carries_the_callsign_and_the_level_reports() -> None:
+    engine = GrantFrame(GrantKind.HEADER, session=5, count=2).encode()
+    frame = ControlFrame(engine, "KK4ODA-10", LevelReport(-4.5, 23.0), -1.25)
+    payload = frame.encode()
+    assert len(payload) == air.capacities()[0]
+    assert ControlFrame.decode(payload) == frame
+    plain = ControlFrame(engine, "W4ODA")
+    assert ControlFrame.decode(plain.encode()) == plain
+    # the longest callsign the field names fits with both reports
+    longest = ControlFrame(engine, "A" * 15, LevelReport(1.0, 2.0), 0.5)
+    assert ControlFrame.decode(longest.encode()) == longest
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_an_fm_session_completes_with_no_overlap(seed: int) -> None:
+    rng = random.Random(seed)
+    a, b = _pair()
+    snr = (8.0, 14.0, 22.0, 4.0)[seed]
+    t = air.phy_timing()
+    sim = TwoStationSim(
+        a,
+        b,
+        snr_db=snr,
+        seed=seed,
+        thresholds=t.mode_threshold_db,
+        control_thresholds=t.control_threshold_db,
+        **_station(rng),  # type: ignore[arg-type]
+    )
+    to_b = bytes(rng.randrange(256) for _ in range(6000))
+    to_a = bytes(rng.randrange(256) for _ in range(800))
+    a.connect(b.my_call)
+    a.send(to_b)
+    b.send(to_a)
+    now = 0.0
+    while now < 900.0 and not (sim.delivered(1) == to_b and sim.delivered(0) == to_a):
+        now += 1.0
+        sim.run(until=now)
+        a.tick(sim.t)
+        b.tick(sim.t)
+    assert sim.delivered(1) == to_b and sim.delivered(0) == to_a
+    a.disconnect()
+    while now < 1300.0 and not (a.state is State.IDLE and b.state is State.IDLE):
+        now += 1.0
+        sim.run(until=now)
+        a.tick(sim.t)
+        b.tick(sim.t)
+    assert a.state is State.IDLE and b.state is State.IDLE
+    assert sim.overlaps() == []
+
+
+def test_a_station_ignores_a_call_of_hfs_protocol() -> None:
+    a, b = _pair(a_cfg={"protocol": 13, "call_tries": 2})
+    sim = TwoStationSim(a, b, snr_db=20.0, seed=1)
+    a.connect(b.my_call)
+    sim.run(until=120.0)
+    a.tick(sim.t)
+    b.tick(sim.t)
+    assert b.state is State.IDLE and a.state is State.IDLE
+    assert any("link protocol 13" in e for e in sim.st[1].events)
+
+
+def test_a_station_refuses_a_call_at_another_symbol_rate() -> None:
+    a, b = _pair(a_cfg={"capabilities": air.capabilities(2400.0), "call_tries": 2})
+    sim = TwoStationSim(a, b, snr_db=20.0, seed=1)
+    a.connect(b.my_call)
+    sim.run(until=120.0)
+    a.tick(sim.t)
+    b.tick(sim.t)
+    assert b.state is State.IDLE and a.state is State.IDLE
+
+
+def test_every_data_frame_of_a_session_is_on_the_ladder() -> None:
+    a, b = _pair()
+    sim = _Sim(a, b, snr_db=30.0, seed=3)
+    a.connect(b.my_call)
+    a.send(bytes(3000))
+    now = 0.0
+    while sim.delivered(1) != bytes(3000) and now < 300.0:
+        now += 1.0
+        sim.run(until=now)
+    assert sim.delivered(1) == bytes(3000)
+    sent = [f for tx in sim.sent[0] for f in tx.frames if f.container is Container.DATA]
+    assert sent and all(0 <= f.mode < len(cd.LADDER) and not f.floor for f in sent)
