@@ -42,7 +42,9 @@ FloatArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 
 SPS = 4
-"""Samples a symbol at which the single-carrier receiver filters and interpolates."""
+"""The fewest samples a symbol at which the single-carrier receiver interpolates."""
+SPAN = 12
+"""Symbols each side of the root-raised-cosine filter's centre."""
 
 
 def chu(length: int, root: int = 1) -> ComplexArray:
@@ -198,16 +200,28 @@ SCFDE_FLAT = ScFdeParams(rate=4000.0, centre_hz=2700.0)
 
 
 class ScFde:
+    """Candidate A as shipped (ADR-0116 §8.1).
+
+    The transmitter shapes the symbols with a root-raised-cosine filter at the audio rate,
+    ``FS / rate`` samples a symbol, and the receiver filters the mixed-down audio with the same
+    filter and keeps every ``decimation``-th sample, ``sps`` a symbol. Both ratios are whole
+    numbers, so the port computes the same filter (no resampler between the two)."""
+
     def __init__(self, p: ScFdeParams = SCFDE_VOICE) -> None:
         self.p = p
         self.uw = chu(p.guard, 1)
         self.sync = chu(p.sync, 1)
-        self.taps = rrc_taps(p.alpha, SPS, 12)
-        ratio = Fraction(int(FS)) / Fraction(p.rate * SPS).limit_denominator(1000)
-        self._up = ratio.numerator
-        self._down = ratio.denominator
-        if Fraction(p.rate * SPS).limit_denominator(1000) * ratio != int(FS):
-            raise ValueError(f"rate {p.rate} does not resample to {FS}")
+        audio_sps = FS / p.rate
+        if abs(audio_sps - round(audio_sps)) > 1e-9:
+            raise ValueError(f"rate {p.rate} is not a whole number of samples at {FS}")
+        self.audio_sps = round(audio_sps)
+        # the fewest samples a symbol, four or more, that divide the audio's
+        self.sps = next(k for k in range(SPS, self.audio_sps + 1) if self.audio_sps % k == 0)
+        self.decimation = self.audio_sps // self.sps
+        self.audio_taps = rrc_taps(p.alpha, self.audio_sps, SPAN)
+        self.taps = rrc_taps(p.alpha, self.sps, SPAN)
+        self._up = self.decimation
+        self._down = 1
 
     # transmit
 
@@ -223,42 +237,47 @@ class ScFde:
         return np.concatenate(parts)
 
     def audio(self, blocks: list[ComplexArray]) -> FloatArray:
-        """The transmission's audio at unit RMS."""
+        """The transmission's audio, unit RMS for unit-power symbols: the filter has unit
+        energy at ``audio_sps`` samples a symbol, and the real part of the carrier halves the
+        power, so the scale is ``sqrt(2·audio_sps)``. Fixed, so the level does not depend on
+        what a transmission carries."""
         s = self.symbols(blocks)
-        up = np.zeros(len(s) * SPS, dtype=np.complex128)
-        up[::SPS] = s
-        bb = np.convolve(up, self.taps)
-        bb = signal.resample_poly(bb, self._up, self._down)
+        up = np.zeros(len(s) * self.audio_sps, dtype=np.complex128)
+        up[:: self.audio_sps] = s
+        bb = np.convolve(up, self.audio_taps)
         t = np.arange(len(bb)) / FS
         x = np.real(bb * np.exp(2j * math.pi * self.p.centre_hz * t))
-        return np.asarray(x / np.sqrt(np.mean(x**2)), dtype=np.float64)
+        return np.asarray(x * math.sqrt(2.0 * self.audio_sps), dtype=np.float64)
 
     def length(self, n_blocks: int) -> int:
         """Audio samples of a transmission of ``n_blocks`` (the filter's tails included)."""
         n_sym = 2 * self.p.guard + 2 * self.p.sync + n_blocks * self.p.n
-        return math.ceil((n_sym * SPS + len(self.taps) - 1) * self._up / self._down)
+        return n_sym * self.audio_sps + len(self.audio_taps) - 1
 
     # receive
 
     def _baseband(self, audio: FloatArray) -> ComplexArray:
+        """The audio mixed down, filtered by the matched filter and decimated to ``sps``
+        samples a symbol. Output ``k`` is the full-rate filter's output at audio sample
+        ``k·decimation``."""
         t = np.arange(len(audio)) / FS
-        y = 2.0 * audio * np.exp(-2j * math.pi * self.p.centre_hz * t)
-        z = signal.resample_poly(y, self._down, self._up)
-        return np.asarray(np.convolve(z, self.taps, mode="full"), dtype=np.complex128)
+        y = 2.0 * np.asarray(audio, dtype=np.float64) * np.exp(-2j * math.pi * self.p.centre_hz * t)
+        z = signal.fftconvolve(y, self.audio_taps, mode="full")[:: self.decimation]
+        return np.asarray(z, dtype=np.complex128)
 
     def receive(
         self, audio: FloatArray, start: int, n_blocks: int, search_s: float = 0.05
     ) -> Received:
         p = self.p
         z = self._baseband(audio)
-        # the RRC filter's delay twice (transmit and receive), at SPS samples a symbol
+        # the RRC filter's delay twice (transmit and receive), at self.sps samples a symbol
         delay = len(self.taps) - 1
         nominal = start * self._down / self._up + delay
         # timing: the two sync sequences, searched around where they should be
-        ref = np.zeros(2 * p.sync * SPS, dtype=np.complex128)
-        ref[::SPS] = np.concatenate([self.sync, self.sync])
-        first_sync = nominal + p.guard * SPS
-        span = int(search_s * p.rate * SPS)
+        ref = np.zeros(2 * p.sync * self.sps, dtype=np.complex128)
+        ref[::self.sps] = np.concatenate([self.sync, self.sync])
+        first_sync = nominal + p.guard * self.sps
+        span = int(search_s * p.rate * self.sps)
         lo = max(0, int(first_sync) - span)
         hi = min(len(z) - len(ref), int(first_sync) + span)
         seg = z[lo : hi + len(ref)]
@@ -268,19 +287,19 @@ class ScFde:
         uw_at = np.array(
             [p.guard + 2 * p.sync + i * p.n for i in range(n_blocks + 1)], dtype=np.float64
         )
-        origin = t_sync - p.guard * SPS  # sample of symbol 0 (the sync's prefix)
-        ref_uw = np.zeros(p.guard * SPS, dtype=np.complex128)
-        ref_uw[::SPS] = self.uw
-        slope = float(SPS)
+        origin = t_sync - p.guard * self.sps  # sample of symbol 0 (the sync's prefix)
+        ref_uw = np.zeros(p.guard * self.sps, dtype=np.complex128)
+        ref_uw[::self.sps] = self.uw
+        slope = float(self.sps)
         icept = origin
         found = []
         for i, k in enumerate(uw_at):
             guess = icept + slope * k
-            a = round(guess) - 2 * SPS
-            if a < 0 or a + len(ref_uw) + 4 * SPS > len(z):
+            a = round(guess) - 2 * self.sps
+            if a < 0 or a + len(ref_uw) + 4 * self.sps > len(z):
                 found.append(np.nan)
                 continue
-            cc = np.abs(signal.correlate(z[a : a + len(ref_uw) + 4 * SPS], ref_uw, mode="valid"))
+            cc = np.abs(signal.correlate(z[a : a + len(ref_uw) + 4 * self.sps], ref_uw, mode="valid"))
             found.append(a + _peak(cc))
             if i >= 3:
                 ok = ~np.isnan(found)
@@ -352,7 +371,7 @@ class ScFde:
             out_noise.append(np.full(p.data, v))
         snr = -10 * math.log10(max(float(np.median(models * scale)), 1e-12))
         start_s = (icept - delay) * self._up / self._down
-        return Received(symbols, out_noise, snr, float(start_s), (slope / SPS - 1) * 1e6)
+        return Received(symbols, out_noise, snr, float(start_s), (slope / self.sps - 1) * 1e6)
 
 
 # ── Candidate B: CP-OFDM ───────────────────────────────────────────────
