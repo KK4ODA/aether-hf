@@ -1,5 +1,7 @@
-//! Reed-Solomon over GF(256) as IL2P uses it (IL2P draft 0.6): the reducing polynomial `0x11D`,
-//! the generator's first root alpha^0, parity after the data, shortened codes with no padding.
+//! Reed-Solomon over GF(256) as IL2P and FX.25 use it: the reducing polynomial `0x11D`, parity
+//! after the data. The generator's first root is alpha^`first`: alpha^0 for IL2P (draft 0.6),
+//! alpha^1 for FX.25. A shortened code is the caller's: IL2P drops the leading zeros, FX.25 puts
+//! them between the data and the parity.
 //!
 //! The decoder is the textbook one: syndromes, Berlekamp-Massey for the error locator, a Chien
 //! search over the word's own positions and Forney's formula. It corrects up to half the parity
@@ -54,11 +56,12 @@ fn alpha_pow(power: usize) -> u8 {
     EXP[power % 255]
 }
 
-/// The generator polynomial, highest degree first: the product of (x - alpha^i), i from 0.
+/// The generator polynomial, highest degree first: the product of (x - alpha^i), i from
+/// `first`.
 #[must_use]
-pub fn generator(parity: usize) -> Vec<u8> {
+pub fn generator(parity: usize, first: usize) -> Vec<u8> {
     let mut g = vec![1u8];
-    for &root in &EXP[..parity] {
+    for &root in &EXP[first..first + parity] {
         let mut next = vec![0u8; g.len() + 1];
         for (j, &c) in g.iter().enumerate() {
             next[j] ^= c;
@@ -71,8 +74,8 @@ pub fn generator(parity: usize) -> Vec<u8> {
 
 /// The `parity` check symbols of `data`: the remainder of data * x^parity by the generator.
 #[must_use]
-pub fn encode(data: &[u8], parity: usize) -> Vec<u8> {
-    let g = generator(parity);
+pub fn encode(data: &[u8], parity: usize, first: usize) -> Vec<u8> {
+    let g = generator(parity, first);
     let mut rem = vec![0u8; parity];
     for &d in data {
         let f = d ^ rem[0];
@@ -96,14 +99,14 @@ fn eval(poly: &[u8], x: u8) -> u8 {
 ///
 /// Position k of the word is the coefficient of x^(n-1-k).
 #[must_use]
-pub fn decode(word: &[u8], parity: usize) -> Option<Vec<u8>> {
+pub fn decode(word: &[u8], parity: usize, first: usize) -> Option<Vec<u8>> {
     let n = word.len();
     if n > 255 || parity == 0 || n <= parity {
         return None;
     }
     let synd: Vec<u8> = (0..parity)
         .map(|j| {
-            let a = EXP[j];
+            let a = EXP[first + j];
             word.iter().fold(0, |s, &c| mul(s, a) ^ c)
         })
         .collect();
@@ -121,7 +124,7 @@ pub fn decode(word: &[u8], parity: usize) -> Option<Vec<u8>> {
     if positions.len() != errors {
         return None;
     }
-    // Forney, first root alpha^0: e = X * Omega(X^-1) / Lambda'(X^-1)
+    // Forney: e = X^(1 - first) * Omega(X^-1) / Lambda'(X^-1)
     let mut omega = vec![0u8; parity];
     for (i, &s) in synd.iter().enumerate() {
         for (j, &lc) in lam.iter().enumerate() {
@@ -136,15 +139,15 @@ pub fn decode(word: &[u8], parity: usize) -> Option<Vec<u8>> {
     let mut fixed = word.to_vec();
     for k in positions {
         let power = n - 1 - k;
-        let x = alpha_pow(power);
+        let scale = alpha_pow((power * (256 - first % 255)) % 255);
         let x_inv = alpha_pow(255 - power % 255);
         let den = eval(&deriv, x_inv);
         if den == 0 {
             return None;
         }
-        fixed[k] ^= mul(x, mul(eval(&omega, x_inv), inverse(den)));
+        fixed[k] ^= mul(scale, mul(eval(&omega, x_inv), inverse(den)));
     }
-    (encode(&fixed[..n - parity], parity) == fixed[n - parity..]).then_some(fixed)
+    (encode(&fixed[..n - parity], parity, first) == fixed[n - parity..]).then_some(fixed)
 }
 
 /// Berlekamp-Massey: the error locator of the syndromes, lowest degree first, trailing zeros off.
@@ -196,7 +199,7 @@ mod tests {
     #[test]
     fn corrects_up_to_half_the_parity() {
         let data: Vec<u8> = (0..100u8).map(|i| i.wrapping_mul(37)).collect();
-        let parity = encode(&data, 16);
+        let parity = encode(&data, 16, 0);
         let mut word = [data.clone(), parity].concat();
         let good = word.clone();
         for (i, at) in [0usize, 9, 33, 50, 70, 99, 105, 115]
@@ -205,6 +208,6 @@ mod tests {
         {
             word[at] ^= u8::try_from(i + 1).unwrap();
         }
-        assert_eq!(decode(&word, 16), Some(good));
+        assert_eq!(decode(&word, 16, 0), Some(good));
     }
 }

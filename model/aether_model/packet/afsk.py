@@ -23,7 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from . import hdlc, il2p
+from . import fx25, hdlc, il2p
 
 BAUD = 1200.0
 MARK_HZ = 1200.0
@@ -42,6 +42,8 @@ SLICER_DB = (-6.0, -3.0, 0.0, 3.0, 6.0, 9.0, 12.0)
 PLL_PULL = 0.3
 #: The samples after which both tones' oscillators repeat at the receiver's rate.
 OSC_PERIOD = 60
+#: The receiver's samples a bit.
+BIT_SAMPLES = round(DEMOD_RATE / BAUD)
 #: Frames from two slicers ending within this many receiver samples are one.
 SAME_FRAME_SAMPLES = 40
 
@@ -99,6 +101,22 @@ def modulate_il2p(
     """The audio of one IL2P transmission: `preamble` alternating bits, then each frame's sync
     word and packet. Mark is 1, with no differential encoding (IL2P draft 0.6)."""
     return tones(il2p.packet_bits(frames, preamble, crc), rate, amplitude)
+
+
+def modulate_fx25(
+    frames: list[bytes],
+    rate: int,
+    *,
+    preamble: int = 32,
+    postamble: int = 2,
+    check: int = 16,
+    amplitude: float = 0.5,
+) -> NDArray[np.float64]:
+    """The audio of one FX.25 transmission: as `modulate`, each frame in an FX.25 block with
+    `check` parity bytes."""
+    return tones(
+        hdlc.nrzi_encode(fx25.frame_bits(frames, preamble, postamble, check)), rate, amplitude
+    )
 
 
 def tones(levels: list[int], rate: int, amplitude: float) -> NDArray[np.float64]:
@@ -196,32 +214,39 @@ def slice_levels(d: NDArray[np.float64]) -> list[tuple[int, int]]:
 
 
 def demodulate(audio: NDArray[np.float64], rate: int) -> list[Heard]:
-    """Every frame in `audio` whose FCS checks, or which came in IL2P and decoded, once each, in
-    the order they ended.
+    """Every frame in `audio` whose FCS checks, or which came in FX.25 or IL2P and decoded, once
+    each, in the order they ended.
 
     Frames are judged in the order a stream meets them (by the sample they ended at, then by
     slicer), so a streaming receiver keeps the same copy of each."""
     x = front_end(audio, rate)
     mark, space = tone_envelopes(x)
     decim = rate // DEMOD_RATE
-    candidates: list[tuple[int, int, bytes]] = []
+    # (receiver sample, slicer, frame, how many receiver samples sooner a copy may have ended)
+    candidates: list[tuple[int, int, bytes, int]] = []
     for k, db in enumerate(SLICER_DB):
         gain = 10.0 ** (db / 20.0)
         deframer = hdlc.Deframer()
+        fx25_deframer = fx25.Deframer()
         il2p_deframer = il2p.Deframer()
         last_level = 1
         for level, n in slice_levels(mark - gain * space):
-            frame = deframer.push(1 if level == last_level else 0)
+            bit = 1 if level == last_level else 0
             last_level = level
+            frame = deframer.push(bit)
             if frame is not None:
-                candidates.append((n, k, frame))
+                candidates.append((n, k, frame, 0))
+            frame = fx25_deframer.push(bit)
+            if frame is not None:
+                candidates.append((n, k, frame, fx25_deframer.tail * BIT_SAMPLES))
             frame = il2p_deframer.push(level)
             if frame is not None:
-                candidates.append((n, k, frame))
+                candidates.append((n, k, frame, 0))
     candidates.sort(key=lambda c: (c[0], c[1]))
     found: list[Heard] = []
-    for n, _, frame in candidates:
+    for n, _, frame, reach in candidates:
         end = n * decim
-        if not any(h.frame == frame and end - h.end <= SAME_FRAME_SAMPLES * decim for h in found):
+        window = (SAME_FRAME_SAMPLES + reach) * decim
+        if not any(h.frame == frame and end - h.end <= window for h in found):
             found.append(Heard(frame, end))
     return found

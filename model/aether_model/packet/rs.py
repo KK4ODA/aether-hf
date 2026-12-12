@@ -1,6 +1,8 @@
-"""Reed-Solomon over GF(256) as IL2P uses it (ADR-0125, IL2P draft 0.6 "Reed Solomon Forward
-Error Correction"): the field's reducing polynomial x^8 + x^4 + x^3 + x^2 + 1 (0x11D), the
-generator's first root alpha^0, parity appended after the data, shortened codes with no padding.
+"""Reed-Solomon over GF(256) as IL2P and FX.25 use it (ADR-0125, IL2P draft 0.6 "Reed Solomon
+Forward Error Correction"; FX.25): the field's reducing polynomial x^8 + x^4 + x^3 + x^2 + 1
+(0x11D), parity appended after the data. The generator's first root is alpha^`first`: alpha^0 for
+IL2P, alpha^1 for FX.25. A shortened code is the caller's: IL2P drops the leading zeros, FX.25
+puts them between the data and the parity.
 
 The decoder is the textbook one: syndromes, Berlekamp-Massey for the error locator, a Chien
 search for its roots and Forney's formula for the values. It corrects up to half the parity
@@ -34,11 +36,12 @@ def inverse(a: int) -> int:
     return EXP[255 - LOG[a]]
 
 
-def generator(parity: int) -> list[int]:
-    """The generator polynomial, highest degree first: the product of (x - alpha^i), i from 0."""
+def generator(parity: int, first: int = 0) -> list[int]:
+    """The generator polynomial, highest degree first: the product of (x - alpha^i), i from
+    `first`."""
     g = [1]
     for i in range(parity):
-        root = EXP[i]
+        root = EXP[i + first]
         nxt = [0] * (len(g) + 1)
         for j, c in enumerate(g):
             nxt[j] ^= c
@@ -47,9 +50,9 @@ def generator(parity: int) -> list[int]:
     return g
 
 
-def encode(data: bytes, parity: int) -> bytes:
+def encode(data: bytes, parity: int, first: int = 0) -> bytes:
     """The `parity` check symbols of `data`: the remainder of data * x^parity by the generator."""
-    g = generator(parity)
+    g = generator(parity, first)
     rem = [0] * parity
     for d in data:
         f = d ^ rem[0]
@@ -68,7 +71,7 @@ def _eval(poly_low_first: list[int], x: int) -> int:
     return y
 
 
-def decode(word: bytes, parity: int) -> bytes | None:  # noqa: PLR0911
+def decode(word: bytes, parity: int, first: int = 0) -> bytes | None:  # noqa: PLR0911
     """`word` (data then parity) corrected, data and parity both, or None past what it corrects.
 
     Position k of the word is the coefficient of x^(n-1-k).
@@ -76,11 +79,11 @@ def decode(word: bytes, parity: int) -> bytes | None:  # noqa: PLR0911
     n = len(word)
     if n > 255 or parity <= 0 or n <= parity:
         return None
-    # syndromes S_j = r(alpha^j)
+    # syndromes S_j = r(alpha^(first + j))
     synd = []
     for j in range(parity):
         s = 0
-        a = EXP[j]
+        a = EXP[first + j]
         for c in word:
             s = mul(s, a) ^ c
         synd.append(s)
@@ -127,7 +130,7 @@ def decode(word: bytes, parity: int) -> bytes | None:  # noqa: PLR0911
             positions.append(k)
     if len(positions) != errors:
         return None
-    # Forney, first root alpha^0: e = X * Omega(X^-1) / Lambda'(X^-1)
+    # Forney: e = X^(1 - first) * Omega(X^-1) / Lambda'(X^-1)
     omega = [0] * parity
     for i, s in enumerate(synd):
         for j, lc in enumerate(lam):
@@ -137,13 +140,13 @@ def decode(word: bytes, parity: int) -> bytes | None:  # noqa: PLR0911
     fixed = bytearray(word)
     for k in positions:
         power = n - 1 - k
-        x = EXP[power]
         x_inv = EXP[(255 - power) % 255]
         den = _eval(deriv, x_inv)
         if den == 0:
             return None
-        fixed[k] ^= mul(x, mul(_eval(omega, x_inv), inverse(den)))
+        scale = EXP[(power * (1 - first)) % 255]
+        fixed[k] ^= mul(scale, mul(_eval(omega, x_inv), inverse(den)))
     # what was corrected must be a codeword
-    if encode(bytes(fixed[: n - parity]), parity) != bytes(fixed[n - parity :]):
+    if encode(bytes(fixed[: n - parity]), parity, first) != bytes(fixed[n - parity :]):
         return None
     return bytes(fixed)

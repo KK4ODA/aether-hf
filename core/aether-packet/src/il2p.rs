@@ -294,12 +294,12 @@ pub fn encode(frame: &[u8], crc: bool, max_fec: bool) -> Result<Vec<u8>, TooLong
     }
     let scrambled = scramble(&header);
     let mut out = scrambled.clone();
-    out.extend(rs::encode(&scrambled, HEADER_PARITY));
+    out.extend(rs::encode(&scrambled, HEADER_PARITY, 0));
     let mut at = 0;
     for size in block_sizes(payload.len()) {
         let block = scramble(&payload[at..at + size]);
         out.extend_from_slice(&block);
-        out.extend(rs::encode(&block, BLOCK_PARITY));
+        out.extend(rs::encode(&block, BLOCK_PARITY, 0));
         at += size;
     }
     if crc {
@@ -330,7 +330,7 @@ pub fn packet_bits(
 /// A received header's 15 bytes: the descrambled header, its type and its payload count.
 #[must_use]
 pub fn decode_header(raw: &[u8]) -> Option<(Vec<u8>, u8, usize)> {
-    let fixed = rs::decode(raw, HEADER_PARITY)?;
+    let fixed = rs::decode(raw, HEADER_PARITY, 0)?;
     let header = descramble(&fixed[..HEADER_BYTES]);
     let kind = header[1] >> 7;
     let count = header[2..12]
@@ -351,7 +351,7 @@ pub fn decode_payload(header: &[u8], kind: u8, count: usize, raw: &[u8]) -> Opti
     let mut payload = Vec::with_capacity(count);
     let mut at = 0;
     for size in block_sizes(count) {
-        let fixed = rs::decode(raw.get(at..at + size + BLOCK_PARITY)?, BLOCK_PARITY)?;
+        let fixed = rs::decode(raw.get(at..at + size + BLOCK_PARITY)?, BLOCK_PARITY, 0)?;
         payload.extend(descramble(&fixed[..size]));
         at += size + BLOCK_PARITY;
     }

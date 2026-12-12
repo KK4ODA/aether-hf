@@ -5,7 +5,8 @@
 The model (``aether_model.packet``) is the specification; ``core/aether-packet`` is its port.
 Exact: FCS bytes, stuffed bits, NRZI levels, AX.25 frames and their monitor form, the bits each
 slicer reads and the frames the receiver decodes; IL2P's scrambler, Reed-Solomon parity and
-corrections, packets, packet bits and the frames deframed from damaged bits. To a tolerance: filter taps, the modulator's
+corrections, packets, packet bits and the frames deframed from damaged bits; FX.25's parity,
+blocks, transmission bits and the frames deframed from damaged bits. To a tolerance: filter taps, the modulator's
 audio, the front end's output and the tone envelopes.
 
 The noisy audio adds SplitMix64 draws uniform in ``[−1, 1)``, which both languages compute alike.
@@ -23,7 +24,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 
-from aether_model.packet import afsk, ax25, hdlc, il2p, rs
+from aether_model.packet import afsk, ax25, fx25, hdlc, il2p, rs
 
 MASK64 = (1 << 64) - 1
 
@@ -99,6 +100,7 @@ def build() -> dict[str, Any]:
         )
     return {
         "il2p": build_il2p(),
+        "fx25": build_fx25(),
         "fcs": [{"data": list(d), "fcs": list(hdlc.fcs(d))} for d in fcs_cases],
         "stuffed": [{"data": list(f), "bits": hdlc.stuffed(f)} for f in frames],
         "frame_bits": {"frames": [list(f) for f in frames], "bits": bits},
@@ -188,6 +190,71 @@ def build_il2p() -> dict[str, Any]:
             "rate": rate,
             "noise": 0.35,
             "seed": 4,
+            "audio_head": floats(audio[:400]),
+            "audio_len": len(audio),
+            "heard": [{"frame": list(h.frame), "end": h.end} for h in heard],
+        },
+    }
+
+
+def build_fx25() -> dict[str, Any]:
+    rng = np.random.default_rng(25)
+    rs_cases = []
+    for check, n, errors in ((16, 239, 8), (32, 223, 3), (64, 191, 32), (16, 64, 9)):
+        data = bytes(rng.integers(0, 256, n, dtype=np.uint8))
+        word = data + rs.encode(data, check, fx25.FIRST_ROOT)
+        damaged = _damage(word, rng, errors)
+        fixed = rs.decode(damaged, check, fx25.FIRST_ROOT)
+        rs_cases.append(
+            {
+                "data": list(data),
+                "parity": check,
+                "check": list(rs.encode(data, check, fx25.FIRST_ROOT)),
+                "damaged": list(damaged),
+                "decoded": None if fixed is None else list(fixed),
+            }
+        )
+    frames = [
+        ax25.ui_frame("KK4ODA-1", "APRS", b"!3349.00N/08423.00W-", ("WIDE1-1",)),
+        ax25.ui_frame("KK4ODA-1", "APZ001", bytes(rng.integers(0, 256, 150, dtype=np.uint8))),
+        ax25.ui_frame("N0CALL", "CQ", b""),
+        ax25.ui_frame("KK4ODA-1", "APZ001", bytes(rng.integers(0, 256, 256, dtype=np.uint8))),
+    ]
+    blocks = []
+    for f in frames:
+        for check in fx25.CHECKS:
+            blk = fx25.block(f, check)
+            blocks.append(
+                {
+                    "frame": list(f),
+                    "check": check,
+                    "tag": None if blk is None else blk[0].number,
+                    "block": None if blk is None else list(blk[1]),
+                }
+            )
+    bits = {c: fx25.frame_bits(frames, preamble=8, check=c) for c in fx25.CHECKS}
+    damaged = list(bits[32])
+    for at in rng.choice(len(damaged), 60, replace=False):
+        damaged[at] ^= 1
+    rate = 48_000
+    audio = afsk.modulate_fx25(frames[:3], rate)
+    audio = audio + 0.4 * draws(len(audio), 6)
+    heard = afsk.demodulate(audio, rate)
+    return {
+        "tags": [[t.number, t.value, t.data, t.check] for t in fx25.TAGS],
+        "rs": rs_cases,
+        "blocks": blocks,
+        "frames": [list(f) for f in frames],
+        "bits": {str(c): b for c, b in bits.items()},
+        "deframed": {
+            "bits": damaged,
+            "frames": [list(f) for f in fx25.deframe(damaged)],
+            "plain": [list(f) for f in hdlc.deframe(damaged)],
+        },
+        "modem": {
+            "rate": rate,
+            "noise": 0.4,
+            "seed": 6,
             "audio_head": floats(audio[:400]),
             "audio_len": len(audio),
             "heard": [{"frame": list(h.frame), "end": h.end} for h in heard],

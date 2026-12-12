@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from aether_model.packet import afsk, ax25, hdlc, il2p, rs
+from aether_model.packet import afsk, ax25, fx25, hdlc, il2p, rs
 
 
 def test_the_fcs_is_crc16_x25():
@@ -171,5 +171,83 @@ def test_il2p_frames_cross_the_modem_through_noise():
     frames = _il2p_frames()[:2]
     rate = 48000
     audio = afsk.modulate_il2p(frames, rate)
+    noisy = audio + rng.normal(0, 0.05, len(audio))
+    assert [h.frame for h in afsk.demodulate(noisy, rate)] == frames
+
+
+#: A block Dire Wolf 1.7 sent (`gen_packets -X 16`), read off its audio: the frame, the tag that
+#: came before it and the block (data then parity), as it was on the air.
+FX25_DIRE_WOLF = (
+    "a88aa6a84040e0ae84649ea6b4ff03f02c54686520717569636b2062726f776e20666f78206a756d7073206f76"
+    "657220746865206c617a7920646f6721202031206f662034",
+    0x26FF60A600CC8FDE,
+    "7ea88aa6a84040e0ae84649ea6b4ef0bc0b350a19581c4d5a58dad8188c9bdddb98198bde181a8d5b5c1cd81bc"
+    "d995c981d0a19581b085e9e58190bd9d858080c480bc9981d0a0b8" + "f9" * 56 + "22fd1dbf3fcbc36cab"
+    "f955536a94ebe6",
+)
+
+
+def test_fx25_makes_the_block_dire_wolf_sent_bit_for_bit():
+    frame, tag_value, raw = (FX25_DIRE_WOLF[0], FX25_DIRE_WOLF[1], FX25_DIRE_WOLF[2])
+    made = fx25.block(bytes.fromhex(frame), 16)
+    assert made is not None
+    assert made[0].value == tag_value
+    assert made[1].hex() == raw
+    decoded = fx25.decode_block(made[0], bytes.fromhex(raw))
+    assert decoded is not None and decoded[0].hex() == frame
+
+
+def test_fx25_tags_are_far_from_each_other_and_from_flags():
+    flags = int.from_bytes(bytes([hdlc.FLAG]) * 8, "little")
+    for a in fx25.TAGS:
+        for shift in range(8):  # a run of flags read from any bit
+            rotated = ((flags >> shift) | (flags << (64 - shift))) & (2**64 - 1)
+            assert (a.value ^ rotated).bit_count() > 2 * fx25.TAG_TOLERANCE
+        for b in fx25.TAGS:
+            if a is not b:
+                assert (a.value ^ b.value).bit_count() > 2 * fx25.TAG_TOLERANCE
+
+
+def test_fx25_picks_the_smallest_block_and_sends_a_long_frame_plain():
+    short = ax25.ui_frame("KK4ODA-1", "APRS", b"hi")
+    tag = fx25.tag_for(short, 16)
+    assert tag is not None and tag.data == 32
+    assert fx25.tag_for(ax25.ui_frame("KK4ODA-1", "APRS", b"x" * 256), 64) is None
+    long = ax25.ui_frame("KK4ODA-1", "APRS", b"x" * 256)
+    bits = fx25.frame_bits([long], preamble=8, check=64)
+    assert hdlc.deframe(bits) == [long]
+    assert fx25.deframe(bits) == []
+
+
+def test_fx25_corrects_half_its_parity_in_bytes_and_plain_ax25_still_reads_it():
+    rng = np.random.default_rng(6)
+    frames = [
+        ax25.ui_frame("KK4ODA-1", "APZ001", bytes(rng.integers(0, 256, n, dtype=np.uint8)))
+        for n in (5, 60, 150)
+    ]
+    for check in fx25.CHECKS:
+        bits = fx25.frame_bits(frames, preamble=16, check=check)
+        assert fx25.deframe(bits) == frames
+        assert hdlc.deframe(bits) == frames
+        # check/2 bytes wrong in the first block's parity and data, and 5 tag bits
+        damaged = list(bits)
+        start = 16 * 8
+        for i in range(5):
+            damaged[start + 3 * i] ^= 1
+        tag = fx25.tag_for(frames[0], check)
+        assert tag is not None
+        block_start = start + fx25.TAG_BITS
+        wrong = rng.choice(tag.data + tag.check, check // 2, replace=False)
+        for byte in wrong:
+            damaged[block_start + 8 * int(byte) + int(rng.integers(0, 8))] ^= 1
+        assert fx25.deframe(damaged)[0] == frames[0]
+        assert frames[0] not in hdlc.deframe(damaged)
+
+
+def test_fx25_frames_cross_the_modem_through_noise_once_each():
+    rng = np.random.default_rng(7)
+    frames = [ax25.ui_frame("KK4ODA-1", "APRS", f"packet {n}".encode() * 4) for n in range(3)]
+    rate = 48000
+    audio = afsk.modulate_fx25(frames, rate)
     noisy = audio + rng.normal(0, 0.05, len(audio))
     assert [h.frame for h in afsk.demodulate(noisy, rate)] == frames

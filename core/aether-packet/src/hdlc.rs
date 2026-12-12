@@ -41,7 +41,7 @@ pub fn fcs_ok(frame_with_fcs: &[u8]) -> bool {
     frame_with_fcs.len() >= 3 && crc_register(frame_with_fcs, 0xFFFF) == GOOD_RESIDUE
 }
 
-fn bits_lsb_first(data: &[u8]) -> impl Iterator<Item = u8> + '_ {
+pub(crate) fn bits_lsb_first(data: &[u8]) -> impl Iterator<Item = u8> + '_ {
     data.iter()
         .flat_map(|&byte| (0..8).map(move |k| (byte >> k) & 1))
 }

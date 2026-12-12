@@ -9,7 +9,7 @@
 use std::f64::consts::PI;
 
 use crate::hdlc::{self, Deframer};
-use crate::il2p;
+use crate::{fx25, il2p};
 
 /// Bits a second.
 pub const BAUD: f64 = 1200.0;
@@ -37,6 +37,8 @@ pub const OSC_PERIOD: usize = 60;
 pub const SAME_FRAME_SAMPLES: u64 = 40;
 /// Samples a bit at the receiver's rate.
 const BIT_SAMPLES: usize = 10;
+/// The most bits an FX.25 block sends after its frame's closing flag.
+const LONGEST_TAIL: u64 = 8 * 255;
 
 /// A Hamming window of `n` points.
 #[must_use]
@@ -132,6 +134,26 @@ pub fn modulate_il2p(
 ) -> Result<Vec<f64>, il2p::TooLong> {
     Ok(tones(
         &il2p::packet_bits(frames, preamble, crc, true)?,
+        rate,
+        amplitude,
+    ))
+}
+
+/// The audio of one FX.25 transmission: as [`modulate`], each frame in an FX.25 block with
+/// `check` parity bytes (a frame no block holds goes as plain AX.25).
+///
+/// # Errors
+/// [`fx25::BadCheck`] for a check-byte count other than 16, 32 or 64.
+pub fn modulate_fx25(
+    frames: &[Vec<u8>],
+    rate: u32,
+    preamble: usize,
+    postamble: usize,
+    check: usize,
+    amplitude: f64,
+) -> Result<Vec<f64>, fx25::BadCheck> {
+    Ok(tones(
+        &hdlc::nrzi_encode(&fx25::frame_bits(frames, preamble, postamble, check)?, 1),
         rate,
         amplitude,
     ))
@@ -258,6 +280,7 @@ struct Slicer {
     prev: f64,
     last_level: u8,
     deframer: Deframer,
+    fx25: fx25::Deframer,
     il2p: il2p::Deframer,
 }
 
@@ -269,6 +292,7 @@ impl Slicer {
             prev: 0.0,
             last_level: 1,
             deframer: Deframer::new(),
+            fx25: fx25::Deframer::new(),
             il2p: il2p::Deframer::new(),
         }
     }
@@ -416,8 +440,10 @@ impl Receiver {
         let mark = self.mark.push(x, n);
         let space = self.space.push(x, n);
         let end = n * self.decim;
-        let reach = SAME_FRAME_SAMPLES * self.decim;
-        self.recent.retain(|h| end - h.end <= reach);
+        let same = SAME_FRAME_SAMPLES * self.decim;
+        let per_bit = BIT_SAMPLES as u64 * self.decim;
+        self.recent
+            .retain(|h| end - h.end <= same + LONGEST_TAIL * per_bit);
         let mut bits = Vec::new();
         for k in 0..self.slicers.len() {
             let slicer = &mut self.slicers[k];
@@ -433,9 +459,19 @@ impl Receiver {
             let (Some(level), Some(bit)) = (level, bit) else {
                 continue;
             };
-            let frames = [slicer.deframer.push(bit), slicer.il2p.push(level)];
-            for frame in frames.into_iter().flatten() {
-                if self.recent.iter().any(|h| h.frame == frame) {
+            // an FX.25 copy may match a plain copy that ended its block's tail sooner
+            let plain = slicer.deframer.push(bit);
+            let block = slicer.fx25.push(bit);
+            let tail = slicer.fx25.tail() as u64;
+            let frames = [(plain, 0), (block, tail), (slicer.il2p.push(level), 0)];
+            for (frame, tail) in frames {
+                let Some(frame) = frame else { continue };
+                let window = same + tail * per_bit;
+                if self
+                    .recent
+                    .iter()
+                    .any(|h| h.frame == frame && end - h.end <= window)
+                {
                     continue;
                 }
                 let heard = Heard { frame, end };

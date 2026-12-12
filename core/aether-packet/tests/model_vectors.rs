@@ -3,7 +3,7 @@
 //! the vectors only for a deliberate change to the model.
 
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-use aether_packet::{afsk, ax25, hdlc, il2p, rs};
+use aether_packet::{afsk, ax25, fx25, hdlc, il2p, rs};
 use serde_json::Value;
 
 fn vectors() -> Value {
@@ -213,10 +213,10 @@ fn il2p_codes_and_packets_are_the_models() {
     for case in v["rs"].as_array().unwrap() {
         let parity = case["parity"].as_u64().unwrap() as usize;
         assert_eq!(
-            rs::encode(&bytes(&case["data"]), parity),
+            rs::encode(&bytes(&case["data"]), parity, 0),
             bytes(&case["check"])
         );
-        let decoded = rs::decode(&bytes(&case["damaged"]), parity);
+        let decoded = rs::decode(&bytes(&case["damaged"]), parity, 0);
         let model = (!case["decoded"].is_null()).then(|| bytes(&case["decoded"]));
         assert_eq!(decoded, model, "a correction");
     }
@@ -269,6 +269,75 @@ fn the_modem_reads_il2p_as_the_model_does() {
         .map(|(a, d)| a + noise * d)
         .collect();
     close(&audio[..400], &floats(&case["audio_head"]), "IL2P audio");
+    let model: Vec<afsk::Heard> = case["heard"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| afsk::Heard {
+            frame: bytes(&h["frame"]),
+            end: h["end"].as_u64().unwrap(),
+        })
+        .collect();
+    assert_eq!(afsk::demodulate(&audio, rate).unwrap(), model);
+    let mut rx = afsk::Receiver::new(rate).unwrap();
+    let heard: Vec<afsk::Heard> = audio.chunks(733).flat_map(|c| rx.push(c)).collect();
+    assert_eq!(heard, model, "fed in blocks");
+}
+
+#[test]
+fn fx25_codes_and_blocks_are_the_models() {
+    let v = &vectors()["fx25"];
+    for (tag, model) in fx25::TAGS.iter().zip(v["tags"].as_array().unwrap()) {
+        assert_eq!(u64::from(tag.number), model[0].as_u64().unwrap());
+        assert_eq!(tag.value, model[1].as_u64().unwrap());
+        assert_eq!(tag.data as u64, model[2].as_u64().unwrap());
+        assert_eq!(tag.check as u64, model[3].as_u64().unwrap());
+    }
+    for case in v["rs"].as_array().unwrap() {
+        let parity = case["parity"].as_u64().unwrap() as usize;
+        assert_eq!(
+            rs::encode(&bytes(&case["data"]), parity, fx25::FIRST_ROOT),
+            bytes(&case["check"])
+        );
+        let decoded = rs::decode(&bytes(&case["damaged"]), parity, fx25::FIRST_ROOT);
+        let model = (!case["decoded"].is_null()).then(|| bytes(&case["decoded"]));
+        assert_eq!(decoded, model, "a correction");
+    }
+    for case in v["blocks"].as_array().unwrap() {
+        let check = case["check"].as_u64().unwrap() as usize;
+        let made = fx25::block(&bytes(&case["frame"]), check);
+        let model = (!case["block"].is_null())
+            .then(|| (case["tag"].as_u64().unwrap() as u8, bytes(&case["block"])));
+        assert_eq!(made.map(|(t, b)| (t.number, b)), model, "a block");
+    }
+    let frames = frames_of(&v["frames"]);
+    for check in fx25::CHECKS {
+        assert_eq!(
+            fx25::frame_bits(&frames, 8, 2, check).unwrap(),
+            bytes(&v["bits"][check.to_string()]),
+            "bits with {check} check bytes"
+        );
+    }
+    let damaged = bytes(&v["deframed"]["bits"]);
+    assert_eq!(fx25::deframe(&damaged), frames_of(&v["deframed"]["frames"]));
+    assert_eq!(hdlc::deframe(&damaged), frames_of(&v["deframed"]["plain"]));
+}
+
+#[test]
+fn the_modem_reads_fx25_once_each_as_the_model_does() {
+    let v = &vectors()["fx25"];
+    let frames = frames_of(&v["frames"]);
+    let case = &v["modem"];
+    let rate = case["rate"].as_u64().unwrap() as u32;
+    let noise = case["noise"].as_f64().unwrap();
+    let clean = afsk::modulate_fx25(&frames[..3], rate, 32, 2, 16, 0.5).unwrap();
+    assert_eq!(clean.len() as u64, case["audio_len"].as_u64().unwrap());
+    let audio: Vec<f64> = clean
+        .iter()
+        .zip(draws(clean.len(), case["seed"].as_u64().unwrap()))
+        .map(|(a, d)| a + noise * d)
+        .collect();
+    close(&audio[..400], &floats(&case["audio_head"]), "FX.25 audio");
     let model: Vec<afsk::Heard> = case["heard"]
         .as_array()
         .unwrap()

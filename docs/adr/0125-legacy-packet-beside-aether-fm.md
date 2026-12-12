@@ -22,7 +22,7 @@ testing time (risk R16).
 |---|---|---|---|
 | 1200 baud AFSK | Bell 202 tones (1 200 / 2 200 Hz), NRZI, HDLC framing with bit stuffing and the FCS | Voice path | AX.25 2.2 (TAPR); Bell 202 |
 | 9600 baud | G3RUH: scrambled (1 + x¹² + x¹⁷), shaped baseband | Flat port | James Miller's 1988 design note |
-| FX.25 | Reed-Solomon around an unchanged AX.25 frame, so plain TNCs still read it | Either | The FX.25 specification |
+| FX.25 | Reed-Solomon around an unchanged AX.25 frame, so plain TNCs still read it | Either | The FX.25 specification (its tag table as the TAPR DCC 2020 paper by JE1WAZ prints it) |
 | IL2P | Reed-Solomon, a scrambler and a compact header | Either | The IL2P draft 0.6 (TARPN) |
 | AX.25 connected mode | Connect and disconnect, I-frames, RR, REJ and SREJ, windows and timers | Either | AX.25 2.2 |
 
@@ -113,3 +113,18 @@ The crate, the model, the vectors, the two ports' packet modes, and Setup's pack
   IL2P's older baseline parity (`-I 0`), modulo-128 control fields (taken as modulo 8), and the
   trailing CRC on receive (a packet is complete at its count). The FM air still transmits AFSK
   with HDLC: a Setup choice between that, IL2P and FX.25 comes once FX.25 is built.
+- **P-b, FX.25 (2026-12-12).** FX.25 model (`packet/fx25.py`) and port (`fx25.rs`), held to
+  `packet_vectors.json`. The Stensat draft (2006) could not be fetched; the format comes from
+  the tag table of the TAPR DCC 2020 paper by JE1WAZ and from Dire Wolf 1.7's transmissions,
+  read as an instrument: a 64-bit tag sent least significant bit first, then the block (the
+  frame as HDLC sends it, flags to the data size, packed least significant bit first, then the
+  parity), all NRZI. The code is RS(255, 255 - check) over `0x11D` with first root alpha^1, its
+  zeros between the data and the parity; `rs.py`/`rs.rs` take the first root as an argument (IL2P
+  keeps alpha^0). The module's blocks equal Dire Wolf's bit for bit on all 12 it sent
+  (`gen_packets -X 16/32/64`); a tag is taken with 5 bits wrong (tags differ in 32 at least).
+  Every slicer runs an FX.25 deframer beside HDLC's, and a frame heard both ways counts once: the
+  FX.25 copy ends its block's tail after the plain copy, and the receiver matches over that
+  reach. On Dire Wolf's noisy files (`gen_packets -X n -n 100`) the receiver decodes 86, 85 and
+  88 of 100 for 16, 32 and 64 check bytes (atest 81, 87, 85); its `atest` decodes 100 of 100 of
+  `afsk_wav … fx25`, all through FX.25. A frame no block holds (over 239 data bytes stuffed, or
+  191 with 64 check bytes) goes as plain AX.25. The FM air still transmits AFSK with HDLC.
