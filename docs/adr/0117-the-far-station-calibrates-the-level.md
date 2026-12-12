@@ -1,6 +1,7 @@
 # ADR-0117: The far station calibrates the level, in the call and on the data
 
-**Status:** proposed, 2026-11-14. This is the Aether FM proposal's FM-5
+**Status:** accepted 2026-12-12 at Gate 3, with C7's rung clause carried to Phase D (§8);
+proposed 2026-11-14. This is the Aether FM proposal's FM-5
 (`docs/research/aether-fm/00-proposal.md` §E, §J, §K, §L), from the author's request of
 2026-10-24 (roadmap Phase 10, *Level tolerance*). It registers the design and the criteria before
 any run. Step 10.3 builds it on the FM channel model, beside the waveform runs (ADR-0116), and

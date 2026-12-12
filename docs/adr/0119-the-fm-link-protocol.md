@@ -47,7 +47,9 @@ station's declared turnaround. FM's terms:
   frame states exactly how many follow (ADR-0068 §2.1).
 - **A data frame** is one LDPC codeword of one to four blocks (ADR-0116 §4.4).
 - **The connect body** names the air (FM), the profiles the station supports, its declared
-  turnaround, and Stage 1's report (ADR-0117 §2.2).
+  turnaround, the symbol rates it sends and receives (ADR-0116 §8.1: 2 000 Bd in the first
+  release; a station answers at the highest rate both state), and Stage 1's report (ADR-0117
+  §2.2).
 - **Every transmission's header carries the sender's callsign** in ASCII, for identification
   (ADR-0123) and for a third station's reservation (ADR-0120).
 

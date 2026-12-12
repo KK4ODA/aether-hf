@@ -1,7 +1,7 @@
 # ADR-0116: The FM waveform, chosen on the calibrated model by criteria set now
 
-**Status:** proposed, 2026-11-14; run and judged on the model 2026-12-12 (§8), awaiting the
-author's acceptance at Gate 3. This is the Aether FM proposal's FM-4
+**Status:** accepted 2026-12-12 at Gate 3, on the runs of §8 with the author's choices there
+(proposed 2026-11-14). This is the Aether FM proposal's FM-4
 (`docs/research/aether-fm/00-proposal.md` §D, §J, §K, §L). It registers the candidates and the
 criteria before any run. Step 10.2c runs them once the FM channel model passes Gate 2 (ADR-0115
 §3), and Gate 3 accepts this ADR on them. Nothing is built for it yet.
@@ -200,3 +200,18 @@ The runs and their tables are `docs/research/aether-fm/05-waveform.md`; the judg
   radios' 90th percentile peak MER (14.4 dB, the mountain station's audio path) it stops at
   16-QAM 3/4; cut at the radios alone (30.2 dB) it goes to 256-QAM 5/6. For the author;
   recommended to keep the rungs and judge the ceiling on the air.
+
+### 8.1 The author's choices (2026-12-12)
+
+- SC-FDE, 2 000 Bd, roll-off 0.2, blocks of 512 symbols, a 32-symbol guard, two sync blocks as
+  the preamble. The ladder keeps every rung from π/2-BPSK 1/5 to 256-QAM 5/6 that keeps §4.4's
+  steps; the rate controller judges the ceiling on the air.
+- W3's miss on the IC-9700's receive without card noise is accepted: the ladder's top two rungs
+  differ by 10.1 %, the window's line is 10 %.
+- **The symbol rate is stated in the call.** The call and the acceptance carry the rate each
+  station sends and can receive (ADR-0119 §2.3), as HF's carry the bandwidth. The first release
+  offers and accepts 2 000 Bd only. 1 600 and 2 400 Bd stay in the model (`A-r1600`, `A-r2400`)
+  and can be offered per path once beacons and sessions report the passbands of more radios
+  from more places: 2 400 Bd measured 6 to 20 % more on three of four recorded directions and
+  2 to 4 % less on the IC-9700's receive (05-waveform.md). Adding a rate is then a new value in
+  that field, not a new protocol version.
