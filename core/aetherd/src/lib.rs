@@ -24,6 +24,7 @@ pub mod control;
 pub mod cwid;
 pub mod debug;
 pub mod devices;
+pub mod elsewhere;
 pub mod grid;
 pub mod heard;
 pub mod host;

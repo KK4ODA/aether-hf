@@ -5010,6 +5010,10 @@ impl<P: Ptt> Station<P> {
             Outgoing::Audio { silent: true, .. } | Outgoing::Datagram { .. } => true,
             _ => false,
         };
+        let radiates = !matches!(
+            next,
+            Outgoing::Pause { .. } | Outgoing::Audio { silent: true, .. }
+        );
         let alone = matches!(next, Outgoing::Identifier)
             || matches!(next, Outgoing::Link(tx) if tx.listen_first);
         let waited_out = self
@@ -5039,7 +5043,19 @@ impl<P: Ptt> Station<P> {
         let wants_clear =
             self.config.wait_for_clear || (next_is_beacon && self.beacon_needs_clear());
         let polite = !in_turn && wants_clear && !self.channel_clear(now) && !id_waited_out;
-        if !in_turn && (polite || busy_for_id || radio_busy) {
+        // nothing radiates while another program plays on the sound card: it keys the radio,
+        // and Windows would mix this station's audio into its transmission. An answer in its
+        // slot waits too, and is dropped if the slot has gone: half a session lost is less than
+        // two lost (ADR-0150)
+        let shared_card = radiates && self.played_elsewhere_lately(now);
+        if shared_card && self.held_from.is_none() {
+            self.note(
+                "radio",
+                "another program is playing on the sound card, so it is keying the radio: \
+                 this station transmits nothing until it stops",
+            );
+        }
+        if (!in_turn && (polite || busy_for_id || radio_busy)) || shared_card {
             // once a transmission held, not once a pass of the loop it waits through: WC4Y's
             // panel read 962 for a call and a probe that waited 2.1 s between them
             // (15-wc4y-2300-beta120.md §7.2)
@@ -5047,9 +5063,12 @@ impl<P: Ptt> Station<P> {
                 self.stats.deferred_for_busy += 1;
             }
             // a call's next try, a probe's wait move with it, or a try fires against a call
-            // that has not left yet and the two go out back to back when the channel clears
+            // that has not left yet and the two go out back to back when the channel clears;
+            // an answer in its slot keeps its slot, which the keying gate judges
             if let Some(since) = self.held_since {
-                self.engine.on_tx_delayed(now - since);
+                if !in_turn {
+                    self.engine.on_tx_delayed(now - since);
+                }
                 self.held_total_s += now - since;
             }
             self.held_since = Some(now);
@@ -13028,6 +13047,38 @@ mod tests {
             .filter(|e| e.contains("cannot ask the radio whether it is already transmitting"))
             .count();
         assert_eq!(said, 1);
+    }
+
+    #[test]
+    fn nothing_radiates_while_another_program_plays_on_the_sound_card() {
+        // ADR-0150: VARA FM keys the shared radio and plays on the shared card; the receiver
+        // hears nothing, so the channel sounds clear. A keying line cannot ask the radio, but
+        // the card heard the other program's audio: this station waits, says why once, and
+        // the scan holds too
+        let mut station = idle_station();
+        run_alone(&mut station, 2.0, |_| false);
+        station.beacon(None).expect("idle");
+        for _ in 0..40 {
+            station.played_elsewhere(Some(0.0));
+            run_alone(&mut station, 0.15, |_| false);
+            assert!(!station.transmitting(), "keyed over another program");
+        }
+        assert!(station.beacon_waiting(), "the beacon was dropped");
+        let now = station.now();
+        assert!(
+            station.keyed_elsewhere_lately(now),
+            "a scan would move the radio under it"
+        );
+        let said = station
+            .take_events()
+            .iter()
+            .filter(|e| e.starts_with("radio:another program is playing on the sound card"))
+            .count();
+        assert_eq!(said, 1, "said once for the hold");
+        // a report older than the last is not news; the program stops, and the beacon goes
+        station.played_elsewhere(Some(30.0));
+        run_alone(&mut station, 6.0, Station::transmitting);
+        assert!(station.transmitting(), "the beacon never went");
     }
 
     #[test]

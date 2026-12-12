@@ -96,6 +96,9 @@ pub(super) struct RadioReads {
     pub(super) radio_on_air: Option<(f64, bool)>,
     /// When the radio last said it was transmitting, not by this station's keying (ADR-0129 §18).
     pub(super) keyed_elsewhere_at: Option<f64>,
+    /// When another program last played audio on this station's output device, on the
+    /// station's clock: it was keying the radio (ADR-0150).
+    pub(super) played_elsewhere_at: Option<f64>,
     /// Whether the station has said its keying cannot ask the radio.
     pub(super) said_unasked: bool,
     next_power: f64,
@@ -249,6 +252,35 @@ impl<P: Ptt> Station<P> {
         self.radio_reads
             .keyed_elsewhere_at
             .is_some_and(|at| now - at <= KEYED_ELSEWHERE_HOLD_S)
+    }
+
+    /// The sound card heard another program play on the output device `ago` seconds ago
+    /// (ADR-0150, [`crate::audio::AudioIo::played_elsewhere_ago`]): that program is keying the
+    /// radio. Kept as the radio's own word on another program's keying is, so a scan does not
+    /// move the radio under it either.
+    pub fn played_elsewhere(&mut self, ago: Option<f64>) {
+        let Some(ago) = ago else {
+            return;
+        };
+        let at = self.now() - ago;
+        if self
+            .radio_reads
+            .played_elsewhere_at
+            .is_some_and(|was| was >= at)
+        {
+            return;
+        }
+        self.radio_reads.played_elsewhere_at = Some(at);
+        let keyed = &mut self.radio_reads.keyed_elsewhere_at;
+        *keyed = Some(keyed.map_or(at, |was| was.max(at)));
+    }
+
+    /// Whether another program played on the output device within
+    /// [`crate::elsewhere::HOLD_S`]: the radio is still keyed for it.
+    pub(super) fn played_elsewhere_lately(&self, now: f64) -> bool {
+        self.radio_reads
+            .played_elsewhere_at
+            .is_some_and(|at| now - at <= crate::elsewhere::HOLD_S)
     }
 
     /// Say once that this keying cannot ask the radio whether it is already transmitting: a
