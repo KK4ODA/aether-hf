@@ -106,7 +106,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         options: &["48000"],
-        why: "the waveform is built around 48 kHz and nothing resamples",
+        why: "the modem runs at 48 kHz; 24 kHz devices are converted at the audio boundary",
         ..rule("audio.sample_rate")
     },
     Rule {

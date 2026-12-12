@@ -4078,7 +4078,7 @@ function select(element, value) {
   if ([...element.options].some((option) => option.value === value)) element.value = value;
 }
 
-// The modem runs at 48 kHz and does not resample. On Windows a USB radio codec runs at
+// The modem runs at 48 kHz, with conversion for 24 kHz devices. On Windows a USB radio codec runs at
 // whatever Sound settings say, and 44.1 kHz is a common factory setting — so say so here,
 // where it can be fixed, rather than let the daemon refuse to start later.
 function rateProblem(name, direction) {
@@ -4090,8 +4090,8 @@ function rateProblem(name, direction) {
     (d) => d.name === name && (capture ? d.input : d.output),
   );
   const rates = device?.[capture ? "input_rates" : "output_rates"] ?? [];
-  if (rates.length === 0 || rates.includes(48000)) return "";
-  return `${name} ${direction === "capture" ? "captures" : "plays"} at ${rates.join(" or ")} Hz, and the modem needs 48000 Hz. On Windows: Settings > System > Sound > the device > Advanced, set the format to 48000 Hz, then reload this page.`;
+  if (rates.length === 0 || rates.includes(48000) || rates.includes(24000)) return "";
+  return `${name} ${direction === "capture" ? "captures" : "plays"} at ${rates.join(" or ")} Hz. Aether supports devices at 48000 or 24000 Hz; its modem stays at 48000 Hz. On Windows: Settings > System > Sound > the device > Advanced, set the format to 48000 Hz, then reload this page.`;
 }
 
 function checkRates() {
@@ -4101,6 +4101,15 @@ function checkRates() {
   ].filter(Boolean);
   $("rate-note").textContent = problems.join(" ");
   $("rate-note").hidden = problems.length === 0;
+  const converted = [["dev-in", "capture", "input_rates"], ["dev-out", "playback", "output_rates"]]
+    .filter(([id, direction, key]) => {
+      const device = devicesSeen.devices.find((d) => d.name === $(id).value && d[direction === "capture" ? "input" : "output"]);
+      const rates = device?.[key] ?? [];
+      return rates.includes(24000) && !rates.includes(48000);
+    }).map(([, direction]) => direction);
+  $("audio-rate-note").textContent = converted.length
+    ? `24 kHz ${converted.join(" and ")}: Aether converts the device audio; the modem stays at 48 kHz.` : "";
+  $("audio-rate-note").hidden = converted.length === 0;
   markStep(2, problems.length === 0 && Boolean($("wz-profile").value));
   return problems.length === 0;
 }

@@ -4912,9 +4912,63 @@ pub struct GpioInterfaceInfo {
 /// The CM108-class interfaces on this machine, for an operator choosing one.
 #[must_use]
 pub fn list_gpio_interfaces() -> Vec<GpioInterfaceInfo> {
-    hidapi::HidApi::new()
+    gpio_api()
         .map(|api| gpio_interfaces_in(&api))
         .unwrap_or_default()
+}
+
+/// On macOS HIDAPI schedules its process-wide `IOHIDManager` on the first caller's run
+/// loop and never deinitializes it. A device-list thread ends after each scan; initializing
+/// there leaves the manager pointing at a dead run loop, and the next scan can SIGTRAP in
+/// `CFRunLoopAddSource`. Keep initialization and enumeration on one process-lifetime thread.
+/// `HidApi` itself contains only the resulting device-list cache, which callers may own.
+#[cfg(target_os = "macos")]
+fn gpio_api() -> Result<hidapi::HidApi, PttError> {
+    use std::sync::{OnceLock, mpsc};
+
+    type Listing = Result<hidapi::HidApi, String>;
+    type Request = mpsc::SyncSender<Listing>;
+    static DISCOVERY: OnceLock<Option<mpsc::Sender<Request>>> = OnceLock::new();
+
+    let worker = DISCOVERY.get_or_init(|| {
+        let (send, requests) = mpsc::channel::<Request>();
+        std::thread::Builder::new()
+            .name("gpio-discovery".into())
+            .spawn(move || {
+                for reply in requests {
+                    let listing = hidapi::HidApi::new().map_err(|error| error.to_string());
+                    let _ = reply.send(listing);
+                }
+            })
+            .ok()
+            .map(|_| send)
+    });
+    let failed = || PttError::Backend("HID discovery thread is unavailable".into());
+    let worker = worker.as_ref().ok_or_else(failed)?;
+    let (reply, result) = mpsc::sync_channel(1);
+    worker.send(reply).map_err(|_| failed())?;
+    result
+        .recv()
+        .map_err(|_| failed())?
+        .map_err(|error| PttError::Backend(format!("HID devices cannot be listed ({error})")))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn gpio_api() -> Result<hidapi::HidApi, PttError> {
+    hidapi::HidApi::new()
+        .map_err(|error| PttError::Backend(format!("HID devices cannot be listed ({error})")))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn gpio_discovery_survives_the_threads_that_requested_it() {
+    // The first caller exits before the next starts. Before gpio_api pinned the HID
+    // manager's owner, this is the desktop's startup/refresh SIGTRAP reproduction.
+    for _ in 0..8 {
+        std::thread::spawn(list_gpio_interfaces)
+            .join()
+            .expect("device-list caller panicked");
+    }
 }
 
 fn gpio_interfaces_in(api: &hidapi::HidApi) -> Vec<GpioInterfaceInfo> {
@@ -5003,8 +5057,7 @@ impl GpioPtt {
                 "[ptt] gpio must be 1–8, not {pin}; the DRA and URI boards key on 3"
             )));
         }
-        let api = hidapi::HidApi::new()
-            .map_err(|e| PttError::Backend(format!("HID devices cannot be listed ({e})")))?;
+        let api = gpio_api()?;
         let listed = gpio_interfaces_in(&api);
         let chosen = match which {
             Some(wanted) => listed.iter().find(|d| {

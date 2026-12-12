@@ -278,7 +278,7 @@ pub struct AudioSection {
     /// Playback device name, or unset for the system default.
     #[serde(default)]
     pub output: Option<String>,
-    /// Sample rate. The waveform is built around 48 kHz and nothing resamples.
+    /// Modem sample rate, always 48 kHz. A 24 kHz device is converted at the audio boundary.
     #[serde(default = "default_rate")]
     pub sample_rate: u32,
     /// Transmit level, as a fraction of full scale: the amplitude of a sine with the same RMS
@@ -2254,8 +2254,7 @@ mod tests {
 
     #[test]
     fn a_sample_rate_the_waveform_cannot_use_is_refused() {
-        // nothing resamples, so a device at another rate puts every timing estimate out by
-        // the ratio — a failure that would look like a bad band rather than a typo
+        // Device conversion never changes the modem clock or the waveform's numerology.
         let error = Config::parse("callsign = \"W4ODA\"\n[audio]\nsample_rate = 44100\n")
             .expect_err("44.1 kHz was accepted");
         assert!(matches!(error, ConfigError::Invalid(_)), "{error}");
