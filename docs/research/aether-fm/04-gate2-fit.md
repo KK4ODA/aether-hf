@@ -85,8 +85,8 @@ TM-D710 hears it, the IC-9700 receives 3.3, 4.8, 5.1 and 6.5 dB lower at 1.5, 2,
 step of about 5 dB that flattens above 2 kHz. A first-order low-pass keeps falling (at 1.1 kHz,
 4.3, 6.0, 7.9 and 9.3 dB), so the fit splits the difference and misses by 2.3 to 2.7 dB in
 1.5–2 kHz and 4.3 dB at 250 Hz, where it moved the high-pass to make up. The stage is a shelf
-(a pole and a zero), or a setting on the radio: its USB audio's de-emphasis or tone, which is worth
-reading before any stage is added.
+(a pole and a zero). It is not a setting: the author ran the IC-9700 in FM-D with FIL1, USB
+audio, and no receive HPF or LPF, so the shelf is the radio's own FM-D USB audio path.
 
 **The IC-9700's transmit top edge is steeper than a Butterworth's.** −5.3 dB at 3.0 kHz and
 −28.8 dB at 3.3 kHz; a 24th-order filter at 3130 Hz leaves 2.9 dB at 3250 Hz, one bin. A DSP
@@ -107,8 +107,8 @@ lower transmit noise on 00:19:51Z, and a dropout in session 2's floor segment.
    2 kHz. SNDR against drive, the criterion the waveform is sized on, holds on every run but the
    near-threshold ones. ADR-0115 is then accepted and Phase C starts on these profiles.
 2. **Add a shelf stage and a sharper transmit filter for the IC-9700** and judge again. No radio
-   session; the FTM-6000 and TM-D710 do not change. Reading the IC-9700's audio menu first may make
-   the shelf a setting.
+   session; the FTM-6000 and TM-D710 do not change. The shelf is the radio's own (FM-D, FIL1, USB
+   audio, no receive HPF or LPF), so a stage is the only way to fit it.
 3. **Widen the drive tolerance to the recordings' repeat scatter** (about 5 dB) by a further
    amendment, and judge again. The response and SNDR misses stay.
 
