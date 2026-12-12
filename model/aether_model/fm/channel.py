@@ -278,10 +278,12 @@ class TransmitterConfig:
     port: Port = "voice"
     gain_db: float = 0.0  # where full scale sits against the limiter (0: full scale is the limiter)
     highpass_hz: float | None = 300.0
+    highpass_order: int = 3
     compressor: Compressor | None = None
     emphasis_us: float | None = 750.0
     limiter_smoothness: float | None = None  # None: hard; else the Rapp knee's p
     splatter_hz: float | None = 3_000.0
+    splatter_order: int = 4
     port_lowpass_hz: float | None = None
     ctcss_hz: float | None = None
     ctcss_deviation: float = 0.15
@@ -301,7 +303,7 @@ class Transmitter:
         self._gain = 10.0 ** (c.gain_db / 20.0)
         voice = c.port == "voice"
         self._highpass = (
-            _Sos(_butter(3, c.highpass_hz, "highpass"))
+            _Sos(_butter(c.highpass_order, c.highpass_hz, "highpass"))
             if voice and c.highpass_hz is not None
             else None
         )
@@ -311,7 +313,8 @@ class Transmitter:
         self._pre = _Iir(*emphasis(c.emphasis_us)) if voice and c.emphasis_us is not None else None
         self._dc_block = None if voice else _Sos(_butter(2, 10.0, "highpass"))
         lowpass = c.splatter_hz if voice else c.port_lowpass_hz
-        self._lowpass = _Sos(_butter(4, lowpass, "lowpass")) if lowpass is not None else None
+        order = c.splatter_order if voice else 4
+        self._lowpass = _Sos(_butter(order, lowpass, "lowpass")) if lowpass is not None else None
         self._integrator = _Iir(np.array([1.0]), np.array([1.0, -1.0]))
         self._n = 0  # absolute sample count, for the CTCSS tone and the RF offset
         self._keyed = False
@@ -507,7 +510,10 @@ class ReceiverConfig:
     deviation_hz: float = 5_000.0
     emphasis_us: float | None = 750.0
     highpass_hz: float | None = 300.0
+    highpass_order: int = 6
     lowpass_hz: float | None = 3_000.0
+    lowpass_order: int = 4
+    tone_hz: float | None = None  # a first-order low-pass on the audio alone (a tone stage)
     port_lowpass_hz: float | None = 6_000.0
     floor_db: float | None = -42.0
     hum_db: float | None = None
@@ -538,9 +544,11 @@ class Receiver:
         if c.port == "voice":
             if c.emphasis_us is not None:
                 audio.append(_Iir(*deemphasis(c.emphasis_us)))
+            if c.tone_hz is not None:
+                audio.append(_Sos(_butter(1, c.tone_hz, "lowpass")))
             for hz, order, kind in (
-                (c.highpass_hz, 6, "highpass"),
-                (c.lowpass_hz, 4, "lowpass"),
+                (c.highpass_hz, c.highpass_order, "highpass"),
+                (c.lowpass_hz, c.lowpass_order, "lowpass"),
             ):
                 if hz is not None:
                     sos = _butter(order, hz, kind)  # type: ignore[arg-type]

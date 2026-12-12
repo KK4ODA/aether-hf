@@ -29,7 +29,9 @@ python -m uv run python run_sweep.py     # about two minutes; then summarize.py
 
 The fit behind `../04-gate2-fit.md`. `runs/` holds each heard run's manifest (from the sender's
 `*_send-voice.json`) and `analyse` result; the recordings themselves stay in the git-ignored
-`field/inbox/fmlv/`. `fit-*.json` are the four directions' fitted numbers.
+`field/inbox/fmlv/`. `fit-A4`, `fit-B4`, `fit-C` and `fit-D` are the first judging's numbers;
+`fit-A7` to `fit-D7` the second's, with the filter orders and the IC-9700's tone stage, and
+`judged2.json` its result.
 
 | File | What it does |
 |---|---|
@@ -38,7 +40,8 @@ The fit behind `../04-gate2-fit.md`. `runs/` holds each heard run's manifest (fr
 | `fitlib.py` | One direction as an `FmLinkConfig`; the model run and its steps against a recording |
 | `fit.py` | Nelder-Mead on SNDR, heard level and floor (`RESP=1` adds the response) |
 | `fitresp.py` | The filters alone, on the response |
-| `judge.py` | A run against a fit, criterion by criterion |
+| `judge.py` | A run against a fit, criterion by criterion (the first judging's rules) |
+| `judge2.py` | Every run against its direction's fit, on ADR-0115 §3's amended rules (writes `judged2.json`) |
 | `cnr.py` | The mountain-to-home CNR offset against the attenuated runs |
 
 ```
@@ -46,4 +49,5 @@ python -m uv run python judge.py 20261212-000350Z_WD5EMA_listen fit-D.json
 python -m uv run python judge.py 20261211-014552Z_KK4ODA_listen fit-A4.json '{"cnr": 6}'
 ```
 
+`python -m uv run python judge2.py --jobs 4` judges all thirteen heard runs in about 40 s.
 A model run takes about 8 s; a fit 40 to 110 of them.

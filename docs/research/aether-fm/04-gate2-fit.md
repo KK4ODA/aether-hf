@@ -2,13 +2,119 @@
 
 | | |
 |---|---|
-| Status | Gate 2 judged; not passed as written. Waiting on the author's decision (end of this note) |
+| Status | Judged twice. The second judging, with two stages added and ADR-0115 §3's amended rules, still misses: narrowly on the FTM-6000 and TM-D710, by 4.3 dB on the IC-9700's receive response. Waiting on the author's decision (end of the next section) |
 | Date | 2026-12-12 |
-| Model | `model/aether_model/fm/` at `c575251`, unchanged |
+| Model | `model/aether_model/fm/` at `c575251` for the first judging; filter orders and a receive tone stage added for the second |
 | Recordings | the three Phase A sessions of `02-recording-plan.md` (2026-12-10/11, 2026-12-11, 2026-12-12) |
-| Scripts | `scratch/gate2/` (the fits, the judge, the runs' analyses) |
+| Scripts | `scratch/gate2/` (the fits, `judge.py` and `judge2.py`, the runs' analyses) |
 
-## The verdict
+## The second judging
+
+Gate 2 still does not pass, but every remaining miss on the FTM-6000 and the TM-D710 is within
+0.9 dB of the tolerance and inside what the recordings themselves fail to repeat. One miss is a
+missing stage: the IC-9700's receive response, 4.3 dB off.
+
+The model gained the two stages the first judging named: an order for each of its four filters
+(`highpass_order`, `splatter_order` on the transmitter, `highpass_order`, `lowpass_order` on the
+receiver) and a first-order low-pass on the receiver's audio (`tone_hz`), all defaults unchanged.
+The criteria are ADR-0115 §3's amendment of 2026-12-12: spoiled steps left out, the drive judged
+at the curve's 1 dB-down edges, the response normalised over 700–1300 Hz and compared on the bins
+the recordings repeat, the sender's card noise set once a session.
+
+### The numbers fitted
+
+The filters were fitted first on the four directions' responses together, each radio's filters
+shared between the directions it takes part in, then each direction's levels and noise with the
+filters held. The FTM-6000 and the TM-D710 came first; the IC-9700 was fitted with the FTM-6000's
+side held.
+
+| Radio | Transmit high-pass | Transmit top edge | Receive high-pass | Receive low-pass | Other |
+|---|---|---|---|---|---|
+| FTM-6000 | 448 Hz, 2nd order | none in the band | 340 Hz, 4th order | 2841 Hz, 5th order | |
+| TM-D710 | 270 Hz, 2nd order | 3600 Hz, 4th order | 332 Hz, 4th order | 2539 Hz, 2nd order | |
+| IC-9700 | 250 Hz, 3rd order | 3130 Hz, 24th order | 323 Hz, 3rd order | 2644 Hz, 5th order | receive tone stage at 1245 Hz; compressor at −5.7 dB, ratio 10 |
+
+The FTM-6000's and TM-D710's levels and noise moved by under 1.3 dB from the first fit. The
+mountain station's transmitted card noise, now set once a session, is −29.2 dBFS in session 1 and
+−33.0 dBFS in the IC-9700's session, where its card also drove the FTM-6000 1.9 dB softer. The
+IC-9700's receiving card noise rose 4.9 dB and its gain 3 dB as the tone stage took part of the
+band. Its compressor's ratio went from 4 to 10, which holds its heard level flat at −27.1 dBFS
+as the radio does. The numbers are `scratch/gate2/fit-A7.json` to
+`fit-D7.json`; `judge2.py` judges every run and writes `judged2.json`.
+
+### Each run
+
+SNDR counts the judged steps within 2 dB, after the spoiled ones are left out. The drive edges are
+the curve's 1 dB-down points, recording / model; "end" is past the sequence's end.
+
+| Run | Setting | SNDR steps | Drive edges, dBFS | Floor, dB | Response |
+|---|---|---|---|---|---|
+| **Mountain to home** | | | | | |
+| 01:59:54Z (fitted) | 0 dB | 13 of 13 (−19.5 left) | −23.0, −14.4 / −21.5, −13.6 | −14.4 / −13.9 | 2.1 dB at 900 Hz |
+| 00:17:02Z | 0 dB, FM Bench 0.2.0 | 14 of 14 (−36 left) | **−18.0**, −14.3 / −21.5, −13.6 | −15.2 / −13.9 | 2.1 dB at 400 Hz |
+| 00:19:51Z | 0 dB, FM Bench 0.2.0 | 14 of 14 | −21.8, −13.3 / −21.5, −13.6 | **−27.1** / −13.9 | 1.2 dB |
+| 02:07:47Z | 30 dB | 14 of 14 | −20.9, −13.5 / −21.4, −13.4 | −12.8 / −13.8 | 1.8 dB |
+| 01:45:52Z | 40 dB | 10 of 13 | −22.8, **−19.0** / −20.7, end | −12.3 / −11.7 | 2.3 dB at 3350 Hz |
+| 20:40:01Z, session 2 | 40 dB | 13 of 14 | −20.6, **−13.8** / −20.7, end | −12.9 / −11.7 | 2.5 dB at 400 Hz |
+| 23:46:13Z, session 2 | 40 dB | 14 of 14 | −21.0, **−12.5** / −20.7, end | −12.5 / −11.7 | 2.9 dB at 450 Hz |
+| 01:54:39Z | 50 dB | not heard / not heard | | | |
+| **Home to mountain** | | | | | |
+| 01:28:00Z (fitted) | 0 dB | 12 of 14 | −33.7, **−29.0** / −34.6, −26.7 | −8.6 / −8.1 | 2.0 dB at 250 Hz |
+| 00:14:23Z | 0 dB, FM Bench 0.2.0 | 8 of 10 (8 left) | −33.6, −28.2 / −34.6, −26.7 | −8.3 / −8.1 | 2.3 dB at 3500 Hz |
+| 23:18:25Z, session 2 | 0 dB | 12 of 12 (2 left) | −35.0, −25.7 / −34.6, −26.7 | **+12.0** / −8.1 | 1.9 dB |
+| **Mountain to IC-9700** | | | | | |
+| 23:59:09Z (fitted) | 0 dB | 13 of 13 (−24 left) | **−21.1**, −15.5 / −23.2, −15.1 | −7.0 / −7.4 | **4.3 dB at 250 Hz** |
+| **IC-9700 to mountain** | | | | | |
+| 00:03:50Z (fitted) | 0 dB | 12 of 12 | −37.7, end / −36.9, end | −7.7 / −7.1 | 2.9 dB at 3250 Hz |
+
+On the four fitted runs: SNDR passes three, the drive two, the floor four, the response one
+(the first judging, on the old rules: SNDR one, the drive two, the floor three, the response one,
+with misses of 2.8 to 6 dB). The 30 dB run passes all four criteria.
+
+### What is left
+
+**Inside the recordings' own scatter.** Three runs of each direction on one day do not repeat
+the drive criterion within 2 dB: the mountain-to-home lower edge reads −23.0, −18.0 and −21.8 dBFS
+at 0 dB, the home-to-mountain upper edge −29.0, −28.2 and −25.7. The model sits within 2 dB of two
+runs of three in both. The misses of 2.1 to 2.9 dB on the fitted runs (the response at 900 Hz by
+0.1, two home-to-mountain steps by 0.5 and 0.9, the upper edge by 0.3, the IC-9700 run's lower
+edge by 0.1) are of that size.
+
+**The IC-9700's receiver is a shelf, not a pole.** Against the FTM-6000's own transmitter as the
+TM-D710 hears it, the IC-9700 receives 3.3, 4.8, 5.1 and 6.5 dB lower at 1.5, 2, 2.5 and 3 kHz: a
+step of about 5 dB that flattens above 2 kHz. A first-order low-pass keeps falling (at 1.1 kHz,
+4.3, 6.0, 7.9 and 9.3 dB), so the fit splits the difference and misses by 2.3 to 2.7 dB in
+1.5–2 kHz and 4.3 dB at 250 Hz, where it moved the high-pass to make up. The stage is a shelf
+(a pole and a zero), or a setting on the radio: its USB audio's de-emphasis or tone, which is worth
+reading before any stage is added.
+
+**The IC-9700's transmit top edge is steeper than a Butterworth's.** −5.3 dB at 3.0 kHz and
+−28.8 dB at 3.3 kHz; a 24th-order filter at 3130 Hz leaves 2.9 dB at 3250 Hz, one bin. A DSP
+filter (elliptic or FIR) would make it; no waveform decision rests on the band above 3.2 kHz.
+
+**The 40 dB runs roll off at the top; the model at CNR 6 does not.** Their upper edges read
+−19.0, −13.8 and −12.5 dBFS; the model's curve stays within 1 dB of its top to the end of the
+sequence at −10.5 dBFS. Their SNDR steps miss by 2.2 to 2.9 dB in four places of 41. Near the FM
+threshold, clicks come and go, and the curve's scatter is 2 to 3 dB.
+
+**The floors that miss are station effects**, as in the first judging: the mountain PC's 14 dB
+lower transmit noise on 00:19:51Z, and a dropout in session 2's floor segment.
+
+### The decision for the author
+
+1. **Accept Gate 2 with these limits written down** (recommended). The FTM-6000 and TM-D710
+   profiles are kept as fitted, the IC-9700's with its receive response marked 4.3 dB off below
+   2 kHz. SNDR against drive, the criterion the waveform is sized on, holds on every run but the
+   near-threshold ones. ADR-0115 is then accepted and Phase C starts on these profiles.
+2. **Add a shelf stage and a sharper transmit filter for the IC-9700** and judge again. No radio
+   session; the FTM-6000 and TM-D710 do not change. Reading the IC-9700's audio menu first may make
+   the shelf a setting.
+3. **Widen the drive tolerance to the recordings' repeat scatter** (about 5 dB) by a further
+   amendment, and judge again. The response and SNDR misses stay.
+
+## The first judging
+
+### The verdict
 
 Gate 2 does not pass as ADR-0115 §3 writes it. The model reproduces SNDR against drive, the
 criterion that sizes a waveform, within 2 dB on every step of every run that reached the far
@@ -26,7 +132,7 @@ explains the mountain-to-home runs at 0, 30, 40 and 50 dB of attenuation. Three 
 
 None of these is a parameter forced to fit. Each names a stage, a station effect or a rule, below.
 
-## What was fitted
+### What was fitted
 
 Each direction is one `FmLinkConfig`: the sender's sound card (its noise), the transmitter (the
 gain that places full scale against the limiter, the limiter's Rapp knee, a compressor where the
@@ -69,7 +175,7 @@ The mountain-to-home CNR is 46 dB less the attenuation: 46 dB at 0 dB, 16 at 30,
 squelch shut at 10 dB, so the threshold the runs bracket is its squelch setting, which nobody can
 read in the locked room, not the path.
 
-## Each run against the model
+### Each run against the model
 
 SNDR counts the judged steps (15 dB under the recording's peak drive to 6 dB over) within 2 dB.
 Drive at the peak, floor and response are recording against model; the response is the largest
@@ -112,7 +218,7 @@ Every SNDR miss is a step the recording lost or spoiled, not a curve the model d
 The recordings' own step-to-step scatter is 1 to 2 dB on the flat part of a curve, the size of
 the criterion.
 
-## The misses
+### The misses
 
 **The response's edges are filter orders.** The model's receive high-pass is a sixth-order
 Butterworth, its receive low-pass and the transmit splatter filter fourth order, the transmit
@@ -151,7 +257,7 @@ and 9.7 dB in the evening, so it fails §3's 1 dB repeat. The model at the sessi
 matches the evening run on every step and the afternoon run on 12 of 14: the path was about 2 dB
 better that afternoon. One offset per direction holds within a session, not across days.
 
-## What this means for the work
+### What this means for the work
 
 SNDR against drive is the model's job in Phases C and D: the waveform's drive, the limiter's
 knee and the rate where the floor stops it. That part matches every radio and both directions,
@@ -162,7 +268,7 @@ the IC-9700's receiver.
 The ceiling near 12 dB is the mountain station's audio, measured here twice. Any FM figure from
 these recordings is a figure for that station's audio path, not for FM.
 
-## The decision for the author
+### The decision then (the author chose the first way)
 
 Three ways on:
 

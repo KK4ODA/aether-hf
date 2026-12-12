@@ -51,9 +51,13 @@ def _everything_on(seed: int) -> ch.FmLinkConfig:
             ctcss_hz=100.0,
             rf_offset_hz=700.0,
             gain_db=4.0,
+            highpass_order=2,
+            splatter_order=8,
         ),
         path=ch.PathConfig(cnr_db=14.0, fading="rician", doppler_hz=12.0, rician_k_db=3.0),
-        receiver=ch.ReceiverConfig(hum_db=-50.0, gain_db=-3.0),
+        receiver=ch.ReceiverConfig(
+            hum_db=-50.0, gain_db=-3.0, highpass_order=2, lowpass_order=8, tone_hz=1_200.0
+        ),
         receiver_card=ch.SoundCardConfig(volume_db=1.0, clock_ppm=-120.0, noise_dbfs=-85.0),
         seed=seed,
     )
@@ -152,6 +156,30 @@ def test_emphasis_rises_six_db_an_octave_and_the_receiver_undoes_it() -> None:
     db_, da = ch.deemphasis(750.0)
     back = signal.lfilter(db_, da, signal.lfilter(b, a, x))
     assert np.max(np.abs(back - x)) < 1e-9
+
+
+def test_filter_orders_and_the_tone_stage_shape_the_band() -> None:
+    """Gate 2's stages (04-gate2-fit.md): a receive tone stage falls 3 dB at its corner and
+    about 6 dB an octave above it; a steeper splatter filter cuts harder past its corner."""
+
+    def level(tx: ch.TransmitterConfig, rx: ch.ReceiverConfig, hz: float) -> float:
+        t = np.arange(round(0.5 * FS)) / FS
+        x = 0.05 * np.sin(2 * np.pi * hz * t)
+        cfg = ch.FmLinkConfig(transmitter=tx, path=ch.PathConfig(cnr_db=80.0), receiver=rx)
+        y = ch.FmLink(cfg).process(x)[round(0.2 * FS) :]
+        return 10 * math.log10(np.mean(y**2))
+
+    tx = ch.TransmitterConfig()
+    plain, toned = _quiet_receiver(), _quiet_receiver(tone_hz=1_000.0)
+    loss = {hz: level(tx, plain, hz) - level(tx, toned, hz) for hz in (250.0, 1_000.0, 2_000.0)}
+    assert loss[250.0] == pytest.approx(0.26, abs=0.15)
+    assert loss[1_000.0] == pytest.approx(3.0, abs=0.3)
+    assert loss[2_000.0] == pytest.approx(7.0, abs=0.4)
+    soft, steep = tx, ch.TransmitterConfig(splatter_hz=2_700.0, splatter_order=12)
+    wide = _quiet_receiver(lowpass_hz=None)
+    drop_soft = level(soft, wide, 2_000.0) - level(soft, wide, 3_300.0)
+    drop_steep = level(steep, wide, 2_000.0) - level(steep, wide, 3_300.0)
+    assert drop_steep > drop_soft + 15.0
 
 
 def test_the_limiter_holds_the_voice_path_and_the_flat_port_has_none() -> None:

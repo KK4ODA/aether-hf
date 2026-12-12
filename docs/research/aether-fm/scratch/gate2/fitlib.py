@@ -21,11 +21,12 @@ def config(p, seed=1):
     tx = ch.TransmitterConfig(gain_db=p['tx_gain'], limiter_smoothness=p.get('tx_p'),
                               emphasis_us=p.get('tx_emph', 750.0),
                               splatter_hz=p.get('tx_lp', 3000.0),
-                              highpass_hz=p.get('tx_hp', 300.0),
+                              highpass_hz=p.get('tx_hp', 300.0), highpass_order=int(p.get('tx_hpo', 3)), splatter_order=int(p.get('tx_lpo', 4)),
                               compressor=(ch.Compressor(threshold=10**(p['comp_thr']/20), ratio=p.get('comp_ratio', 4.0)) if 'comp_thr' in p else None))
     rx = ch.ReceiverConfig(floor_db=p.get('rx_floor'), hum_db=p.get('rx_hum'),
                            emphasis_us=p.get('rx_emph', 750.0),
                            lowpass_hz=p.get('rx_lp', 3000.0), highpass_hz=p.get('rx_hp', 300.0),
+                           highpass_order=int(p.get('rx_hpo', 6)), lowpass_order=int(p.get('rx_lpo', 4)), tone_hz=p.get('rx_tone'),
                            gain_db=p['rx_gain'], squelch=(ch.SquelchConfig() if p.get('squelch', True) else None))
     sc = ch.SoundCardConfig(noise_dbfs=p.get('send_noise'))
     rc = ch.SoundCardConfig(noise_dbfs=p.get('rx_noise'))

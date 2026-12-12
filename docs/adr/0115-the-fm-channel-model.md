@@ -77,7 +77,7 @@ Sending side, in the order a sample passes:
 |---|---|---|
 | Sound card out | The OS volume, clipping at full scale, 16-bit quantisation, the DAC's clock | `volume_db` (0), `bits` (16), `clock_ppm` (0), `noise_dbfs` (none) |
 | Radio input | Where full scale sits against the limiter | `tx_gain_db` (0: full scale is the limiter) |
-| Voice path | High-pass 300 Hz (3rd order); a microphone ALC or compressor if the radio has one; pre-emphasis 750 µs (zero at 212 Hz, pole at 6 kHz, unity at 1 kHz) or none; the deviation limiter (hard, or with a soft knee); the splatter filter (3 kHz, 4th order) | `emphasis` (750 µs), `compressor` (none), `limiter_knee` (hard) |
+| Voice path | High-pass 300 Hz (3rd order); a microphone ALC or compressor if the radio has one; pre-emphasis 750 µs (zero at 212 Hz, pole at 6 kHz, unity at 1 kHz) or none; the deviation limiter (hard, or with a soft knee); the splatter filter (3 kHz, 4th order) | `emphasis` (750 µs), `compressor` (none), `limiter_knee` (hard), `highpass_order` (3), `splatter_order` (4) |
 | Flat port | A DC block (10 Hz); no emphasis, no limiter. Over-deviation shows as the far IF filter's distortion | `port_lowpass_hz` (none) |
 | Tone squelch | A CTCSS tone added under the audio, if the radio sends one | `ctcss_hz` (none), `ctcss_deviation` (0.15) |
 | Modulator | FM at the rated deviation; the radio's frequency error; the carrier following the key after the attack time | `deviation_hz` (5 000), `rf_offset_hz` (0), `key_delay_s` (0.05), `attack_s` (0.01) |
@@ -96,7 +96,7 @@ Receiving side:
 | IF filter | 6th-order low-pass on the complex baseband, so its group delay is in the model too | `if_half_hz` (7 500 for 25 kHz, 4 250 for 12.5 kHz) |
 | Discriminator | The phase difference of successive IF samples. The FM threshold and its clicks arise by themselves; none is added | — |
 | Squelch | Opens when the IF power stands `threshold_db` over the noise for `open_s`; closes `tail_s` after it falls, passing the discriminator's noise until then (the squelch tail) | `threshold_db` (6), `open_s` (0.08), `tail_s` (0.15) |
-| Voice path | De-emphasis or none; high-pass 300 Hz (6th order, a tone-squelch filter); low-pass 3 kHz (4th order) | `emphasis` (750 µs) |
+| Voice path | De-emphasis or none; a first-order low-pass on the audio (a tone stage), if the radio has one; high-pass 300 Hz (6th order, a tone-squelch filter); low-pass 3 kHz (4th order) | `emphasis` (750 µs), `tone_hz` (none), `highpass_order` (6), `lowpass_order` (4) |
 | Flat port | A DC block and a 6 kHz low-pass | `port_lowpass_hz` (6 000) |
 | The radio's floor | Hum (60 Hz and its harmonics) and broadband noise, so many decibels under a full-deviation 1 kHz tone | `floor_db` (−42) |
 | Radio output | The audio level at the sound card | `rx_gain_db` |
@@ -191,6 +191,32 @@ with three rules:
    of the first run. Otherwise the path moved during the session.
 3. A setting deeper than the leak check allows is left out: there the radio hears the signal
    around the attenuators, not through them.
+
+**The criteria as judged (amended 2026-12-12, after the first fit; the author's choice of
+`docs/research/aether-fm/04-gate2-fit.md`'s first way).** The first fit against the three
+radios of Phase A found the model short of two stages and three criteria short of rules. The
+model gained a filter order for each of its four filters and a first-order low-pass on the
+receiver's audio (§2.3). The criteria are judged this way:
+
+1. **A spoiled step is left out and counted.** A step is spoiled when the analysis could not
+   measure it, or when its SNDR or its heard level lies more than 3 dB from both neighbours on
+   the same side. Such a step is a dropout or a timing jump in the recording, not a point of
+   the curve.
+2. **The drive at the peak is judged at the curve's 1 dB-down edges.** The curve is a 3-step
+   running median of the steps not spoiled. Each edge, the drive where it first falls 1 dB under
+   its top on either side, is within 2 dB of the recording's. An edge past the end of the
+   sequence agrees with another past the same end. A curve flat within its scatter, as a
+   compressor draws, passes when the model draws it flat too.
+3. **The response is compared on the bins the recordings repeat.** Both are normalised by their
+   median difference over 700–1300 Hz, not by the 1 kHz bin alone, which carries 60 Hz hum's
+   harmonics at 960, 1020 and 1080 Hz. A bin counts where the recording is within 20 dB of its
+   peak and the direction's repeat recordings agree within 2 dB. A direction recorded once takes
+   the bins its receiving station's other direction repeats; one with neither is judged on every
+   bin within 20 dB.
+4. **The sender's sound-card noise is the station's, set once a session.** It is the station's
+   audio path, not the radio's, so it is not part of the radio's profile.
+
+A miss on these rules is reported with the stage or the station effect that causes it, as before.
 
 ## 4. What this removes
 
