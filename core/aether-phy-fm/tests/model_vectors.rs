@@ -523,3 +523,36 @@ fn two_copies_combine_where_one_does_not() {
         buffer = Some(full);
     }
 }
+
+#[test]
+fn the_control_frames_are_the_models() {
+    use aether_phy_fm::control::{ControlFrame, ENGINE_BYTES, LevelReport};
+    let v = vectors();
+    let cases = v["control_frames"].as_array().unwrap();
+    assert_eq!(cases.len(), 6, "the model's control frame cases");
+    for case in cases {
+        let engine: [u8; ENGINE_BYTES] = hex(case["engine"].as_str().unwrap()).try_into().unwrap();
+        let report = case["report"].as_array().map(|r| LevelReport {
+            offset_db: f(&r[0]),
+            sndr_db: f(&r[1]),
+        });
+        let frame = ControlFrame {
+            engine,
+            callsign: case["callsign"].as_str().unwrap().into(),
+            report,
+            delta_db: case["delta_db"].as_f64(),
+        };
+        let bytes = frame.encode().unwrap();
+        assert_eq!(bytes, hex(case["bytes"].as_str().unwrap()), "{case}");
+        let back = ControlFrame::decode(&bytes).unwrap();
+        assert_eq!(back.engine, engine);
+        assert_eq!(back.callsign, frame.callsign);
+        let read = case["read_report"].as_array().map(|r| (f(&r[0]), f(&r[1])));
+        assert_eq!(
+            back.report.map(|r| (r.offset_db, r.sndr_db)),
+            read,
+            "{case}"
+        );
+        assert_eq!(back.delta_db, case["read_delta_db"].as_f64(), "{case}");
+    }
+}

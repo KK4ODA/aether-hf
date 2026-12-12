@@ -15439,6 +15439,80 @@
    }
   ]
  },
+ "control_frames": [
+  {
+   "engine": "8359130808f02e",
+   "callsign": "W4ODA",
+   "report": null,
+   "delta_db": null,
+   "bytes": "8359130808f02e0557344f44410000000000000000000000000000",
+   "read_report": null,
+   "read_delta_db": null
+  },
+  {
+   "engine": "4678eababbef48",
+   "callsign": "KK4ODA-15",
+   "report": [
+    -3.5,
+    14.0
+   ],
+   "delta_db": null,
+   "bytes": "4678eababbef48894b4b344f44412d3135f90e0000000000000000",
+   "read_report": [
+    -3.5,
+    14.0
+   ],
+   "read_delta_db": null
+  },
+  {
+   "engine": "b51050ede795df",
+   "callsign": "N0CALL",
+   "report": null,
+   "delta_db": -0.75,
+   "bytes": "b51050ede795df464e3043414c4cfd000000000000000000000000",
+   "read_report": null,
+   "read_delta_db": -0.75
+  },
+  {
+   "engine": "7600811eb074d9",
+   "callsign": "AB1CD-7",
+   "report": [
+    7.25,
+    -2.4
+   ],
+   "delta_db": 1.125,
+   "bytes": "7600811eb074d9c741423143442d370efe04000000000000000000",
+   "read_report": [
+    7.0,
+    -2.0
+   ],
+   "read_delta_db": 1.0
+  },
+  {
+   "engine": "b3f026db2f9620",
+   "callsign": "K1A",
+   "report": [
+    -80.0,
+    200.0
+   ],
+   "delta_db": -40.0,
+   "bytes": "b3f026db2f9620c34b3141807f8000000000000000000000000000",
+   "read_report": [
+    -64.0,
+    127.0
+   ],
+   "read_delta_db": -32.0
+  },
+  {
+   "engine": "e7ba2766552d65",
+   "callsign": "",
+   "report": null,
+   "delta_db": 0.375,
+   "bytes": "e7ba2766552d654002000000000000000000000000000000000000",
+   "read_report": null,
+   "read_delta_db": 0.5
+  }
+ ],
  "sample_tolerance": 1e-09,
  "receive_tolerance": 1e-07,
  "llr_tolerance": 1e-09

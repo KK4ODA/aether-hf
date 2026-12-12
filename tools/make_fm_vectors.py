@@ -29,6 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 from aether_model.fm import coding as cd
 from aether_model.fm import detect as dt
 from aether_model.fm import waveform as wf
+from aether_model.fm.frames import ControlFrame, LevelReport
+from aether_model.link.frames import CONTROL_BYTES
 
 MASK64 = (1 << 64) - 1
 FloatArray = NDArray[np.float64]
@@ -380,6 +382,46 @@ def frame_word_cases() -> dict[str, Any]:
     }
 
 
+CONTROL_FRAMES = [
+    ("W4ODA", None, None),
+    ("KK4ODA-15", (-3.5, 14.0), None),
+    ("N0CALL", None, -0.75),
+    ("AB1CD-7", (7.25, -2.4), 1.125),
+    ("K1A", (-80.0, 200.0), -40.0),
+    ("", None, 0.375),
+]
+"""Control frames for the port: callsigns of every length class, reports and Δ alone and together,
+values off their steps (rounded half to even) and past an int8 (held)."""
+
+
+def control_frame_cases() -> list[dict[str, Any]]:
+    """The air's bytes of an FM control frame, and what they read back as."""
+    out = []
+    for k, (call, report, delta) in enumerate(CONTROL_FRAMES):
+        engine = payload(CONTROL_BYTES, 9000 + k)
+        cf = ControlFrame(
+            engine,
+            call,
+            None if report is None else LevelReport(*report),
+            delta,
+        )
+        back = ControlFrame.decode(cf.encode())
+        out.append(
+            {
+                "engine": engine.hex(),
+                "callsign": call,
+                "report": report,
+                "delta_db": delta,
+                "bytes": cf.encode().hex(),
+                "read_report": None
+                if back.report is None
+                else [back.report.offset_db, back.report.sndr_db],
+                "read_delta_db": back.delta_db,
+            }
+        )
+    return out
+
+
 def silence_case() -> dict[str, Any]:
     """A closed squelch's exact zeros: the receiver says it heard nothing."""
     sc = wf.ScFde()
@@ -404,6 +446,7 @@ def main() -> int:
         "detect": detect_case(),
         "silence": silence_case(),
         "frame_words": frame_word_cases(),
+        "control_frames": control_frame_cases(),
         "sample_tolerance": 1e-9,
         "receive_tolerance": 1e-7,
         "llr_tolerance": 1e-9,

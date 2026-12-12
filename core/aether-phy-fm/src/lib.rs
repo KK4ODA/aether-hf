@@ -15,11 +15,13 @@
 //! - [`scfde`]: the transmitter (symbols to 48 kHz audio) and the receiver (timing, clock,
 //!   channel, noise, MMSE equalisation).
 //! - [`detect`]: the preamble detector.
+//! - [`control`]: the control frame's air bytes (the callsign, the level's report and Δ).
 
 // the model's names (z, y, h, w, p, …) are kept, so the port reads line for line against it
 #![allow(clippy::many_single_char_names)]
 
 pub mod coding;
+pub mod control;
 pub mod detect;
 pub mod numeric;
 pub mod params;
