@@ -49,8 +49,12 @@ def numerology(family: str, link: str) -> object:
     """The candidate's parameters for a profile: the voice numerology on the wide profile and
     the recorded radios, the narrow one on the narrow profile, the flat one on the flat port."""
     kind = "flat" if link == "flat" else "narrow" if link == "narrow" else "voice"
-    if family == "A":
-        return {"voice": wf.SCFDE_VOICE, "narrow": wf.SCFDE_NARROW, "flat": wf.SCFDE_FLAT}[kind]
+    if family.startswith("A"):
+        a = {"voice": wf.SCFDE_VOICE, "narrow": wf.SCFDE_NARROW, "flat": wf.SCFDE_FLAT}[kind]
+        # §4.4's variants: "A-n256" a 256-symbol block, "A-g16" a 16-symbol guard
+        for part in family.split("-")[1:]:
+            a = replace(a, n=int(part[1:])) if part[0] == "n" else replace(a, guard=int(part[1:]))
+        return a
     if family == "B":
         return {"voice": wf.OFDM_VOICE, "narrow": wf.OFDM_NARROW, "flat": wf.OFDM_FLAT}[kind]
     if family == "B'":
@@ -82,7 +86,7 @@ class Point:
 
 
 def _codeword_symbols(family: str, params: object) -> int:
-    if family == "A":
+    if family.startswith("A"):
         assert isinstance(params, wf.ScFdeParams)
         return params.data
     if family in ("B", "B'"):
@@ -94,7 +98,7 @@ def _codeword_symbols(family: str, params: object) -> int:
 
 def codeword_seconds(family: str, params: object) -> float:
     """Air a codeword takes in a long transmission (its share of pilots, UW and prefixes)."""
-    if family == "A":
+    if family.startswith("A"):
         assert isinstance(params, wf.ScFdeParams)
         return params.block_s
     if family in ("B", "B'"):
@@ -152,7 +156,7 @@ def _run(point: Point) -> dict[str, object]:
         cfg = replace(cfg, sender_card=replace(cfg.sender_card, clock_ppm=point.clock_ppm))
     m = 2 if point.family == "C" else cd.BITS[point.modulation]
     sent = rng.integers(0, 2, (point.codewords, n_sym * m)).astype(np.uint8)
-    if point.family == "A":
+    if point.family.startswith("A"):
         assert isinstance(params, wf.ScFdeParams)
         sc = wf.ScFde(params)
         con = cd.constellation(point.modulation)
@@ -201,7 +205,7 @@ def _run(point: Point) -> dict[str, object]:
         "sent_peak_db": round(20 * math.log10(float(np.max(np.abs(audio)))), 2),
     }
     try:
-        if point.family == "A":
+        if point.family.startswith("A"):
             r = sc.receive(heard, lead, point.codewords)
             llr = np.stack([con.llr(s, nv) for s, nv in zip(r.symbols, r.noise_var, strict=True)])
             snr = r.snr_db
@@ -214,7 +218,13 @@ def _run(point: Point) -> dict[str, object]:
             r = of.receive(heard, lead, point.codewords * n_sym // nd)
             s_all = np.concatenate(r.symbols)
             nv_all = np.concatenate(r.noise_var)
-            llr = con.llr(s_all, nv_all).reshape(point.codewords, -1)
+            # each codeword was mapped on its own (π/2-BPSK's rotation starts again with it)
+            llr = np.stack(
+                [
+                    con.llr(s_all[i * n_sym : (i + 1) * n_sym], nv_all[i * n_sym : (i + 1) * n_sym])
+                    for i in range(point.codewords)
+                ]
+            )
             snr = r.snr_db
             mer = _mer(s_all, data)
         else:

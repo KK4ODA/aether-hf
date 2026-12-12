@@ -64,6 +64,7 @@ SEEDS = 50
 RX_CLIP_DB = 12.0
 
 SEGMENT_S = 0.12
+RESENDS = 2
 """A ladder step's length (§2.2)."""
 FRAMES = 6
 """Data frames in a transmission."""
@@ -208,7 +209,13 @@ class Curve:
         """A segment's SNDR at drive ``d``: the mean and the block scatter, scaled for its
         length."""
         s = self.at(self.scatter, d) * math.sqrt(max(block_s / seconds, 1.0))
-        return self.at(self.mer, d) + float(rng.normal(0.0, s))
+        mer = self.at(self.mer, d)
+        if d < self.drives[0]:
+            # under the bank: below the FM threshold the SNDR falls a decibel a decibel, and
+            # the bank's last, noisiest row says nothing of the scatter there
+            mer -= float(self.drives[0]) - d
+            s = min(s, 2.0)
+        return mer + float(rng.normal(0.0, s))
 
     def error(self, d: float) -> float:
         """Signed distance to the plateau."""
@@ -285,6 +292,8 @@ class Parts:
     """Stage 1's ladder step."""
     seek: bool = True
     """Stage 2 moves a ladder step an exchange after a rising or falling ladder."""
+    resend: bool = True
+    """An irregular ladder is sent again, twice at most."""
 
 
 @dataclass
@@ -377,7 +386,8 @@ def session(
     callee, ``sc.curve``)."""
     rng = np.random.default_rng(seed)
     curve = sc.curve
-    start = _centre(curve, start, parts.step)
+    held = not parts.stage1 and not parts.stage2  # C7's reference: a level held where given
+    start = start if held else _centre(curve, start, parts.step)
     back_start = _centre(sc.back, back_start, parts.step)
     # the call (two tries) and the acceptance, each at its ladder's centre
     connected = False
@@ -393,6 +403,16 @@ def session(
     seek = {lv.Curve.RISING: 1, lv.Curve.FALLING: -1}.get(j.curve, 0) if parts.seek else 0
     loop = lv.LevelLoop(level, level, curve.ceiling - margin, seek=seek)
     run = Run(connected, curve.error(loop.level), 0.0, fault=j.fault, curve=j.curve)
+    # a spoiled (irregular) ladder is sent again in the next exchanges, twice at most (FM
+    # Bench 0.2.3's rule, the author's choice of 2026-12-12)
+    for _ in range(RESENDS if parts.stage1 and parts.resend else 0):
+        if j.curve is not lv.Curve.IRREGULAR:
+            break
+        j = _ladder(sc, curve, loop.level, rng, parts)
+        run.seconds += lv.STEPS * SEGMENT_S
+        if not j.keep:
+            seek = {lv.Curve.RISING: 1, lv.Curve.FALLING: -1}.get(j.curve, 0) if parts.seek else 0
+            loop = lv.LevelLoop(j.level, j.level, curve.ceiling - margin, seek=seek)
     est = curve.at(curve.mer, loop.level)
     rung_i = _rung_for(sc.decoder, est)
     changed = False
@@ -420,6 +440,9 @@ def session(
             if rng.random() < sc.decoder.p(rung.name, m):
                 total += _payload(rung)
                 decoded += 1
+            # the SNDR a frame met is read off its unique words, decoded or not, once the
+            # frame is found (the preamble at the robust rung's reach)
+            if rng.random() < sc.decoder.p(ROBUST.name, m):
                 (high if f % 2 else low).append(m)
         run.bits.append(total)
         run.seconds += OVERHEAD_S + FRAMES * sc.block_s
@@ -504,6 +527,7 @@ def _cell(args: tuple[Scenario, Parts, int]) -> dict[str, object]:
     sc, parts, seeds = args
     c1 = c2 = c2n = c10 = c3 = 0
     one: dict[float, int] = defaultdict(int)
+    ten: dict[float, int] = defaultdict(int)
     for e1 in ERRORS:
         for e2 in ERRORS:
             for s in range(seeds):
@@ -528,6 +552,7 @@ def _cell(args: tuple[Scenario, Parts, int]) -> dict[str, object]:
                 one[e1] += abs(a.error1) <= 2.0
                 c3 += abs(a.errors[2]) <= 2.0 and abs(b.errors[2]) <= 2.0
                 c10 += abs(a.error10) <= 1.5 and abs(b.error10) <= 1.5
+                ten[e1] += abs(a.error10) <= 1.5
                 c2n += 1
     # C3: 30 kB from 10 dB off against from the best
     t0, t10 = [], []
@@ -557,7 +582,7 @@ def _cell(args: tuple[Scenario, Parts, int]) -> dict[str, object]:
                 sc.curve.best,
                 sc.back.best,
                 9000 + s,
-                replace(parts, stage2=False),
+                replace(parts, stage1=False, stage2=False, seek=False),
                 exchanges=EXCHANGES,
             )
             deliv.append(r.bits[-1] / max(fixed.bits[-1], 1.0))
@@ -569,6 +594,12 @@ def _cell(args: tuple[Scenario, Parts, int]) -> dict[str, object]:
         "C2_misses": " ".join(
             f"{e:+g}:{v / (len(ERRORS) * seeds):.2f}"
             for e, v in sorted(one.items())
+            if v < 0.95 * len(ERRORS) * seeds
+        )
+        or "-",
+        "C2_10_misses": " ".join(
+            f"{e:+g}:{v / (len(ERRORS) * seeds):.2f}"
+            for e, v in sorted(ten.items())
             if v < 0.95 * len(ERRORS) * seeds
         )
         or "-",
@@ -632,16 +663,25 @@ def judge(
     scen = _scenarios(bank_rows, awgn)
     plain = {k: v for k, v in scen.items() if k[3] == "plain" and (not links or k[0] in links)}
     lines = []
-    variants = {"all": Parts()}
+    variants: dict[str, tuple[Parts, bool]] = {"all": (Parts(), False)}
     for name in parts_names:
-        variants[f"no {name}"] = replace(Parts(), **{name: False})
+        # the interference freeze is judged where there is interference, beside "all" there
+        qrm = name == "freeze_interference"
+        if qrm:
+            variants["all, interference"] = (Parts(), True)
+        variants[f"no {name}"] = (replace(Parts(), **{name: False}), qrm)
     for step in steps:
-        variants[f"step {step:g}"] = replace(Parts(), step=step)
+        variants[f"step {step:g}"] = (replace(Parts(), step=step), False)
     print("rung offsets", scen[next(iter(scen))].offsets, flush=True)
-    for vname, parts in variants.items():
+    for vname, (parts, qrm) in variants.items():
         keys = sorted(plain)
         with ProcessPoolExecutor(workers) as ex:
-            res = list(ex.map(_cell, [(plain[k], parts, seeds) for k in keys]))
+            res = list(
+                ex.map(
+                    _cell,
+                    [(replace(plain[k], interference=qrm), parts, seeds) for k in keys],
+                )
+            )
         for k, r in zip(keys, res, strict=True):
             c = plain[k].curve
             line = (

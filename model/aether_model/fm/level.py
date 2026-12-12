@@ -18,7 +18,7 @@ from enum import Enum
 
 import numpy as np
 
-STEPS = 6
+STEPS = 11
 STEP_DB = 3.0
 BACK_OFF_DB = 1.0
 FLAT_DB = 3.0
@@ -26,6 +26,9 @@ FLAT_DB = 3.0
 KNEE_DB = 1.0
 """On a flat curve, the knee is the lowest step within this of the best."""
 IRREGULAR_DB = 3.0
+UNREAD_DB = 0.0
+"""SNDR under which a step is noise to the far station: below the lowest rung's reach, its
+reading scatters by several decibels and says nothing of the curve's shape."""
 """A step this far under both a lower and a higher step makes the curve irregular."""
 LEVELLED_SLOPE = 0.25
 """A received level rising less than this many dB a dB over the ladder is levelled (a
@@ -58,7 +61,7 @@ class Fault(Enum):
 
 
 def ladder_levels(centre: float, ceiling: float, step: float = STEP_DB) -> list[float]:
-    """Six levels ``step`` apart around ``centre``, the whole ladder moved down so its top
+    """``STEPS`` levels ``step`` apart around ``centre``, the whole ladder moved down so its top
     step is no higher than the ceiling."""
     offsets = (np.arange(STEPS) - (STEPS - 1) / 2) * step
     top = centre + offsets[-1]
@@ -118,9 +121,16 @@ def judge_ladder(  # noqa: PLR0911 (one return a curve class)
         v, sv = vertex()
         return Judgement(v - BACK_OFF_DB, Curve.PEAKED, sv, fault)
     # irregular: a step well under steps on both sides of it
-    for j in range(1, len(s) - 1):
-        if s[j] < min(s[:j].max(), s[j + 1 :].max()) - IRREGULAR_DB:
+    # (steps under UNREAD_DB read as noise and make no dip)
+    r = np.maximum(s, UNREAD_DB)
+    for j in range(1, len(r) - 1):
+        if r[j] < min(r[:j].max(), r[j + 1 :].max()) - IRREGULAR_DB:
             return Judgement(float(lv[i]), Curve.IRREGULAR, float(s[i]), fault, keep=True)
+    # a gentle fall from the first step (a limiter's slow decline past the best): falling,
+    # however small the span; a flat curve's scatter does not tilt it 2 dB across the ladder
+    tilt = float(np.polyfit(lv, s, 1)[0]) * float(lv[-1] - lv[0])
+    if i == 0 and tilt <= -2 * KNEE_DB:
+        return Judgement(float(lv[0]), Curve.FALLING, float(s[0]), fault)
     top = np.flatnonzero(s >= s.max() - KNEE_DB)
     knee = int(top[0])
     if span < FLAT_DB or (len(top) > 1 and top[-1] == len(s) - 1):

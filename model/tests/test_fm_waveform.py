@@ -98,13 +98,15 @@ def test_ofdm_and_fsk_round_trip_on_clean_audio() -> None:
     assert np.array_equal((llr < 0).astype(np.uint8), b)
 
 
-LEVELS = lv.ladder_levels(-20.0, 0.0)
+LADDER = lv.ladder_levels(-20.0, 0.0)
+# The class and fault rules do not depend on the ladder's length: six steps keep the cases short.
+LEVELS = [-27.5 + 3.0 * k for k in range(6)]
 
 
-def test_the_ladder_is_six_steps_3_db_apart_under_the_ceiling() -> None:
-    assert len(LEVELS) == 6
-    assert np.allclose(np.diff(LEVELS), 3.0)
-    assert np.mean(LEVELS) == pytest.approx(-20.0)
+def test_the_ladder_is_its_steps_3_db_apart_under_the_ceiling() -> None:
+    assert len(LADDER) == lv.STEPS
+    assert np.allclose(np.diff(LADDER), 3.0)
+    assert np.mean(LADDER) == pytest.approx(-20.0)
     low = lv.ladder_levels(-5.0, -8.0)
     assert low[-1] == pytest.approx(-8.0)
 
