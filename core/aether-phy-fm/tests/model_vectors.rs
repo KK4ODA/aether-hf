@@ -1,0 +1,351 @@
+//! The port against the model: `tests/data/fm_vectors.json`, written by
+//! `tools/make_fm_vectors.py`. A mismatch means the port is wrong; regenerate the vectors only
+//! for a deliberate change to the model.
+
+#![allow(clippy::many_single_char_names)] // the generator's names, kept to compare line by line
+use aether_phy_fm::Complex64;
+use aether_phy_fm::coding::{Codeword, Constellation, LADDER, Modulation, Rung};
+use aether_phy_fm::detect::{self, THRESHOLD};
+use aether_phy_fm::params::{FLAT, NARROW, VOICE};
+use aether_phy_fm::scfde::ScFde;
+use serde_json::Value;
+
+fn vectors() -> Value {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/fm_vectors.json"
+    ))
+    .expect("vector file");
+    serde_json::from_str(&text).expect("vector JSON")
+}
+
+fn f(v: &Value) -> f64 {
+    v.as_f64().expect("a number")
+}
+
+fn u(v: &Value) -> usize {
+    v.as_u64().expect("a whole number") as usize
+}
+
+fn floats(v: &Value) -> Vec<f64> {
+    v.as_array().expect("an array").iter().map(f).collect()
+}
+
+fn complexes(v: &Value) -> Vec<Complex64> {
+    v.as_array()
+        .expect("an array")
+        .iter()
+        .map(|p| Complex64::new(f(&p[0]), f(&p[1])))
+        .collect()
+}
+
+fn hex(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex"))
+        .collect()
+}
+
+fn close(a: f64, b: f64, tol: f64, what: &str) {
+    assert!(
+        (a - b).abs() <= tol * (1.0 + b.abs()),
+        "{what}: port {a} model {b}"
+    );
+}
+
+fn close_c(a: Complex64, b: Complex64, tol: f64, what: &str) {
+    assert!(
+        (a - b).norm() <= tol * (1.0 + b.norm()),
+        "{what}: port {a} model {b}"
+    );
+}
+
+fn rung(name: &str) -> Rung {
+    *LADDER.iter().find(|r| r.name() == name).expect("a rung")
+}
+
+/// `SplitMix64` draws mapped to `[−1, 1)`, as the generator makes them.
+fn draws(n: usize, seed: u64) -> Vec<f64> {
+    let mut state = seed;
+    (0..n)
+        .map(|_| {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            (z >> 11) as f64 * 2f64.powi(-53) * 2.0 - 1.0
+        })
+        .collect()
+}
+
+fn payload(n: usize, seed: u64) -> Vec<u8> {
+    draws(n, seed)
+        .into_iter()
+        .map(|d| (((d + 1.0) * 128.0) as i64 & 0xFF) as u8)
+        .collect()
+}
+
+fn frame(sc: &ScFde, rung: Rung, seed: u64) -> (Vec<u8>, Vec<Vec<Complex64>>) {
+    let cw = Codeword::frame(rung, sc.params().data()).unwrap();
+    let data = payload(cw.payload_bytes(), seed);
+    let s = cw.encode(&data, 0).unwrap();
+    let d = sc.params().data();
+    (data, vec![s[..d].to_vec(), s[d..].to_vec()])
+}
+
+#[allow(clippy::too_many_arguments)]
+fn impaired(
+    audio: &[f64],
+    lead: usize,
+    gain: f64,
+    clock_ppm: f64,
+    echo: (usize, f64),
+    noise: f64,
+    seed: u64,
+    tail: usize,
+) -> Vec<f64> {
+    let mut x = vec![0.0; lead];
+    x.extend(audio.iter().map(|v| v * gain));
+    x.extend(std::iter::repeat_n(0.0, tail));
+    let step = 1.0 + clock_ppm * 1e-6;
+    let n = ((x.len() - 1) as f64 / step).floor() as usize + 1;
+    let mut y: Vec<f64> = (0..n)
+        .map(|k| {
+            let t = k as f64 * step;
+            let i = t.floor() as usize;
+            let j = (i + 1).min(x.len() - 1);
+            x[i] + (t - i as f64) * (x[j] - x[i])
+        })
+        .collect();
+    let (d, a) = echo;
+    if d > 0 {
+        let before = y.clone();
+        for k in d..n {
+            y[k] += a * before[k - d];
+        }
+    }
+    let w = draws(n, seed);
+    y.iter().zip(w).map(|(v, e)| v + noise * e).collect()
+}
+
+#[test]
+fn the_numerology_matches() {
+    let v = vectors();
+    for case in v["numerology"].as_array().unwrap() {
+        let p = match case["name"].as_str().unwrap() {
+            "voice" => VOICE,
+            "narrow" => NARROW,
+            _ => FLAT,
+        };
+        let sc = ScFde::new(p).unwrap();
+        assert_eq!(sc.audio_sps(), u(&case["audio_sps"]));
+        assert_eq!(sc.sps(), u(&case["sps"]));
+        assert_eq!(sc.decimation(), u(&case["decimation"]));
+        assert_eq!(sc.taps_len(), u(&case["taps_len"]));
+        assert_eq!(sc.length(2), u(&case["length_2"]));
+    }
+}
+
+#[test]
+fn the_filter_matches() {
+    let v = vectors();
+    let case = &v["numerology"][0];
+    let taps = aether_phy_fm::numeric::rrc_taps(0.2, u(&case["audio_sps"]), 12);
+    let want = floats(&case["audio_taps"]);
+    assert_eq!(taps.len(), want.len());
+    for (a, b) in taps.iter().zip(&want) {
+        close(*a, *b, 1e-12, "tap");
+    }
+}
+
+#[test]
+fn constellations_map_and_demap_as_the_model() {
+    let v = vectors();
+    let tol = f(&v["llr_tolerance"]);
+    for case in v["constellations"].as_array().unwrap() {
+        let name = case["modulation"].as_str().unwrap();
+        let con = Constellation::new(Modulation::from_name(name).unwrap());
+        for (a, b) in con.points().iter().zip(complexes(&case["points"])) {
+            close_c(*a, b, 1e-15, name);
+        }
+        let bits: Vec<u8> = case["bits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b.as_u64().unwrap() as u8)
+            .collect();
+        let first = u(&case["first"]);
+        for (a, b) in con.map(&bits, first).iter().zip(complexes(&case["mapped"])) {
+            close_c(*a, b, 1e-15, name);
+        }
+        let y = complexes(&case["received"]);
+        let nv = floats(&case["noise_var"]);
+        for (a, b) in con
+            .track_noise(&y, &nv, first)
+            .iter()
+            .zip(floats(&case["tracked"]))
+        {
+            close(*a, b, tol, name);
+        }
+        let llr = con.llr(&y, &nv, first);
+        let want = floats(&case["llr"]);
+        assert_eq!(llr.len(), want.len());
+        for (a, b) in llr.iter().zip(&want) {
+            close(*a, *b, tol, name);
+        }
+    }
+}
+
+#[test]
+fn every_rung_codes_the_models_bits() {
+    let v = vectors();
+    for case in v["codewords"].as_array().unwrap() {
+        let name = case["rung"].as_str().unwrap();
+        let cw = Codeword::frame(rung(name), VOICE.data()).unwrap();
+        assert_eq!(cw.payload_bytes(), u(&case["payload_bytes"]), "{name}");
+        assert_eq!(cw.coded_bits(), u(&case["coded_bits"]), "{name}");
+        let bits = cw
+            .encode_bits(&hex(case["payload"].as_str().unwrap()))
+            .unwrap();
+        let packed: Vec<u8> = bits
+            .chunks(8)
+            .map(|c| c.iter().fold(0u8, |a, &b| (a << 1) | b) << (8 - c.len()))
+            .collect();
+        assert_eq!(packed, hex(case["bits"].as_str().unwrap()), "{name}");
+    }
+}
+
+#[test]
+fn the_payloads_are_the_generators() {
+    let v = vectors();
+    let case = &v["codewords"][0];
+    assert_eq!(
+        payload(u(&case["payload_bytes"]), 100),
+        hex(case["payload"].as_str().unwrap())
+    );
+}
+
+#[test]
+fn the_transmitter_makes_the_models_audio() {
+    let v = vectors();
+    let case = &v["transmit"];
+    let tol = f(&v["sample_tolerance"]);
+    let sc = ScFde::new(VOICE).unwrap();
+    let (_, blocks) = frame(&sc, rung(case["rung"].as_str().unwrap()), 7);
+    let audio = sc.audio(&blocks);
+    assert_eq!(audio.len(), u(&case["length"]));
+    let stride = u(&case["stride"]);
+    for (k, want) in floats(&case["samples"]).iter().enumerate() {
+        close(audio[k * stride], *want, tol, "audio");
+    }
+    close(
+        audio.iter().map(|a| a * a).sum(),
+        f(&case["energy"]),
+        tol,
+        "energy",
+    );
+}
+
+#[test]
+fn the_receiver_reads_what_the_model_reads() {
+    let v = vectors();
+    let tol = f(&v["receive_tolerance"]);
+    let sc = ScFde::new(VOICE).unwrap();
+    for case in v["receive"].as_array().unwrap() {
+        let name = case["rung"].as_str().unwrap();
+        let r = rung(name);
+        let (sent, blocks) = frame(&sc, r, case["payload_seed"].as_u64().unwrap());
+        assert_eq!(sent, hex(case["sent"].as_str().unwrap()), "{name}: payload");
+        let heard = impaired(
+            &sc.audio(&blocks),
+            u(&case["lead"]),
+            f(&case["gain"]),
+            f(&case["clock_ppm"]),
+            (u(&case["echo"][0]), f(&case["echo"][1])),
+            f(&case["noise"]),
+            case["noise_seed"].as_u64().unwrap(),
+            u(&case["tail"]),
+        );
+        assert_eq!(heard.len(), u(&case["audio_len"]), "{name}: audio length");
+        let z = sc.baseband(&heard);
+        assert_eq!(z.len(), u(&case["baseband_len"]), "{name}: baseband length");
+        let from = u(&case["baseband_from"]);
+        for (k, want) in complexes(&case["baseband"]).iter().enumerate() {
+            close_c(z[from + 7 * k], *want, tol, "baseband");
+        }
+        let got = sc
+            .receive_baseband(&z, f(&case["given_start"]), 2)
+            .expect("received");
+        close(got.start, f(&case["start"]), tol, "start");
+        close(got.clock_ppm, f(&case["found_ppm"]), 1e-5, "clock");
+        close(got.snr_db, f(&case["snr_db"]), tol, "snr");
+        for (a, b) in got.noise_var.iter().zip(floats(&case["noise_var"])) {
+            close(*a, b, tol, "noise");
+        }
+        let stride = u(&case["stride"]);
+        for (b, want) in case["symbols"].as_array().unwrap().iter().enumerate() {
+            for (k, w) in complexes(want).iter().enumerate() {
+                close_c(got.symbols[b][k * stride], *w, tol, name);
+            }
+        }
+        let cw = Codeword::frame(r, VOICE.data()).unwrap();
+        let symbols: Vec<Complex64> = got.symbols.concat();
+        let noise: Vec<f64> = got
+            .noise_var
+            .iter()
+            .flat_map(|&n| std::iter::repeat_n(n, VOICE.data()))
+            .collect();
+        let decoded = cw.decode(&symbols, &noise, 0).unwrap();
+        let want = case["decoded"].as_str().map(hex);
+        assert_eq!(decoded, want, "{name}: decoded");
+    }
+}
+
+#[test]
+fn the_detector_finds_what_the_model_finds() {
+    let v = vectors();
+    let case = &v["detect"];
+    let tol = f(&v["receive_tolerance"]);
+    let sc = ScFde::new(VOICE).unwrap();
+    let mut x = Vec::new();
+    for (i, (gain, gap)) in floats(&case["frame_gains"])
+        .into_iter()
+        .zip(case["gaps"].as_array().unwrap().iter().map(u))
+        .enumerate()
+    {
+        let (_, blocks) = frame(&sc, LADDER[0], 50 + i as u64);
+        x.extend(std::iter::repeat_n(0.0, gap));
+        x.extend(sc.audio(&blocks).iter().map(|a| a * gain));
+    }
+    x.extend(std::iter::repeat_n(0.0, u(&case["after"])));
+    let noise = f(&case["noise"]);
+    let w = draws(x.len(), case["noise_seed"].as_u64().unwrap());
+    for (a, d) in x.iter_mut().zip(w) {
+        *a += noise * d;
+    }
+    let z = sc.baseband(&x);
+    let rho2 = detect::correlation(&sc, &z);
+    assert_eq!(rho2.len(), u(&case["rho2_len"]));
+    let stride = u(&case["stride"]);
+    for (k, want) in floats(&case["rho2"]).iter().enumerate() {
+        close(rho2[k * stride], *want, tol, "rho2");
+    }
+    let found = detect::detect(&sc, &x, THRESHOLD);
+    let want = case["detections"].as_array().unwrap();
+    assert_eq!(found.len(), want.len(), "detections");
+    for (d, w) in found.iter().zip(want) {
+        close(d.start, f(&w[0]), tol, "detection start");
+        close(d.rho2, f(&w[1]), tol, "detection rho2");
+    }
+}
+
+#[test]
+fn silence_is_heard_as_nothing() {
+    let v = vectors();
+    let case = &v["silence"];
+    let sc = ScFde::new(VOICE).unwrap();
+    let n = case["audio_len"].as_u64().unwrap() as usize;
+    let got = sc.receive(&vec![0.0; n], f(&case["start"]), 2);
+    assert_eq!(got.is_some(), case["received"].as_bool().unwrap());
+}

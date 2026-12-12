@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from fractions import Fraction
 
 import numpy as np
 from numpy.typing import NDArray
@@ -267,7 +266,9 @@ class ScFde:
 
     def receive(
         self, audio: FloatArray, start: int, n_blocks: int, search_s: float = 0.05
-    ) -> Received:
+    ) -> Received | None:
+        """The blocks of a transmission whose sample ``start`` is known, or None when the
+        channel estimate carries nothing (silence, a closed squelch)."""
         p = self.p
         z = self._baseband(audio)
         # the RRC filter's delay twice (transmit and receive), at self.sps samples a symbol
@@ -275,7 +276,7 @@ class ScFde:
         nominal = start * self._down / self._up + delay
         # timing: the two sync sequences, searched around where they should be
         ref = np.zeros(2 * p.sync * self.sps, dtype=np.complex128)
-        ref[::self.sps] = np.concatenate([self.sync, self.sync])
+        ref[:: self.sps] = np.concatenate([self.sync, self.sync])
         first_sync = nominal + p.guard * self.sps
         span = int(search_s * p.rate * self.sps)
         lo = max(0, int(first_sync) - span)
@@ -289,7 +290,7 @@ class ScFde:
         )
         origin = t_sync - p.guard * self.sps  # sample of symbol 0 (the sync's prefix)
         ref_uw = np.zeros(p.guard * self.sps, dtype=np.complex128)
-        ref_uw[::self.sps] = self.uw
+        ref_uw[:: self.sps] = self.uw
         slope = float(self.sps)
         icept = origin
         found = []
@@ -299,7 +300,9 @@ class ScFde:
             if a < 0 or a + len(ref_uw) + 4 * self.sps > len(z):
                 found.append(np.nan)
                 continue
-            cc = np.abs(signal.correlate(z[a : a + len(ref_uw) + 4 * self.sps], ref_uw, mode="valid"))
+            cc = np.abs(
+                signal.correlate(z[a : a + len(ref_uw) + 4 * self.sps], ref_uw, mode="valid")
+            )
             found.append(a + _peak(cc))
             if i >= 3:
                 ok = ~np.isnan(found)
@@ -348,6 +351,8 @@ class ScFde:
             y = _ortho_fft(r[a : a + p.n])
             w = np.conj(h) / (np.abs(h) ** 2 + noise)
             mu = float(np.mean(np.real(w * h)))
+            if not mu > 1e-12:
+                return None
             x = _ortho_ifft(w * y) / mu
             uw = x[-p.guard :]
             g = np.sum(uw * np.conj(self.uw)) / p.guard

@@ -213,7 +213,10 @@ class Codeword:
     def decode(
         self, symbols: ComplexArray, noise_var: float | FloatArray, first: int = 0
     ) -> bytes | None:
-        full = self._full(self.constellation.llr(symbols, noise_var, first))
+        """The payload, or None when the CRC fails or the block is all zeros. Each symbol's
+        noise is read near it (:meth:`Constellation.track_noise`), as Gate 3 measured."""
+        noise = self.constellation.track_noise(symbols, noise_var, first)
+        full = self._full(self.constellation.llr(symbols, noise, first))
         hard, _, _ = self.code.decode(full)
         block = hard[: self.info_bits]
         if not PAYLOAD_CRC.check(block) or not block.any():
@@ -235,3 +238,30 @@ class Codeword:
         full[:, self.info_bits : self.code.k] = FILLER_LLR
         hard, ok, _ = self.code.decode(full)
         return np.asarray(ok & ~hard[:, : self.info_bits].any(axis=1), dtype=bool)
+
+
+FRAME_BLOCKS = 2
+"""Blocks a frame: every FM frame, data or control, is one codeword over two blocks (960 data
+symbols at the shipped numerology, 0.51 s at 2 000 Bd; the author's choice, 2026-12-12)."""
+
+LADDER: tuple[Rung, ...] = tuple(
+    Rung(m, Fraction(r))
+    for m, r in (
+        ("pi2bpsk", "1/5"),
+        ("qpsk", "1/2"),
+        ("qpsk", "2/3"),
+        ("qam16", "1/2"),
+        ("qam16", "3/4"),
+        ("qam16", "5/6"),
+        ("qam64", "3/4"),
+        ("qam64", "5/6"),
+        ("qam256", "3/4"),
+        ("qam256", "5/6"),
+    )
+)
+"""The ladder Gate 3 accepted (ADR-0116 §8.1, 05-waveform.md), slowest first."""
+
+
+def frame_codeword(rung: Rung, data_per_block: int) -> Codeword:
+    """The codeword of one frame at ``rung``: :data:`FRAME_BLOCKS` blocks of data symbols."""
+    return Codeword(rung, FRAME_BLOCKS * data_per_block)

@@ -33,6 +33,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-phy-fm"
+version = "0.2.0-beta.200"
+dependencies = [
+ "aether-fec",
+ "aether-phy",
+ "rustfft",
+ "serde_json",
+]
+
+[[package]]
 name = "aetherd"
 version = "0.2.0-beta.200"
 dependencies = [

@@ -1,0 +1,20 @@
+[package]
+name = "aether-phy-fm"
+description = "Aether FM physical layer: SC-FDE over an FM radio's audio, its codewords and its preamble detector"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aether-fec = { path = "../aether-fec" }
+aether-phy = { path = "../aether-phy" }
+rustfft = "6"
+
+[dev-dependencies]
+serde_json = "1"
