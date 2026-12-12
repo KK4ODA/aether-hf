@@ -120,6 +120,12 @@ class PhyTiming:
     """:attr:`preamble_detect_s` for the floor's frames: the tone floor announces a frame
     once its first sync block is in and has beaten its neighbours, 0.54 s after it starts,
     where an ordinary preamble takes 0.12 s. ``None``: as :attr:`preamble_detect_s`."""
+    call_lead_s: float = 0.0
+    """Air the PHY sends ahead of a call try's frames and an acceptance's: FM's level ladder
+    (ADR-0117 §2.2, §8), which the far station reads back from the audio before the frame once
+    the frame decodes, and which is also the radio's key-up lead. The engine counts it in the
+    try's and the acceptance's length and in the slot a try grants; nothing else changes. 0 on
+    HF."""
 
     def capacity(self, mode: int) -> int:
         if self.data_capacity is None:

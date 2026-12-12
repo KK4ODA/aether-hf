@@ -98,6 +98,8 @@ def timing_doc(t: PhyTiming) -> dict[str, Any]:
         if controls is None
         else [bits(controls[False]), bits(controls[True])],
         "floor_preamble_detect_s": bits(t.floor_preamble_detect_s),
+        # FM's level ladder before a call and an acceptance (ADR-0117); HF's is not written
+        **({"call_lead_s": bits(t.call_lead_s)} if t.call_lead_s else {}),
         "echo_limit": [bits(echo.get(m)) for m in sorted(thresholds)] if echo else [],
     }
 
@@ -187,6 +189,7 @@ def action_doc(a: object) -> dict[str, Any]:
             "not_before": bits(getattr(a, "not_before", None)),
             "identifier_s": bits(getattr(a, "identifier_s", 0.0)),
             **({"ident_frames": a.ident_frames} if getattr(a, "ident_frames", 0) else {}),
+            **({"lead_s": bits(a.lead_s)} if getattr(a, "lead_s", 0.0) else {}),
             "listen_first": bool(getattr(a, "listen_first", False)),
         }
     if isinstance(a, Deliver):

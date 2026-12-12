@@ -346,6 +346,10 @@ class SlotTransmit(Transmit):
     it from the frames: after the frames — behind a DISC_ACK, in the time every DISC grants it —
     or alone, with no frames; the last thing the station sends for the session (ADR-0075).
     Already counted in :attr:`duration_s`. 0 when the station identifies in its data signal."""
+    lead_s: float = 0.0
+    """Air the PHY sends ahead of the frames (:attr:`~aether_model.link.phy.PhyTiming.
+    call_lead_s`): FM's level ladder before a call try or an acceptance. Already counted in
+    :attr:`duration_s`."""
     ident_frames: int = 0
     """How many of the last :attr:`frames` are the station's identification frames — its
     closing identifier in the data signal (ADR-0127), where :attr:`identifier_s` would be its
@@ -1921,6 +1925,7 @@ class GrantedEngine:
         identifier_s: float = 0.0,
         listen_first: bool = False,
         granting: _Slot | None = None,
+        lead_s: float = 0.0,
     ) -> float:
         """Hand a transmission over; returns where it ends on the air, as far as this engine
         knows. An identifier goes after the frames (ADR-0075): Morse, or the station's
@@ -1938,7 +1943,7 @@ class GrantedEngine:
             identifier_s = 0.0
         if frames:
             self._sent_floor = self._is_floor_tx(frames[-1])
-        dur = identifier_s + sum(self.timing.frame_s(f) for f in frames)
+        dur = lead_s + identifier_s + sum(self.timing.frame_s(f) for f in frames)
         self.actions.append(
             SlotTransmit(
                 frames,
@@ -1946,6 +1951,7 @@ class GrantedEngine:
                 not_after=not_after,
                 not_before=not_before,
                 identifier_s=identifier_s,
+                lead_s=lead_s,
                 ident_frames=ident_frames,
                 listen_first=listen_first,
                 cause=self._cause,
@@ -1980,11 +1986,11 @@ class GrantedEngine:
 
     # ── slots this station grants ─────────────────────────────────────
 
-    def _key_granting(self, slot: _Slot, frames: list[TxFrame]) -> None:
+    def _key_granting(self, slot: _Slot, frames: list[TxFrame], lead_s: float = 0.0) -> None:
         """Key a transmission that grants a slot, and wait for the slot — placed from this
         engine's estimate of the transmission's end until ``on_tx_done`` says where it was."""
         self._slot = slot
-        end = self._transmit(frames, granting=slot)
+        end = self._transmit(frames, granting=slot, lead_s=lead_s)
         self._open_slot(end)
 
     def _open_slot(self, end: float) -> None:
@@ -2170,11 +2176,12 @@ class GrantedEngine:
 
     def _try_s(self, kind: str) -> float:
         """A try's length: its OFDM part, its floor part, or both."""
+        lead = self.timing.call_lead_s
         ofdm = self.timing.data_frame_s_for(self.robust_mode(False))
         if kind == "C":
-            return ofdm
+            return lead + ofdm
         floor = self.timing.data_frame_s_for(self.robust_mode(True))
-        return floor if kind == "S" else ofdm + floor
+        return lead + (floor if kind == "S" else ofdm + floor)
 
     def _send_connect(self) -> None:
         """A try of the call (ADR-0126 §7, §9): the connect request in a quick try (the
@@ -2214,13 +2221,14 @@ class GrantedEngine:
         self._key_granting(
             _Slot(
                 kind="connect",
-                grant_s=max(self._ctl_s(f) for f in families),
+                grant_s=self.timing.call_lead_s + max(self._ctl_s(f) for f in families),
                 last_floor=kind != "C",
                 answer_floors=families,
                 level=level,
                 granter_turnaround_s=ConnectBody.decode(body).turnaround_s,
             ),
             frames,
+            lead_s=self.timing.call_lead_s,
         )
 
     def _call_for_us(self, body: bytes) -> ConnectBody | None:
@@ -2356,6 +2364,7 @@ class GrantedEngine:
             [TxFrame(Container.CONTROL, ctl.encode(), floor=answer.floor)],
             not_after=answer.not_after,
             not_before=answer.start,
+            lead_s=self.timing.call_lead_s,
         )
 
     def _on_acceptance(self, acc: AcceptFrame, frame: SoftFrame) -> None:

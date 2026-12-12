@@ -358,6 +358,9 @@ class TwoStationSim:
         key_up = t + self.key_limit_s if self.key_limit_s is not None else float("inf")
         identifier_s = getattr(tx, "identifier_s", 0.0)
         st.first_frame = None
+        # the PHY's lead before a call try's or an acceptance's frames (FM's level ladder): air,
+        # but nothing the other station's receiver reports
+        t += getattr(tx, "lead_s", 0.0)
         for frame in tx.frames:
             dur = timing.frame_s(frame)
             if st.first_frame is None:

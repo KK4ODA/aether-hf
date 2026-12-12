@@ -63,7 +63,7 @@ ERRORS = tuple(np.arange(-15.0, 15.1, 3.0))
 SEEDS = 50
 RX_CLIP_DB = 12.0
 
-SEGMENT_S = 0.25
+SEGMENT_S = lv.STEP_S
 """A ladder step's length (§2.2)."""
 FRAMES = 6
 """Data frames in a transmission."""

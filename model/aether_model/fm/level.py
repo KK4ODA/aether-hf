@@ -20,6 +20,11 @@ import numpy as np
 
 STEPS = 11
 STEP_DB = 3.0
+STEP_S = 0.25
+"""A ladder step's length (§8: a 120 ms step's reading moved several decibels with one block's
+fade)."""
+LADDER_S = STEPS * STEP_S
+"""The ladder's air: 2.75 s before the call try's frame and the acceptance's."""
 BACK_OFF_DB = 1.0
 KNEE_DB = 1.0
 """The AGC test reads only steps more than this under the best."""

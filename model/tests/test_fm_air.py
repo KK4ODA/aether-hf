@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import random
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +22,7 @@ from aether_model.fm import waveform as wf
 from aether_model.fm.frames import ControlFrame, LevelReport
 from aether_model.link.frames import CONNECT_BODY_8_BYTES, GrantFrame, GrantKind
 from aether_model.link.granted import GrantConfig, GrantedEngine, State, Transmit
-from aether_model.link.phy import Container, TxFrame
+from aether_model.link.phy import Container, PhyTiming, TxFrame
 from aether_model.link.sim import TwoStationSim
 
 
@@ -41,9 +42,11 @@ BENCH = Path(__file__).resolve().parents[2] / "bench" / "baselines" / "fm_ladder
 
 
 def _pair(
-    a_cfg: dict[str, object] | None = None, b_cfg: dict[str, object] | None = None
+    a_cfg: dict[str, object] | None = None,
+    b_cfg: dict[str, object] | None = None,
+    timing: PhyTiming | None = None,
 ) -> tuple[GrantedEngine, GrantedEngine]:
-    timing = air.phy_timing()
+    timing = timing or air.phy_timing()
 
     def config(extra: dict[str, object] | None) -> GrantConfig:
         base: dict[str, object] = {
@@ -195,3 +198,27 @@ def test_every_data_frame_of_a_session_is_on_the_ladder() -> None:
     assert sim.delivered(1) == bytes(3000)
     sent = [f for tx in sim.sent[0] for f in tx.frames if f.container is Container.DATA]
     assert sent and all(0 <= f.mode < len(cd.LADDER) and not f.floor for f in sent)
+
+
+def test_the_ladder_goes_ahead_of_a_call_and_an_acceptance_and_the_call_connects_first_try() -> (
+    None
+):
+    # with no preamble announced, only the slot the try grants waits for the acceptance
+    a, b = _pair({"call_tries": 3}, timing=replace(air.phy_timing(), preamble_detect_s=None))
+    sim = _Sim(a, b, snr_db=20.0, seed=4, key_lead=lambda who: 0.35)
+    a.connect(b.my_call)
+    now = 0.0
+    while len(sim.sent[0]) < 2 and now < 60.0:
+        now += 0.5
+        sim.run(until=now)
+        a.tick(sim.t)
+        b.tick(sim.t)
+    assert a.state is State.CONNECTED
+    call, accept = sim.sent[0][0], sim.sent[1][0]
+    for tx in (call, accept):
+        assert tx.lead_s == pytest.approx(air.CALL_LEAD_S)  # type: ignore[attr-defined]
+        assert tx.duration_s == pytest.approx(air.CALL_LEAD_S + air.frame_s())
+    assert sum(1 for tx in sim.sent[0] if tx.cause == "connect") == 1  # type: ignore[attr-defined]
+    # a header carries no ladder
+    later = [tx for tx in sim.sent[0][1:] if tx.frames]
+    assert later and all(tx.lead_s == 0.0 for tx in later)  # type: ignore[attr-defined]

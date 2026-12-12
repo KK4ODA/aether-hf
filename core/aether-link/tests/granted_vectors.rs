@@ -95,6 +95,7 @@ fn timing(doc: &Value) -> PhyTiming {
             .as_array()
             .map(|pair| [num(&pair[0]), num(&pair[1])]),
         floor_preamble_detect_s: opt(&doc["floor_preamble_detect_s"]),
+        call_lead_s: doc.get("call_lead_s").map_or(0.0, num),
         echo_limit: doc["echo_limit"]
             .as_array()
             .map(|limits| limits.iter().map(opt).collect())
@@ -327,6 +328,7 @@ impl Replay<'_> {
                     identifier_s,
                     ident_frames,
                     listen_first,
+                    lead_s,
                 } => w.get("transmit").is_some_and(|wf| {
                     let wf = wf.as_array().expect("frames");
                     frames.len() == wf.len()
@@ -342,6 +344,7 @@ impl Replay<'_> {
                         && Some(*ident_frames as u64)
                             == Some(w.get("ident_frames").and_then(Value::as_u64).unwrap_or(0))
                         && Some(*listen_first) == w["listen_first"].as_bool()
+                        && close(*lead_s, w.get("lead_s").map_or(0.0, num))
                 }),
                 Action::Deliver(data) => w.get("deliver").is_some_and(|b| *data == self.blob(b)),
                 Action::Event { name, detail } => {

@@ -487,6 +487,7 @@ pub fn phy_timing(params: WaveformParams) -> PhyTiming {
         // a tone frame is announced once its first sync block is in and has beaten its
         // neighbours, plus this receiver's own lateness (blanker, filter and a block)
         floor_preamble_detect_s: Some(aether_phy::tone::announce_delay_s(0.1)),
+        call_lead_s: 0.0,
         // rungs a path's echo breaks, against what the tone floor's frames read of it (ADR-0087)
         echo_limit: if narrow {
             aether_link::rate::NARROW_ECHO_LIMIT.to_vec()

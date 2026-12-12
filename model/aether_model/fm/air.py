@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from aether_model.fm import coding as cd
 from aether_model.fm import detect as dt
+from aether_model.fm import level as lv
 from aether_model.fm import waveform as wf
 from aether_model.fm.channel import FS
 from aether_model.link.frames import CAP_BANDWIDTH_MASK, CAP_BANDWIDTH_SHIFT, CAP_COMPRESSION
@@ -50,6 +51,13 @@ detect, receive and decode a frame on the cloud container (``cargo run --release
 aether-phy-fm --example decode_time``, 2026-12-12, all ten rungs); the rest is the daemon's
 20 ms capture block, its loop and the filter's tail, budgeted as HF's (0.15 s) until the
 daemon's FM air measures it."""
+
+
+CALL_LEAD_S = lv.LADDER_S
+"""Stage 1's level ladder (ADR-0117 §2.2, §8) goes ahead of a call try's frame and an
+acceptance's, so the far station reads it back from the audio before a frame it has decoded,
+at a place the frame fixes, and the radio has keyed and the far squelch opened before the frame
+starts."""
 
 
 def frame_s() -> float:
@@ -95,4 +103,5 @@ def phy_timing() -> PhyTiming:
         # a control frame is the lowest rung's codeword under another word: its point is the
         # lowest rung's; the port's table has two places, the engine reads the first
         control_threshold_db={False: THRESHOLD_DB[0], True: THRESHOLD_DB[0]},
+        call_lead_s=CALL_LEAD_S,
     )

@@ -113,6 +113,10 @@ pub enum Action {
         /// closing identifier of a station that could not be given a slot for it. The daemon
         /// waits for a clear channel, as it does for a call (ADR-0075).
         listen_first: bool,
+        /// Air the PHY sends ahead of the frames
+        /// ([`PhyTiming::call_lead_s`](crate::phy::PhyTiming::call_lead_s)): FM's level
+        /// ladder before a call try or an acceptance. Counted in `duration_s`.
+        lead_s: f64,
     },
     /// Deliver these payload bytes to the application, in order.
     Deliver(Vec<u8>),
@@ -921,6 +925,8 @@ struct Keying {
     identifier_s: f64,
     /// Made outside every slot: the daemon listens first.
     listen_first: bool,
+    /// The PHY's lead before the frames: FM's level ladder before a call try or an acceptance.
+    lead_s: f64,
 }
 
 impl Keying {
@@ -931,6 +937,7 @@ impl Keying {
             not_before: Some(answer.start),
             identifier_s,
             listen_first: false,
+            lead_s: 0.0,
         }
     }
 }
@@ -2953,7 +2960,7 @@ impl GrantedEngine {
         }
         // the frames' air time first, then the identifier: the model's association
         let frames_s: f64 = frames.iter().map(|f| self.timing.frame_s(f)).sum();
-        let dur = identifier_s + frames_s;
+        let dur = (keying.lead_s + identifier_s) + frames_s;
         let measured = carries_measurement(&frames);
         self.actions.push(Action::Transmit {
             frames,
@@ -2964,6 +2971,7 @@ impl GrantedEngine {
             identifier_s,
             ident_frames,
             listen_first: keying.listen_first,
+            lead_s: keying.lead_s,
         });
         self.in_flight.push_back((granting, carried, measured));
         self.stats.transmissions += 1;
@@ -2998,12 +3006,16 @@ impl GrantedEngine {
 
     /// Key a transmission that grants a slot, and wait for the slot — placed from this engine's
     /// estimate of the transmission's end until `on_tx_done` says where it was.
-    fn key_granting(&mut self, mut slot: Slot, frames: Vec<TxFrame>) {
+    fn key_granting(&mut self, mut slot: Slot, frames: Vec<TxFrame>, lead_s: f64) {
         self.next_slot_id += 1;
         slot.id = self.next_slot_id;
         let id = slot.id;
         self.slot = Some(slot);
-        let end = self.transmit(frames, Keying::default(), Some(id));
+        let keying = Keying {
+            lead_s,
+            ..Keying::default()
+        };
+        let end = self.transmit(frames, keying, Some(id));
         self.open_slot(end);
     }
 
@@ -3281,12 +3293,13 @@ impl GrantedEngine {
 
     /// A try's length: its OFDM part, its floor part, or both.
     fn try_s(&self, kind: u8) -> f64 {
+        let lead = self.timing.call_lead_s;
         let ofdm = self.timing.data_frame_s_for(self.robust_mode(false));
         if kind == b'C' {
-            return ofdm;
+            return lead + ofdm;
         }
         let floor = self.timing.data_frame_s_for(self.robust_mode(true));
-        if kind == b'S' { floor } else { ofdm + floor }
+        lead + if kind == b'S' { floor } else { ofdm + floor }
     }
 
     /// A try of the call (ADR-0126 §7, §9): the connect request in a quick try (the robust
@@ -3342,13 +3355,13 @@ impl GrantedEngine {
         self.call_jitter = self.pause_before_next();
         let mut slot = Slot::new(
             SlotKind::Connect,
-            families.max_of(|f| self.ctl_s(f)),
+            self.timing.call_lead_s + families.max_of(|f| self.ctl_s(f)),
             kind != b'C',
             families,
         );
         slot.level = level;
         slot.granter_turnaround_s = stated.turnaround_s;
-        self.key_granting(slot, frames);
+        self.key_granting(slot, frames, self.timing.call_lead_s);
     }
 
     /// A call's connect body, if it calls this station in its version and bandwidth
@@ -3526,7 +3539,11 @@ impl GrantedEngine {
             follows: 0,
             level_qdb: 0,
         };
-        self.transmit(vec![frame], Keying::answering(answer, 0.0), None);
+        let keying = Keying {
+            lead_s: self.timing.call_lead_s,
+            ..Keying::answering(answer, 0.0)
+        };
+        self.transmit(vec![frame], keying, None);
     }
 
     fn on_acceptance(&mut self, acc: &AcceptFrame, frame: &Heard) {
@@ -3609,7 +3626,7 @@ impl GrantedEngine {
             families,
         );
         slot.level = level;
-        self.key_granting(slot, vec![Self::data_frame(payload, mode)]);
+        self.key_granting(slot, vec![Self::data_frame(payload, mode)], 0.0);
     }
 
     fn on_probe(&mut self, kind: DataKind, body: &[u8], frame: &Heard) {
@@ -4238,7 +4255,7 @@ impl GrantedEngine {
         slot.open_window = open_window;
         slot.data = carried && !measuring;
         slot.granted = n;
-        self.key_granting(slot, frames);
+        self.key_granting(slot, frames, 0.0);
     }
 
     /// DISC grants the `DISC_ACK`'s slot with the slave's identifier time: its closing identifier
@@ -4271,7 +4288,7 @@ impl GrantedEngine {
         );
         slot.level = level;
         slot.granter_turnaround_s = self.config.turnaround_s;
-        self.key_granting(slot, vec![Self::control(&ctl, floor)]);
+        self.key_granting(slot, vec![Self::control(&ctl, floor)], 0.0);
     }
 
     // ── the slave ─────────────────────────────────────────────────────
@@ -5761,7 +5778,7 @@ impl GrantedEngine {
         );
         slot.level = self.silence_level;
         slot.granter_turnaround_s = self.config.turnaround_s;
-        self.key_granting(slot, vec![Self::control(&ctl, floor)]);
+        self.key_granting(slot, vec![Self::control(&ctl, floor)], 0.0);
         if self.leave_repeats > 0 {
             self.deadlines.set(Timer::Leave, self.hold_until);
         } else {
@@ -5975,6 +5992,7 @@ mod tests {
             floor_modes: 6,
             control_threshold_db: Some(CONTROL_THRESHOLD_DB),
             floor_preamble_detect_s: Some(0.54),
+            call_lead_s: 0.0,
             echo_limit: Vec::new(),
         }
     }

@@ -129,6 +129,7 @@ fn timing() -> PhyTiming {
         floor_modes: 0,
         control_threshold_db: Some([-2.0, -2.0]),
         floor_preamble_detect_s: None,
+        call_lead_s: 0.0,
         echo_limit: Vec::new(),
     }
 }
