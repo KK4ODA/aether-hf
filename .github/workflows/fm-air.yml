@@ -9,7 +9,7 @@ name: FM air
 # on the default branch, so a push to the Phase E or Phase D branch that changes this file
 # builds once; once it is on master, Run workflow builds any branch. About 15 Windows minutes.
 # Built: fm-air-879f31fe (first), then with Stage 2 read from the decoded frames, then with
-# ladders read in noise refused.
+# ladders read in noise refused, then with Max drive, FM mode for CAT and the open-squelch sense.
 
 on:
   push:
