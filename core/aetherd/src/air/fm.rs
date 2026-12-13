@@ -81,6 +81,13 @@ const RETRY_MEMORY_S: f64 = 60.0;
 /// the training signal.
 const LADDER_FOUND: f64 = 0.5;
 
+/// A ladder whose best step reads under this SNDR, dB, is noise that correlated with the
+/// template, not a ladder: refused, so no report is built from it and Stage 2's readings are
+/// kept. Phase E's first session (2026-12-12) heard such ladders in 3 of 9 sessions, every step
+/// at -14 to -20 dB; the weakest real one read +6.3 dB. -6 dB is under the lowest rung's
+/// threshold (-3.8 dB), so any path that carries data has ladders above it.
+const LADDER_MIN_SNDR_DB: f64 = -6.0;
+
 /// How far either side of where a ladder should be it is searched for, audio samples.
 const LADDER_SEARCH: usize = 480;
 
@@ -726,6 +733,14 @@ impl FmAir {
             .map(|r| if r.clipped { 1.0 } else { 0.0 })
             .collect();
         let judgement = level::judge_ladder(&levels, &sndr, Some(&heard), Some(&clipped));
+        if refused(&judgement) {
+            self.notes.push(format!(
+                "ladder refused sndr {:.2} steps {}",
+                judgement.sndr_db,
+                list(&sndr)
+            ));
+            return None;
+        }
         self.last_ladder = Some((at / AUDIO_RATE as f64, judgement.level, judgement.sndr_db));
         self.notes.push(format!(
             "ladder heard offset {:.2} sndr {:.2} steps {} heard {} clipped {}",
@@ -1158,6 +1173,11 @@ fn decoded_sndr(
     (error > 0.0 && signal > 0.0).then(|| 10.0 * (signal / error).log10())
 }
 
+/// Whether a ladder's judgement is noise rather than a ladder ([`LADDER_MIN_SNDR_DB`]).
+fn refused(judgement: &level::Judgement) -> bool {
+    judgement.sndr_db.is_nan() || judgement.sndr_db < LADDER_MIN_SNDR_DB
+}
+
 fn list(values: &[f64]) -> String {
     values
         .iter()
@@ -1357,6 +1377,53 @@ mod tests {
         let told = format!("told offset {:.2}", report.offset_db);
         assert!(b_notes.iter().any(|n| n.contains(&told)), "{b_notes:?}");
         assert!(a.take_level_notes().is_empty(), "taken once");
+    }
+
+    /// Ladders read off the air in Phase E's first session (2026-12-12): the three found in
+    /// the middle of a session, in noise, are refused, and the weakest and strongest real ones
+    /// are kept.
+    #[test]
+    fn a_ladder_read_in_noise_is_refused() {
+        let mid = (STEPS - 1) as f64 / 2.0;
+        let levels: Vec<f64> = (0..STEPS).map(|k| (k as f64 - mid) * STEP_DB).collect();
+        let judged = |sndr: &[f64]| level::judge_ladder(&levels, sndr, None, None);
+        let noise = [
+            [
+                -14.48,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+                -19.42,
+                -18.43,
+                -14.39,
+                -16.33,
+                -18.04,
+                -15.35,
+                -14.73,
+                -20.27,
+            ],
+            [
+                -16.88, -16.54, -17.02, -17.89, -16.32, -16.68, -15.51, -16.08, -14.94, -19.66,
+                -19.55,
+            ],
+            [
+                -17.45, -14.88, -16.64, -18.03, -17.54, -16.82, -19.77, -19.63, -17.84, -16.78,
+                -15.31,
+            ],
+        ];
+        for sndr in &noise {
+            assert!(refused(&judged(sndr)), "{sndr:?}");
+        }
+        let real = [
+            [
+                -14.21, -15.84, -15.40, -12.13, -12.86, -9.71, -7.23, -4.48, -2.26, 2.92, 6.34,
+            ],
+            [
+                -4.96, -2.94, -0.34, 4.30, 7.68, 7.75, 8.52, 15.18, 18.16, 21.42, 17.42,
+            ],
+        ];
+        for sndr in &real {
+            assert!(!refused(&judged(sndr)), "{sndr:?}");
+        }
     }
 
     #[test]
