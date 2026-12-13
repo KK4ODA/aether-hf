@@ -224,6 +224,24 @@ counted no forfeit and no late drop. Overlaps on the air were not checked for se
 Gate 5 passes, with three things to build: FM-aware mode checking for CAT keying, a busy sense
 that copes with an open squelch, and the **Max drive** slider decided on 2026-12-13.
 
+## The three builds after Gate 5
+
+All three are on the branch, 2026-12-13. **Max drive** (ea1297c): on the FM air the slider is
+named **Max drive**, the panel shows **Running at** the level the stations settled, an amber line
+when the far station asks above the slider, and **Use this level**, which moves the slider only
+when the operator presses it. **The radio's mode** (361359d): on the FM air an FM mode carries,
+and CAT, rigctld or FLRig keying no longer refuses every transmission or sets the radio to USB-D.
+
+**An open squelch** (this commit): FM noise keeps power above the voice band, where a station's
+audio has little. Each 20 ms block's power above 10 kHz against 300-2700 Hz reads, on every
+recording of both sessions: open-squelch noise -13 to -1 dB, the stations' signals -16 to -40 dB.
+A block over -14 dB is noise and is never busy. Replayed through the squelch sense, the
+mountain's nine session 1 recordings went from 35-66 % of the time busy to 12-35 %, with the long
+busy spans that followed home's transmissions gone; what stays busy is home's signal. The
+IC-9700's signals read -31 to -40 dB, so home's session 2 recording barely changes (65 to 64 %).
+The D710's open-squelch case was not recorded, so the rule was judged on the FTM-6000's noise
+alone.
+
 ## Left out
 
 The repeater (ADR-0121's N6 and per-hop key-up are unwritten), the VARA FM door bench (P10-9),

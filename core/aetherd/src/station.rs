@@ -31,6 +31,7 @@ mod gaps;
 mod host;
 mod identifier_dial;
 mod keyed_audio;
+pub(crate) use keyed_audio::Biquad;
 mod latency;
 mod radio_mode;
 mod radio_reads;

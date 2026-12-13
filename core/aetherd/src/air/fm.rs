@@ -37,6 +37,7 @@ use super::{
     Rendered, RungInfo,
 };
 use crate::busy::BusyReason;
+use crate::station::Biquad;
 
 /// The sound card's rate the FM air runs at.
 pub const AUDIO_RATE: usize = 48_000;
@@ -231,12 +232,25 @@ impl FrameDecoder for FmDecoder {
 /// someone on the frequency. A frame read holds it a moment more. An FM signal quiets an open
 /// receiver's noise, so a carrier with little audio can read as nothing here: the frames
 /// decoded say what the level cannot.
+///
+/// An open squelch's noise is never someone on the frequency (Phase E, 2026-12-13). A carrier
+/// quiets it, the floor learns the quiet, and the noise coming back read busy for 7 to 20 s
+/// after each of a gateway's bursts, holding Aether's KISS answers. FM noise keeps much of its
+/// power above the voice band, where a station's audio has little: on the recordings the
+/// open-squelch noise read -13 to -1 dB above [`FmSquelch::NOISE_FROM_HZ`] against the
+/// 300-2700 Hz band, the stations' signals -16 to -40. So a block whose share up there is over
+/// [`FmSquelch::NOISE_SHARE_DB`] is noise and is never busy. A radio whose audio is cut above
+/// the voice band never reads as noise, and is sensed by level alone, as before.
 pub struct FmSquelch {
     level_db: f64,
     floor_db: f64,
     heard_s: f64,
     busy_until: f64,
     reason: Option<BusyReason>,
+    /// Above [`FmSquelch::NOISE_FROM_HZ`].
+    top: [Biquad; 2],
+    /// 300-2700 Hz.
+    voice: [Biquad; 4],
 }
 
 impl FmSquelch {
@@ -247,18 +261,58 @@ impl FmSquelch {
     const MARGIN_DB: f64 = 8.0;
     /// The quietest floor counted: a shut squelch's digital silence.
     const LOWEST_DB: f64 = -90.0;
+    /// Where a receiver's noise is measured, above every signal Aether FM and packet send.
+    const NOISE_FROM_HZ: f64 = 10_000.0;
+    /// The share above [`Self::NOISE_FROM_HZ`] against 300-2700 Hz, in dB, over which a block
+    /// is noise.
+    const NOISE_SHARE_DB: f64 = -14.0;
 
     fn new() -> Self {
+        // a second-order Butterworth section has the quality 1/sqrt(2)
+        let q = std::f64::consts::FRAC_1_SQRT_2;
+        let rate = AUDIO_RATE as f64;
         Self {
             level_db: f64::NEG_INFINITY,
             floor_db: f64::INFINITY,
             heard_s: 0.0,
             busy_until: f64::NEG_INFINITY,
             reason: None,
+            top: [
+                Biquad::new(rate, Self::NOISE_FROM_HZ, q, true),
+                Biquad::new(rate, Self::NOISE_FROM_HZ, q, true),
+            ],
+            voice: [
+                Biquad::new(rate, 300.0, q, true),
+                Biquad::new(rate, 300.0, q, true),
+                Biquad::new(rate, 2700.0, q, false),
+                Biquad::new(rate, 2700.0, q, false),
+            ],
         }
     }
 
-    fn hear(&mut self, power: f64, now: f64, seconds: f64) {
+    /// Hear a block of receive audio that ends at `now`.
+    fn hear(&mut self, audio: &[f32], now: f64) {
+        let n = audio.len().max(1) as f64;
+        let (mut power, mut top, mut voice) = (0.0, 0.0, 0.0);
+        for &s in audio {
+            let x = f64::from(s);
+            power += x * x;
+            let t = self.top.iter_mut().fold(x, |y, f| f.filter(y));
+            let v = self.voice.iter_mut().fold(x, |y, f| f.filter(y));
+            top += t * t;
+            voice += v * v;
+        }
+        let noise = voice > 0.0 && 10.0 * (top / voice).log10() > Self::NOISE_SHARE_DB;
+        self.heard(
+            power / n,
+            noise,
+            now,
+            audio.len() as f64 / AUDIO_RATE as f64,
+        );
+    }
+
+    /// One block's power, and whether its spectrum is a receiver's noise.
+    fn heard(&mut self, power: f64, noise: bool, now: f64, seconds: f64) {
         self.level_db = 10.0 * power.max(1e-12).log10();
         self.heard_s += seconds;
         let level = self.level_db.max(Self::LOWEST_DB);
@@ -267,7 +321,7 @@ impl FmSquelch {
         } else {
             (self.floor_db + Self::RISE_DB_S * seconds).min(level)
         };
-        if level > self.floor_db + Self::MARGIN_DB {
+        if level > self.floor_db + Self::MARGIN_DB && !noise {
             self.busy_until = self.busy_until.max(now + Self::HANG_S);
             self.reason = Some(BusyReason::Level {
                 level_db: self.level_db,
@@ -919,10 +973,7 @@ impl Air for FmAir {
             }
             Listening::Hearing { sense } => {
                 if sense {
-                    let power = audio.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>()
-                        / audio.len().max(1) as f64;
-                    self.squelch
-                        .hear(power, now, audio.len() as f64 / AUDIO_RATE as f64);
+                    self.squelch.hear(audio, now);
                 }
                 self.pieces.push_back(Piece::Heard(0));
                 None
@@ -1672,29 +1723,85 @@ mod tests {
         );
     }
 
+    /// White noise at `db` dBFS (a receiver's noise, flat to 24 kHz), `n` samples.
+    fn hiss(seed: &mut u64, db: f64, n: usize) -> Vec<f32> {
+        let scale = 10f64.powf(db / 20.0) * 3f64.sqrt();
+        (0..n)
+            .map(|_| {
+                *seed ^= *seed << 13;
+                *seed ^= *seed >> 7;
+                *seed ^= *seed << 17;
+                ((*seed >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0) as f32 * scale as f32
+            })
+            .collect()
+    }
+
+    /// A 1500 Hz tone at `db` dBFS: a station's audio, in the voice band.
+    fn tone(db: f64, from: usize, n: usize) -> Vec<f32> {
+        let peak = 10f64.powf(db / 20.0) * 2f64.sqrt();
+        (from..from + n)
+            .map(|k| {
+                (peak * (std::f64::consts::TAU * 1500.0 * k as f64 / AUDIO_RATE as f64).sin())
+                    as f32
+            })
+            .collect()
+    }
+
     #[test]
     fn the_squelch_learns_an_open_receivers_noise() {
+        const BLOCK: usize = 960;
+        let mut seed = 0x9e37_79b9_7f4a_7c15;
         let mut sense = FmSquelch::new();
+        let at = |k: usize| (k + 1) as f64 * BLOCK as f64 / AUDIO_RATE as f64;
         // an open receiver's noise at -32 dBFS, a block every 20 ms for 5 s: never busy
-        let noise = 10f64.powf(-32.0 / 10.0);
         for k in 0..250 {
-            sense.hear(noise, f64::from(k) * 0.02, 0.02);
+            sense.hear(&hiss(&mut seed, -32.0, BLOCK), at(k));
         }
         assert!(
-            !sense.busy(5.0),
+            !sense.busy(at(250)),
             "noise read as a station: {:?}",
             sense.reason()
         );
         // audio 12 dB over it is someone on the frequency
-        sense.hear(noise * 16.0, 5.02, 0.02);
-        assert!(sense.busy(5.03));
+        sense.hear(&tone(-20.0, 0, BLOCK), at(250));
+        assert!(sense.busy(at(250) + 0.01));
         // a shut squelch's silence, then a quiet signal: busy
         let mut shut = FmSquelch::new();
         for k in 0..50 {
-            shut.hear(0.0, f64::from(k) * 0.02, 0.02);
+            shut.hear(&[0.0; BLOCK], at(k));
         }
-        assert!(!shut.busy(1.0));
-        shut.hear(10f64.powf(-60.0 / 10.0), 1.02, 0.02);
-        assert!(shut.busy(1.03));
+        assert!(!shut.busy(at(50)));
+        shut.hear(&tone(-60.0, 0, BLOCK), at(50));
+        assert!(shut.busy(at(50) + 0.01));
+    }
+
+    #[test]
+    fn noise_coming_back_after_a_carrier_is_not_a_station() {
+        const BLOCK: usize = 960;
+        let mut seed = 0x2545_f491_4f6c_dd1d;
+        let mut sense = FmSquelch::new();
+        let at = |k: usize| (k + 1) as f64 * BLOCK as f64 / AUDIO_RATE as f64;
+        let mut k = 0;
+        // an open squelch's noise for 2 s
+        while k < 100 {
+            sense.hear(&hiss(&mut seed, -35.0, BLOCK), at(k));
+            k += 1;
+        }
+        // a carrier with no audio quiets it 20 dB for 3 s, and the floor learns the quiet
+        while k < 250 {
+            sense.hear(&hiss(&mut seed, -55.0, BLOCK), at(k));
+            k += 1;
+        }
+        // the carrier drops and the noise comes back, 20 dB over the floor: still not busy
+        while k < 400 {
+            sense.hear(&hiss(&mut seed, -35.0, BLOCK), at(k));
+            assert!(
+                !sense.busy(at(k)),
+                "the noise read busy {:.2} s after it came back: {:?}",
+                at(k) - at(250),
+                sense.reason()
+            );
+            k += 1;
+        }
     }
 }

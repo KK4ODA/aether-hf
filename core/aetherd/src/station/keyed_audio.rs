@@ -369,7 +369,7 @@ fn in_band(audio: impl Iterator<Item = f64>, rate: usize, len: usize) -> Vec<f64
 
 /// One second-order section, transposed direct form II.
 #[derive(Debug, Clone)]
-struct Biquad {
+pub(crate) struct Biquad {
     b: [f64; 3],
     a: [f64; 2],
     z: [f64; 2],
@@ -378,7 +378,7 @@ struct Biquad {
 impl Biquad {
     /// A low-pass (`high` false) or high-pass section at `corner_hz` with quality `q`, by the
     /// bilinear transform with the corner prewarped (R. Bristow-Johnson's *Audio EQ Cookbook*).
-    fn new(rate: f64, corner_hz: f64, q: f64, high: bool) -> Self {
+    pub(crate) fn new(rate: f64, corner_hz: f64, q: f64, high: bool) -> Self {
         let w = std::f64::consts::TAU * corner_hz / rate;
         let (sin, cos) = w.sin_cos();
         let alpha = sin / (2.0 * q);
@@ -396,7 +396,7 @@ impl Biquad {
         }
     }
 
-    fn filter(&mut self, x: f64) -> f64 {
+    pub(crate) fn filter(&mut self, x: f64) -> f64 {
         let y = self.b[0] * x + self.z[0];
         self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
         self.z[1] = self.b[2] * x - self.a[1] * y;

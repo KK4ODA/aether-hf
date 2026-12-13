@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.56.0 |
+| **Version** | 1.57.0 |
 | **Updated** | 2026-12-13 |
 | **Describes** | Aether HF 0.2.0-beta.202 |
 | **Licence** | CC BY 4.0 |
@@ -1713,6 +1713,11 @@ change.
   error-correcting blocks that a TNC without FX.25 still reads as plain AX.25. **HDLC** is plain
   AX.25. **IL2P** is heard only by a TNC that knows IL2P. A change takes effect with the next frame.
   On HF the row is hidden.
+- On Aether FM's air, *Wait for a clear channel* reads the receive audio. A radio whose squelch is
+  open gives its noise all the time, and Aether tells that noise from a station by its hiss above
+  10 kHz: noise is never read as busy. Before this build, the noise coming back after another
+  station's transmission read as busy for 7 to 20 seconds and held the program's answers. A radio
+  whose audio is cut above the voice band cannot be read this way: keep its squelch closed.
 
 [KISS programs](../user/kiss.md) has the details for each program.
 
@@ -2153,3 +2158,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.54.0 | 2026-12-12 | [KISS programs](#24-kiss-programs): on Aether FM's air, **Packet format** chooses FX.25, HDLC or IL2P for the packet a KISS program's frames go as (configuration schema 18, `kiss.packet_format`). |
 | 1.55.0 | 2026-12-13 | [Keying and drive level](#keying-and-drive-level): on Aether FM's air the slider is **Max drive**, with **Running at**, an amber line when the other station asks for more, and **Use this level**. The stations set the level under the slider; only the operator moves it (Phase E, 2026-12-13). |
 | 1.56.0 | 2026-12-13 | [Step 2](#step-2-radio-interface)'s **Radio mode** on Aether FM's air: an FM mode is the right one, and Aether never changes it; CAT, rigctld and FLRig keying refused every FM transmission before (Phase E, 2026-12-13). |
+| 1.57.0 | 2026-12-13 | [KISS programs](#24-kiss-programs): on Aether FM's air an open squelch's noise is not read as a busy channel; the noise coming back after a burst had held KISS answers 7 to 20 s (Phase E, 2026-12-13). |
