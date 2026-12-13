@@ -442,6 +442,33 @@ const CHECKS = [
     })()`,
   },
   {
+    // Phase E, 2026-12-13: on FM the slider is a ceiling, and the stations asked above it
+    scene: "FM asks above Max drive",
+    define: {timeline: "idle",
+             drive: {drive_db: -15, running_db: -16.5, calibrated: true, asks_db: -10}},
+    what: "the FM air: the slider is Max drive, Running at shows the level, the far station's wish is amber, and Use this level moves the slider only when pressed",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      if ($("tx-level-label").textContent !== "Max drive")
+        out.push("the slider is labelled '" + $("tx-level-label").textContent + "'");
+      if ($("fm-running-row").hidden || $("fm-running").textContent !== "−16.5 dB")
+        out.push("Running at reads '" + $("fm-running").textContent + "'");
+      const asks = $("fm-asks");
+      if ($("fm-asks-row").hidden || !asks.classList.contains("warn") || !asks.textContent.includes("−10.0 dB"))
+        out.push("the hint reads '" + asks.textContent + "'");
+      const before = $("tx-level").value;
+      await sleep(3000);
+      if ($("tx-level").value !== before) out.push("the slider moved without a press");
+      const use = $("btn-use-level");
+      if (use.disabled || !use.title) out.push("Use this level is disabled or has no tooltip");
+      use.click();
+      await sleep(500);
+      if ($("tx-level").value !== "-8") out.push("Use this level set the slider to " + $("tx-level").value);
+      return out;
+    })()`,
+  },
+  {
     // ADR-0143: KK4ODA-2's TS-480HX at 200 W with 65 W in Setup, 2026-11-28
     scene: "power above Setup's",
     define: {timeline: "idle", power: {radio_w: 200, setup_w: 65, over: true}},

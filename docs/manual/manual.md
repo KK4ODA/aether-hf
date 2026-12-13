@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.54.0 |
-| **Updated** | 2026-12-12 |
+| **Version** | 1.55.0 |
+| **Updated** | 2026-12-13 |
 | **Describes** | Aether HF 0.2.0-beta.202 |
 | **Licence** | CC BY 4.0 |
 
@@ -896,6 +896,13 @@ Click the box's heading to open it.
 - **Set drive**: four six-second bursts of Aether's real signal, five seconds apart.
 - **Transmit level**: the slider, in dB below full scale. **Last transmit peak** is the modem's
   own headroom.
+- On Aether FM's air (a test build, not yet released) the slider is **Max drive**: the most Aether
+  may send at. The two stations set the level under it from a ladder of test tones at the start of
+  each contact, then keep it steady. **Running at** shows that level. When the other station would
+  hear yours best above Max drive, an amber line says what it asks for. **Use this level** sets the
+  slider to the level found, with 1.5 dB of room above it. Nothing moves the slider unless you
+  press it. Set Max drive at or a few dB above where your radio sounds right: the stations can
+  turn the level down from there, never up past it.
 
 **How to set the drive** ([Figure 17](#step-3-receive-level), right):
 
@@ -2142,3 +2149,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.52.0 | 2026-12-11 | From the sessions of 2026-12-10 and 12-11. [The Log tab](#12-the-log-tab-and-sending-files): an **advice** line when the other station hears yours under what the slowest rung needs and your data has waited a minute unacknowledged; KG9NI's 52-byte reply took 6 min on 80 m with nothing to say why. [Step 4](#step-4-modem-settings)'s **Answer gap**: a gap learned from a station calling again is taken back when that station reports hearing yours too weakly; KK4ODA-1's gap for KG9NI had climbed to 2 s that way. A scan's move of the radio is no longer logged as a slow pass: a change of band through rigctld held the loop 0.7 s at each move to 80 m. |
 | 1.53.0 | 2026-12-12 | [Step 2. Radio interface](#step-2-radio-interface): on Windows, Aether keys nothing while another program plays on its output device and for half a second after, and the Log says so once (ADR-0150). |
 | 1.54.0 | 2026-12-12 | [KISS programs](#24-kiss-programs): on Aether FM's air, **Packet format** chooses FX.25, HDLC or IL2P for the packet a KISS program's frames go as (configuration schema 18, `kiss.packet_format`). |
+| 1.55.0 | 2026-12-13 | [Keying and drive level](#keying-and-drive-level): on Aether FM's air the slider is **Max drive**, with **Running at**, an amber line when the other station asks for more, and **Use this level**. The stations set the level under the slider; only the operator moves it (Phase E, 2026-12-13). |

@@ -868,6 +868,8 @@ function world(scene) {
     power: scene.power ?? null,
     // the radio moved by another program during the last contact (report 24 §6): a check's scene
     dial_moved: scene.dialMoved ?? null,
+    // Aether FM's level under the slider (ADR-0117): a check's scene; HF says null
+    drive: scene.drive ?? null,
     // the radio's mode as CAT reads it: DATA-U on the example FTDX10, unless a scene says
     radio_mode: scene.radioMode !== undefined ? scene.radioMode
       : configured ? {mode: "DATA-U", data: true, carries: true, sideband: "usb", setting: "data",

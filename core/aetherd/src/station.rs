@@ -1937,6 +1937,24 @@ impl<P: Ptt> Station<P> {
         &self.engine
     }
 
+    /// The air's own level under the drive (FM, ADR-0117), in the slider's decibels: the drive,
+    /// the level sent at, whether a report set it, and what the other station asks above the
+    /// drive. `null` on an air whose level is the drive.
+    #[must_use]
+    pub fn drive_status(&self) -> serde_json::Value {
+        let Some(d) = self.air.drive() else {
+            return serde_json::Value::Null;
+        };
+        let drive_db = 20.0 * self.config.tx_level.max(1e-6).log10();
+        let round = |x: f64| (x * 10.0).round() / 10.0;
+        serde_json::json!({
+            "drive_db": round(drive_db),
+            "running_db": round(drive_db + d.running_db),
+            "calibrated": d.calibrated,
+            "asks_db": d.asks_db.map(|a| round(drive_db + a)),
+        })
+    }
+
     /// How the air sends packet now (`[kiss] packet_format`); `None` for an air that sends
     /// none, as HF's.
     #[must_use]
@@ -2494,7 +2512,15 @@ impl<P: Ptt> Station<P> {
     /// them here is what makes `config.set` mean something before the next restart rather
     /// than after it.
     pub fn apply_live(&mut self, config: &crate::config::Config) {
-        // applied as audio leaves, so it takes effect on a tone already playing
+        // applied as audio leaves, so it takes effect on a tone already playing; an air that
+        // sets its own level under the drive keeps the level it sends at
+        if config.audio.tx_level > 0.0
+            && self.config.tx_level > 0.0
+            && config.audio.tx_level != self.config.tx_level
+        {
+            self.air
+                .drive_moved(20.0 * (config.audio.tx_level / self.config.tx_level).log10());
+        }
         self.config.tx_level = config.audio.tx_level;
         self.config.max_key_s = config.radio.max_key_s;
         self.refresh_burst_cap(self.now());

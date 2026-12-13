@@ -236,6 +236,14 @@ pub trait Air {
     fn data_level_qdb(&self) -> Option<i16> {
         None
     }
+    /// The air's own level against the drive, where it sets one (FM's level loop, ADR-0117):
+    /// the panel's *Running at* reading and its hint. `None` where the level is the drive.
+    fn drive(&self) -> Option<DriveReading> {
+        None
+    }
+    /// The drive (the slider, the air's ceiling) moved by `change_db`: an air that sets its own
+    /// level under it keeps the level it sends at, inside the new ceiling.
+    fn drive_moved(&mut self, _change_db: f64) {}
     /// What this station's next beacon says of levels (ADR-0149): the middle step of the ladder
     /// that goes ahead of it and the stations it heard best where; `None` on an air with no
     /// level calibration.
@@ -332,4 +340,15 @@ pub trait Air {
     }
     /// Centre the receive mixer `hz` from the dial, on an air that can.
     fn set_receive_offset_hz(&mut self, _hz: f64) {}
+}
+
+/// The level an air sends at under the drive, in dB of the drive (0 is the slider).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DriveReading {
+    /// The level data frames go at now, before the ±1.5 dB probe.
+    pub running_db: f64,
+    /// Whether a ladder's report has set it.
+    pub calibrated: bool,
+    /// The level the other station asks for, when it is above what the drive allows.
+    pub asks_db: Option<f64>,
 }

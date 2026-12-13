@@ -1386,6 +1386,11 @@ main:has(> #session-banner:not([hidden])) .state-strip {
   color: var(--warn);
 }
 
+/* the other station asks for more than Max drive allows (Aether FM, ADR-0117) */
+#fm-asks.warn {
+  color: var(--warn);
+}
+
 #tx-peak.bad {
   color: var(--status-error);
 }

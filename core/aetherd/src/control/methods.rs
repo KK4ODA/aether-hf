@@ -2630,6 +2630,9 @@ fn status_object<P: Ptt>(
     status["power"] = station.power_status();
     // the radio moved by another program or the knob during the last contact (report 24 §6)
     status["dial_moved"] = station.dial_moved_status();
+    // the FM air's level under the slider, which is its ceiling (ADR-0117): the panel's Max
+    // drive, Running at, and the hint when the other station asks for more
+    status["drive"] = station.drive_status();
     status
 }
 

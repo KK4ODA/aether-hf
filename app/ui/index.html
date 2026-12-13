@@ -428,9 +428,17 @@
           <div class="disclosure-body" id="keying-body" hidden>
             <div class="drive-grid">
               <div class="row">
-                <label for="tx-level">Transmit level</label>
+                <label for="tx-level" id="tx-level-label">Transmit level</label>
                 <input id="tx-level" title="Transmit audio level in dB below full scale; saved when the slider is released" type="range" min="-34" max="0" step="1" value="-12" aria-describedby="tx-level-reading" />
                 <span class="numerals drive-reading" id="tx-level-reading" title="The transmit level now, in dB below full scale: the default is −12 dB (0.25), −32 dB is a tenth of that" aria-live="polite">−12 dB</span>
+              </div>
+              <div class="row" id="fm-running-row" hidden>
+                <span class="label-like">Running at</span>
+                <span class="numerals drive-reading" id="fm-running" title="The level Aether FM sends data at now, in dB below full scale. The two stations set it from the level ladder and the probes; it never goes above Max drive, which is its ceiling" aria-live="polite">—</span>
+              </div>
+              <div class="row" id="fm-asks-row" hidden>
+                <span class="numerals drive-reading" id="fm-asks" title="The other station hears this one best at a level above Max drive. Raise Max drive, or press Use this level" role="status" aria-live="polite"></span>
+                <button class="small" id="btn-use-level" title="Set Max drive to the level the stations found, with 1.5 dB of room for the probes above it. Nothing moves the slider unless you press this">Use this level</button>
               </div>
               <div class="row">
                 <span class="label-like">Last transmit peak</span>

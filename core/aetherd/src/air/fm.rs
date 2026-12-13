@@ -93,6 +93,10 @@ const LADDER_MIN_SNDR_DB: f64 = -6.0;
 /// the mountain's one copy failed and it never calibrated that session).
 const REPORT_SENDS: u8 = 3;
 
+/// How far over the level the ceiling allows the other station's wish must be before the panel
+/// says so, dB.
+const ASKS_MARGIN_DB: f64 = 1.0;
+
 /// How far either side of where a ladder should be it is searched for, audio samples.
 const LADDER_SEARCH: usize = 480;
 
@@ -317,6 +321,10 @@ struct Sending {
     /// The last calibration came from a beacon, not a session (ADR-0149): a session's report
     /// replaces it, and a beacon's never replaces a session's.
     by_beacon: bool,
+    /// The level the other station asked for above the ceiling, dB of the drive: Stage 1's
+    /// report past it, or a step over it for each Stage 2 answer asking louder at it. `None`
+    /// once an answer is content.
+    asks: Option<f64>,
 }
 
 /// A station whose beacon ladder this station judged (ADR-0149).
@@ -420,6 +428,7 @@ impl FmAir {
                 level: LevelLoop::new(INITIAL_DB, INITIAL_DB, CEILING_DB),
                 ladder_mid: None,
                 unanswered_since: None,
+                asks: None,
                 calibrated: false,
                 by_beacon: false,
             },
@@ -439,6 +448,20 @@ impl FmAir {
     #[must_use]
     pub fn level_db(&self) -> f64 {
         self.sending.level.level
+    }
+
+    /// The drive moved by `change_db`: keep the level sent at, under the new ceiling.
+    fn rebase(&mut self, change_db: f64) {
+        let l = &mut self.sending.level;
+        *l = LevelLoop::new(l.level - change_db, l.calibrated - change_db, CEILING_DB);
+        if let Some(mid) = self.sending.ladder_mid.as_mut() {
+            *mid -= change_db;
+        }
+        self.sending.asks = self
+            .sending
+            .asks
+            .map(|a| a - change_db)
+            .filter(|a| *a > CEILING_DB - PROBE_DB + ASKS_MARGIN_DB);
     }
 
     /// Whether a ladder's report has set the level.
@@ -770,7 +793,9 @@ impl FmAir {
     /// What a control frame heard says of this station's level.
     fn heard_control(&mut self, frame: &ControlFrame) {
         if let (Some(report), Some(mid)) = (frame.report, self.sending.ladder_mid) {
-            let level = (mid + report.offset_db).min(CEILING_DB - PROBE_DB);
+            let wanted = mid + report.offset_db;
+            let level = wanted.min(CEILING_DB - PROBE_DB);
+            self.sending.asks = (wanted > level + ASKS_MARGIN_DB).then_some(wanted);
             self.sending.level = LevelLoop::new(level, level, CEILING_DB);
             self.sending.ladder_mid = None;
             self.sending.unanswered_since = None;
@@ -784,7 +809,15 @@ impl FmAir {
         if let Some(delta) = frame.delta_db
             && self.sending.calibrated
         {
+            let at_ceiling = self.sending.level.level >= CEILING_DB - PROBE_DB - 0.01;
             self.sending.level.update(Some(delta), false);
+            if delta <= self.sending.level.deadband {
+                self.sending.asks = None;
+            } else if at_ceiling {
+                // louder asked at the ceiling: a ladder step over it, or one more
+                let top = CEILING_DB - PROBE_DB;
+                self.sending.asks = Some(self.sending.asks.unwrap_or(top).max(top + STEP_DB));
+            }
             self.notes.push(format!(
                 "delta heard {delta:.2} level {:.2}",
                 self.sending.level.level
@@ -1095,6 +1128,18 @@ impl Air for FmAir {
         offered & !CAP_BANDWIDTH_MASK
     }
 
+    fn drive(&self) -> Option<super::DriveReading> {
+        Some(super::DriveReading {
+            running_db: self.sending.level.level,
+            calibrated: self.sending.calibrated,
+            asks_db: self.sending.asks,
+        })
+    }
+
+    fn drive_moved(&mut self, change_db: f64) {
+        self.rebase(change_db);
+    }
+
     fn data_level_qdb(&self) -> Option<i16> {
         let q = (self.sending.level.level * 4.0).round() as i16;
         Some(if q == 0 { -1 } else { q })
@@ -1397,6 +1442,45 @@ mod tests {
         let told = format!("told offset {:.2}", report.offset_db);
         assert!(b_notes.iter().any(|n| n.contains(&told)), "{b_notes:?}");
         assert!(a.take_level_notes().is_empty(), "taken once");
+    }
+
+    /// A report past the ceiling is the panel's hint; raising the slider keeps the level sent
+    /// at and clears it once the wish fits.
+    #[test]
+    fn a_wish_above_the_ceiling_is_kept_until_the_slider_makes_room() {
+        let mut a = FmAir::new("W4ODA");
+        a.sending.ladder_mid = Some(-15.0);
+        let frame = |report, delta_db| ControlFrame {
+            engine: [0; ENGINE_BYTES],
+            callsign: "KK4XYZ".into(),
+            report,
+            delta_db,
+        };
+        a.heard_control(&frame(
+            Some(LevelReport {
+                offset_db: 20.0,
+                sndr_db: 15.0,
+            }),
+            None,
+        ));
+        let d = a.drive().expect("FM reads its level");
+        assert!(
+            (d.running_db - (CEILING_DB - PROBE_DB)).abs() < 1e-9,
+            "{d:?}"
+        );
+        assert_eq!(d.asks_db, Some(5.0));
+        // a Stage 2 answer asking louder at the ceiling keeps it
+        a.heard_control(&frame(None, Some(2.0)));
+        assert_eq!(a.drive().and_then(|d| d.asks_db), Some(5.0));
+        // the operator raises the slider 10 dB: the same level goes out, now under the ceiling
+        a.drive_moved(10.0);
+        let d = a.drive().expect("FM reads its level");
+        assert!((d.running_db - (-11.5)).abs() < 1e-9, "{d:?}");
+        assert_eq!(d.asks_db, None);
+        // a content answer clears a wish
+        a.sending.asks = Some(3.0);
+        a.heard_control(&frame(None, Some(0.0)));
+        assert_eq!(a.drive().and_then(|d| d.asks_db), None);
     }
 
     /// Stage 1's report goes in the next transmissions too, so one lost control frame does not
