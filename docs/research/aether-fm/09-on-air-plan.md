@@ -146,7 +146,83 @@ the FTM-6000's open noise against its closed hum, so its *Wait for clear* was of
 node shares the frequency. The first call failed on the 40 dB attenuator left in home's antenna
 line from Phase A.
 
-Not run: the packet tests and session 2 (IC-9700).
+The packet tests and session 2 (IC-9700) ran the next morning (below).
+
+## Packet and session 2 on the air, 2026-12-13
+
+Session 2 passes ADR-0117 on the air, and packet passes in HDLC and FX.25. Both stations ran the
+`fm-air-1aaa6e50` build. The recordings with audio are the uploads of 2026-12-13 at 12:05Z and
+12:45Z.
+
+**Packet.** Home's TM-D710 ran at 1200 Bd. Winlink Express *Packet Winlink* reached Aether over
+KISS on TCP 8110. It called the mountain's RMS Packet as WD5EMA-10, through Soundmodem with AGWPE
+on VSPE COM11. Aether keyed on COM12. HDLC and FX.25 each reached the B2F exchange through `FQ`.
+IL2P was not run: that Soundmodem copy has no IL2P setting.
+
+The first two runs repeated `PQ` and `FQ` and ended with unanswered DISCs. The cause was the
+D710's squelch, which was left open. Each of the gateway's bursts quieted the open noise. The
+squelch sense learned that quiet as its floor. The noise that came back then read as busy, for
+7 to 20 s, until the floor climbed back at 1 dB/s. Aether held home's KISS answers for that time.
+With the squelch closed, the run at 12:04Z was clean in 29 s, apart from one REJ (S3 after S4) and
+an `FQ` acknowledged 8 s late. Neither of those two was traced further. The busy sense needs to
+tell noise from a signal, or to say that the squelch is open.
+
+**Session 2.** Home ran the IC-9700 in FM-D with its USB audio, keyed by RTS on COM13. All four
+calls connected, two from each end. Each delivered 10 kB in about 40 to 44 s, at rungs 4 and 5,
+heard at 14 to 18 dB. Rungs 6 and 7 were tried and failed.
+
+Levels are in the slider's dB (`20·log10(tx_level)`). The level tool's dBFS is 3 dB lower (RMS).
+
+| Caller | Station | Slider | Stage 1 set | Settled |
+|---|---|---|---|---|
+| Home | Home | −22 | −32.0 | −32.1 |
+| Home | Home | −12 | −31.5 | −32.1 |
+| Mountain | Home | −22 | −28.5 | too few probes |
+| Mountain | Home | −22 | −25.5 | too few probes |
+| Home | Mountain | −15 | −16.5 | too few probes |
+| Home | Mountain | −15 | no report heard | kept −16.5 |
+| Mountain | Mountain | −15 | −16.5 | −17.0 |
+| Mountain | Mountain | −5 | −15.5 | −15.6 |
+
+Both over starts settled where the right starts did: home within 0.1 dB, the mountain within
+1.4 dB. C2 and C5 pass everywhere. C4 passes in three readings, at 0.32 to 0.35 dB. It misses by
+0.05 dB in one: SD 0.55 dB over 7 probes, in home's first call.
+
+**The IC-9700 limits its own audio.** The mountain heard home's ladder level stop rising at about
+−27.8 dBFS from step 7 up, and its SNDR was flat there (12.5 to 15.7 dB). Any level on that
+plateau is right. That is why home's Stage 1 levels differ by 6.5 dB between calls. The Phase A
+recording showed the same plateau.
+
+**Offsets at the ladder's top.** In calls 1 to 3, home was told the mountain's offset was +14 dB,
+the top step. The mountain's SNDR was still rising at the top step, which is its slider. Its right
+level is about −15.5, as call 4 found with the slider at −5. So the slider at −15 was the right
+level, sitting right at the ceiling. The plan's rule holds: set the slider at or a few dB above
+the right level.
+
+**A lost report.** In call 2 the mountain's first control frame from home failed to decode, and
+Stage 1's report went in that frame only. The mountain kept the level from call 1, so the session
+was unharmed. The report now goes in the next three transmissions. The receiver takes the first
+copy it decodes, and a transmission with a new ladder drops an old report (`REPORT_SENDS` in
+`air/fm.rs`).
+
+**Clipping at the mountain.** The mountain's capture reads full scale only while its own radio is
+keyed. That is the FTM-6000's or the Digirig's pickup during transmit. The modem mutes those
+spans, so it costs nothing.
+
+**CAT keying does not work on the FM air.** The HF check of the radio's mode (`radio_mode.rs`)
+reads FM as off the sideband. With CAT, rigctld or FLRig keying, the gate would refuse every
+transmission, and `rig_mode = data` would set the radio to USB-D. Session 2 keyed the IC-9700
+by RTS for that reason.
+
+**Gate 5.** On the air, both radios, both directions: every call connected and every session
+delivered. The level calibration corrects over starts and never exceeds the slider. Stage 2
+holds the level steady within C4 in all but one reading, which missed by 0.05 dB. The settled
+levels agree with Phase A's FM Bench levels within 2 dB. The D710 matches its Phase A level
+within 1.5 dB. The IC-9700 sits on the plateau Phase A measured. Both daemons
+counted no forfeit and no late drop. Overlaps on the air were not checked for session 2.
+
+Gate 5 passes, with three things to build: FM-aware mode checking for CAT keying, a busy sense
+that copes with an open squelch, and the **Max drive** slider decided on 2026-12-13.
 
 ## Left out
 

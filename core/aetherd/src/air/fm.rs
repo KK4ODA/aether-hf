@@ -88,6 +88,11 @@ const LADDER_FOUND: f64 = 0.5;
 /// threshold (-3.8 dB), so any path that carries data has ladders above it.
 const LADDER_MIN_SNDR_DB: f64 = -6.0;
 
+/// How many transmissions carry Stage 1's report. The other station takes the first it decodes
+/// and ignores the rest, so a lost control frame no longer loses the report (Phase E session 2:
+/// the mountain's one copy failed and it never calibrated that session).
+const REPORT_SENDS: u8 = 3;
+
 /// How far either side of where a ladder should be it is searched for, audio samples.
 const LADDER_SEARCH: usize = 480;
 
@@ -325,8 +330,10 @@ struct HeardBeacon {
 /// What the receiver keeps for the other station's level.
 #[derive(Default)]
 struct Hearing {
-    /// Stage 1's judgement of the last ladder heard, for the next control frame.
+    /// Stage 1's judgement of the last ladder heard, for the next control frames.
     report: Option<LevelReport>,
+    /// How many transmissions have carried `report` so far.
+    report_sent: u8,
     /// Stage 2: the SNR of data frames heard high and low since the last control frame sent.
     high: Vec<f64>,
     low: Vec<f64>,
@@ -935,6 +942,11 @@ impl Air for FmAir {
         if beacon {
             audio.extend(self.beacon_lead());
         } else if lead_s > 0.0 {
+            // a ladder starts a new exchange: a report already sent is the old exchange's
+            if self.hearing.report_sent > 0 {
+                self.hearing.report = None;
+                self.hearing.report_sent = 0;
+            }
             let (ladder, level) = self.lead();
             audio.extend(ladder);
             level_now = level;
@@ -973,6 +985,9 @@ impl Air for FmAir {
                     " told offset {:.2} sndr {:.2}",
                     report.offset_db, report.sndr_db
                 ));
+                if self.hearing.report_sent > 0 {
+                    note.push_str(&format!(" again {}", self.hearing.report_sent + 1));
+                }
             }
             if let Some(delta) = level::measure_delta(&self.hearing.high, &self.hearing.low) {
                 note.push_str(&format!(
@@ -981,7 +996,12 @@ impl Air for FmAir {
                     self.hearing.low.len()
                 ));
             }
+            let (report, sent) = (self.hearing.report, self.hearing.report_sent + 1);
             self.hearing = Hearing::default();
+            if sent < REPORT_SENDS {
+                self.hearing.report = report;
+                self.hearing.report_sent = sent;
+            }
         }
         self.notes.push(note);
         Ok(Some(Rendered {
@@ -1377,6 +1397,75 @@ mod tests {
         let told = format!("told offset {:.2}", report.offset_db);
         assert!(b_notes.iter().any(|n| n.contains(&told)), "{b_notes:?}");
         assert!(a.take_level_notes().is_empty(), "taken once");
+    }
+
+    /// Stage 1's report goes in the next transmissions too, so one lost control frame does not
+    /// lose it, and it stops after `REPORT_SENDS`.
+    #[test]
+    fn a_report_lost_once_is_heard_in_the_next_transmission() {
+        let mut a = FmAir::new("W4ODA");
+        let mut b = FmAir::new("KK4XYZ");
+        let call = TxFrame {
+            container: Container::Data,
+            payload: vec![9; 27],
+            mode: 0,
+            rv: 0,
+            floor: false,
+            follows: 0,
+            level_qdb: 0,
+        };
+        let audio = a
+            .render(&[call], level::LADDER_S)
+            .expect("renders")
+            .expect("frames")
+            .audio;
+        // a hard limit at -12 dB of the drive's sine, and a little noise
+        let limit = (10f64.powf(-12.0 / 20.0)) as f32;
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut noise = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ((state >> 11) as f64 / (1u64 << 53) as f64 - 0.5) as f32 * 0.002
+        };
+        let mut heard = vec![0.0f32; AUDIO_RATE / 2];
+        heard.extend(audio.iter().map(|s| s.clamp(-limit, limit)));
+        heard.extend(vec![0.0f32; AUDIO_RATE / 2]);
+        let heard: Vec<f32> = heard.iter().map(|s| s + noise()).collect();
+        for chunk in heard.chunks(960) {
+            b.take_block(chunk, Listening::Hearing { sense: true }, 0.0);
+            let _ = b.listen_next();
+        }
+        assert!(b.hearing.report.is_some(), "a ladder judged");
+        let control = || TxFrame {
+            container: Container::Control,
+            payload: vec![7; 7],
+            mode: 0,
+            rv: 0,
+            floor: false,
+            follows: 0,
+            level_qdb: 0,
+        };
+        // the acceptance with its report is lost on the air
+        let _lost = b.render(&[control()], level::LADDER_S).expect("renders");
+        assert!(b.hearing.report.is_some(), "sent again");
+        let audio = b
+            .render(&[control()], 0.0)
+            .expect("renders")
+            .expect("frames")
+            .audio;
+        let mut heard = vec![0.0f32; AUDIO_RATE / 2];
+        heard.extend(&audio);
+        heard.extend(vec![0.0f32; AUDIO_RATE / 2]);
+        for chunk in heard.chunks(960) {
+            a.take_block(chunk, Listening::Hearing { sense: true }, 0.0);
+            let _ = a.listen_next();
+        }
+        assert!(a.calibrated(), "the second copy calibrates");
+        let notes = b.take_level_notes();
+        assert!(notes.iter().any(|n| n.contains(" again 2")), "{notes:?}");
+        let _ = b.render(&[control()], 0.0).expect("renders");
+        assert!(b.hearing.report.is_none(), "three transmissions carried it");
     }
 
     /// Ladders read off the air in Phase E's first session (2026-12-12): the three found in
