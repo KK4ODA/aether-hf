@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.55.0 |
+| **Version** | 1.56.0 |
 | **Updated** | 2026-12-13 |
 | **Describes** | Aether HF 0.2.0-beta.202 |
 | **Licence** | CC BY 4.0 |
@@ -636,6 +636,8 @@ transmitting after three releases shows in the Fault banner, and Aether sends th
   - **USB** sets plain USB.
   - **Check only** changes nothing: set the radio yourself. Choose it if you work phone on the same
     radio while Aether runs and want the radio left where you put it.
+  - On Aether FM's air (a test build) the radio must be in FM: FM, its data FM mode (FM-D, DATA-FM)
+    or narrow FM. Aether checks it the same way but never changes the mode, whatever this says.
 
   A radio already in USB or its data mode is left alone, whatever this says. The Log says what
   Aether found and what it set. A radio that refuses the change is asked again every half minute,
@@ -2150,3 +2152,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.53.0 | 2026-12-12 | [Step 2. Radio interface](#step-2-radio-interface): on Windows, Aether keys nothing while another program plays on its output device and for half a second after, and the Log says so once (ADR-0150). |
 | 1.54.0 | 2026-12-12 | [KISS programs](#24-kiss-programs): on Aether FM's air, **Packet format** chooses FX.25, HDLC or IL2P for the packet a KISS program's frames go as (configuration schema 18, `kiss.packet_format`). |
 | 1.55.0 | 2026-12-13 | [Keying and drive level](#keying-and-drive-level): on Aether FM's air the slider is **Max drive**, with **Running at**, an amber line when the other station asks for more, and **Use this level**. The stations set the level under the slider; only the operator moves it (Phase E, 2026-12-13). |
+| 1.56.0 | 2026-12-13 | [Step 2](#step-2-radio-interface)'s **Radio mode** on Aether FM's air: an FM mode is the right one, and Aether never changes it; CAT, rigctld and FLRig keying refused every FM transmission before (Phase E, 2026-12-13). |

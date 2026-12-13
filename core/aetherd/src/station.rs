@@ -6505,9 +6505,13 @@ impl<P: Ptt> Station<P> {
                     audio: Edges::tone(AUDIO_CENTER_HZ, 0.0),
                     direction: Direction::Originate,
                 });
-            let decision =
-                self.policy
-                    .radio_mode(&s, &tx, &mode.name, self.sideband(), self.fixing_mode());
+            let decision = self.policy.radio_mode(
+                &s,
+                &tx,
+                &mode.name,
+                self.refusal_sideband(),
+                self.fixing_mode(),
+            );
             self.refuse(decision, now);
             return false;
         }

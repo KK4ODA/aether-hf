@@ -8553,7 +8553,10 @@ function applyRadioMode(mode) {
   if (!mode || mode.carries) return;
   const side = String(mode.sideband ?? "usb").toUpperCase();
   const blocked = "Nothing is transmitted until it is.";
-  $("mode-banner-text").textContent = mode.fixing
+  // the FM air sets no mode: the operator puts the radio in FM
+  $("mode-banner-text").textContent = side === "FM"
+    ? `The radio is in ${mode.mode}: set it to FM, or its data FM mode. ${blocked}`
+    : mode.fixing
     ? `The radio is in ${mode.mode}: Aether is setting it to ${mode.setting === "data" ? `${side}'s data mode` : side}. ${blocked}`
     : mode.refused
       ? `The radio is in ${mode.mode} and did not take Aether's change: set it to ${side} or its data mode. ${blocked}`
