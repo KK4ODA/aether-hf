@@ -259,3 +259,26 @@ def test_every_fm_transmission_keeps_its_header(protocol: int) -> None:
         assert a.stats.headers_elided == 0 and headless == []
     else:
         assert a.stats.headers_elided > 0
+
+
+@pytest.mark.parametrize("queued", [50_000, 2_000])
+def test_a_cut_is_declared_lost_at_both_ends_within_a_minute(queued: int) -> None:
+    """Gate 6's J.2: a link cut mid-transfer is declared lost at both ends within 60 s. The
+    called station (the slave, a gateway sending) had held a cut 107 s: its link timeout counted
+    the floor's open window FM never opens, and four of FM's exchanges are 62 s (Phase F,
+    2026-12-14)."""
+    a, b = _pair()
+    cut = 30.0
+    sim = TwoStationSim(a, b, snr_schedule=lambda t: -60.0 if t > cut else 20.0, seed=1)
+    a.connect("KK4XYZ")
+    b.send(b"x" * queued)
+    ended: dict[int, float] = {}
+    t = 0.0
+    while len(ended) < 2 and t < cut + 300.0:
+        t += 0.25
+        sim.run(until=t)
+        for who, engine in enumerate((a, b)):
+            if who not in ended and t > cut and engine.state is State.IDLE:
+                ended[who] = t - cut
+    assert len(ended) == 2
+    assert max(ended.values()) < 60.0, ended

@@ -1,0 +1,34 @@
+name = "fm-narrow-cut"
+description = """Aether FM on a 12.5 kHz channel, the called station sending 50 kB when the link
+is cut for 150 s (Phase F's broken link, 2026-12-14): each station must declare the link lost on
+its own, within J.2's 60 s, and the next call must go through."""
+tags = ["fm"]
+air = "fm"
+bandwidth = 2300
+seconds = 900
+seed = 5
+transfer_s = 300
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+
+[path.a_to_b]
+fm_profile = "narrow"
+cnr_db = 30.0
+[path.b_to_a]
+fm_profile = "narrow"
+cnr_db = 30.0
+
+[script]
+steps = ["connect", "send b 50000", "wait 20", "outage 150", "until a idle 150", "until b idle 150", "wait_clear", "wait 10", "connect", "message 2000", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+idle = true
+max_collisions = 4
