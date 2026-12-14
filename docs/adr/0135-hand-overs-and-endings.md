@@ -211,3 +211,23 @@ Now the engine keeps what the session ended without delivering, counted before t
 against it before it sweeps the rest as undelivered
 (`a_reply_the_masters_disc_acknowledges_is_reported_delivered`; taken out, the test reports
 `delivered: false, reason: "peer disconnected"`, as the field log did). Nothing is removed.
+
+## 8. A count at its top is not reduced (2026-12-14)
+
+A slave states how many frames it still has in a 3-bit field, `n` of 0 to 7. Seven means "seven
+or more". §2's rule took the frames the master decoded from that number. With a long queue the
+slave said 7, sent 6, and the master granted 7 − 6 = 1: the slave's rooms alternated 6 and 1
+frames. Aether FM's first RadioPost session on the air (Phase F, 2026-12-14, 145.530 MHz) showed
+it at the mountain gateway: its transmissions read C555555 then C5, later C55555 then C55, always
+seven frames over two. The 36 kB download ran at about 1.95 kbit/s, 41 % of rung 5's 4.75 kbit/s,
+and missed Gate 6's 85 % row.
+
+Now a count at the field's top (`WANT_MAX`, 7) is taken as it stands; only a count under 7 has
+the decoded frames taken from it (`_proceed`, `proceed`, model first). A count under 7 is exact,
+so §2's reason for the rule still holds there. No wire change: what each station sends is the
+same, only the master's room changes.
+
+Measured in the model (`TwoStationSim`, 25 dB): the slave's rooms on the 2300 Hz air went
+3, 4, 3, 4, … to 3, 6, 6, 6, 6, 1; 20 kB at 500 Hz delivered in 203.4 s against 236.3 s (−14 %),
+at 2300 Hz 38.2 against 38.9 s. `test_a_slave_with_a_long_queue_is_granted_full_rooms` fails
+without the change. One granted vector line changed (a long slave transfer's room).

@@ -115,6 +115,28 @@ def test_the_slaves_last_data_is_not_granted_again() -> None:
     assert first.flag or first.n == 0, f"granted the delivered frames again: {first}"
 
 
+def test_a_slave_with_a_long_queue_is_granted_full_rooms() -> None:
+    """Aether FM's Phase F session of 2026-12-14: the gateway (the slave) sent a 36 kB message
+    in rooms of 6 data frames, then 1, then 6, then 1, about 40 % of the rate. Its answers
+    stated 7, the field's top, which means "7 or more", and the master took the 6 frames just
+    decoded from it and granted 1. A count at the top is not reduced."""
+    a, b = _pair(NARROW, reply_wait_s=0.0)
+    sim = TwoStationSim(a, b, snr_db=25.0, seed=3)
+    _connect(sim, a, b)
+    sent = _spy(sim)
+    message = bytes(range(256)) * 60
+    b.send(message)
+    assert _run_until(sim, lambda: sim.delivered(0) == message, 400.0) is not None
+    rooms = [
+        sum(1 for f in frames if f.container is Container.DATA)
+        for who, _, frames in sent
+        if who == 1
+    ]
+    full = max(rooms)
+    middle = rooms[1:-2]
+    assert middle and all(r == full for r in middle), f"the slave's rooms: {rooms}"
+
+
 # ── the DISC's acknowledgement ─────────────────────────────────────────
 
 

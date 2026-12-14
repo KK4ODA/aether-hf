@@ -180,6 +180,8 @@ pub const LEVELS_S: [f64; 4] = [0.0, 0.5, 1.0, 2.0];
 pub const GRID_TOLERANCE_S: f64 = 0.15;
 /// Data frames in one transmission (three bits count them in the control frame).
 pub const MAX_DATA: usize = 6;
+/// The top of a control frame's `n`: "this many frames or more".
+pub const WANT_MAX: usize = 7;
 /// How far into a transmission's first frame, a control frame, a cut still leaves nothing of
 /// the transmission readable (10-step-3.md §3.6). A tone control frame decodes only from two of
 /// its three sync blocks (ADR-0049), and the middle one begins past 45 % of the frame; an
@@ -3843,9 +3845,13 @@ impl GrantedEngine {
         // The slave's answer counts its own frames sent in that very transmission among those it
         // still has: what of them arrived is not wanted again. Granted again, they cost an
         // exchange at the end of every run of the slave's data — the slot the slave answers with
-        // nothing, then the DISC (2026-11-24, report 21 §8.1; ADR-0135)
+        // nothing, then the DISC (2026-11-24, report 21 §8.1; ADR-0135). A count at the field's
+        // top (`WANT_MAX`) says "that many or more": nothing is taken from it, or a slave with a
+        // long queue is granted the top less what it just sent, and its rooms alternate (6 and 1
+        // frames on FM, 2026-12-14, Phase F)
         if let Some(want) = self.slave_want
             && want > 0
+            && want < WANT_MAX
         {
             self.slave_want = Some(want.saturating_sub(self.want_decoded));
         }
@@ -4592,7 +4598,7 @@ impl GrantedEngine {
             .first()
             .map_or_else(|| self.data_floor_only(), |f| self.timing.is_floor(f.mode));
         let fam = self.wants_floor();
-        let queued = self.queued_frames().min(7);
+        let queued = self.queued_frames().min(WANT_MAX);
         let (base, bitmap) = self.ack_fields();
         let ctl = GrantFrame {
             kind: GrantKind::Answer,

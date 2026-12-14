@@ -218,6 +218,8 @@ GRID_TOLERANCE_S = 0.15
 """How far from its slot a frame that did not decode may begin and still count as one of the
 transmission's: the receiver places a frame to a few milliseconds, propagation adds 20."""
 MAX_DATA = 6
+WANT_MAX = 7
+"""The top of a control frame's ``n``: "this many frames or more"."""
 """Data frames in one transmission (three bits count them in the control frame)."""
 HEADER_UNDECODABLE_SHARE = 0.4
 """How far into a transmission's first frame, a control frame, a cut still leaves nothing of
@@ -2579,8 +2581,11 @@ class GrantedEngine:
         # The slave's answer counts its own frames sent in that very transmission among those
         # it still has: what of them arrived is not wanted again. Granted again, they cost an
         # exchange at the end of every run of the slave's data — the slot the slave answers with
-        # nothing, then the DISC (2026-11-24, report 21 §8.1; ADR-0135)
-        if self._slave_want:
+        # nothing, then the DISC (2026-11-24, report 21 §8.1; ADR-0135). A count at the field's
+        # top (WANT_MAX) says "that many or more": nothing is taken from it, or a slave with a
+        # long queue is granted the top less what it just sent, and its rooms alternate (6 and
+        # 1 frames on FM, 2026-12-14, Phase F)
+        if self._slave_want and self._slave_want < WANT_MAX:
             self._slave_want = max(0, self._slave_want - self._want_decoded)
         self._want_decoded = 0
         self._close_slot()
@@ -3186,7 +3191,7 @@ class GrantedEngine:
             measure=self._measure_out is not None,
             snr_db=self._heard_db,
             missed=self._missed,
-            n=min(7, self._queued_frames()),
+            n=min(WANT_MAX, self._queued_frames()),
             **self._ack_fields(),
         )
         frames = [self._control(ctl, floor), *data]
