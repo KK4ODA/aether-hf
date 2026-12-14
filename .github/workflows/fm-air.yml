@@ -10,7 +10,8 @@ name: FM air
 # builds once; once it is on master, Run workflow builds any branch. About 15 Windows minutes.
 # Built: fm-air-879f31fe (first), then with Stage 2 read from the decoded frames, then with
 # ladders read in noise refused, then with Max drive, FM mode for CAT and the open-squelch sense,
-# then with full rooms for a slave with a long queue (ADR-0135 §8, Phase F).
+# then with full rooms for a slave with a long queue (ADR-0135 §8, Phase F), then with the
+# link timeout counted in the air's own family (three exchanges on FM).
 
 on:
   push:
