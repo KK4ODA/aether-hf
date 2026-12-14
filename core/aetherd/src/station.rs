@@ -2517,7 +2517,7 @@ impl<P: Ptt> Station<P> {
         // sets its own level under the drive keeps the level it sends at
         if config.audio.tx_level > 0.0
             && self.config.tx_level > 0.0
-            && config.audio.tx_level != self.config.tx_level
+            && (config.audio.tx_level - self.config.tx_level).abs() > f64::EPSILON
         {
             self.air
                 .drive_moved(20.0 * (config.audio.tx_level / self.config.tx_level).log10());

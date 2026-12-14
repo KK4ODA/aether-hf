@@ -15,6 +15,7 @@
 //! at 48 kHz as it came, with channel sense from a squelch-like level ([`FmSquelch`]): an FM
 //! receiver's squelch closes on no carrier, and the busy detector's floor is HF's.
 
+use std::fmt::Write as _;
 use std::{any::Any, cell::RefCell, collections::VecDeque, rc::Rc};
 
 use aether_link::{
@@ -1065,20 +1066,22 @@ impl Air for FmAir {
         // what was owed the other station went in this transmission's control frames
         if frames.iter().any(|f| f.container == Container::Control) {
             if let Some(report) = self.hearing.report {
-                note.push_str(&format!(
+                let _ = write!(
+                    note,
                     " told offset {:.2} sndr {:.2}",
                     report.offset_db, report.sndr_db
-                ));
+                );
                 if self.hearing.report_sent > 0 {
-                    note.push_str(&format!(" again {}", self.hearing.report_sent + 1));
+                    let _ = write!(note, " again {}", self.hearing.report_sent + 1);
                 }
             }
             if let Some(delta) = level::measure_delta(&self.hearing.high, &self.hearing.low) {
-                note.push_str(&format!(
+                let _ = write!(
+                    note,
                     " told delta {delta:.2} from {} high {} low",
                     self.hearing.high.len(),
                     self.hearing.low.len()
-                ));
+                );
             }
             let (report, sent) = (self.hearing.report, self.hearing.report_sent + 1);
             self.hearing = Hearing::default();
