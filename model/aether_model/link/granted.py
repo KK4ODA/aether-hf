@@ -1708,7 +1708,10 @@ class GrantedEngine:
     def _exchange_s(self) -> float:
         """One whole exchange of the size in use: two full transmissions at the rungs the link
         runs at with their control frames, the gaps at the highest level and the slack — or an
-        idle exchange's longest open window, whichever is longer."""
+        idle exchange's longest open window, whichever is longer. The open window is the floor's
+        only on an air that has a floor: an air of one family (FM's) never opens one, and its
+        10 s base doubled had set FM's link timeout at 107 s, where its master gives up within
+        about 70 (Phase F, 2026-12-14)."""
         families = {self.timing.is_floor(self._burst_mode())}
         if self._last_rx_mode is not None:
             families.add(self.timing.is_floor(self._last_rx_mode))
@@ -1719,7 +1722,10 @@ class GrantedEngine:
             + self.cfg.slack_s
         )
         busy = 2 * (self._ctl_s(floor) + self.burst_capacity(frame) * frame + gap)
-        idle = self._ctl_s(True) + self._window_s(True, self.cfg.window_doublings) + 2 * gap
+        has_floor = self.timing.floor_modes > 0
+        idle = (
+            self._ctl_s(has_floor) + self._window_s(has_floor, self.cfg.window_doublings) + 2 * gap
+        )
         return max(busy, idle)
 
     def _link_timeout(self) -> float:
