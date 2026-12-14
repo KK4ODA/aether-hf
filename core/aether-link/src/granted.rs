@@ -2668,7 +2668,13 @@ impl GrantedEngine {
             self.peer_turnaround_s,
         ) + self.config.slack_s;
         let busy = 2.0 * (self.ctl_s(floor) + self.burst_capacity(frame) as f64 * frame + gap);
-        let idle = self.ctl_s(true) + self.window_s(true, self.config.window_doublings) + 2.0 * gap;
+        // the open window is the floor's only on an air that has a floor: an air of one family
+        // (FM's) never opens one, and the floor's doubled window had made FM's link timeout
+        // 107 s where its master gives up within about 70 (Phase F, 2026-12-14)
+        let has_floor = self.timing.floor_modes > 0;
+        let idle = self.ctl_s(has_floor)
+            + self.window_s(has_floor, self.config.window_doublings)
+            + 2.0 * gap;
         busy.max(idle)
     }
 

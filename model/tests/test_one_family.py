@@ -176,3 +176,25 @@ def test_a_block_keeps_its_level_through_its_copies() -> None:
     # every copy of a block at one level
     assert all(len(levels) == 1 for levels in copies.values())
     assert not any(f.level_qdb for f in _frames(sim) if f.container is Container.CONTROL)
+
+
+def test_a_cut_ends_the_slaves_session_no_later_than_the_masters() -> None:
+    """A link cut with the slave sending: the slave declares it lost about when the master gives
+    up. Its link timeout had counted the floor's open window, which an air of one family never
+    opens, and FM's slave held a cut 107 s against its master's 70 (Phase F, 2026-12-14)."""
+    a, b = _pair()
+    cut = 30.0
+    sim = TwoStationSim(a, b, snr_schedule=lambda t: -60.0 if t > cut else 20.0, seed=1)
+    a.connect("KK4XYZ")
+    b.send(b"x" * 50_000)
+    ended: dict[int, float] = {}
+    t = 0.0
+    while len(ended) < 2 and t < cut + 300.0:
+        t += 0.25
+        sim.run(until=t)
+        for who, engine in enumerate((a, b)):
+            if who not in ended and t > cut and engine.state is State.IDLE:
+                ended[who] = t - cut
+    assert len(ended) == 2
+    assert ended[1] <= ended[0] + 2.0, ended
+    assert ended[1] < 2 * b.cfg.link_timeout_s, ended
