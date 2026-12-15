@@ -89,6 +89,34 @@ frame at the rung above in each six of the room: three in a room of 22, so a try
 one transmission (`rate.TRY_FRAMES_EVERY`, `GrantedEngine._data_frames`; model and port). With
 rooms of six or fewer both rules are what they were, so HF and FM protocol 1 do not change.
 
+### 2.6 Stage 2 probes by sequence number and moves per six frames
+
+Session F3 (2026-12-15, §6) found two faults in Stage 2's level loop (ADR-0117 §2.3) on rooms of
+22. The probe's two levels went by the parity of the frames to follow, which a frame states only
+up to three: a room of 22 went 20 frames high and 2 low, and the Δ heard was read from two low
+frames at the room's end. And the loop moves at most 0.5 dB an answer, which at a 6.6 s exchange
+was 4.5 dB a minute and at a 17 s exchange was 1.7: the mountain's level, 4 dB under what the
+data asked for, climbed 4 dB over the whole 50 kB file and the transfer ran at rungs 3 and 4.
+
+Now a data frame goes high when its sequence number is odd, at the sender and at the receiver,
+which reads the byte from the frame it decoded (`probed_high` in the daemon's FM air): a room's
+new frames alternate, 11 and 11, and a block keeps its level through its copies. And the loop's
+rate limits are per `FRAMES_A_STEP` (6) data frames of the transmission the Δ was measured over
+(`LevelLoop.update(…, frames)`, `update_over`; model and port, the FM vectors' `room_loop`): a Δ
+over 22 frames moves the level up to 2 dB, a reading of eleven frames each way being steadier
+than one of three. A station of the build before reads the other's probe wrongly, so both
+stations take the new zip.
+
+### 2.7 A long room's tries go last
+
+In F3's call 2 three tries at rung 6 were the first new frames of a room and failed, twice. The
+lowest frame not acknowledged sets the base of the 24-frame window, so the room after them
+carried those three and two new frames, 5 of 22 (about 11 s, a tenth of the transfer). In a room
+of more than six frames the tries are now its last new frames (`GrantedEngine._try_now`, model
+and port): a lost try holds the base at the room's end, and the next room is full. In a room of
+six or fewer the tries stay first, so HF does not change (the granted vectors' HF sessions are
+byte for byte; only `fm-air` moved).
+
 ## 3. What it removes
 
 Nothing on HF. On FM, protocol 1: a station of FM protocol 1 and one of protocol 2 refuse each
@@ -139,3 +167,18 @@ build; F2 on the air was 60 %. The rest is the first exchanges, whose rooms are 
 window opens, and the four or five full rooms after them, so a longer transfer comes closer to
 the 85 % of §1. On the air, session F3 repeats F2's 51 kB random file; the target is 80 % of what
 its frames carry.
+
+## 6. Session F3 on the air
+
+2026-12-15 02:21Z to 02:30Z, zip `fm-air-5504ed7b` at both stations (KK4ODA at home, WD5EMA-12
+on Stone Mountain, 145.530 MHz), a 50 kB random file down to home twice. Call 1 ran on the drive
+sliders left from F2 (mountain −5 dB, home −22 dB): 3.20 kbit/s at rungs 3 and 4 (64 and 105
+frames), 86 % of what its frames carry. Call 2 (mountain −15 dB, home −27 dB): 3.97 kbit/s, 131
+frames at rung 5, 84 % of rung 5's rate, 1.40 times F2's 2.84 kbit/s. The target of §5 is met.
+
+Call 1's rungs were the level. Stage 1's ladder in the call put the mountain at −20.5 dBFS (the
+SNDR of its steps peaked there and fell above it); home's Stage 2 answers then said +2 to +4 dB
+in every exchange, and the level climbed 0.5 dB an answer to −16.5 dBFS by the file's end. Call 2
+started at its slider, −16.5 dBFS, and home read 14 to 17 dB against call 1's 11 to 12. Its one
+loss was the stalled room of §2.7. §2.6 and §2.7 are the fixes; F4 repeats the file with both
+stations on the build that has them.

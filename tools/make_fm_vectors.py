@@ -487,11 +487,22 @@ def ladder_cases() -> dict[str, Any]:
     deltas = [0.8, None, -5.0, 0.4, 3.0, 3.0, 3.0, -0.6, 12.0]
     loop = lv.LevelLoop(-20.0, -20.0, -15.0)
     trace = [loop.update(d) for d in deltas]
+    room = lv.LevelLoop(-20.0, -20.0, -10.0)
+    room_frames = [22, 22, 6, 1, 13, 22]
+    room_deltas = [4.0, 6.0, 4.0, -3.0, -9.0, 1.0]
+    room_trace = [room.update(d, frames=n) for d, n in zip(room_deltas, room_frames, strict=True)]
     return {
         "seed": ld.SEED,
         "training_head": ld.training(ld.SEED, 600).tolist(),
         "paths": paths,
         "loop": {"start": -20.0, "ceiling": -15.0, "deltas": deltas, "levels": trace},
+        "room_loop": {
+            "start": -20.0,
+            "ceiling": -10.0,
+            "deltas": room_deltas,
+            "frames": room_frames,
+            "levels": room_trace,
+        },
         "deltas": [[d, lv.quantise_delta(d)] for d in (0.37, -0.125, 0.125, 100.0, -100.0)],
     }
 

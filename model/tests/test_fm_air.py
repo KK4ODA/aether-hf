@@ -199,6 +199,27 @@ def test_a_try_in_a_room_of_22_puts_a_frame_at_the_rung_above_in_each_six() -> N
     assert tries and all(n == WIDE_MAX_DATA // TRY_FRAMES_EVERY for n in tries), tries
 
 
+def test_a_try_in_a_room_of_22_goes_last() -> None:
+    """ADR-0151 §2.7: a long room's tries are its last new frames. At its start a lost try held
+    the window's base, and the 24-frame window let F3's next room of 22 carry 5 frames."""
+    a, b = _pair({"protocol": air.PROTOCOL}, {"protocol": air.PROTOCOL})
+    sim = _Sim(a, b, snr_db=20.0, seed=3)
+    a.connect(b.my_call)
+    b.send(bytes(range(256)) * 200)
+    now = 0.0
+    while len(sim.delivered(0)) < 51_200 and now < 600.0:
+        now += 0.5
+        sim.run(until=now)
+    placed = []
+    for tx in sim.sent[1]:
+        modes = [f.mode for f in tx.frames if f.container is Container.DATA]
+        if len(modes) == WIDE_MAX_DATA and len(set(modes)) == 2:
+            top = max(modes)
+            k = modes.count(top)
+            placed.append(modes[-k:] == [top] * k)
+    assert placed and all(placed), placed
+
+
 @pytest.mark.parametrize("seed", range(4))
 def test_an_fm_session_completes_with_no_overlap(seed: int) -> None:
     rng = random.Random(seed)

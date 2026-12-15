@@ -4884,6 +4884,25 @@ impl GrantedEngine {
     /// `room` is the frames the transmission has left for new blocks. A try's frame (`probe`)
     /// keeps its rung and goes first: it is the controller's measurement. A pinned rung is kept,
     /// as is a transmission its new blocks fill (the model's `_carrying_rung`).
+    /// Whether the next new frame is a try. In a room of six or fewer, the first new frames
+    /// are; in a longer room (FM's, ADR-0151 §2.7) the last ones, so that a try lost holds the
+    /// window's base at the room's end: a lost try at its start held it there, and the 24-frame
+    /// window let the next room of 22 carry 5 frames (F3, call 2).
+    fn try_now(&self, mode: usize, room: usize, slots: usize, tries: usize) -> bool {
+        if room <= TRY_FRAMES_EVERY {
+            return true;
+        }
+        let mut capacity = data_capacity(self.timing.capacity(mode));
+        if let Some(body) = self.pin_body {
+            capacity = capacity.min(body);
+        }
+        let window = self
+            .seq_window()
+            .saturating_sub(seq_distance(self.tx_next, self.tx_base));
+        let (ahead, _) = cut(self.tx_queue.len(), capacity, slots.min(window));
+        ahead <= tries
+    }
+
     fn carrying_rung(&self, mode: usize, probe: Option<usize>, room: usize) -> usize {
         if self.pinned.is_some() {
             return mode;
@@ -5099,7 +5118,7 @@ impl GrantedEngine {
             && !self.tx_queue.is_empty()
         {
             // a try is one new frame in each six of the room (ADR-0151)
-            let at = if tries > 0 {
+            let at = if tries > 0 && self.try_now(mode, room, room - seqs.len(), tries) {
                 tries -= 1;
                 probe.unwrap_or(mode)
             } else {

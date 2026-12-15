@@ -158,6 +158,13 @@ fn frame_samples(sc: &ScFde) -> usize {
     sc.length(FRAME_BLOCKS)
 }
 
+/// Whether a data frame goes at Stage 2's high level: an odd sequence number (ADR-0151 §2.6).
+/// A room's new frames alternate, so a room of 22 is 11 high and 11 low, and a block keeps its
+/// level through its copies; the receiver reads the same byte from the frame it decoded.
+fn probed_high(payload: &[u8]) -> bool {
+    payload.get(1).is_some_and(|seq| seq % 2 == 1)
+}
+
 /// A level in dB of the drive as an audio RMS.
 fn rms_of(level_db: f64) -> f64 {
     std::f64::consts::FRAC_1_SQRT_2 * 10f64.powf(level_db / 20.0)
@@ -381,6 +388,9 @@ struct Sending {
     /// report past it, or a step over it for each Stage 2 answer asking louder at it. `None`
     /// once an answer is content.
     asks: Option<f64>,
+    /// The probed data frames of the last transmission that carried any: the frames the next
+    /// Δ heard was measured over (ADR-0151 §2.6).
+    probed_frames: usize,
 }
 
 /// A station whose beacon ladder this station judged (ADR-0149).
@@ -487,6 +497,7 @@ impl FmAir {
                 asks: None,
                 calibrated: false,
                 by_beacon: false,
+                probed_frames: 0,
             },
             hearing: Hearing::default(),
             last_ladder: None,
@@ -747,14 +758,16 @@ impl FmAir {
             }
             frame.map(|c| c.engine)
         } else {
-            // Stage 2: the probe's two levels, by the parity of the frames to follow. Each
+            // Stage 2: the probe's two levels, by the parity of the frame's sequence number
+            // (ADR-0151 §2.6; the frames to follow, counted to three, put 20 of a room of 22
+            // high in F3). Each
             // decoded frame is re-encoded and its SNDR read against what was sent (ADR-0117
             // §2.3), so a limiter's distortion counts; the receiver's SNR reads the noise
             // alone and kept rising past the level that carries the most data.
             if ladder.is_none()
                 && let Some(sndr) = sndr
             {
-                if word.following % 2 == 1 {
+                if decoded.as_deref().is_some_and(probed_high) {
                     self.hearing.high.push(sndr);
                 } else {
                     self.hearing.low.push(sndr);
@@ -865,7 +878,8 @@ impl FmAir {
             && self.sending.calibrated
         {
             let at_ceiling = self.sending.level.level >= CEILING_DB - PROBE_DB - 0.01;
-            self.sending.level.update(Some(delta), false);
+            let frames = self.sending.probed_frames;
+            self.sending.level.update_over(Some(delta), false, frames);
             if delta <= self.sending.level.deadband {
                 self.sending.asks = None;
             } else if at_ceiling {
@@ -1038,6 +1052,13 @@ impl Air for FmAir {
         }
         let mut first = 0;
         let mut levels = Vec::with_capacity(frames.len());
+        let probed = frames
+            .iter()
+            .filter(|f| f.container == Container::Data)
+            .count();
+        if probed > 0 && lead_s == 0.0 && !beacon {
+            self.sending.probed_frames = probed;
+        }
         for frame in frames {
             let mut level = if frame.level_qdb == 0 {
                 level_now
@@ -1045,7 +1066,7 @@ impl Air for FmAir {
                 f64::from(frame.level_qdb) / 4.0
             };
             if frame.container == Container::Data && lead_s == 0.0 && !beacon {
-                level += if frame.follows % 2 == 1 {
+                level += if probed_high(&frame.payload) {
                     PROBE_DB
                 } else {
                     -PROBE_DB
@@ -1535,6 +1556,70 @@ mod tests {
         a.sending.asks = Some(3.0);
         a.heard_control(&frame(None, Some(0.0)));
         assert_eq!(a.drive().and_then(|d| d.asks_db), None);
+    }
+
+    /// Stage 2's probe splits a room of 22 frames evenly by sequence number (ADR-0151 §2.6):
+    /// counted by the frames to follow, capped at three, F3's rooms went 20 high and 2 low.
+    #[test]
+    fn a_room_of_22_is_probed_half_high_and_half_low() {
+        let mut a = FmAir::new("W4ODA");
+        let frames: Vec<TxFrame> = (0..22u8)
+            .map(|seq| {
+                let mut payload = vec![0; 24];
+                payload[1] = seq;
+                TxFrame {
+                    container: Container::Data,
+                    payload,
+                    mode: 0,
+                    rv: 0,
+                    floor: false,
+                    follows: (21 - seq).min(3),
+                    level_qdb: 0,
+                }
+            })
+            .collect();
+        a.render(&frames, 0.0).expect("renders").expect("frames");
+        assert_eq!(a.sending.probed_frames, 22);
+        let base = a.sending.level.level;
+        let notes = a.take_level_notes();
+        let sent = notes
+            .iter()
+            .find_map(|n| n.strip_prefix("sent levels "))
+            .expect("levels noted");
+        let levels: Vec<f64> = sent
+            .split(',')
+            .map(|l| l.trim().parse().expect("a level"))
+            .collect();
+        let high = levels.iter().filter(|&&l| l > base).count();
+        let low = levels.iter().filter(|&&l| l < base).count();
+        assert_eq!((high, low), (11, 11), "{levels:?}");
+    }
+
+    /// A Δ measured over a room of 22 frames moves the level four steps' worth (ADR-0151 §2.6):
+    /// at 0.5 dB an exchange of ~17 s, a level 4 dB low outlasted F3's 50 kB file.
+    #[test]
+    fn a_delta_over_a_long_room_moves_the_level_further() {
+        let frame = |delta_db| ControlFrame {
+            engine: vec![0; ENGINE_BYTES],
+            callsign: "KK4XYZ".into(),
+            report: None,
+            delta_db: Some(delta_db),
+        };
+        let start = CEILING_DB - 12.0;
+        let fresh = || {
+            let mut a = FmAir::new("W4ODA");
+            a.sending.level = LevelLoop::new(start, start, CEILING_DB);
+            a.sending.calibrated = true;
+            a
+        };
+        let mut short = fresh();
+        short.sending.probed_frames = 6;
+        short.heard_control(&frame(4.0));
+        assert!((short.sending.level.level - (start + 0.5)).abs() < 1e-9);
+        let mut long = fresh();
+        long.sending.probed_frames = 22;
+        long.heard_control(&frame(4.0));
+        assert!((long.sending.level.level - (start + 2.0)).abs() < 1e-9);
     }
 
     /// Stage 1's report goes in the next transmissions too, so one lost control frame does not

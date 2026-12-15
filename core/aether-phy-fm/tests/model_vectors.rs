@@ -622,6 +622,21 @@ fn the_ladder_is_made_measured_and_judged_as_the_model_does() {
     {
         close(lo.update(d.as_f64(), false), want, 1e-12, "loop");
     }
+    let rl = &l["room_loop"];
+    let mut room = level::LevelLoop::new(f(&rl["start"]), f(&rl["start"]), f(&rl["ceiling"]));
+    for ((d, n), want) in floats(&rl["deltas"])
+        .into_iter()
+        .zip(rl["frames"].as_array().unwrap())
+        .zip(floats(&rl["levels"]))
+    {
+        let n = usize::try_from(n.as_u64().unwrap()).unwrap();
+        close(
+            room.update_over(Some(d), false, n),
+            want,
+            1e-12,
+            "room loop",
+        );
+    }
     for pair in l["deltas"].as_array().unwrap() {
         close(
             level::quantise_delta(f(&pair[0])),

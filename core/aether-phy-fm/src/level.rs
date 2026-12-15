@@ -30,6 +30,10 @@ pub const RETRY_UP_DB: f64 = 9.0;
 pub const PROBE_DB: f64 = 1.5;
 /// Δ's step on the air, dB.
 pub const DELTA_STEP_DB: f64 = 0.25;
+/// The data frames one step of Stage 2's rate limits stands for (ADR-0151 §2.6): a Δ measured
+/// over a room of 22 frames is steadier, and its exchange three times as long, so the limits
+/// scale with the room and the level climbs as fast in time.
+pub const FRAMES_A_STEP: usize = 6;
 const DELTA_BITS: i32 = 6;
 
 /// What the received level names.
@@ -218,15 +222,23 @@ impl LevelLoop {
         self.level + if index % 2 == 1 { PROBE_DB } else { -PROBE_DB }
     }
 
-    /// The level after an answer reporting `delta`.
+    /// The level after an answer reporting `delta`, measured over six data frames.
     pub fn update(&mut self, delta: Option<f64>, frozen: bool) -> f64 {
+        self.update_over(delta, frozen, FRAMES_A_STEP)
+    }
+
+    /// The level after an answer reporting `delta` measured over `frames` data frames: the
+    /// rate limits are per [`FRAMES_A_STEP`] of them.
+    pub fn update_over(&mut self, delta: Option<f64>, frozen: bool, frames: usize) -> f64 {
         let Some(delta) = delta else {
             return self.level;
         };
         if frozen || delta.abs() <= self.deadband {
             return self.level;
         }
-        let step = (self.mu * delta).clamp(-self.down, self.up);
+        #[allow(clippy::cast_precision_loss)]
+        let n = frames.div_ceil(FRAMES_A_STEP).max(1) as f64;
+        let step = (self.mu * delta).clamp(-self.down * n, self.up * n);
         self.level = self.bound(self.level + step);
         self.level
     }

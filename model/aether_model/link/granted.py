@@ -3498,7 +3498,7 @@ class GrantedEngine:
             and self._tx_queue
         ):
             at = mode
-            if tries > 0:
+            if tries > 0 and self._try_now(mode, room, room - len(seqs), tries):
                 # a try is one new frame in each six of the room (ADR-0151)
                 at = mode if probe is None else probe
                 tries -= 1
@@ -3543,6 +3543,20 @@ class GrantedEngine:
             self._sent_copies.append((rec.seq, origin, air))
         self.stats.frames_sent += len(frames)
         return frames
+
+    def _try_now(self, mode: int, room: int, slots: int, tries: int) -> bool:
+        """Whether the next new frame is a try. In a room of six or fewer, the first new frames
+        are; in a longer room (FM's, ADR-0151 §2.7) the last ones, so that a try lost holds the
+        window's base at the room's end: a lost try at its start held it there, and the 24-frame
+        window let the next room of 22 carry 5 frames (F3, call 2)."""
+        if room <= TRY_FRAMES_EVERY:
+            return True
+        capacity = data_capacity(self.timing.capacity(mode))
+        if self._pin_body is not None:
+            capacity = min(capacity, self._pin_body)
+        window = self._seq_window - seq_distance(self._tx_next, self._tx_base)
+        ahead, _ = cut(len(self._tx_queue), capacity, min(slots, window))
+        return ahead <= tries
 
     def _carrying_rung(self, mode: int, probe: int | None, room: int) -> int:
         """The rung the new blocks of this transmission go at (ADR-0130): of the usable rungs of

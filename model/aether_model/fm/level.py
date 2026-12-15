@@ -60,6 +60,10 @@ on a weak path is not heard at all, and a ladder it is not heard on calibrates n
 PROBE_DB = 1.5
 """Stage 2's frames go this far either side of the level, by parity."""
 DELTA_STEP_DB = 0.25
+#: The data frames one step of Stage 2's rate limits stands for (ADR-0151 §2.6). A Δ measured over
+#: a room of 22 frames is a steadier reading than one over six, and an exchange of 22 frames takes
+#: three times as long: the limits scale with the room, so the level climbs as fast in time.
+FRAMES_A_STEP = 6
 DELTA_BITS = 6
 
 
@@ -172,14 +176,18 @@ class LevelLoop:
         """Frame ``index`` of a transmission: odd frames high, even frames low."""
         return self.level + (PROBE_DB if index % 2 else -PROBE_DB)
 
-    def update(self, delta: float | None, frozen: bool = False) -> float:
-        """The level after an answer reporting ``delta`` (None: no report)."""
+    def update(
+        self, delta: float | None, frozen: bool = False, frames: int = FRAMES_A_STEP
+    ) -> float:
+        """The level after an answer reporting ``delta`` (None: no report), measured over
+        ``frames`` data frames: the rate limits are per :data:`FRAMES_A_STEP` of them."""
         self.history.append(self.level)
         if delta is None or frozen:
             return self.level
         if abs(delta) <= self.deadband:
             return self.level
-        step = max(-self.down, min(self.up, self.mu * delta))
+        n = max(1, math.ceil(frames / FRAMES_A_STEP))
+        step = max(-self.down * n, min(self.up * n, self.mu * delta))
         self.level = self._bound(self.level + step)
         return self.level
 
