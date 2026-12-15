@@ -1,11 +1,12 @@
-# Aether FM Phase F: RadioPost on the air (session F1)
+# Aether FM Phase F: RadioPost on the air (sessions F1 and F2)
 
 RadioPost carried mail over Aether FM on the air on 2026-12-14, client to gateway and station to
 station, and every message arrived whole and once. Gate 6 passes on four of its rows and misses
 one: a large transfer ran at 41 % of rung 5's rate, against 85 %. The cause was the link's slot
 sizing, not FM: a slave with a long queue was granted alternating rooms of 6 and 1 frames. That is
 fixed (ADR-0135 §8). Two rows were not measured, since no RPMI trace was set. The session found
-four RadioPost defects, three of them fixed in RadioPost PR 16.
+four RadioPost defects, three of them fixed in RadioPost PR 16. Session F2 (2026-12-15) ran the
+large transfer again with the fix: full rooms, 60 % of rung 5, the exchange's own ceiling.
 
 ## Stations and set-up
 
@@ -47,7 +48,7 @@ weaker evidence than the harness's (Phase F prep: 90 s outage, 34.4 of 50.7 kB r
 | Weak or intermittent links | stored once within three sessions; resumed at a non-zero offset | Pass. The client held 960 of 2 244 bytes; the next call carried 1 446 and the message was stored once. |
 | Recovery after a disconnect | `disconnected` under 60 s; RP-3's 300 s timer first in 0 runs | Pass at the client: Aether said `disconnected: no response` about 45 s after the cut. The gateway's Aether never declared the link lost: it stayed up about 72 s, until the client called again ("KK4ODA called again"). The harness showed the same (about 100 s). |
 | Retransmission and buffering | 0 duplicate PDUs | Not measured: no RPMI trace was set. |
-| Large messages | 85 % of the PHY rate | Miss: 41 % (below). |
+| Large messages | 85 % of the PHY rate | Miss: 41 % (below); 60 % in F2 with full rooms. |
 | Short control traffic | 0 RP-3 turns split | Not measured: no RPMI trace was set. |
 | No conflicting retries | 0 | Pass: no RadioPost retry while a link was up. |
 
@@ -88,8 +89,9 @@ is taken as it stands. In the model the slave's rooms became 6, 6, 6, and 20 kB 
 
 ## Owed
 
-- Run the large-transfer row again with ADR-0135 §8 in the FM build.
-- Set `RADIOPOST_RPMI_TRACE` at both stations to count duplicate PDUs and split turns.
+- The large-transfer row against 85 %: full rooms reach 60 % (session F2, below); more needs a
+  longer FM room.
+- Duplicate PDUs and split turns over a long transfer (F2's trace covers a short call only).
 - The broken-link row again on the air: both ends should now declare the cut lost in about
   46 s (below).
 
@@ -114,3 +116,62 @@ On the harness (`bench/scenarios/fm/fm-narrow-cut.toml`: the called station send
 | With three exchanges | 43.9–44.0 s | 45.2–45.4 s |
 
 Every draw's next call connected and carried its message; no radiated overlap.
+
+## Session F2: the large transfer again (2026-12-15)
+
+The slot fix works on the air: the gateway sent full rooms of six frames in every exchange, and a
+51 327-byte random file came down at 2.84 kbit/s, 60 % of rung 5's rate. That is the ceiling of
+the exchange itself, so the 85 % row still misses. Reaching it needs longer FM rooms, a protocol
+change on FM only.
+
+Both stations ran the FM zip `fm-air-d7e83716` (the slot fix, ADR-0135 §8, and the link timeout
+in FM's own family) and RadioPost 0.1.0-beta.58, with `RADIOPOST_RPMI_TRACE` on. The file was
+made incompressible (`Random.NextBytes`): the first try's "50 kB" text file deflated to
+2 126 bytes, and so had F1's.
+
+| Call | Time | Result |
+| --- | --- | --- |
+| Text file | 00:21:50 to 00:22:19 | one 2 345-byte message down (the deflated text); traced |
+| Random file | 00:33:19 to 00:36:06 | message 7ey642, 51 327 bytes, listed 00:33:24, received 00:36:00 |
+
+The home station (master) filed 136 data frames from the gateway: 127 at rung 5 and 6 at rung 4,
+all decoded alone, and 6 at rung 6 that failed (4 at RV 0, 2 at RV 2; 2 blocks rescued by
+combining). The rate controller tried rung 6 in four transmissions at 15 to 17 dB and stayed at
+5. No silent slot, forfeit or late drop. The SNR read 14 to 20 dB.
+
+From the gateway's first data frame (40.8 s into the recording) to its last (190.9 s), Aether
+delivered 53 218 bytes (the file and RadioPost's framing) in 150.1 s: 2.84 kbit/s. The operator
+saw a little over 3 kbit/s on the dashboard. F1's 36 kB had run at 1.95 kbit/s.
+
+| Part of one exchange | Seconds |
+| --- | --- |
+| Master keyed: its header (0.668 s), the key lead and tail | 0.88 |
+| Master's release to the slave's first frame on the air (decode, slave's key lead) | 0.70 |
+| Slave's transmission: its answer and six rung-5 frames | 4.68 |
+| Slave's last frame to the master's key | 0.35 |
+| Total | 6.61 |
+
+Six frames carry 2 382 bytes in 4.01 s of the 6.61 s: 61 % of rung 5, 2.88 kbit/s. The transfer
+ran at that ceiling. The rest is two control frames (23 %) and two turnarounds (16 %). On HF a
+data frame is 1.054 s, so the same six frames are a larger share of an exchange; FM's 0.668 s
+frames make the fixed costs weigh more.
+
+What the room would need, at these turnarounds:
+
+| Data frames a room | Slave keyed | Share of rung 5 |
+| --- | --- | --- |
+| 6 (now) | 4.7 s | 61 % |
+| 12 | 8.7 s | 76 % |
+| 20 | 14.0 s | 84 % |
+| 24 | 16.7 s | 86 % |
+
+A room's size is a protocol constant (`MAX_BURST`, six data frames, stated in each frame's
+count). A longer FM room is a change to FM's protocol only, which has no stations on the air
+but these two. Leaving out the slave's answer frame when data follows would give 67 % at six
+frames. Either is the author's call; so is restating the row as a share of the exchange's own
+ceiling.
+
+The RPMI trace of the random file's call was not uploaded, so its duplicate-PDU and split-turn
+rows are counted from the text file's call only: one message, no PDU sent twice, no turn split.
+RadioPost names a message by the hash of its content, so "received 7ey642" is the byte-for-byte
+check.
