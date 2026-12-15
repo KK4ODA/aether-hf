@@ -11093,7 +11093,7 @@ mod tests {
         let ack = GrantFrame::new(aether_link::GrantKind::DiscAck, 7);
         let frame = aether_link::TxFrame {
             container: Container::Control,
-            payload: ack.encode().to_vec(),
+            payload: ack.encode(),
             mode: 0,
             rv: 0,
             floor: false,

@@ -25,7 +25,7 @@ use aether_link::{
 use aether_phy_fm::{
     Complex64,
     coding::{Codeword, FRAME_BLOCKS, FrameWord, LADDER},
-    control::{ControlFrame, ENGINE_BYTES, LevelReport, MAX_CALLSIGN},
+    control::{ControlFrame, ENGINE_BYTES, ENGINE_WIDE_BYTES, LevelReport, MAX_CALLSIGN},
     detect::{self, HOLD_SYMBOLS},
     ladder,
     level::{self, LevelLoop, PROBE_DB, RETRY_UP_DB, STEP_DB, STEPS},
@@ -43,8 +43,9 @@ use crate::station::Biquad;
 /// The sound card's rate the FM air runs at.
 pub const AUDIO_RATE: usize = 48_000;
 
-/// FM link protocol 1, as the version fields carry it (ADR-0119 §2.4).
-pub const PROTOCOL: u8 = FM_PROTOCOL_BASE + 1;
+/// FM link protocol 2, as the version fields carry it (ADR-0119 §2.4): rooms of up to 22
+/// frames and a 24-frame window (ADR-0151). FM protocol 1 (33) had HF's six and sixteen.
+pub const PROTOCOL: u8 = FM_PROTOCOL_BASE + 2;
 
 /// Each rung's 10 % point in the receiver's SNR reading, slowest first (`fm/air.py`).
 pub const THRESHOLD_DB: [f64; 10] = [-3.8, 2.0, 3.7, 7.1, 10.7, 12.0, 16.1, 17.6, 20.8, 22.7];
@@ -217,7 +218,7 @@ impl FrameDecoder for FmDecoder {
         };
         let payload = code.decode_soft(&full).ok().flatten();
         let payload = if frame.control {
-            payload.and_then(|p| ControlFrame::decode(&p).ok().map(|c| c.engine.to_vec()))
+            payload.and_then(|p| ControlFrame::decode(&p).ok().map(|c| c.engine))
         } else {
             payload
         };
@@ -547,11 +548,11 @@ impl FmAir {
                 )
             }
             Container::Control => {
-                let engine: [u8; ENGINE_BYTES] = frame
-                    .payload
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| format!("a control frame of {} bytes", frame.payload.len()))?;
+                let engine = frame.payload.clone();
+                if engine.len() != ENGINE_BYTES && engine.len() != ENGINE_BYTES + ENGINE_WIDE_BYTES
+                {
+                    return Err(format!("a control frame of {} bytes", engine.len()));
+                }
                 (
                     0,
                     FrameWord {
@@ -559,14 +560,13 @@ impl FmAir {
                         copy: 0,
                         following: 0,
                     },
-                    Vec::from(engine),
+                    engine,
                 )
             }
         };
         let code = &self.codes.rungs[rung];
         let payload = if frame.container == Container::Control {
-            let mut engine = [0u8; ENGINE_BYTES];
-            engine.copy_from_slice(&payload);
+            let engine = payload;
             let delta = level::measure_delta(&self.hearing.high, &self.hearing.low);
             ControlFrame {
                 engine,
@@ -745,7 +745,7 @@ impl FmAir {
             if let Some(frame) = &frame {
                 self.heard_control(frame);
             }
-            frame.map(|c| c.engine.to_vec())
+            frame.map(|c| c.engine)
         } else {
             // Stage 2: the probe's two levels, by the parity of the frames to follow. Each
             // decoded frame is re-encoded and its SNDR read against what was sent (ADR-0117
@@ -1505,7 +1505,7 @@ mod tests {
         let mut a = FmAir::new("W4ODA");
         a.sending.ladder_mid = Some(-15.0);
         let frame = |report, delta_db| ControlFrame {
-            engine: [0; ENGINE_BYTES],
+            engine: vec![0; ENGINE_BYTES],
             callsign: "KK4XYZ".into(),
             report,
             delta_db,

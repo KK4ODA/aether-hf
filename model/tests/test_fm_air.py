@@ -21,8 +21,16 @@ from aether_model.fm import coding as cd
 from aether_model.fm import waveform as wf
 from aether_model.fm.frames import ControlFrame, LevelReport
 from aether_model.link.frames import CONNECT_BODY_8_BYTES, PROTOCOL_VERSION, GrantFrame, GrantKind
-from aether_model.link.granted import GrantConfig, GrantedEngine, State, Transmit
+from aether_model.link.granted import (
+    MAX_DATA,
+    WIDE_MAX_DATA,
+    GrantConfig,
+    GrantedEngine,
+    State,
+    Transmit,
+)
 from aether_model.link.phy import Container, PhyTiming, TxFrame
+from aether_model.link.rate import TRY_FRAMES_EVERY
 from aether_model.link.sim import TwoStationSim
 
 
@@ -126,6 +134,69 @@ def test_the_control_frame_carries_the_callsign_and_the_level_reports() -> None:
     # the longest callsign the field names fits with both reports
     longest = ControlFrame(engine, "A" * 15, LevelReport(1.0, 2.0), 0.5)
     assert ControlFrame.decode(longest.encode()) == longest
+
+
+def test_a_wide_control_frame_keeps_the_engines_first_seven_bytes_in_place() -> None:
+    """ADR-0151: FM protocol 2's two more engine bytes go after the reports, flagged, so the
+    first seven are where FM protocol 1 reads them; a 15-character callsign with both reports
+    leaves Δ out, then the report, never the engine's bytes or the callsign."""
+    engine = GrantFrame(GrantKind.ANSWER, 5, count=22, n=12, wide=True).encode()
+    assert len(engine) == 9
+    frame = ControlFrame(engine, "VE3/KK4ODA-15", LevelReport(-1.0, 20.0), 0.75)
+    payload = frame.encode()
+    assert len(payload) == air.capacities()[0]
+    assert payload[:7] == engine[:7]
+    assert ControlFrame.decode(payload) == frame
+    longest = ControlFrame(engine, "A" * 15, LevelReport(1.0, 2.0), 0.5)
+    read = ControlFrame.decode(longest.encode())
+    assert read == replace(longest, delta_db=None)
+    assert GrantFrame.decode(read.engine).count == 22
+
+
+def _bulk(protocol: int, snr_db: float) -> tuple[float, int]:
+    """A 50 kB reply from the called station: its rate after the call, and its largest room."""
+    a, b = _pair({"protocol": protocol}, {"protocol": protocol})
+    sim = _Sim(a, b, snr_db=snr_db, seed=3)
+    a.connect(b.my_call)
+    b.send(bytes(range(256)) * 200)
+    now, up = 0.0, None
+    while len(sim.delivered(0)) < 51_200 and now < 600.0:
+        now += 0.5
+        sim.run(until=now)
+        if up is None and a.state is State.CONNECTED:
+            up = now
+    assert up is not None and len(sim.delivered(0)) == 51_200
+    rooms = [sum(f.container is Container.DATA for f in tx.frames) for tx in sim.sent[1]]
+    return 8 * 51_200 / (now - up), max(rooms)
+
+
+def test_fm_protocol_2_grants_rooms_of_22_frames_and_carries_more() -> None:
+    """ADR-0151: six-frame rooms cap FM at about 61 % of the rung's rate (Phase F's F2); FM
+    protocol 2 grants up to 22 and carries the same reply faster. Protocol 1 keeps six."""
+    old_bps, old_room = _bulk(air.PROTOCOL - 1, 20.0)
+    new_bps, new_room = _bulk(air.PROTOCOL, 20.0)
+    assert (old_room, new_room) == (MAX_DATA, WIDE_MAX_DATA)
+    assert new_bps > 1.25 * old_bps, (old_bps, new_bps)
+
+
+def test_a_try_in_a_room_of_22_puts_a_frame_at_the_rung_above_in_each_six() -> None:
+    """ADR-0151 §2.5: a try is one frame in each six of the room. One frame in 22 made a try take
+    three full rooms, and a wait counted in rooms of 22 outlasted a 50 kB transfer: the harness's
+    clean path stayed at the rung it started on."""
+    a, b = _pair({"protocol": air.PROTOCOL}, {"protocol": air.PROTOCOL})
+    sim = _Sim(a, b, snr_db=20.0, seed=3)
+    a.connect(b.my_call)
+    b.send(bytes(range(256)) * 200)
+    now = 0.0
+    while len(sim.delivered(0)) < 51_200 and now < 600.0:
+        now += 0.5
+        sim.run(until=now)
+    tries = []
+    for tx in sim.sent[1]:
+        modes = [f.mode for f in tx.frames if f.container is Container.DATA]
+        if len(modes) == WIDE_MAX_DATA and len(set(modes)) == 2:
+            tries.append(modes.count(max(modes)))
+    assert tries and all(n == WIDE_MAX_DATA // TRY_FRAMES_EVERY for n in tries), tries
 
 
 @pytest.mark.parametrize("seed", range(4))

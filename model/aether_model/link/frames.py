@@ -33,7 +33,7 @@ from __future__ import annotations
 import math
 import struct
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, IntFlag
 
 WINDOW = 16
@@ -297,6 +297,26 @@ MISSED_UNKNOWN = 7
 """A control frame's ``missed`` when its sender read no count for the transmission it answers,
 so cannot say how many of its frames it never detected (ADR-0099)."""
 
+WIDE_WINDOW = 24
+"""FM protocol 2's selective-repeat window (ADR-0151): the bitmap's width when a control frame
+carries its two more bytes, and the most frames in flight. HF keeps :data:`WINDOW`."""
+
+WIDE_FIELD_MAX = 31
+"""The largest ``count``, ``n`` or ``missed`` a control frame's two more bytes carry (ADR-0151):
+three bits in the seven bytes and two in the eighth."""
+
+WIDE_MISSED_UNKNOWN = WIDE_FIELD_MAX
+"""``missed`` when its sender read no count, in FM protocol 2's frames (ADR-0151)."""
+
+GRANT_WIDE_BYTES = 2
+"""The bytes after a control frame's seven when one of its fields needs them (ADR-0151)::
+
+    7: count, high (2) | n, high (2) | missed, high (2) | 0 (2)
+    8: bitmap bits 16-23
+
+Sent only by FM protocol 2 and only when a field needs them; a frame without them reads as
+their zeros, so a seven-byte frame means what it always meant."""
+
 CAP_LEVEL_SHIFT = 3
 CAP_LEVEL_MASK = 0x03 << CAP_LEVEL_SHIFT
 """Capability bits 3–4, in a request (a call, a probe) of protocol 8: the gap level of the slot
@@ -491,6 +511,10 @@ class GrantFrame:
     slot_floor: bool = False
     missed: int = 0
     n: int = 0
+    wide: bool = field(default=False, compare=False)
+    """Encode with FM protocol 2's two more bytes when a field needs them (ADR-0151): ``count``,
+    ``n`` and ``missed`` up to :data:`WIDE_FIELD_MAX`, the bitmap :data:`WIDE_WINDOW` bits. A
+    decoded frame reads them whenever they are there."""
 
     def encode(self) -> bytes:
         snr = (
@@ -498,10 +522,23 @@ class GrantFrame:
             if self.snr_db is None
             else max(-31, min(31, round(self.snr_db))) & 0x3F
         )
+        if self.wide:
+            count = min(self.count, WIDE_FIELD_MAX)
+            n = min(self.n, WIDE_FIELD_MAX)
+            missed = min(self.missed, WIDE_MISSED_UNKNOWN)
+            high = ((count >> 3) << 6) | ((n >> 3) << 4) | ((missed >> 3) << 2)
+            more = (self.bitmap >> 16) & 0xFF
+            tail = bytes([high, more]) if high or more else b""
+            return self._seven(count & 0x07, n & 0x07, missed & 0x07, snr) + tail
+        return self._seven(
+            min(self.count, 7), min(self.n, 7), min(self.missed, MISSED_UNKNOWN), snr
+        )
+
+    def _seven(self, count: int, n: int, missed: int, snr: int) -> bytes:
         return bytes(
             [
                 (self.kind.value << 6)
-                | (min(self.count, 7) << 3)
+                | (count << 3)
                 | (int(self.data_floor) << 2)
                 | (self.level & 0x03),
                 ((self.session & 0x7F) << 1) | int(self.fam),
@@ -509,9 +546,7 @@ class GrantFrame:
                 self.base & 0xFF,
                 (self.bitmap >> 8) & 0xFF,
                 self.bitmap & 0xFF,
-                (int(self.slot_floor) << 7)
-                | (min(self.missed, MISSED_UNKNOWN) << 4)
-                | (min(self.n, 7) & 0x07),
+                (int(self.slot_floor) << 7) | (missed << 4) | (n & 0x07),
             ]
         )
 
@@ -524,9 +559,11 @@ class GrantFrame:
         kind = GrantKind(payload[0] >> 6)
         bit = bool(payload[2] & 0x40)
         closing = kind in (GrantKind.DISC, GrantKind.DISC_ACK)
+        wide = len(payload) >= CONTROL_BYTES + GRANT_WIDE_BYTES
+        high, more = (payload[7], payload[8]) if wide else (0, 0)
         return cls(
             kind=kind,
-            count=(payload[0] >> 3) & 0x07,
+            count=((payload[0] >> 3) & 0x07) | ((high >> 6) << 3),
             data_floor=bool(payload[0] & 0x04),
             level=payload[0] & 0x03,
             session=payload[1] >> 1,
@@ -536,17 +573,17 @@ class GrantFrame:
             measure=bit and not closing,
             snr_db=snr,
             base=payload[3],
-            bitmap=(payload[4] << 8) | payload[5],
+            bitmap=(more << 16) | (payload[4] << 8) | payload[5],
             slot_floor=bool(payload[6] & 0x80),
-            missed=(payload[6] >> 4) & 0x07,
-            n=payload[6] & 0x07,
+            missed=((payload[6] >> 4) & 0x07) | (((high >> 2) & 0x03) << 3),
+            n=(payload[6] & 0x07) | (((high >> 4) & 0x03) << 3),
         )
 
     def received(self, seq: int) -> bool:
         """Acknowledgement semantics: has ``seq`` been received — below ``base``, or set in the
         bitmap? A report (:attr:`reports`) acknowledges only what is below ``base``."""
         d = (seq - self.base) % SEQ_MOD
-        if d >= WINDOW:
+        if d >= WIDE_WINDOW:
             return d >= SEQ_MOD // 2  # far behind base: already acknowledged
         return not self.reports and bool((self.bitmap >> d) & 1)
 
@@ -557,7 +594,9 @@ class GrantFrame:
 
     def measured(self, index: int) -> bool:
         """In a report: whether the measurement's frame ``index`` arrived."""
-        return self.reports and 0 <= index < WINDOW - 1 and bool((self.bitmap >> (index + 1)) & 1)
+        return (
+            self.reports and 0 <= index < WIDE_WINDOW - 1 and bool((self.bitmap >> (index + 1)) & 1)
+        )
 
 
 def seq_after(seq: int, n: int = 1) -> int:

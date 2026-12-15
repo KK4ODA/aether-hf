@@ -339,11 +339,12 @@ fn grant_frame(case: &Value) -> GrantFrame {
         ident: case["ident"].as_bool().expect("ident"),
         measure: case["measure"].as_bool().expect("measure"),
         base: int(case, "base") as u8,
-        bitmap: int(case, "bitmap") as u16,
+        bitmap: int(case, "bitmap") as u32,
         snr_db: case["snr_db"].as_f64(),
         slot_floor: case["slot_floor"].as_bool().expect("slot_floor"),
         missed: int(case, "missed") as u8,
         n: int(case, "n") as u8,
+        wide: case["wide"].as_bool().unwrap_or(false),
     }
 }
 
@@ -353,7 +354,7 @@ fn grant_frames_match_the_model() {
         let frame = grant_frame(case);
         let expected = from_hex(case["encoded"].as_str().expect("encoded"));
         assert_eq!(
-            frame.encode().to_vec(),
+            frame.encode(),
             expected,
             "{frame:?}: bytes differ from the model"
         );

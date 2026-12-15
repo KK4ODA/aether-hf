@@ -52,13 +52,14 @@ use crate::{
     frames::{
         AcceptFrame, CAP_COMPRESSION, CAP_LEVEL_MASK, CONNECT_BODY_8_BYTES, ConnectBody,
         DataHeader, DataKind, FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame, MAX_BURST,
-        MAX_FOLLOWS, MISSED_UNKNOWN, PROTOCOL_VERSION, Piece, ProbeBody, REPORT, WINDOW,
-        bandwidth_code, bandwidth_hz_of, caller_code, data_capacity, data_kind, decode_data,
-        encode_data, ident_callsign, identification_frames, in_window, is_acceptance,
-        is_identification, level_of, pack_callsign, pieces, seq_after, seq_distance, with_level,
+        MAX_FOLLOWS, MISSED_UNKNOWN, PROTOCOL_VERSION, Piece, ProbeBody, REPORT, WIDE_FIELD_MAX,
+        WIDE_MISSED_UNKNOWN, WIDE_WINDOW, WINDOW, bandwidth_code, bandwidth_hz_of, caller_code,
+        data_capacity, data_kind, decode_data, encode_data, ident_callsign, identification_frames,
+        in_window, is_acceptance, is_identification, level_of, pack_callsign, pieces, seq_after,
+        seq_distance, with_level,
     },
     phy::{Container, HarqBuffer, PhyTiming, SoftFrame, TxFrame},
-    rate::{CONTROL_THRESHOLD_DB, FrameOutcome, RateController},
+    rate::{CONTROL_THRESHOLD_DB, FrameOutcome, RateController, TRY_FRAMES_EVERY},
 };
 
 // ── what the engine hands its driver ──────────────────────────────────
@@ -184,6 +185,11 @@ pub const LEVELS_S: [f64; 4] = [0.0, 0.5, 1.0, 2.0];
 pub const GRID_TOLERANCE_S: f64 = 0.15;
 /// Data frames in one transmission (three bits count them in the control frame).
 pub const MAX_DATA: usize = 6;
+/// Data frames in one transmission on FM protocol 2 (ADR-0151): FM's frames are 0.668 s, so six
+/// were 4 s of a 6.6 s exchange, 61 % of the rung's rate (session F2); 22 make it about 85 %.
+pub const WIDE_MAX_DATA: usize = 22;
+/// The first protocol whose rooms and window are the wide ones (ADR-0151): FM protocol 2.
+pub const WIDE_PROTOCOL: u8 = crate::frames::FM_PROTOCOL_BASE + 2;
 /// Exchanges of silence that end a session on FM's protocols, where HF counts
 /// `link_timeout_exchanges` (4): FM's exchange is about 15 s, so four made a cut lost only after
 /// about 62 s, past Gate 6's 60 s (J.2); three make it about 46 s (the author's choice,
@@ -338,7 +344,8 @@ pub enum Role {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct GrantConfig {
-    /// Data frames in one transmission, at most [`MAX_DATA`].
+    /// Data frames in one transmission, at most the protocol's ([`MAX_DATA`], or
+    /// [`WIDE_MAX_DATA`] on FM protocol 2).
     pub max_data_frames: usize,
     /// The longest a transmission may be on the air, seconds: the key-time limit less the
     /// keying's lead and tail (ADR-0017). Unset, the frame count alone decides.
@@ -513,7 +520,7 @@ pub struct GrantConfig {
 impl Default for GrantConfig {
     fn default() -> Self {
         Self {
-            max_data_frames: MAX_DATA,
+            max_data_frames: WIDE_MAX_DATA,
             max_burst_s: None,
             max_retries: 8,
             call_tries: 2,
@@ -1196,7 +1203,7 @@ pub struct GrantedEngine {
     /// The report of the other station's last measurement, as a bitmap ([`REPORT`]): what this
     /// station's acknowledgements carry from the measurement until the other station's data
     /// comes again.
-    measured: Option<u16>,
+    measured: Option<u32>,
     /// The transmission being received is a measurement: its frames are filler, and one that
     /// does not decode is never sent again — nothing to combine it with.
     rx_measure: bool,
@@ -1317,6 +1324,11 @@ impl GrantedEngine {
     #[must_use]
     #[allow(clippy::too_many_lines)] // the engine's state, a field a line
     pub fn new(my_call: &str, timing: PhyTiming, config: GrantConfig, seed: u64) -> Self {
+        let unknown_missed = if config.protocol >= WIDE_PROTOCOL {
+            WIDE_MISSED_UNKNOWN
+        } else {
+            MISSED_UNKNOWN
+        };
         let call = my_call.trim().to_ascii_uppercase();
         let rate = rate_for(&timing).for_air(wide_air(&config));
         let drain = config.disc_drain_s;
@@ -1400,7 +1412,7 @@ impl GrantedEngine {
             measure_again: false,
             rate,
             last_rx_mode: None,
-            missed: MISSED_UNKNOWN,
+            missed: unknown_missed,
             sent_copies: Vec::new(),
             piece_bound: None,
             answered_rung: None,
@@ -1482,7 +1494,7 @@ impl GrantedEngine {
         self.measure_again = false;
         self.rate = rate_for(&self.timing).for_air(wide_air(&self.config));
         self.last_rx_mode = None;
-        self.missed = MISSED_UNKNOWN;
+        self.missed = self.missed_unknown();
         self.price_controllers();
         self.sent_copies.clear();
         self.piece_bound = None;
@@ -2184,10 +2196,39 @@ impl GrantedEngine {
         self.robust_mode(false)
     }
 
+    /// Whether this session's protocol has the wide rooms and window (ADR-0151).
+    const fn wide(&self) -> bool {
+        self.config.protocol >= WIDE_PROTOCOL
+    }
+
+    const fn max_data(&self) -> usize {
+        if self.wide() { WIDE_MAX_DATA } else { MAX_DATA }
+    }
+
+    const fn seq_window(&self) -> usize {
+        if self.wide() { WIDE_WINDOW } else { WINDOW }
+    }
+
+    const fn want_max(&self) -> usize {
+        if self.wide() {
+            WIDE_FIELD_MAX as usize
+        } else {
+            WANT_MAX
+        }
+    }
+
+    const fn missed_unknown(&self) -> u8 {
+        if self.wide() {
+            WIDE_MISSED_UNKNOWN
+        } else {
+            MISSED_UNKNOWN
+        }
+    }
+
     /// Data frames of `frame_s` seconds one transmission may carry, one at least.
     #[must_use]
     pub fn burst_capacity(&self, frame_s: f64) -> usize {
-        let mut count = self.config.max_data_frames.min(MAX_DATA);
+        let mut count = self.config.max_data_frames.min(self.max_data());
         if let Some(limit) = self.config.max_burst_s
             && frame_s > 0.0
         {
@@ -2675,6 +2716,12 @@ impl GrantedEngine {
     /// exchange's longest open window, whichever is longer.
     #[allow(clippy::cast_precision_loss)]
     fn exchange_s(&self) -> f64 {
+        self.exchange_rooms_s(None)
+    }
+
+    /// [`Self::exchange_s`] with each room at most `rooms` frames.
+    #[allow(clippy::cast_precision_loss)]
+    fn exchange_rooms_s(&self, rooms: Option<usize>) -> f64 {
         let burst_floor = self.timing.is_floor(self.burst_mode());
         let peer_floor = self.last_rx_mode.map(|m| self.timing.is_floor(m));
         let floor = burst_floor || peer_floor == Some(true) || self.hdr_floor;
@@ -2687,7 +2734,9 @@ impl GrantedEngine {
             self.config.levels_s.len() - 1,
             self.peer_turnaround_s,
         ) + self.config.slack_s;
-        let busy = 2.0 * (self.ctl_s(floor) + self.burst_capacity(frame) as f64 * frame + gap);
+        let capacity = self.burst_capacity(frame);
+        let room = rooms.map_or(capacity, |r| r.min(capacity));
+        let busy = 2.0 * (self.ctl_s(floor) + room as f64 * frame + gap);
         // the open window is the floor's only on an air that has a floor: an air of one family
         // (FM's) never opens one, and the floor's doubled window had made FM's link timeout
         // 107 s where its master gives up within about 70 (Phase F, 2026-12-14)
@@ -2704,9 +2753,12 @@ impl GrantedEngine {
         } else {
             self.config.link_timeout_exchanges
         };
+        // FM's wide rooms (ADR-0151) keep the six-frame exchange here: Gate 6's J.2 declares a
+        // cut lost within 60 s, and 22-frame exchanges made three of them about 100 s
+        let rooms = self.wide().then_some(MAX_DATA);
         self.config
             .link_timeout_s
-            .max(exchanges * self.exchange_s())
+            .max(exchanges * self.exchange_rooms_s(rooms))
     }
 
     /// How long silence keeps the session: the link timeout, or, at a called station that has
@@ -3014,7 +3066,7 @@ impl GrantedEngine {
     fn control(ctl: &GrantFrame, floor: bool) -> TxFrame {
         TxFrame {
             container: Container::Control,
-            payload: ctl.encode().to_vec(),
+            payload: ctl.encode(),
             mode: 0,
             rv: 0,
             floor,
@@ -3892,7 +3944,7 @@ impl GrantedEngine {
         // frames on FM, 2026-12-14, Phase F)
         if let Some(want) = self.slave_want
             && want > 0
-            && want < WANT_MAX
+            && want < self.want_max()
         {
             self.slave_want = Some(want.saturating_sub(self.want_decoded));
         }
@@ -4127,7 +4179,7 @@ impl GrantedEngine {
     /// (data frames granted, open window, window index): the master's policy (§5.2).
     fn grant_size(&self, rung: usize) -> (usize, bool, usize) {
         let frame = self.frame_s(self.timing.is_floor(rung));
-        let mut fit = self.config.max_data_frames.min(MAX_DATA);
+        let mut fit = self.config.max_data_frames.min(self.max_data());
         if let Some(limit) = self.config.max_burst_s {
             let room = limit - self.ctl_s(true) - self.peer_identifier_s;
             fit = fit.min(whole(room / frame));
@@ -4267,6 +4319,7 @@ impl GrantedEngine {
                 slot_floor: self.timing.is_floor(sized),
                 missed: self.missed,
                 n: u8::try_from(if open_window { index } else { n }).unwrap_or(7),
+                wide: self.wide(),
             };
             frames.insert(0, Self::control(&ctl, hdr_floor));
             self.ack_owed = false;
@@ -4297,6 +4350,7 @@ impl GrantedEngine {
         // without it (beta.174's) carries zeros, which would read as acknowledging every sequence
         // number half a window behind 0 (ADR-0135)
         let mut ctl = GrantFrame::new(GrantKind::Disc, self.session & 0x7F);
+        ctl.wide = self.wide();
         ctl.level = u8::try_from(level).unwrap_or(3);
         ctl.fam = wanted;
         ctl.flag = true;
@@ -4641,7 +4695,7 @@ impl GrantedEngine {
             .first()
             .map_or_else(|| self.data_floor_only(), |f| self.timing.is_floor(f.mode));
         let fam = self.wants_floor();
-        let queued = self.queued_frames().min(WANT_MAX);
+        let queued = self.queued_frames().min(self.want_max());
         let (base, bitmap) = self.ack_fields();
         let ctl = GrantFrame {
             kind: GrantKind::Answer,
@@ -4659,6 +4713,7 @@ impl GrantedEngine {
             slot_floor: false,
             missed: self.missed,
             n: u8::try_from(queued).unwrap_or(7),
+            wide: self.wide(),
         };
         let mut frames = vec![Self::control(&ctl, floor)];
         frames.extend(data);
@@ -4739,6 +4794,7 @@ impl GrantedEngine {
             GrantKind::Disc
         };
         let mut ctl = GrantFrame::new(kind, answer.session & 0x7F);
+        ctl.wide = self.wide();
         ctl.snr_db = answer.snr_db;
         let mut ident_s = 0.0;
         if kind == GrantKind::DiscAck && self.my_ident_s > 0.0 {
@@ -4832,7 +4888,10 @@ impl GrantedEngine {
         if self.pinned.is_some() {
             return mode;
         }
-        let mut frames = room.min(WINDOW.saturating_sub(seq_distance(self.tx_next, self.tx_base)));
+        let mut frames = room.min(
+            self.seq_window()
+                .saturating_sub(seq_distance(self.tx_next, self.tx_base)),
+        );
         let mut left = self.tx_queue.len();
         if let Some(rung) = probe
             && frames > 0
@@ -4863,7 +4922,7 @@ impl GrantedEngine {
     fn can_cut(&self) -> bool {
         !self.tx_queue.is_empty()
             && self.measure_ask.is_none()
-            && seq_distance(self.tx_next, self.tx_base) < WINDOW
+            && seq_distance(self.tx_next, self.tx_base) < self.seq_window()
     }
 
     /// This station's data for a transmission, laid out as protocol 7 laid out a burst: the
@@ -5022,6 +5081,11 @@ impl GrantedEngine {
             return self.piece_frames(&split, room);
         }
         seqs.truncate(room);
+        let mut tries = if probe.is_some() {
+            (room / TRY_FRAMES_EVERY).max(1)
+        } else {
+            0
+        };
         // a measurement asked for waits only for what is in flight: nothing new goes before it
         let new_frames = family == self.timing.is_floor(mode) && self.measure_ask.is_none();
         if new_frames && !across {
@@ -5031,11 +5095,16 @@ impl GrantedEngine {
         }
         while new_frames
             && seqs.len() < room
-            && seq_distance(self.tx_next, self.tx_base) < WINDOW
+            && seq_distance(self.tx_next, self.tx_base) < self.seq_window()
             && !self.tx_queue.is_empty()
         {
-            // a try is one new frame of the transmission
-            let at = probe.take().unwrap_or(mode);
+            // a try is one new frame in each six of the room (ADR-0151)
+            let at = if tries > 0 {
+                tries -= 1;
+                probe.unwrap_or(mode)
+            } else {
+                mode
+            };
             let mut take = self.tx_queue.len();
             if let Some(body) = self.pin_body {
                 take = take.min(body);
@@ -5184,7 +5253,7 @@ impl GrantedEngine {
         };
         let mode = mode.min(self.cap());
         let frame_s = self.frame_s(self.timing.is_floor(mode));
-        let mut count = asked.min(MAX_DATA).min(self.burst_capacity(frame_s));
+        let mut count = asked.min(self.max_data()).min(self.burst_capacity(frame_s));
         if room_s.is_finite() {
             count = count.min(whole(room_s / frame_s));
         }
@@ -5284,7 +5353,7 @@ impl GrantedEngine {
         if fresh && !self.sent_copies.is_empty() {
             // an answer to a transmission of this station's: how many of its frames the other
             // station never detected, recorded (ADR-0099; the account already counts them)
-            self.peer_missed = (ctl.missed != MISSED_UNKNOWN).then_some(ctl.missed);
+            self.peer_missed = (ctl.missed != self.missed_unknown()).then_some(ctl.missed);
             self.stats.frames_missed += usize::from(self.peer_missed.unwrap_or(0));
             self.judge_copies(&newly);
         }
@@ -5360,7 +5429,7 @@ impl GrantedEngine {
         }
         let guess = self.infer_seq(slot);
         self.rx[index].seq = guess;
-        let Some(guess) = guess.filter(|&g| in_window(g, self.rx_base, WINDOW)) else {
+        let Some(guess) = guess.filter(|&g| in_window(g, self.rx_base, self.seq_window())) else {
             self.stats.frames_failed += 1;
             return Some(index);
         };
@@ -5600,7 +5669,7 @@ impl GrantedEngine {
                 return Accepted::Not;
             }
             self.measurement_heard(true);
-            if usize::from(header.seq) < WINDOW - 1
+            if usize::from(header.seq) < self.seq_window() - 1
                 && let Some(report) = self.measured.as_mut()
             {
                 *report |= 2 << header.seq;
@@ -5617,7 +5686,7 @@ impl GrantedEngine {
         if header.piece.is_some() && !late {
             self.pieces_heard();
         }
-        if in_window(header.seq, self.rx_base, WINDOW) {
+        if in_window(header.seq, self.rx_base, self.seq_window()) {
             if self.max_seen.is_none_or(|seen| {
                 seq_distance(header.seq, self.rx_base) > seq_distance(seen, self.rx_base)
             }) {
@@ -5643,7 +5712,7 @@ impl GrantedEngine {
             }
             if self
                 .max_seen
-                .is_some_and(|seen| seq_distance(seen, self.rx_base) >= WINDOW)
+                .is_some_and(|seen| seq_distance(seen, self.rx_base) >= self.seq_window())
             {
                 self.max_seen = None;
             }
@@ -5678,23 +5747,24 @@ impl GrantedEngine {
                 })
                 .max(),
         };
-        self.missed = stated.map_or(MISSED_UNKNOWN, |stated| {
+        let (unknown, most) = (self.missed_unknown(), self.max_data());
+        self.missed = stated.map_or(unknown, |stated| {
             let missed = (0..stated)
                 .filter(|k| !records.iter().any(|r| r.slot == *k))
                 .count()
-                .min(MAX_DATA);
-            u8::try_from(missed).unwrap_or(MISSED_UNKNOWN)
+                .min(most);
+            u8::try_from(missed).unwrap_or(unknown)
         });
         (!snrs.is_empty()).then(|| snrs.iter().sum::<f64>() / snrs.len() as f64)
     }
 
-    fn receive_window(&self) -> (u16, Vec<u8>, u8) {
-        let mut bitmap = 0u16;
+    fn receive_window(&self) -> (u32, Vec<u8>, u8) {
+        let mut bitmap = 0u32;
         let mut missing = Vec::new();
         let limit = self
             .max_seen
             .map_or(0, |seen| seq_distance(seen, self.rx_base) + 1);
-        for i in 0..WINDOW {
+        for i in 0..self.seq_window() {
             let s = seq_after(self.rx_base, u8::try_from(i).unwrap_or(0));
             if self.rx_buf.contains_key(&s) {
                 bitmap |= 1 << i;
@@ -5711,7 +5781,7 @@ impl GrantedEngine {
 
     /// What a control frame says this station has received — remembered, for the slot
     /// inference of the copies sent after it.
-    fn ack_fields(&mut self) -> (u8, u16) {
+    fn ack_fields(&mut self) -> (u8, u32) {
         let (bitmap, missing, next_new) = self.receive_window();
         let snap = AckSnapshot { missing, next_new };
         self.ack_history.insert(0, snap);
@@ -5793,6 +5863,7 @@ impl GrantedEngine {
         }
         self.leave_repeats -= 1;
         let mut ctl = GrantFrame::new(GrantKind::Disc, session & 0x7F);
+        ctl.wide = self.wide();
         let floor = self.two_families();
         ctl.fam = floor;
         ctl.level = u8::try_from(self.silence_level).unwrap_or(3);

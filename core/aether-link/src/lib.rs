@@ -18,8 +18,9 @@ pub mod rate;
 
 pub use frames::{
     BeaconBody, BeaconLevels, BeaconPosition, CONTROL_BYTES, ConnectBody, DATA_HEADER, DataHeader,
-    DataKind, FrameError, GrantFrame, GrantKind, HeardLevel, IdentFrame, ProbeBody, WINDOW,
-    beacon_code, ident_callsign, identification_frames, is_identification,
+    DataKind, FrameError, GRANT_WIDE_BYTES, GrantFrame, GrantKind, HeardLevel, IdentFrame,
+    ProbeBody, WIDE_WINDOW, WINDOW, beacon_code, ident_callsign, identification_frames,
+    is_identification,
 };
 pub use granted::{
     Action, DataHeard, GrantConfig, GrantStats, GrantedEngine, IdentifyBy, LadderRung,

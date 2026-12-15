@@ -70,6 +70,9 @@ from aether_model.link.frames import (
     MISSED_UNKNOWN,
     PROTOCOL_VERSION,
     REPORT,
+    WIDE_FIELD_MAX,
+    WIDE_MISSED_UNKNOWN,
+    WIDE_WINDOW,
     WINDOW,
     AcceptFrame,
     ConnectBody,
@@ -102,6 +105,7 @@ from aether_model.link.phy import Container, PhyTiming, SoftFrame, TxFrame
 from aether_model.link.rate import (
     CLASS_PENALTY_DB,
     CONTROL_THRESHOLD_DB,
+    TRY_FRAMES_EVERY,
     WIDE_FAMILY_GAIN_DB,
     WIDE_PRIOR_MARGIN_DB,
     FrameOutcome,
@@ -219,6 +223,12 @@ GRID_TOLERANCE_S = 0.15
 """How far from its slot a frame that did not decode may begin and still count as one of the
 transmission's: the receiver places a frame to a few milliseconds, propagation adds 20."""
 MAX_DATA = 6
+"""Data frames in one transmission (three bits count them in the control frame)."""
+WIDE_MAX_DATA = 22
+"""Data frames in one transmission on FM protocol 2 (ADR-0151): FM's frames are 0.668 s, so six
+were 4 s of a 6.6 s exchange, 61 % of the rung's rate (session F2); 22 make it about 85 %."""
+WIDE_PROTOCOL = FM_PROTOCOL_BASE + 2
+"""The first protocol whose rooms and window are the wide ones (ADR-0151): FM protocol 2."""
 FM_LINK_TIMEOUT_EXCHANGES = 3.0
 """Exchanges of silence that end a session on FM's protocols, where HF counts
 :attr:`GrantConfig.link_timeout_exchanges` (4). FM's exchange is about 15 s, so four made a cut
@@ -226,7 +236,6 @@ lost only after about 62 s, past Gate 6's 60 s (J.2); three make it about 46 s, 
 choice of 2026-12-14."""
 WANT_MAX = 7
 """The top of a control frame's ``n``: "this many frames or more"."""
-"""Data frames in one transmission (three bits count them in the control frame)."""
 HEADER_UNDECODABLE_SHARE = 0.4
 """How far into a transmission's first frame, a control frame, a cut still leaves nothing of
 the transmission readable (10-step-3.md §3.6). A tone control frame decodes only from two of its
@@ -381,8 +390,9 @@ class SlotTransmit(Transmit):
 
 @dataclass
 class GrantConfig:
-    max_data_frames: int = MAX_DATA
-    """Data frames in one transmission, at most :data:`MAX_DATA`."""
+    max_data_frames: int = WIDE_MAX_DATA
+    """Data frames in one transmission, at most the protocol's (:data:`MAX_DATA`, or
+    :data:`WIDE_MAX_DATA` on FM protocol 2)."""
     max_burst_s: float | None = None
     """The longest a transmission may be on the air, seconds: the key-time limit less the
     keying's lead and tail (ADR-0017). Unset, the frame count alone decides."""
@@ -922,7 +932,7 @@ class GrantedEngine:
         self._last_rx_mode: int | None = None
         """The rung the other station's data last decoded at: the other half of an exchange's
         size (:meth:`_exchange_s`)."""
-        self._missed = MISSED_UNKNOWN
+        self._missed = self._missed_unknown
         """Frames of the other station's last transmission this station never detected, by a
         count it stated (:data:`MISSED_UNKNOWN` when it read none): said in the next control
         frame (ADR-0099)."""
@@ -1411,9 +1421,30 @@ class GrantedEngine:
             return self.robust_mode(False)
         raise ValueError("no mode carries a connect frame")
 
+    @property
+    def _wide(self) -> bool:
+        """Whether this session's protocol has the wide rooms and window (ADR-0151)."""
+        return self.cfg.protocol >= WIDE_PROTOCOL
+
+    @property
+    def _max_data(self) -> int:
+        return WIDE_MAX_DATA if self._wide else MAX_DATA
+
+    @property
+    def _seq_window(self) -> int:
+        return WIDE_WINDOW if self._wide else WINDOW
+
+    @property
+    def _want_max(self) -> int:
+        return WIDE_FIELD_MAX if self._wide else WANT_MAX
+
+    @property
+    def _missed_unknown(self) -> int:
+        return WIDE_MISSED_UNKNOWN if self._wide else MISSED_UNKNOWN
+
     def burst_capacity(self, frame_s: float) -> int:
         """Data frames of ``frame_s`` seconds one transmission may carry, one at least."""
-        count = min(self.cfg.max_data_frames, MAX_DATA)
+        count = min(self.cfg.max_data_frames, self._max_data)
         if self.cfg.max_burst_s is not None and frame_s > 0:
             count = min(count, max(1, int(self.cfg.max_burst_s / frame_s + 1e-9)))
         return count
@@ -1720,7 +1751,7 @@ class GrantedEngine:
     def _window_s(self, floor: bool, index: int) -> float:
         return self.cfg.open_window_s[int(floor)] * (1 << index)
 
-    def _exchange_s(self) -> float:
+    def _exchange_s(self, rooms: int | None = None) -> float:
         """One whole exchange of the size in use: two full transmissions at the rungs the link
         runs at with their control frames, the gaps at the highest level and the slack — or an
         idle exchange's longest open window, whichever is longer. The open window is the floor's
@@ -1736,7 +1767,10 @@ class GrantedEngine:
             self._slot_start(0.0, True, len(self.cfg.levels_s) - 1, self._peer_turnaround_s)
             + self.cfg.slack_s
         )
-        busy = 2 * (self._ctl_s(floor) + self.burst_capacity(frame) * frame + gap)
+        room = (
+            self.burst_capacity(frame) if rooms is None else min(rooms, self.burst_capacity(frame))
+        )
+        busy = 2 * (self._ctl_s(floor) + room * frame + gap)
         has_floor = self.timing.floor_modes > 0
         idle = (
             self._ctl_s(has_floor) + self._window_s(has_floor, self.cfg.window_doublings) + 2 * gap
@@ -1749,7 +1783,10 @@ class GrantedEngine:
             if self.cfg.protocol >= FM_PROTOCOL_BASE
             else self.cfg.link_timeout_exchanges
         )
-        return max(self.cfg.link_timeout_s, exchanges * self._exchange_s())
+        # FM's wide rooms (ADR-0151) keep the six-frame exchange here: Gate 6's J.2 declares a
+        # cut lost within 60 s, and 22-frame exchanges made three of them about 100 s.
+        rooms = MAX_DATA if self._wide else None
+        return max(self.cfg.link_timeout_s, exchanges * self._exchange_s(rooms))
 
     def _silence_limit(self) -> float:
         """How long silence keeps the session: the link timeout, or, at a called station that
@@ -2618,7 +2655,7 @@ class GrantedEngine:
         # top (WANT_MAX) says "that many or more": nothing is taken from it, or a slave with a
         # long queue is granted the top less what it just sent, and its rooms alternate (6 and
         # 1 frames on FM, 2026-12-14, Phase F)
-        if self._slave_want and self._slave_want < WANT_MAX:
+        if self._slave_want and self._slave_want < self._want_max:
             self._slave_want = max(0, self._slave_want - self._want_decoded)
         self._want_decoded = 0
         self._close_slot()
@@ -2793,7 +2830,7 @@ class GrantedEngine:
     def _grant_size(self, rung: int) -> tuple[int, bool, int]:
         """(data frames granted, open window, window index): the master's policy (§5.2)."""
         frame = self._frame_s(self.timing.is_floor(rung))
-        fit = min(self.cfg.max_data_frames, MAX_DATA)
+        fit = min(self.cfg.max_data_frames, self._max_data)
         if self.cfg.max_burst_s is not None:
             room = self.cfg.max_burst_s - self._ctl_s(True) - self._peer_identifier_s
             fit = min(fit, max(0, int(room / frame + 1e-9)))
@@ -2899,6 +2936,7 @@ class GrantedEngine:
             ctl = GrantFrame(
                 GrantKind.HEADER,
                 self.session & 0x7F,
+                wide=self._wide,
                 count=len(data),
                 data_floor=data_floor,
                 level=level,
@@ -2942,6 +2980,7 @@ class GrantedEngine:
         ctl = GrantFrame(
             GrantKind.DISC,
             self.session & 0x7F,
+            wide=self._wide,
             level=level,
             fam=wanted,
             flag=True,
@@ -3216,6 +3255,7 @@ class GrantedEngine:
         ctl = GrantFrame(
             GrantKind.ANSWER,
             self.session & 0x7F,
+            wide=self._wide,
             count=len(data),
             # with no data after it, the bit says where this station's data can go: only on
             # the floor, when its ceiling or its pinned rung is there
@@ -3226,7 +3266,7 @@ class GrantedEngine:
             measure=self._measure_out is not None,
             snr_db=self._heard_db,
             missed=self._missed,
-            n=min(WANT_MAX, self._queued_frames()),
+            n=min(self._want_max, self._queued_frames()),
             **self._ack_fields(),
         )
         frames = [self._control(ctl, floor), *data]
@@ -3279,7 +3319,7 @@ class GrantedEngine:
         is answered again, identifier and all, so the identifier stays last (ADR-0075). Or a
         DISC, to a left session's header, after which the other station closes."""
         kind = GrantKind.DISC_ACK if answer.what == "disc_ack" else GrantKind.DISC
-        ctl = GrantFrame(kind, answer.session & 0x7F, snr_db=answer.snr_db)
+        ctl = GrantFrame(kind, answer.session & 0x7F, snr_db=answer.snr_db, wide=self._wide)
         ident_s = 0.0
         if kind is GrantKind.DISC_ACK and self._my_ident_s > 0.0:
             ident_s = self._my_ident_s
@@ -3444,6 +3484,7 @@ class GrantedEngine:
             self._sent_now = set(split)
             return self._piece_frames(split, room)
         seqs = seqs[:room]
+        tries = 0 if probe is None else max(1, room // TRY_FRAMES_EVERY)
         # a measurement asked for waits only for what is in flight: nothing new goes before it
         new_frames = family == self.timing.is_floor(mode) and self._measure_ask is None
         if new_frames and not across:
@@ -3453,12 +3494,14 @@ class GrantedEngine:
         while (
             new_frames
             and len(seqs) < room
-            and seq_distance(self._tx_next, self._tx_base) < WINDOW
+            and seq_distance(self._tx_next, self._tx_base) < self._seq_window
             and self._tx_queue
         ):
             at = mode
-            if probe is not None:
-                at, probe = probe, None  # a try is one new frame of the transmission
+            if tries > 0:
+                # a try is one new frame in each six of the room (ADR-0151)
+                at = mode if probe is None else probe
+                tries -= 1
             take = len(self._tx_queue)
             if self._pin_body is not None:
                 take = min(take, self._pin_body)
@@ -3517,7 +3560,7 @@ class GrantedEngine:
         slower carries as much in as many frames."""
         if self._pinned is not None:
             return mode
-        frames = min(room, WINDOW - seq_distance(self._tx_next, self._tx_base))
+        frames = min(room, self._seq_window - seq_distance(self._tx_next, self._tx_base))
         left = len(self._tx_queue)
         if probe is not None and frames > 0:
             left -= block_size(data_capacity(self.timing.capacity(probe)), left)
@@ -3542,7 +3585,7 @@ class GrantedEngine:
         return (
             bool(self._tx_queue)
             and self._measure_ask is None
-            and seq_distance(self._tx_next, self._tx_base) < WINDOW
+            and seq_distance(self._tx_next, self._tx_base) < self._seq_window
         )
 
     def _piece_frames(self, seqs: list[int], room: int) -> list[TxFrame]:
@@ -3597,7 +3640,7 @@ class GrantedEngine:
         mode, asked = self._measure_ask
         mode = min(mode, self._cap())
         frame_s = self._frame_s(self.timing.is_floor(mode))
-        count = min(asked, MAX_DATA, self.burst_capacity(frame_s))
+        count = min(asked, self._max_data, self.burst_capacity(frame_s))
         if math.isfinite(room_s):
             count = min(count, int(room_s / frame_s + 1e-9))
         if count <= 0:
@@ -3666,7 +3709,7 @@ class GrantedEngine:
         if fresh and self._sent_copies:
             # an answer to a transmission of this station's: how many of its frames the other
             # station never detected, recorded (ADR-0099; the account already counts them)
-            self.peer_missed = None if ctl.missed == MISSED_UNKNOWN else ctl.missed
+            self.peer_missed = None if ctl.missed == self._missed_unknown else ctl.missed
             self.stats.frames_missed += self.peer_missed or 0
             self._judge_copies(newly)
         if fresh and self.rate.snr_db is not None:
@@ -3722,7 +3765,7 @@ class GrantedEngine:
             return rec
         guess = self._infer_seq(rec.slot)
         rec.seq = guess
-        if guess is None or not in_window(guess, self._rx_base):
+        if guess is None or not in_window(guess, self._rx_base, self._seq_window):
             self.stats.frames_failed += 1
             return rec
         if guess in self._harq and self._harq[guess][2] != frame.mode:
@@ -3861,7 +3904,7 @@ class GrantedEngine:
                 return False
             self._measurement_heard(new=True)
             assert self._measured is not None
-            if header.seq < WINDOW - 1:
+            if header.seq < self._seq_window - 1:
                 self._measured |= 2 << header.seq
             rec.payload = payload
             return True
@@ -3874,7 +3917,7 @@ class GrantedEngine:
         self.stats.frames_received += 1
         if header.fragment and not late:
             self._pieces_heard()
-        if in_window(header.seq, self._rx_base):
+        if in_window(header.seq, self._rx_base, self._seq_window):
             if self._max_seen is None or seq_distance(header.seq, self._rx_base) > seq_distance(
                 self._max_seen, self._rx_base
             ):
@@ -3894,7 +3937,10 @@ class GrantedEngine:
                     self.actions.append(Deliver(data))
                     if not late:
                         self._delivered_here = True
-            if self._max_seen is not None and seq_distance(self._max_seen, self._rx_base) >= WINDOW:
+            if (
+                self._max_seen is not None
+                and seq_distance(self._max_seen, self._rx_base) >= self._seq_window
+            ):
                 self._max_seen = None
         return True
 
@@ -3944,17 +3990,17 @@ class GrantedEngine:
             if believed:
                 stated = max(believed)
         if stated is None:
-            self._missed = MISSED_UNKNOWN
+            self._missed = self._missed_unknown
         else:
             slots = {r.slot for r in records}
-            self._missed = min(MAX_DATA, sum(1 for k in range(stated) if k not in slots))
+            self._missed = min(self._max_data, sum(1 for k in range(stated) if k not in slots))
         return sum(snrs) / len(snrs) if snrs else None
 
     def _receive_window(self) -> tuple[int, list[int], int]:
         bitmap = 0
         missing: list[int] = []
         limit = 0 if self._max_seen is None else seq_distance(self._max_seen, self._rx_base) + 1
-        for i in range(WINDOW):
+        for i in range(self._seq_window):
             s = seq_after(self._rx_base, i)
             if s in self._rx_buf:
                 bitmap |= 1 << i
@@ -4029,6 +4075,7 @@ class GrantedEngine:
         ctl = GrantFrame(
             GrantKind.DISC,
             session & 0x7F,
+            wide=self._wide,
             fam=self._two_families,
             level=self._silence_level,
             ident=self._peer_identifier_s > 0,

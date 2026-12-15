@@ -181,6 +181,29 @@ def test_the_control_frame_carries_every_field() -> None:
         assert (read.ident, read.measure) == (closing, not closing)
 
 
+def test_a_wide_control_frame_carries_fields_past_seven_in_two_more_bytes() -> None:
+    """FM protocol 2's rooms (ADR-0151): count, n and missed to 31, the bitmap to 24 frames, in
+    two bytes after the seven, sent only when a field needs them."""
+    frame = GrantFrame(
+        GrantKind.ANSWER, 0x21, count=22, base=17, bitmap=0xA5_5AC2, missed=19, n=31, wide=True
+    )
+    raw = frame.encode()
+    assert len(raw) == 9
+    read = GrantFrame.decode(raw)
+    assert (read.count, read.n, read.missed, read.bitmap) == (22, 31, 19, 0xA5_5AC2)
+    assert read.received(17 + 23) and not read.received(17 + 24)
+    # small fields go as seven bytes, read the same by FM protocol 1
+    small = GrantFrame(GrantKind.HEADER, 3, count=5, n=6, bitmap=0x0102, missed=2, wide=True)
+    assert small.encode() == replace(small, wide=False).encode()
+    assert len(small.encode()) == 7
+    # without ``wide`` the fields stop at seven, as before
+    narrow = GrantFrame.decode(replace(frame, wide=False).encode())
+    assert (narrow.count, narrow.n, narrow.missed, narrow.bitmap) == (7, 7, 7, 0x5AC2)
+    # a measurement's report names up to 23 frames
+    report = GrantFrame.decode(replace(frame, bitmap=REPORT | (1 << 23)).encode())
+    assert report.measured(22) and not report.measured(21)
+
+
 def test_a_report_acknowledges_nothing_at_or_above_its_base() -> None:
     # a plain acknowledgement's bit 0 is always clear: base is the first frame not received
     plain = GrantFrame(GrantKind.ANSWER, 1, base=10, bitmap=0b0110)

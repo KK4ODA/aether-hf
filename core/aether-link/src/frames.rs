@@ -513,6 +513,28 @@ pub const FM_PROTOCOL_BASE: u8 = 32;
 /// cannot say how many of its frames it never detected (ADR-0099).
 pub const MISSED_UNKNOWN: u8 = 7;
 
+/// FM protocol 2's selective-repeat window (ADR-0151): the bitmap's width when a control frame
+/// carries its two more bytes, and the most frames in flight. HF keeps [`WINDOW`].
+pub const WIDE_WINDOW: usize = 24;
+
+/// The largest `count`, `n` or `missed` a control frame's two more bytes carry (ADR-0151):
+/// three bits in the seven bytes and two in the eighth.
+pub const WIDE_FIELD_MAX: u8 = 31;
+
+/// `missed` when its sender read no count, in FM protocol 2's frames (ADR-0151).
+pub const WIDE_MISSED_UNKNOWN: u8 = WIDE_FIELD_MAX;
+
+/// The bytes after a control frame's seven when one of its fields needs them (ADR-0151):
+///
+/// ```text
+/// 7: count, high (2) | n, high (2) | missed, high (2) | 0 (2)
+/// 8: bitmap bits 16-23
+/// ```
+///
+/// Sent only by FM protocol 2 and only when a field needs them; a frame without them reads as
+/// their zeros, so a seven-byte frame means what it always meant.
+pub const GRANT_WIDE_BYTES: usize = 2;
+
 /// Capability bits 3–4, in a request (a call, a probe) of protocol 8: the gap level of the
 /// slot its answer goes in (ADR-0069). A caller raises it every second try, so a called
 /// station whose computer decodes late is reached; an answer carries 0.
@@ -709,7 +731,7 @@ pub const GRANT_SNR_UNKNOWN: u8 = 0x20;
 /// measurement — bit `i + 1` set means its measurement frame `i` arrived — and acknowledges
 /// nothing at or above `base` (protocol 9, ADR-0077). In a plain acknowledgement the bit is
 /// always clear: `base` is the first sequence number not received.
-pub const REPORT: u16 = 0x0001;
+pub const REPORT: u32 = 0x0001;
 
 /// Protocol 8's control frame (ADR-0069): seven bytes, 56 bits.
 ///
@@ -763,8 +785,8 @@ pub struct GrantFrame {
     pub measure: bool,
     /// Next sequence number the sender needs.
     pub base: u8,
-    /// Bit *i* set means `base + i` has been received.
-    pub bitmap: u16,
+    /// Bit *i* set means `base + i` has been received (16 bits, 24 with FM protocol 2's).
+    pub bitmap: u32,
     /// How the sender hears the other station, whole decibels, `None` if not measured.
     pub snr_db: Option<f64>,
     /// A header: the slot is sized in floor frames.
@@ -773,6 +795,10 @@ pub struct GrantFrame {
     pub missed: u8,
     /// Frames granted (or an open window's size step) / frames queued.
     pub n: u8,
+    /// Encode with FM protocol 2's two more bytes when a field needs them (ADR-0151): `count`,
+    /// `n` and `missed` up to [`WIDE_FIELD_MAX`], the bitmap [`WIDE_WINDOW`] bits. A decoded
+    /// frame reads them whenever they are there, and says `false` here.
+    pub wide: bool,
 }
 
 impl GrantFrame {
@@ -795,19 +821,45 @@ impl GrantFrame {
             slot_floor: false,
             missed: 0,
             n: 0,
+            wide: false,
         }
     }
 
-    /// Serialise into exactly [`CONTROL_BYTES`] bytes.
+    /// Serialise into [`CONTROL_BYTES`] bytes, or two more when the frame is `wide` and a field
+    /// needs them (ADR-0151).
     #[must_use]
-    pub fn encode(&self) -> [u8; CONTROL_BYTES] {
+    pub fn encode(&self) -> Vec<u8> {
         let snr = match self.snr_db {
             None => GRANT_SNR_UNKNOWN,
             Some(value) => ((value.round_ties_even().clamp(-31.0, 31.0) as i8) as u8) & 0x3F,
         };
+        if self.wide {
+            let count = self.count.min(WIDE_FIELD_MAX);
+            let n = self.n.min(WIDE_FIELD_MAX);
+            let missed = self.missed.min(WIDE_MISSED_UNKNOWN);
+            let high = ((count >> 3) << 6) | ((n >> 3) << 4) | ((missed >> 3) << 2);
+            let more = ((self.bitmap >> 16) & 0xFF) as u8;
+            let mut out = self
+                .seven(count & 0x07, n & 0x07, missed & 0x07, snr)
+                .to_vec();
+            if high != 0 || more != 0 {
+                out.extend_from_slice(&[high, more]);
+            }
+            return out;
+        }
+        self.seven(
+            self.count.min(7),
+            self.n.min(7),
+            self.missed.min(MISSED_UNKNOWN),
+            snr,
+        )
+        .to_vec()
+    }
+
+    fn seven(&self, count: u8, n: u8, missed: u8, snr: u8) -> [u8; CONTROL_BYTES] {
         [
             (self.kind.to_bits() << 6)
-                | (self.count.min(7) << 3)
+                | (count << 3)
                 | (u8::from(self.data_floor) << 2)
                 | (self.level & 0x03),
             ((self.session & 0x7F) << 1) | u8::from(self.fam),
@@ -815,9 +867,7 @@ impl GrantFrame {
             self.base,
             ((self.bitmap >> 8) & 0xFF) as u8,
             (self.bitmap & 0xFF) as u8,
-            (u8::from(self.slot_floor) << 7)
-                | (self.missed.min(MISSED_UNKNOWN) << 4)
-                | (self.n.min(7) & 0x07),
+            (u8::from(self.slot_floor) << 7) | (missed << 4) | (n & 0x07),
         ]
     }
 
@@ -840,9 +890,14 @@ impl GrantFrame {
         let kind = GrantKind::from_bits(payload[0] >> 6);
         let bit = payload[2] & 0x40 != 0;
         let closing = matches!(kind, GrantKind::Disc | GrantKind::DiscAck);
+        let (high, more) = if payload.len() >= CONTROL_BYTES + GRANT_WIDE_BYTES {
+            (payload[7], payload[8])
+        } else {
+            (0, 0)
+        };
         Ok(Self {
             kind,
-            count: (payload[0] >> 3) & 0x07,
+            count: ((payload[0] >> 3) & 0x07) | ((high >> 6) << 3),
             data_floor: payload[0] & 0x04 != 0,
             level: payload[0] & 0x03,
             session: payload[1] >> 1,
@@ -852,10 +907,11 @@ impl GrantFrame {
             measure: bit && !closing,
             snr_db,
             base: payload[3],
-            bitmap: (u16::from(payload[4]) << 8) | u16::from(payload[5]),
+            bitmap: (u32::from(more) << 16) | (u32::from(payload[4]) << 8) | u32::from(payload[5]),
             slot_floor: payload[6] & 0x80 != 0,
-            missed: (payload[6] >> 4) & 0x07,
-            n: payload[6] & 0x07,
+            missed: ((payload[6] >> 4) & 0x07) | (((high >> 2) & 0x03) << 3),
+            n: (payload[6] & 0x07) | (((high >> 4) & 0x03) << 3),
+            wide: false,
         })
     }
 
@@ -865,7 +921,7 @@ impl GrantFrame {
     #[must_use]
     pub fn received(&self, seq: u8) -> bool {
         let distance = seq_distance(seq, self.base);
-        if distance >= WINDOW {
+        if distance >= WIDE_WINDOW {
             return distance >= SEQ_MOD / 2;
         }
         !self.reports() && (self.bitmap >> distance) & 1 == 1
@@ -880,7 +936,7 @@ impl GrantFrame {
     /// In a report: whether the measurement's frame `index` arrived.
     #[must_use]
     pub const fn measured(&self, index: usize) -> bool {
-        self.reports() && index < WINDOW - 1 && (self.bitmap >> (index + 1)) & 1 == 1
+        self.reports() && index < WIDE_WINDOW - 1 && (self.bitmap >> (index + 1)) & 1 == 1
     }
 }
 

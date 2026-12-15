@@ -75,6 +75,13 @@ pub const NARROW_ECHO_LIMIT: [Option<f64>; 15] = [
     None,
 ];
 
+/// The frames a wait and a try are counted in: a wait is `probe_every` transmissions of at most
+/// this many frames, and a try puts one frame at the rung tried in each this many of a
+/// transmission's room. Six is the room a transmission had until FM protocol 2 granted 22
+/// (ADR-0151): counted in rooms of 22, a wait was 132 frames, longer than a 50 kB transfer, and
+/// the climb stopped where the session began.
+pub const TRY_FRAMES_EVERY: usize = 6;
+
 /// The tone floor's control frame's 10 % FER point on AWGN (ADR-0013,
 /// `bench/baselines/tone_floor.csv`) — the same frame on both airs.
 pub const TONE_CONTROL_THRESHOLD_DB: f64 = -19.5;
@@ -673,7 +680,12 @@ impl RateController {
     /// transmissions before a try of OFDM.
     #[allow(clippy::cast_precision_loss)]
     fn wait_s(&self, mode: usize) -> f64 {
-        let n = self.burst_frames.get(mode).copied().unwrap_or(1);
+        let n = self
+            .burst_frames
+            .get(mode)
+            .copied()
+            .unwrap_or(1)
+            .min(TRY_FRAMES_EVERY);
         self.wait(mode) as f64 * (n as f64 * self.frame_s.get(mode).copied().unwrap_or(1.0))
     }
 

@@ -130,7 +130,7 @@ numbers, and two settings came in through `GrantConfig`.
   budget stays HF's 0.15 s until the daemon's FM air measures its capture block and loop.
 - **Protocol number.** `GrantConfig.protocol` (model and port) is the number a station calls,
   accepts and refuses by; it defaults to HF's 13. FM's protocol `n` goes in the version fields
-  as 32 + `n`, so FM protocol 1 is 33: the acceptance's field has six bits, and the connect body
+  as 32 + `n`, so FM protocol 1 is 33 (protocol 2, 34, has rooms of 22 frames: ADR-0151): the acceptance's field has six bits, and the connect body
   keeps its turnaround and identifier bytes. A call of HF's protocol to an FM station is ignored
   and said so, as any other version is.
 - **Symbol rate.** The capability byte's bits 1–2, HF's bandwidth, name the rate on FM: 0 for

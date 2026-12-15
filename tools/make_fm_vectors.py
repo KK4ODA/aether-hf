@@ -32,7 +32,7 @@ from aether_model.fm import ladder as ld
 from aether_model.fm import level as lv
 from aether_model.fm import waveform as wf
 from aether_model.fm.frames import ControlFrame, LevelReport
-from aether_model.link.frames import CONTROL_BYTES
+from aether_model.link.frames import CONTROL_BYTES, GRANT_WIDE_BYTES
 
 MASK64 = (1 << 64) - 1
 FloatArray = NDArray[np.float64]
@@ -399,8 +399,16 @@ values off their steps (rounded half to even) and past an int8 (held)."""
 def control_frame_cases() -> list[dict[str, Any]]:
     """The air's bytes of an FM control frame, and what they read back as."""
     out = []
-    for k, (call, report, delta) in enumerate(CONTROL_FRAMES):
-        engine = payload(CONTROL_BYTES, 9000 + k)
+    # FM protocol 2's frames carry the engine's two more bytes (ADR-0151); the last has a
+    # 15-character callsign and both reports, one byte over, so Δ is left out
+    wide = [
+        ("VE3/KK4ODA-15", (-1.0, 20.0), 0.75),
+        ("A" * 15, (1.0, 2.0), 0.5),
+    ]
+    cases = [(c, CONTROL_BYTES) for c in CONTROL_FRAMES]
+    cases += [(c, CONTROL_BYTES + GRANT_WIDE_BYTES) for c in wide]
+    for k, ((call, report, delta), size) in enumerate(cases):
+        engine = payload(size, 9000 + k)
         cf = ControlFrame(
             engine,
             call,
