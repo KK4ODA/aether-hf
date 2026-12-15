@@ -172,11 +172,13 @@ def _bulk(protocol: int, snr_db: float) -> tuple[float, int]:
 
 def test_fm_protocol_2_grants_rooms_of_22_frames_and_carries_more() -> None:
     """ADR-0151: six-frame rooms cap FM at about 61 % of the rung's rate (Phase F's F2); FM
-    protocol 2 grants up to 22 and carries the same reply faster. Protocol 1 keeps six."""
+    protocol 2 grants up to 22 and carries the same reply faster. Protocol 1 keeps six. 1.2, not
+    1.25: a lost try goes again at the choice (§2.8), which the simulator's combining charges
+    3 to 4 % that the air did not give back."""
     old_bps, old_room = _bulk(air.PROTOCOL - 1, 20.0)
     new_bps, new_room = _bulk(air.PROTOCOL, 20.0)
     assert (old_room, new_room) == (MAX_DATA, WIDE_MAX_DATA)
-    assert new_bps > 1.25 * old_bps, (old_bps, new_bps)
+    assert new_bps > 1.2 * old_bps, (old_bps, new_bps)
 
 
 def test_a_try_in_a_room_of_22_puts_a_frame_at_the_rung_above_in_each_six() -> None:
@@ -218,6 +220,43 @@ def test_a_try_in_a_room_of_22_goes_last() -> None:
             k = modes.count(top)
             placed.append(modes[-k:] == [top] * k)
     assert placed and all(placed), placed
+
+
+def test_a_lost_try_is_resent_below_its_rung() -> None:
+    """ADR-0151 §2.8: a try of the rung above that failed goes again at the choice (in pieces
+    when its body fits no slower rung), not at its own rung: lost there again it held the
+    window's base, and F4's next room of 22 carried 5 frames."""
+    a, b = _pair({"protocol": air.PROTOCOL}, {"protocol": air.PROTOCOL})
+    t = air.phy_timing()
+    sim = _Sim(
+        a,
+        b,
+        snr_db=16.0,
+        seed=3,
+        thresholds=t.mode_threshold_db,
+        control_thresholds=t.control_threshold_db,
+    )
+    a.connect(b.my_call)
+    b.send(bytes(range(256)) * 200)
+    now = 0.0
+    while len(sim.delivered(0)) < 51_200 and now < 600.0:
+        now += 0.5
+        sim.run(until=now)
+        a.tick(sim.t)
+        b.tick(sim.t)
+    assert len(sim.delivered(0)) == 51_200
+    first: dict[int, int] = {}
+    again = []
+    for tx in sim.sent[1]:
+        data = [f for f in tx.frames if f.container is Container.DATA]
+        top = max((f.mode for f in data), default=None)
+        for f in data:
+            seq = f.payload[1]
+            if seq in first:
+                again.append((first[seq], f.mode))
+            elif len({g.mode for g in data}) == 2 and f.mode == top:
+                first[seq] = f.mode
+    assert again and all(later < tried for tried, later in again), again
 
 
 @pytest.mark.parametrize("seed", range(4))

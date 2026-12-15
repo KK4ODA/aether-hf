@@ -1767,6 +1767,25 @@ def fm_headers() -> list[Recorder]:
     return [ra, rb]
 
 
+def fm_try_lost() -> list[Recorder]:
+    """Rooms of 22 on a steady path where the tries of the rung above fail: a lost try is
+    resent at the choice, in pieces, not at its rung (ADR-0151 §2.8)."""
+    a, b, ra, rb = _fm_pair()
+    t = a.timing
+    sim = TwoStationSim(
+        a,
+        b,
+        snr_db=16.0,
+        seed=85,
+        thresholds=t.mode_threshold_db,
+        control_thresholds=t.control_threshold_db,
+    )
+    _exchange(sim, a, b, b"", _message(random.Random(85), 30000))
+    if b.stats.frames_split == 0:
+        raise SystemExit("fm-try-lost: no try was resent in pieces")
+    return [ra, rb]
+
+
 SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     "clean-wide": clean_wide,
     "weak-narrow": weak_narrow,
@@ -1835,6 +1854,8 @@ SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     "fm-other-protocol": fm_other_protocol,
     "fm-other-rate": fm_other_rate,
     "fm-headers": fm_headers,
+    # a lost try in a room of 22 (ADR-0151 §2.8); last, for the same reason
+    "fm-try-lost": fm_try_lost,
 }
 
 

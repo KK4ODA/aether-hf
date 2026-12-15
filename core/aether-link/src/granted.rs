@@ -663,6 +663,8 @@ struct TxRecord {
     /// kept by every copy, re-encode and piece (ADR-0117 §2.3: HARQ copies go at their first
     /// copy's level).
     level_qdb: i16,
+    /// Cut as a try of the rung above the choice (ADR-0151 §2.5).
+    tried: bool,
 }
 
 impl TxRecord {
@@ -4988,10 +4990,16 @@ impl GrantedEngine {
             .filter(|s| self.silent >= 2 || self.records.get(s).is_some_and(|r| !r.unknown))
             .collect();
         for &s in &unacked {
-            let Some((tx_count, rec_mode, body_len, in_pieces)) = self
-                .records
-                .get(&s)
-                .map(|r| (r.tx_count, r.mode, r.body.len(), r.pieces.is_some()))
+            let Some((tx_count, rec_mode, body_len, in_pieces, tried)) =
+                self.records.get(&s).map(|r| {
+                    (
+                        r.tx_count,
+                        r.mode,
+                        r.body.len(),
+                        r.pieces.is_some(),
+                        r.tried,
+                    )
+                })
             else {
                 continue;
             };
@@ -4999,7 +5007,11 @@ impl GrantedEngine {
             // D3: HARQ cannot rescue a block whose family the path does not carry — it comes
             // down at its next transmission, not after its copies and rounds of pieces there
             let refused = self.rate.refuses(rec_mode);
-            let due = if refused {
+            // a try in a wide room that failed is resent at the choice, not at its rung: lost
+            // there again, it held the window's base, and the next room of 22 carried 5 frames
+            // (F4, run 2; ADR-0151 §2.8)
+            let try_lost = self.wide() && tried;
+            let due = if refused || try_lost {
                 1
             } else if hopeless {
                 self.config.reencode_early_after
@@ -5020,6 +5032,7 @@ impl GrantedEngine {
                         rec.pieces = None;
                         rec.reencoded += rec.tx_count;
                         rec.tx_count = 0;
+                        rec.tried = false;
                         self.stats.frames_reencoded += 1;
                     }
                     continue;
@@ -5044,7 +5057,7 @@ impl GrantedEngine {
                 // starts over only after that one fails), unless the report says combining
                 // cannot reach; pieces are never combined, so a block in pieces goes again in
                 // pieces at `due`
-                if !hopeless && !refused && !in_pieces && tx_count <= due {
+                if !hopeless && !refused && !try_lost && !in_pieces && tx_count <= due {
                     continue;
                 }
                 let Some(target) = self.split_rung(body_len, rec_mode, bound) else {
@@ -5063,6 +5076,7 @@ impl GrantedEngine {
                     rec.pieces = Some(parts);
                     rec.reencoded += rec.tx_count;
                     rec.tx_count = 0;
+                    rec.tried = false;
                     self.stats.frames_split += 1;
                 }
             }
@@ -5145,6 +5159,7 @@ impl GrantedEngine {
                     pieces: None,
                     piece_sends: Vec::new(),
                     level_qdb: self.data_level_qdb,
+                    tried: at != mode,
                 },
             );
             self.tx_next = seq_after(self.tx_next, 1);

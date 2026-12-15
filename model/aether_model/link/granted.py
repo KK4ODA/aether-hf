@@ -623,6 +623,8 @@ class _TxRecord:
     piece_sends: list[int] = field(default_factory=list)
     """How many times each piece has gone. Nothing says which pieces arrived, so a piece goes
     again only once every piece of its block has gone as often."""
+    tried: bool = False
+    """Cut as a try of the rung above the choice (ADR-0151 §2.5)."""
 
     @property
     def sent(self) -> bool:
@@ -3414,7 +3416,11 @@ class GrantedEngine:
             # D3: HARQ cannot rescue a block whose family the path does not carry — it comes
             # down at its next transmission, not after its copies and rounds of pieces there
             refused = self.rate.refuses(rec.mode)
-            if refused:
+            # a try in a wide room that failed is resent at the choice, not at its rung: lost
+            # there again, it held the window's base, and the next room of 22 carried 5 frames
+            # (F4, run 2; ADR-0151 §2.8)
+            try_lost = self._wide and rec.tried
+            if refused or try_lost:
                 due = 1
             # a block in pieces that went its copies at their rung without arriving is evidence
             # of its own that the rung does not carry it: split again below it, in its family,
@@ -3450,7 +3456,11 @@ class GrantedEngine:
                     # frame's fifth copy that would have decoded never went, and the message
                     # missed its budget — unless the report says combining cannot reach. Pieces
                     # are never combined, so a block in pieces goes again in pieces at `due`
-                    if not (hopeless or refused) and rec.pieces is None and rec.tx_count <= due:
+                    if (
+                        not (hopeless or refused or try_lost)
+                        and rec.pieces is None
+                        and rec.tx_count <= due
+                    ):
                         continue
                     target = self._split_rung(len(rec.body), rec.mode, bound)
                     if target is None:
@@ -3466,6 +3476,7 @@ class GrantedEngine:
                     self.stats.frames_split += 1
                 rec.reencoded += rec.tx_count
                 rec.tx_count = 0
+                rec.tried = False
         family = self.timing.is_floor(mode)
         if unacked and not across:
             # a try across the edge takes the transmission: the other family's frames in flight
@@ -3508,7 +3519,14 @@ class GrantedEngine:
             take = block_size(data_capacity(self.timing.capacity(at)), take)
             body = bytes(self._tx_queue[:take])
             del self._tx_queue[:take]
-            rec = _TxRecord(self._tx_next, body, at, origin=at, level_qdb=self._data_level_qdb)
+            rec = _TxRecord(
+                self._tx_next,
+                body,
+                at,
+                origin=at,
+                level_qdb=self._data_level_qdb,
+                tried=at != mode,
+            )
             self._records[rec.seq] = rec
             self._tx_next = seq_after(self._tx_next)
             seqs.append(rec.seq)

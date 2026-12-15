@@ -12,7 +12,8 @@ name: FM air
 # ladders read in noise refused, then with Max drive, FM mode for CAT and the open-squelch sense,
 # then with full rooms for a slave with a long queue (ADR-0135 §8, Phase F), then with the
 # link timeout counted in the air's own family (three exchanges on FM), then with FM protocol 2's
-# rooms of 22 frames (ADR-0151), then with its probe split by sequence number and tries last (§2.6, §2.7).
+# rooms of 22 frames (ADR-0151), then with its probe split by sequence number and tries last (§2.6, §2.7),
+# then with a lost try sent again at the choice (§2.8).
 
 on:
   push:

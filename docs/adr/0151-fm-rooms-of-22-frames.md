@@ -2,7 +2,7 @@
 
 **Status:** accepted, built 2026-12-15 (the author chose "go with A": build longer FM rooms and
 measure speed and fade cost before any air test). Model, port and vectors built; the harness A/B
-of §5 passes K1 to K5. Not yet on the air. Link protocol: FM protocol 2 (version 34). FM protocol 1 stations do not connect to it.
+of §5 passes K1 to K5. On the air in F3 (§6) and F4 (§7); §2.6 to §2.8 came from them. Link protocol: FM protocol 2 (version 34). FM protocol 1 stations do not connect to it.
 HF unchanged.
 
 ## 1. Context
@@ -117,6 +117,25 @@ and port): a lost try holds the base at the room's end, and the next room is ful
 six or fewer the tries stay first, so HF does not change (the granted vectors' HF sessions are
 byte for byte; only `fm-air` moved).
 
+### 2.8 A lost try goes again at the choice
+
+In F4's second run (§7) two tries at rung 6 failed at a room's end, went again first in the next
+room at rung 6, failed again, and the room after carried 5 frames: §2.7 had moved the first copy,
+not the copies after it. On the air a rung-6 block whose first copy failed failed its second
+copy too 41 times in 46 (home's recordings of F3 and F4): combining did not rescue it. In a room
+of FM protocol 2 a try whose copy failed is now re-encoded at the station's choice at once, and
+when its body fits no slower rung whole it goes in pieces there (`_TxRecord.tried`,
+`try_lost` in `_data_frames`; model and port; the granted vectors' `fm-try-lost` session).
+HF's rooms are unchanged.
+
+The model's simulator puts the cost at 3 to 4 % of a 50 kB transfer at 12 to 20 dB
+(`_bulk`: 4735 to 4577 bit/s at 20 dB), because its combining rescues a second copy at the try's
+rung where the air did not. `test_fm_protocol_2_grants_rooms_of_22_frames_and_carries_more` asks
+1.2 times protocol 1 for that reason (it asked 1.25; the simulator now gives 1.23). The harness's
+twelve FM scenarios, three draws each, are unchanged against §2.7's build: 36 of 36 pass, no
+overlap, the same rate in 32 runs, three 2 to 4 % slower and one faster; its channel seldom
+loses a try.
+
 ## 3. What it removes
 
 Nothing on HF. On FM, protocol 1: a station of FM protocol 1 and one of protocol 2 refuse each
@@ -182,3 +201,15 @@ in every exchange, and the level climbed 0.5 dB an answer to −16.5 dBFS by the
 started at its slider, −16.5 dBFS, and home read 14 to 17 dB against call 1's 11 to 12. Its one
 loss was the stalled room of §2.7. §2.6 and §2.7 are the fixes; F4 repeats the file with both
 stations on the build that has them.
+
+## 7. Session F4 on the air
+
+2026-12-15 11:57Z to 12:09Z, zip `fm-air-b2fcf4bc` at both stations, the 50 kB random file down
+to home three times: the mountain's slider at −15 dB twice, then at −5 dB; home's at −27 dB.
+3.29, 3.21 and 2.95 kbit/s. §2.6 worked: every room of 22 was probed 11 high and 11 low, and the
+level moved about 1 dB an answer (run 3 started 5 dB over and settled near −16 dBFS, where the
+−15 slider runs). Run 1 opened at rung 3 and climbed to rung 5 in four rooms; run 2 lost a room
+to the stall of §2.8; run 3's acceptance read strong, its first rooms went at rung 6 (13 of 50
+frames decoded) and the run stayed at rung 4. In runs 1 and 2 the mountain sat at its slider and
+home's answers asked for 1 to 2 dB more.
+
