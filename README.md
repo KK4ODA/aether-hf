@@ -119,7 +119,7 @@ home (an Icom IC-9700 at 5 W) and the Stone Mountain station (a Yaesu FTM-6000 a
 | Mid-transfer reading | 4.15 to 4.62 kbit/s (the panel's last 30 s), 16-QAM 5/6 | 1188 bps in VARA's window, one bar near 2400 |
 | Highest the operator saw | over 4 kbit/s | about 2.5 kbit/s |
 | Sessions ended inside a message | none | three, resumed by Winlink |
-| Drive | set by the far station's measurement | set by VARA's Auto Tune at home |
+| Drive | set by the far station's measurement | mountain fixed at −15 dB, home set by VARA's Auto Tune |
 
 ![Left, the mountain's Aether FM panel during a 50 kB transfer: rung 5, 16-QAM 5/6, 4.62 kbit/s over the last 30 seconds, SNR 13.3 dB. Right, the mountain's VARA FM 4.4.0 window 12 minutes later: WIDE, 1188 bps, its bars at 1200 bps](docs/images/fm-vara-side-by-side.png)
 
