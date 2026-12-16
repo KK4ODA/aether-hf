@@ -1107,6 +1107,11 @@
                   <option value="il2p">IL2P</option>
                 </select>
               </div>
+              <div class="row" id="digipeater-row" hidden>
+                <label for="digipeater-enabled" title="Relay other stations' FM sessions, as VARA FM's digipeater does">Digipeater</label>
+                <input id="digipeater-callsign" title="The callsign other stations call through, such as WD5EMA-4; left empty, the station's own callsign" type="text" class="call" spellcheck="false" placeholder="own callsign" aria-label="Digipeater callsign" />
+                <label class="check" title="Relay a session another station calls through this callsign: each transmission of it is sent again, unchanged, in the time the two stations leave for it. The two stations' programs need nothing more than the call through it"><input id="digipeater-enabled" title="Relay FM sessions called through this station" type="checkbox" /> On</label>
+              </div>
               <div class="row">
                 <label for="btn-kiss-disconnect" title="The KISS port's state">KISS port</label>
                 <span class="kiss-state" id="kiss-state" title="Whether the KISS port is listening, and where" role="status">off</span>

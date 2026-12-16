@@ -601,6 +601,33 @@ fn default_host_bind() -> String {
     "127.0.0.1:8300".to_owned()
 }
 
+/// The FM digipeater (ADR-0152): this station repeats sessions between two other stations
+/// that name it in their call, each transmission in the relay slot the session grants it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DigipeaterSection {
+    /// Whether to relay. Off by default: a station repeats nobody's sessions unless its
+    /// operator says so.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The callsign the stations name to go through this one: VARA FM's digipeaters use SSID
+    /// -4. Empty is the station's own callsign.
+    #[serde(default)]
+    pub callsign: String,
+}
+
+impl DigipeaterSection {
+    /// The callsign to relay under, when relaying is on: the section's, else `station`'s.
+    #[must_use]
+    pub fn relaying_as(&self, station: &str) -> Option<String> {
+        if !self.enabled {
+            return None;
+        }
+        let own = self.callsign.trim();
+        Some(if own.is_empty() { station.trim() } else { own }.to_ascii_uppercase())
+    }
+}
+
 /// The KISS TCP port (ADR-0019): what APRS programs, `VarAC`'s broadcasts and packet programs
 /// that use VARA's KISS port connect to. Off by default, on loopback when on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1035,6 +1062,9 @@ pub struct Config {
     /// The KISS TCP port, for APRS and packet programs (ADR-0019).
     #[serde(default)]
     pub kiss: KissSection,
+    /// The FM digipeater (ADR-0152).
+    #[serde(default)]
+    pub digipeater: DigipeaterSection,
     /// The log.
     #[serde(default)]
     pub log: LogSection,
@@ -1070,7 +1100,7 @@ pub struct Config {
 /// step that changes nothing) so that version starts from the copy kept before the file was
 /// brought forward, and the shell's restore puts that copy back (beta.57), rather than the
 /// station refusing to start.
-pub const SCHEMA_VERSION: u32 = 19;
+pub const SCHEMA_VERSION: u32 = 20;
 
 /// The version a file is when it does not say: the first one shipped.
 pub(crate) const fn first_schema() -> u32 {
@@ -1101,6 +1131,7 @@ pub const MIGRATIONS: &[Migration] = &[
     rig_mode,
     packet_format,
     radio_air,
+    digipeater,
 ];
 
 /// Schema 1 → 2, the tone floor (ADR-0013): `radio.max_mode` numbers the rungs of the air's
@@ -1285,6 +1316,10 @@ fn packet_format(_table: &mut toml::Table) {}
 /// (`<name>.bak-v18`).
 fn radio_air(_table: &mut toml::Table) {}
 
+/// Schema 19 → 20, the FM digipeater (ADR-0152): nothing moves — `[digipeater]` is a new table,
+/// off by default, and the step is for going back (`<name>.bak-v19`).
+fn digipeater(_table: &mut toml::Table) {}
+
 /// Whether a callsign is one the FCC assigns: a prefix of one or two letters (K, N, W, or
 /// AA–AL), a digit, and one to three letters; an SSID or a `/` indicator after it is ignored.
 /// Schema 5 → 6's guess at a file's regulatory profile, and frozen with that step; whether a
@@ -1376,6 +1411,7 @@ impl Config {
             control: ControlSection::default(),
             host: HostSection::default(),
             kiss: KissSection::default(),
+            digipeater: DigipeaterSection::default(),
             log: LogSection::default(),
             update: UpdateSection::default(),
             record: RecordSection::default(),
@@ -1527,6 +1563,9 @@ impl Config {
         let document = serde_json::to_value(self)
             .map_err(|e| ConfigError::Invalid(format!("cannot read the settings: {e}")))?;
         crate::settings::check_bounds(&document)?;
+        if !self.digipeater.callsign.trim().is_empty() {
+            crate::ptt::validate_callsign(&self.digipeater.callsign)?;
+        }
         if let PttConfig::Cat {
             protocol,
             civ_address,
@@ -1819,6 +1858,9 @@ pub const LIVE_KEYS: &[&str] = &[
     "kiss.trace",
     // the FM air sends the next packet transmission in it
     "kiss.packet_format",
+    // the digipeater is built or dropped between frames (ADR-0152)
+    "digipeater.enabled",
+    "digipeater.callsign",
 ];
 
 /// Whether two JSON values say the same thing, with `20` and `20.0` counting as the same:
@@ -1995,7 +2037,7 @@ pub const EXAMPLE: &str = r#"# Aether HF station configuration.
 # station on the default sound card, which is a good way to listen before transmitting.
 
 # The shape of this file. Leave it: a newer aetherd uses it to bring the file forward.
-schema_version = 19
+schema_version = 20
 
 # Up to nine characters of letters, digits, - and /: an SSID (KK4ODA-1) or a suffix
 # (KK4ODA/P) is part of it. A host program that names its own callsign is answered to too.
@@ -2139,6 +2181,14 @@ trace = false              # log every frame's type and length (never its conten
 # without FX.25 still reads as plain AX.25), "hdlc" (plain AX.25) or "il2p" (only TNCs that
 # know IL2P hear it). The HF air sends no packet.
 packet_format = "fx25"
+
+[digipeater]
+# Aether FM only (ADR-0152): repeat sessions between two stations that name this one in their
+# call (CONNECT A B VIA <callsign>), each transmission in the relay slot the session grants.
+# Off unless asked for. VARA FM's digipeaters use SSID -4; empty is the station's own callsign.
+# Changes take effect without a restart.
+enabled = false
+callsign = ""
 
 [log]
 # `text` for a terminal; `json` writes one object per line for a journal or a log shipper.

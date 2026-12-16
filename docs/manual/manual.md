@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.65.0 |
+| **Version** | 1.66.0 |
 | **Updated** | 2026-12-16 |
 | **Describes** | Aether 0.3.0-beta.6 |
 | **Licence** | CC BY 4.0 |
@@ -774,6 +774,9 @@ quiet leaves the signal inside the sound card's own noise.
   Leave it unchecked for a program on one channel. Greyed while **External programs** is off.
   With it clear, a program that steps between channels of two bandwidths is said in the
   **Scans channels** banner, whose **Turn it on** ticks it.
+- **Digipeater** (FM radios only): relays the sessions other stations call through this station
+  ([A digipeater](#a-digipeater)). The box is the callsign they call through, such as
+  `WD5EMA-4`; left empty, it is the station's own. Takes effect at once.
 - **KISS programs**: opens a KISS-over-TCP port for APRS and packet programs, and for VarAC's
   broadcasts and relay notifications ([KISS programs](#24-kiss-programs)).
 - **VarAC**: VarAC's folder (found by itself at `C:\VarAC`), the VarAC profile to copy, and
@@ -1504,8 +1507,9 @@ in the voice band, and the program's choice is not sent to the modem. `CONNECTED
   exchange later.
 - The program sees only its own sessions. A session you start from the window is not reported to
   it, though its BUSY reads ON while it runs.
-- A call through a digipeater (a path with *Via* in Winlink Express or Pat) is refused: Aether
-  relays nothing. Call the station directly.
+- A call through a digipeater (a path with *Via* in Winlink Express or Pat) goes through one
+  digipeater on an FM radio ([A digipeater](#a-digipeater)), and `CONNECTED` names it. Two
+  digipeaters, or any on HF, are refused: call the station directly, or through one.
 - One program at a time uses the external programs port. A program that connects again replaces the old
   connection, and the Log says so (*host:* lines).
 - Winlink Express closes the modem it started: turn off its automatic launch and start Aether
@@ -1871,6 +1875,28 @@ What has been decided:
   from a KISS program to an RMS Packet gateway.
 - **The same programs.** RadioPost on the control port, programs written for VARA FM on the external
   port, and KISS.
+
+### A digipeater
+
+An FM station can relay other stations' sessions, as VARA FM's digipeater does: two stations that
+cannot hear each other both hear a station on a hill, and talk through it. Tick **Digipeater** in
+Setup step 5 and give the callsign to call through (an SSID of its own, such as `WD5EMA-4`, is
+the custom). Then a program calls `CONNECT W4ODA KK4XYZ VIA WD5EMA-4`, or Winlink Express and Pat
+call with *Via*, and the session runs through it.
+
+The two stations hold one session between them, end to end. The digipeater sends each of their
+transmissions again, unchanged, in a time the two stations leave for it after each one. It sends
+only the frames it read, and it never transmits outside that time, so nothing it sends falls on
+either station. A frame it did not read is sent again by the station that sent it, as on a direct
+path. When the session says *delivered*, the far station has the data, not only the digipeater.
+
+What it costs: each exchange takes about twice as long, since everything crosses the air twice.
+A large transfer runs at about half the speed it would direct, and a chat line takes about 4 s
+where it takes 1.5 s direct (estimates from the model, not yet measured on the air). The
+digipeater relays one session at a time, and a call goes through one digipeater, not two. The
+two stations set their levels as usual only on a direct path; through a digipeater each runs
+at the level its slider gives. Both stations and the digipeater need Aether 0.3.0-beta.6 or
+later.
 
 More figures go in this manual as they are measured. The plan, step by step, is Phase 10 of the project's [roadmap](../ROADMAP.md).
 
@@ -2250,3 +2276,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.63.0 | 2026-12-16 | The **Radio moved** banner ([Banners](#banners)): a contact keeps its dial. Before each transmission of a call, a probe or a session, Aether puts a radio another program or the knob moved back on the contact's dial, and sends nothing while it will not go; it had only said the move and transmitted on the new dial. KG9NI's linbpq moved the radio between 40, 30 and 20 m for ten minutes of a session on 30 m, and Aether transmitted on 40 m (2026-12-15). |
 | 1.64.0 | 2026-12-16 | [On an FM radio](#on-an-fm-radio): on the FM air the external programs port speaks VARA FM's commands (`CONNECTED` says `NARROW`, `BW` is refused, `VERSION` says *Aether FM*); set the program's channel width to Narrow. [RMS Packet](#rms-packet) says why its *Vara FM* channel still stays off the air. |
 | 1.65.0 | 2026-12-16 | [The ports](#20-the-programs-and-their-ports): Aether's RPMI port, 8600 and the control port plus 85 for each added radio, where RadioPost's programs talk to the modem in their own language (ADR-0153). |
+| 1.66.0 | 2026-12-16 | [A digipeater](#a-digipeater): an FM station relays sessions called through it (Setup step 5's **Digipeater**), and an external program's call with *Via* goes through one digipeater on an FM radio; it had been refused. |

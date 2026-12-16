@@ -1941,6 +1941,14 @@ impl GrantedEngine {
         self.relayed
     }
 
+    /// The digipeater this station's own call went through, while its session or call lasts
+    /// (ADR-0152); `None` for a direct session, and at the called station, which learns only
+    /// that the session is relayed ([`relayed`](Self::relayed)).
+    #[must_use]
+    pub fn via(&self) -> Option<&str> {
+        self.via.as_deref()
+    }
+
     /// [`connect_lasting`](Self::connect_lasting) through a digipeater (ADR-0152), FM only.
     ///
     /// # Errors

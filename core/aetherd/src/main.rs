@@ -683,6 +683,7 @@ fn station_config(
         keyed_by_host: matches!(config.ptt, PttConfig::Host { .. }),
         external_port: config.external_port(),
         program_scans: config.host.scans,
+        digipeater: config.digipeater.relaying_as(&config.callsign),
         rig_mode: config.radio.rig_mode,
         operator: config.operator.clone(),
         regulatory: regulatory_settings(config, simulated),
@@ -1808,6 +1809,8 @@ fn publish_station(
                 // caller asked for, so a host cannot know it without being told
                 "callsign": station.engine().my_call,
                 "remote": station.engine().remote_call,
+                // the digipeater the station's own call went through (ADR-0152)
+                "via": station.engine().via(),
                 // whose call or session it is: a program's claim (its connection's id), or
                 // null for the station's own (ADR-0106) — how a program knows its own
                 "owner": station.owner().map(|owner| owner.id),

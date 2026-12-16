@@ -230,6 +230,19 @@ pub trait Air {
     /// A frame the air cannot modulate.
     fn render(&mut self, frames: &[TxFrame], lead_s: f64) -> Result<Option<Rendered>, String>;
 
+    /// Render a digipeater's relay (ADR-0152): each frame at its offset after the lead, the
+    /// places of frames the digipeater missed silent, the whole as long as the transmission it
+    /// repeats. Only FM relays.
+    ///
+    /// # Errors
+    /// On an air that relays nothing, or a frame the air cannot modulate.
+    fn render_relay(
+        &mut self,
+        _relay: &aether_link::digipeater::Relay,
+    ) -> Result<Option<Rendered>, String> {
+        Err("this air relays nothing".to_owned())
+    }
+
     /// The link protocol this air speaks, where it is not HF's.
     fn link_protocol(&self) -> Option<u8> {
         None

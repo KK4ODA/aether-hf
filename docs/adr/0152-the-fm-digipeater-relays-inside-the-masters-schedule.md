@@ -3,7 +3,8 @@
 **Status:** proposed, 2026-12-16 (the author chose "one session, relay slots" on 2026-12-16, after
 the design proposal at <https://claude.ai/artifact/K67rP5WX55Ck3bc286k6FY>). Accepted when §6's
 criteria pass. Step 2, the model, and step 3, the port with its replay vectors and the relay
-words on the air, are built (§7, §7.4). FM only; HF unchanged. It reverses the FM proposal's
+words on the air, are built (§7, §7.4), and step 5, the daemon, the
+host port, the control API, the panel and the manual (§7.5). FM only; HF unchanged. It reverses the FM proposal's
 Decision 5 for relaying through one digipeater and amends ADR-0124 §2.2 once built.
 
 ## 1. Context
@@ -253,4 +254,27 @@ Levels in a relayed session are not built. An endpoint reads no report from a re
 keep the level they had: the default, or what an earlier direct session set. §2.4's calibration
 toward C needs C to report each station's level in its relay of the other's transmission; that
 waits for the bench (step 6), where the levels can be measured.
+
+### 7.5 The daemon (step 5, 2026-12-16)
+
+`[digipeater] enabled, callsign` (configuration schema 20, live, never in a profile: a relay is
+a station's role, not a way of operating) makes the station's `Digipeater`; the callsign is the
+station's own when left empty. The station feeds it every frame heard and every announcement
+beside the engine, and its relays go out as `Outgoing::Relay`: keyed at `not_before`, dropped past
+`not_after` by the same keying gate as an answer, the engine's accounting untouched (a
+`KeyWindow` marked `relay` reports to the digipeater, not the engine). An abort leaves a relay on
+the air alone: the session is not the station's. Only the FM air renders a relay; HF answers
+"this air relays nothing".
+
+A call through a digipeater is the control API's `connect` `via` (a callsign, or a list of one)
+and the host port's `CONNECT A B VIA C` on the FM air, answered `CONNECTED A B VIA C NARROW` at
+the caller; the station called is not told C's callsign. `status.via` and the `state` events name
+it; `status.digipeater` says what the station relays. The panel's Setup step 5 has **Digipeater**
+on an FM radio, and the manual's chapter 26 *A digipeater* says what it costs.
+
+`core/aetherd/tests/fm_digipeater.rs` runs three daemons' stations, A and B each hearing only C,
+through a seeded channel: the call connects at 17.3 s, 1 500 bytes one way and 400 the other
+arrive whole by 28.5 s, the session ends by 38.9 s, C relays 7 transmissions and drops none, and
+no two stations' transmissions meet at any receiver. A call through a station with no digipeater
+is not answered, and HF refuses one.
 

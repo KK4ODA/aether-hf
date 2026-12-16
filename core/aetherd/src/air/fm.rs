@@ -1134,6 +1134,53 @@ impl Air for FmAir {
         }))
     }
 
+    /// A relay at this station's own level: its own ladder in the lead a call's try or an
+    /// acceptance had, so the far receivers open as they did for the original; no probe levels,
+    /// which are the sender's.
+    fn render_relay(
+        &mut self,
+        relay: &aether_link::digipeater::Relay,
+    ) -> Result<Option<Rendered>, String> {
+        if relay.frames.is_empty() {
+            return Ok(None);
+        }
+        let rate = AUDIO_RATE as f64;
+        let level = self.sending.level.level.min(CEILING_DB - PROBE_DB);
+        let gain = rms_of(level);
+        let lead = (relay.lead_s * rate).round() as usize;
+        let mut audio: Vec<f64> = Vec::new();
+        if lead > 0 {
+            let levels = level::ladder_levels(level, CEILING_DB, STEP_DB);
+            let mid = levels[STEPS / 2];
+            let offsets: Vec<f64> = levels.iter().map(|l| l - mid).collect();
+            audio = ladder::ladder_audio(&offsets, rms_of(mid));
+            audio.resize(lead, 0.0);
+        }
+        let mut first = 0;
+        for (frame, offset) in relay.frames.iter().zip(&relay.offsets) {
+            let at = lead + (offset * rate).round() as usize;
+            if audio.len() < at {
+                audio.resize(at, 0.0);
+            }
+            audio.extend(self.frame_audio(frame)?.iter().map(|s| s * gain));
+            if first == 0 {
+                first = audio.len();
+            }
+        }
+        let whole = (relay.duration_s * rate).round() as usize;
+        if audio.len() < whole {
+            audio.resize(whole, 0.0);
+        }
+        self.notes.push(format!(
+            "relayed {} frames at {level:.2}",
+            relay.frames.len()
+        ));
+        Ok(Some(Rendered {
+            audio: audio.iter().map(|&s| s as f32).collect(),
+            first_frame: first,
+        }))
+    }
+
     fn take_level_notes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notes)
     }

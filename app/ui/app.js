@@ -3922,6 +3922,8 @@ async function loadConfig() {
   $("record-standing").value = liveConfig.record?.notes ?? "";
   $("host-enabled").checked = liveConfig.host?.enabled === true;
   $("host-scans").checked = liveConfig.host?.scans === true;
+  $("digipeater-enabled").checked = liveConfig.digipeater?.enabled === true;
+  $("digipeater-callsign").value = liveConfig.digipeater?.callsign ?? "";
   applyHostOwned();
   $("host-port").value = String(portOf(liveConfig.host?.bind) ?? 8300);
   const kiss = liveConfig.kiss ?? {};
@@ -3994,6 +3996,8 @@ const SETTING_NAMES = {
   "host.enabled": "External programs",
   "host.bind": "external programs port",
   "host.scans": "scans channels",
+  "digipeater.enabled": "digipeater",
+  "digipeater.callsign": "digipeater callsign",
   "kiss.enabled": "KISS programs",
   "kiss.bind": "KISS address",
   "kiss.rung": "KISS rung",
@@ -4427,6 +4431,8 @@ function formChanges() {
   changes["audio.tx_level"] = txLevel();
   changes["host.enabled"] = $("host-enabled").checked;
   changes["host.scans"] = $("host-scans").checked;
+  changes["digipeater.enabled"] = $("digipeater-enabled").checked;
+  changes["digipeater.callsign"] = $("digipeater-callsign").value.trim().toUpperCase();
   // the Interface is a panel choice, not a modem setting; it is kept so the dropdown
   // comes back to what the operator picked instead of being re-guessed from the devices
   const chosen = PROFILES[Number($("wz-profile").value)];
@@ -6698,6 +6704,8 @@ async function saveTxLevel() {
 function showAirRows() {
   const fm = $("wz-air").value === "fm";
   $("radio-bandwidth-row").hidden = fm;
+  // a digipeater relays FM sessions only (ADR-0152): HF answers every call through one "no"
+  $("digipeater-row").hidden = !fm;
   if (fm) $("radio-mode-row").hidden = true;
 }
 
@@ -8004,7 +8012,7 @@ function wire() {
   for (const id of ["radio-busy-db", "radio-max-key", "radio-answer-gap", "radio-turnaround", "radio-cwid", "radio-cwid-wpm"]) {
     $(id).addEventListener("input", checkModemSettings);
   }
-  for (const id of ["host-port", "update-channel", "host-enabled", "host-scans", "kiss-enabled", "kiss-host", "kiss-port"]) {
+  for (const id of ["host-port", "update-channel", "host-enabled", "host-scans", "digipeater-enabled", "digipeater-callsign", "kiss-enabled", "kiss-host", "kiss-port"]) {
     $(id).addEventListener("input", checkAppSettings);
   }
   $("btn-kiss-disconnect").addEventListener("click", () => kissDisconnect(null));

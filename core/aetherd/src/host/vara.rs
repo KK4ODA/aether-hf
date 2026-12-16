@@ -113,6 +113,8 @@ pub enum HostAction {
         from: String,
         /// The station being called.
         to: String,
+        /// The digipeater the call goes through, on the FM air (ADR-0152).
+        via: Option<String>,
     },
     /// Close the session once the queue drains.
     Disconnect,
@@ -320,6 +322,32 @@ impl HostState {
         }
     }
 
+    /// `CONNECT <me> <them>`, or VARA FM's relayed call, `CONNECT <me> <them> via <digi1>
+    /// <digi2>` in the published command list. The FM air goes through one digipeater
+    /// (ADR-0152); two, or any on HF, are refused rather than half done: calling the last
+    /// station direct is not what the program asked.
+    fn connect(&self, args: &[&str]) -> HostOutcome {
+        let (from, to, via) = match args {
+            [from, to, via, digi] if *via == "VIA" && self.air == HostAir::Fm => {
+                (*from, *to, Some(*digi))
+            }
+            [_, _, via, ..] if *via == "VIA" => return HostOutcome::wrong(),
+            [from, to, ..] => (*from, *to, None),
+            _ => return HostOutcome::wrong(),
+        };
+        if !plausible_callsign(from)
+            || !plausible_callsign(to)
+            || via.is_some_and(|digi| !plausible_callsign(digi))
+        {
+            return HostOutcome::wrong();
+        }
+        HostOutcome::acting(HostAction::Connect {
+            from: from.to_owned(),
+            to: to.to_owned(),
+            via: via.map(str::to_owned),
+        })
+    }
+
     /// Handle one command line from the host.
     ///
     /// The published interface is case-insensitive in practice and clients differ in what
@@ -340,19 +368,7 @@ impl HostState {
 
         match (verb, rest.as_slice()) {
             ("MYCALL", calls) if !calls.is_empty() => self.set_callsigns(calls),
-            // VARA FM's relayed call, `CONNECT <me> <them> via <digi1> <digi2>` in the published
-            // command list: this modem relays nothing, and calling the last station direct is
-            // not what the program asked, so it is refused rather than half done
-            ("CONNECT", [_, _, via, ..]) if *via == "VIA" => HostOutcome::wrong(),
-            ("CONNECT", [from, to, ..]) => {
-                if !plausible_callsign(from) || !plausible_callsign(to) {
-                    return HostOutcome::wrong();
-                }
-                HostOutcome::acting(HostAction::Connect {
-                    from: (*from).to_owned(),
-                    to: (*to).to_owned(),
-                })
-            }
+            ("CONNECT", args) => self.connect(args),
             ("DISCONNECT", []) => HostOutcome::acting(HostAction::Disconnect),
             ("ABORT", []) => HostOutcome::acting(HostAction::Abort),
             ("LISTEN", ["ON"]) => {
@@ -557,6 +573,9 @@ pub enum Notification {
         called: String,
         /// The bandwidth in use, or the FM mode.
         width: Width,
+        /// The digipeater the session goes through, when this station's call named one
+        /// (ADR-0152).
+        via: Option<String>,
     },
     /// An incoming call is being answered: sent to the called side as soon as the station
     /// takes the call, before it keys its acceptance and before `CONNECTED`. A scanning RMS
@@ -622,8 +641,13 @@ impl Notification {
                 caller,
                 called,
                 width,
+                via,
             } => {
-                let _ = write!(out, "CONNECTED {caller} {called} {width}");
+                let _ = write!(out, "CONNECTED {caller} {called} ");
+                if let Some(via) = via {
+                    let _ = write!(out, "VIA {via} ");
+                }
+                let _ = write!(out, "{width}");
             }
             Self::Pending => out.push_str("PENDING"),
             Self::CancelPending => out.push_str("CANCELPENDING"),
@@ -714,15 +738,17 @@ mod tests {
             outcome.action,
             HostAction::Connect {
                 from: "W4ODA".into(),
-                to: "KK4XYZ".into()
+                to: "KK4XYZ".into(),
+                via: None,
             }
         );
     }
 
     #[test]
-    fn a_relayed_call_is_refused_not_placed_direct() {
+    fn a_relayed_call_goes_through_one_digipeater_on_fm_only() {
         // VARA FM's published `CONNECT Source Destination via Digi1 Digi2`; Pat and Winlink
-        // Express send it when a path names digipeaters. Aether relays nothing.
+        // Express send it when a path names digipeaters. The FM air goes through one
+        // (ADR-0152); HF relays nothing, and two digipeaters are not built
         let mut host = state();
         for line in [
             "CONNECT N0CALL N0CALL-10 VIA N0CALL-1",
@@ -732,6 +758,20 @@ mod tests {
             assert_eq!(outcome.replies, vec!["WRONG"], "{line}");
             assert_eq!(outcome.action, HostAction::None, "{line}");
         }
+        host.air = HostAir::Fm;
+        let outcome = host.command("connect n0call n0call-10 via n0call-4");
+        assert_eq!(outcome.replies, vec!["OK"]);
+        assert_eq!(
+            outcome.action,
+            HostAction::Connect {
+                from: "N0CALL".into(),
+                to: "N0CALL-10".into(),
+                via: Some("N0CALL-4".into()),
+            }
+        );
+        let outcome = host.command("CONNECT N0CALL N0CALL-10 VIA N0CALL-1 N0CALL-2");
+        assert_eq!(outcome.replies, vec!["WRONG"]);
+        host.air = HostAir::Hf;
         // a plain call still goes
         let outcome = host.command("CONNECT N0CALL N0CALL-10");
         assert_eq!(outcome.replies, vec!["OK"]);
@@ -747,7 +787,8 @@ mod tests {
             outcome.action,
             HostAction::Connect {
                 from: "W4ODA".into(),
-                to: "KK4XYZ".into()
+                to: "KK4XYZ".into(),
+                via: None,
             }
         );
     }
@@ -1002,6 +1043,7 @@ mod tests {
                 caller: "W4ODA".into(),
                 called: "KK4XYZ".into(),
                 width: Width::Hz(BANDWIDTH_HZ),
+                via: None,
             }
             .line(),
             "CONNECTED W4ODA KK4XYZ 2300"
@@ -1011,9 +1053,20 @@ mod tests {
                 caller: "W4ODA".into(),
                 called: "KK4XYZ".into(),
                 width: Width::Narrow,
+                via: None,
             }
             .line(),
             "CONNECTED W4ODA KK4XYZ NARROW"
+        );
+        assert_eq!(
+            Notification::Connected {
+                caller: "W4ODA".into(),
+                called: "KK4XYZ".into(),
+                width: Width::Narrow,
+                via: Some("WD5EMA-5".into()),
+            }
+            .line(),
+            "CONNECTED W4ODA KK4XYZ VIA WD5EMA-5 NARROW"
         );
         assert_eq!(
             Notification::CqFrame {

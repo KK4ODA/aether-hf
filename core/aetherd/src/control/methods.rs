@@ -1660,15 +1660,33 @@ fn connect<P: Ptt>(station: &mut Station<P>, request: &Request) -> Response {
             }
         },
     };
-    // a program calls as its own callsigns, and the call is its own (ADR-0106)
-    match station.connect_for(
-        request.connection,
-        remote,
-        as_call,
+    // through a digipeater: one, named alone or as a list of one (ADR-0152)
+    let via = match params.get("via") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(call)) => Some(call.clone()),
+        Some(Value::Array(calls)) if calls.is_empty() => None,
+        Some(Value::Array(calls)) if calls.len() == 1 && calls[0].is_string() => {
+            calls[0].as_str().map(str::to_owned)
+        }
+        Some(_) => {
+            return Response::failed(
+                id,
+                ApiError::new(
+                    "bad_params",
+                    "A call goes through one digipeater at most: {\"via\": [\"WD5EMA-5\"]}.",
+                    false,
+                ),
+            );
+        }
+    };
+    let asked = crate::station::CallAsked {
         keep_bandwidth,
         call_s,
         tries,
-    ) {
+        via,
+    };
+    // a program calls as its own callsigns, and the call is its own (ADR-0106)
+    match station.connect_for(request.connection, remote, as_call, &asked) {
         Ok(()) => Response::ok(
             id,
             json!({
@@ -1682,7 +1700,10 @@ fn connect<P: Ptt>(station: &mut Station<P>, request: &Request) -> Response {
             ApiError::new(
                 if reason == crate::station::CLAIMED {
                     "claimed"
-                } else if reason.starts_with("not one of") || reason == crate::station::NOT_HELD {
+                } else if reason.starts_with("not one of")
+                    || reason == crate::station::NOT_HELD
+                    || reason.contains("digipeater")
+                {
                     "bad_params"
                 } else if answer_only(reason) {
                     "refused"
@@ -2540,6 +2561,14 @@ fn status<P: Ptt>(station: &mut Station<P>) -> Value {
     // the radio's operating mode, where the keying interface can ask: off the sideband, nothing
     // is keyed and the station sets it back unless told only to check
     status["radio_mode"] = station.rig_mode_status();
+    // the digipeater the station's own call or session goes through, and what this station
+    // relays for others (ADR-0152)
+    status["via"] = json!(
+        (station.state() != aether_link::State::Idle)
+            .then(|| station.engine().via())
+            .flatten()
+    );
+    status["digipeater"] = station.digipeater_status();
     status
 }
 

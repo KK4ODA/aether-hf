@@ -1667,6 +1667,7 @@ fn report_state(
                         caller,
                         called: callee,
                         width: host.width(),
+                        via: data["via"].as_str().map(str::to_owned),
                     }
                     .line(),
                 )
@@ -1841,7 +1842,7 @@ fn apply(
             let _ = handle.call(request("claim", json!({ "callsigns": calls })));
             Applied::Done
         }
-        HostAction::Connect { from, to } => {
+        HostAction::Connect { from, to, via } => {
             // CONNECT names the calling station; when it is one the host registered, the
             // session runs under it, which is how a station with a club or tactical call
             // besides its own chooses between them
@@ -1856,6 +1857,10 @@ fn apply(
             // a program that said RETRIES chose how many tries its call makes (ADR-0126 §12)
             if let Some(tries) = host.tries {
                 params["tries"] = json!(tries);
+            }
+            // through a digipeater, on the FM air (ADR-0152)
+            if let Some(via) = via {
+                params["via"] = json!([via]);
             }
             let response = handle.call(request("connect", params));
             match response {

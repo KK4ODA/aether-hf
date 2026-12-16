@@ -59,6 +59,7 @@ use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 use aether_link::{
     Action, Container, GrantConfig, GrantFrame, GrantedEngine, HarqBuffer, IdentifyBy, PhyTiming,
     SoftFrame, State,
+    digipeater::{DigiAction, Digipeater, Relay},
     frames::{
         AcceptFrame, ConnectBody, DataKind, IdentFrame, ProbeBody, caller_code, decode_data,
         identification_frames, is_acceptance, is_identification, unpack_callsign,
@@ -155,6 +156,10 @@ pub struct StationConfig {
     /// its steps is not answered. Off, a program cycling `LISTEN` on one channel is treated as
     /// any other.
     pub program_scans: bool,
+    /// The callsign this station relays sessions under as a digipeater (`[digipeater]`,
+    /// ADR-0152), or `None` when it relays nothing. FM only: an air that cannot relay refuses
+    /// each relay as it comes.
+    pub digipeater: Option<String>,
     /// What the station does when the radio reads a mode off its sideband (`[radio]
     /// rig_mode`): set the data mode, the plain sideband, or only say so.
     pub rig_mode: crate::config::RigModeSetting,
@@ -210,6 +215,7 @@ impl Default for StationConfig {
             keyed_by_host: false,
             external_port: None,
             program_scans: false,
+            digipeater: None,
             rig_mode: crate::config::RigModeSetting::Data,
             record_dir: None,
             record_auto: false,
@@ -316,12 +322,30 @@ impl SoftFrame for PhyFrame {
     }
 }
 
+/// How a program asked for a call to be made, beside whom it calls and as whom.
+#[derive(Debug, Clone, Default)]
+pub struct CallAsked {
+    /// Call in the bandwidth the station runs now, not the one remembered for the station
+    /// called (ADR-0102).
+    pub keep_bandwidth: bool,
+    /// Keep the tries starting for at least this long: a scanning station (ADR-0129).
+    pub call_s: Option<f64>,
+    /// This many tries in place of Setup's (ADR-0126 §12).
+    pub tries: Option<usize>,
+    /// Through this digipeater (ADR-0152).
+    pub via: Option<String>,
+}
+
 /// Something waiting to be transmitted.
 enum Outgoing {
     /// A transmission the link engine decided (ADR-0069): its frames, when it may radiate and
     /// the identifier the engine put ahead of them. The engine follows each one it hands over
     /// to its end, so one the station does not send is reported dropped, never just forgotten.
     Link(LinkTx),
+    /// A digipeater's relay of another station's transmission (ADR-0152): keyed in the relay
+    /// slot it states, never waiting for a clear channel (the channel is the session's), and
+    /// reported to the digipeater, never to the engine.
+    Relay(Relay, Origin),
     /// Frames the station queues on its own — a beacon — to be modulated, and why.
     Frames(Vec<aether_link::TxFrame>, Origin),
     /// A drive-setting burst: the real waveform, modulated exactly as traffic is, so the
@@ -401,6 +425,9 @@ struct KeyWindow {
     /// It starts an exchange — a call, a probe — or listens first: it has no slot to be late
     /// for, and may wait for a clear channel (13-wc4y-beta111.md §7).
     slotless: bool,
+    /// It is a digipeater's relay (ADR-0152): what becomes of it is the digipeater's to know,
+    /// not the engine's.
+    relay: bool,
 }
 
 impl KeyWindow {
@@ -1139,6 +1166,9 @@ impl CaptureLag {
 pub struct Station<P: Ptt> {
     config: StationConfig,
     engine: GrantedEngine,
+    /// The digipeater relaying other stations' sessions through this one (ADR-0152), when the
+    /// configuration names its callsign. It keys only in the relay slots those sessions grant.
+    digipeater: Option<Digipeater>,
     /// The physical layer and channel sense (ADR-0113).
     air: Box<dyn Air>,
     /// Where the receive mixer is centred, and the station it follows (ADR-0079).
@@ -1446,6 +1476,7 @@ impl<P: Ptt> Station<P> {
         let engine = GrantedEngine::new(&config.callsign, timing, link, seed);
         let mut station = Self {
             engine,
+            digipeater: None,
             air,
             centre: centre::Centre::default(),
             ptt: PttWatchdog::new(ptt, config.max_key_s),
@@ -1560,6 +1591,8 @@ impl<P: Ptt> Station<P> {
         station.note_identifier_speed();
         station.note_required_identifier();
         station.refresh_identifier_length();
+        let relaying_as = station.config.digipeater.clone();
+        station.set_digipeater(relaying_as.as_deref());
         station
     }
 
@@ -1667,7 +1700,7 @@ impl<P: Ptt> Station<P> {
                 self.stats.cw_ids = self.stats.cw_ids.saturating_sub(1);
                 self.identifier.outcome = None;
             }
-            self.engine.on_tx_dropped(now);
+            self.tell_dropped(window.relay, now);
         }
         self.playback.clear();
         self.clock.cut_short = false;
@@ -2099,6 +2132,45 @@ impl<P: Ptt> Station<P> {
         call_s: Option<f64>,
         tries: Option<usize>,
     ) -> Result<(), &'static str> {
+        self.connect_via(remote, as_call, keep_bandwidth, call_s, tries, None)
+    }
+
+    /// A call as asked for: [`connect_via`](Self::connect_via) with its options gathered.
+    ///
+    /// # Errors
+    /// As [`connect_via`](Self::connect_via).
+    pub fn connect_asked(
+        &mut self,
+        remote: &str,
+        as_call: Option<&str>,
+        asked: &CallAsked,
+    ) -> Result<(), &'static str> {
+        self.connect_via(
+            remote,
+            as_call,
+            asked.keep_bandwidth,
+            asked.call_s,
+            asked.tries,
+            asked.via.as_deref(),
+        )
+    }
+
+    /// [`connect_keeping`](Self::connect_keeping) through a digipeater, `via` (ADR-0152): the
+    /// session runs end to end, and the digipeater repeats each transmission in the slot after
+    /// it. FM only.
+    ///
+    /// # Errors
+    /// As [`connect_keeping`](Self::connect_keeping), and a digipeater on an air that cannot
+    /// relay (HF) or a callsign that cannot be carried.
+    pub fn connect_via(
+        &mut self,
+        remote: &str,
+        as_call: Option<&str>,
+        keep_bandwidth: bool,
+        call_s: Option<f64>,
+        tries: Option<usize>,
+        via: Option<&str>,
+    ) -> Result<(), &'static str> {
         if self.config.answer_only {
             return Err("this station is answer-only: it takes calls and makes none");
         }
@@ -2121,8 +2193,13 @@ impl<P: Ptt> Station<P> {
         if self.engine.quick_tries_for(heard_db) && !self.quick_tries_heard(remote, now) {
             heard_db = None;
         }
+        // through a digipeater, the station called is heard through it: how well it was read
+        // directly says nothing of the relayed path, so the call's tries go as to one unheard
+        if via.is_some() {
+            heard_db = None;
+        }
         self.engine
-            .connect_lasting(remote, as_call, heard_db, call_s, tries)?;
+            .connect_via(remote, as_call, heard_db, call_s, tries, via)?;
         self.call_lasting = call_s.is_some_and(|s| s > 0.0);
         if idle && keep_bandwidth {
             // after the call is placed: it says after how many of its tries it moves
@@ -2339,7 +2416,11 @@ impl<P: Ptt> Station<P> {
         // The engine's account of what this station has handed over runs in order, the oldest
         // first: the transmission on the air or waiting for its slot, then those queued behind
         // it (`drop_link_pending`).
-        if self.transmitting && !self.playing_test {
+        // a digipeater's relay on the air or waiting for its slot is another session's, not
+        // this station's: an abort leaves it be (ADR-0152)
+        let relaying = self.keying.is_some_and(|window| window.relay);
+        if relaying {
+        } else if self.transmitting && !self.playing_test {
             self.playback.clear();
             self.authorized = None;
             self.clock.flush_device = true;
@@ -2376,14 +2457,129 @@ impl<P: Ptt> Station<P> {
         }
     }
 
+    /// Drop every relay still queued, telling the digipeater of each (ADR-0152).
+    fn drop_relays_pending(&mut self) {
+        let now = self.now();
+        let before = self.pending.len();
+        self.pending
+            .retain(|next| !matches!(next, Outgoing::Relay(..)));
+        for _ in self.pending.len()..before {
+            self.relay_dropped(now);
+        }
+    }
+
+    /// A transmission handed over and not sent: the digipeater's (`relay`) or the engine's,
+    /// each told of its own.
+    fn tell_dropped(&mut self, relay: bool, now: f64) {
+        if relay {
+            self.relay_dropped(now);
+        } else {
+            self.engine.on_tx_dropped(now);
+        }
+    }
+
+    /// A relay not sent: the digipeater counts it, and the exchange it repeated is a silent slot
+    /// for the master to handle as it handles any (ADR-0152 §2.2).
+    fn relay_dropped(&mut self, now: f64) {
+        if let Some(digipeater) = &mut self.digipeater {
+            digipeater.on_tx_dropped(now);
+        }
+    }
+
+    /// Relay sessions as `callsign`, or stop relaying (`None`), ADR-0152. A digipeater built
+    /// for another callsign is replaced: the sessions it was relaying are left to time out.
+    pub fn set_digipeater(&mut self, callsign: Option<&str>) {
+        let callsign = callsign.map(str::trim).filter(|c| !c.is_empty());
+        let same = match (&self.digipeater, callsign) {
+            (Some(digi), Some(call)) => digi.my_call().eq_ignore_ascii_case(call),
+            (None, None) => true,
+            _ => false,
+        };
+        self.config.digipeater = callsign.map(str::to_ascii_uppercase);
+        if same {
+            return;
+        }
+        self.drop_relays_pending();
+        self.digipeater = callsign.map(|call| {
+            Digipeater::new(
+                &call.to_ascii_uppercase(),
+                self.engine.timing().clone(),
+                self.engine.config().clone(),
+            )
+        });
+        match callsign {
+            Some(call) => self.note("digipeater", &format!("relaying sessions as {call}")),
+            None => self.note("digipeater", "relaying nothing"),
+        }
+    }
+
+    /// The callsign this station relays sessions under, if any (ADR-0152).
+    #[must_use]
+    pub fn digipeater_callsign(&self) -> Option<&str> {
+        self.digipeater.as_ref().map(Digipeater::my_call)
+    }
+
+    /// The digipeater as `status` shows it (ADR-0152): `null` when the station relays nothing.
+    #[must_use]
+    pub fn digipeater_status(&self) -> serde_json::Value {
+        self.digipeater
+            .as_ref()
+            .map_or(serde_json::Value::Null, |digi| {
+                serde_json::json!({
+                    "callsign": digi.my_call(),
+                    "relaying": digi.relaying(),
+                    "relayed": digi.relayed,
+                    "dropped": digi.dropped,
+                })
+            })
+    }
+
+    /// Whether the digipeater is relaying a session now.
+    #[must_use]
+    pub fn digipeater_relaying(&self) -> bool {
+        self.digipeater.as_ref().is_some_and(Digipeater::relaying)
+    }
+
+    /// Move the digipeater's clock on and queue what it asks for (ADR-0152).
+    fn advance_digipeater(&mut self, now: f64) {
+        let Some(digipeater) = &mut self.digipeater else {
+            return;
+        };
+        digipeater.tick(now);
+        self.pump_digipeater();
+    }
+
+    /// Queue the digipeater's relays and say what it notes.
+    fn pump_digipeater(&mut self) {
+        let Some(digipeater) = &mut self.digipeater else {
+            return;
+        };
+        let actions = digipeater.drain();
+        let queued_s = self.now();
+        for action in actions {
+            match action {
+                DigiAction::Relay(relay) => {
+                    let origin = Origin {
+                        cause: "relay",
+                        queued_s,
+                    };
+                    self.pending.push_back(Outgoing::Relay(relay, origin));
+                }
+                DigiAction::Event { name, detail } => {
+                    self.note("digipeater", &format!("{name} {detail}"));
+                }
+            }
+        }
+    }
+
     /// The engine transmission rendered and waiting for its slot is dropped.
     fn discard_waiting_link(&mut self) {
         self.playback.clear();
         self.authorized = None;
         self.tx_capture = None;
         self.tx_tag = None;
-        if self.keying.take().is_some() {
-            self.engine.on_tx_dropped(self.now());
+        if let Some(window) = self.keying.take() {
+            self.tell_dropped(window.relay, self.now());
         }
     }
 
@@ -2568,6 +2764,7 @@ impl<P: Ptt> Station<P> {
         self.config.keyed_by_host = matches!(config.ptt, crate::config::PttConfig::Host { .. });
         self.config.external_port = config.external_port();
         self.config.program_scans = config.host.scans;
+        self.set_digipeater(config.digipeater.relaying_as(&config.callsign).as_deref());
         self.config.rig_mode = config.radio.rig_mode;
         self.air.set_packet_format(config.kiss.packet_format);
         self.set_regulatory(config.regulatory_in_force());
@@ -3560,6 +3757,7 @@ impl<P: Ptt> Station<P> {
                 self.report_cut(&window, now);
             }
             self.drop_link_pending();
+            self.drop_relays_pending();
             self.pending.clear();
             self.clock.flush_device = true;
             self.clock.cut_short = false;
@@ -3574,6 +3772,7 @@ impl<P: Ptt> Station<P> {
         self.advance_identifier_dial(now);
         self.advance_centre(now);
         self.advance_recording_tail(now);
+        self.advance_digipeater(now);
         self.advance_test();
         self.advance_probe();
         self.advance_beacons(now);
@@ -3748,6 +3947,11 @@ impl<P: Ptt> Station<P> {
     /// after the cut. Cut before it could be read, it granted nothing; otherwise it ended where
     /// its frames would have, which is where the other station places the slot it granted.
     fn report_cut(&mut self, window: &KeyWindow, now: f64) {
+        if window.relay {
+            // the digipeater's: a relay cut short is a relay not sent
+            self.relay_dropped(now);
+            return;
+        }
         let radiated_until = now + self.radiation_latency_s() - self.config.key_lead_s;
         if window.cut_unread(radiated_until) {
             self.engine.on_tx_cut_unread(now);
@@ -3877,7 +4081,7 @@ impl<P: Ptt> Station<P> {
         self.tx_capture = None;
         self.tx_tag = None;
         self.stats.dropped_late += 1;
-        self.engine.on_tx_dropped(now);
+        self.tell_dropped(window.relay, now);
         let behind = self.capture_lag_s();
         let why = if behind >= 0.05 {
             format!(" — the station {:.0} ms behind the air", behind * 1000.0)
@@ -3967,7 +4171,13 @@ impl<P: Ptt> Station<P> {
             let trailing = window.trailing_samples as f64 / self.air.info().audio_rate as f64;
             let frames_end =
                 now - tail_s - trailing + self.radiation_latency_s() - self.config.key_lead_s;
-            self.engine.on_tx_done(now, Some(frames_end));
+            if window.relay {
+                if let Some(digipeater) = &mut self.digipeater {
+                    digipeater.on_tx_done(now, Some(frames_end));
+                }
+            } else {
+                self.engine.on_tx_done(now, Some(frames_end));
+            }
         }
         self.deaf_until = now + self.config.playback_lead_s + CAPTURE_LAG_ALLOWANCE_S;
         self.pump();
@@ -4379,6 +4589,11 @@ impl<P: Ptt> Station<P> {
     ) {
         let was_connected = self.engine.connected();
         let probes_answered = self.engine.stats.probes_answered;
+        // the digipeater hears every frame the engine is given: a session through this station
+        // is one the engine takes no part in (ADR-0152)
+        if let Some(digipeater) = &mut self.digipeater {
+            digipeater.on_frame(frame, now);
+        }
         self.engine.on_frame(frame, now);
         self.learn_gap(
             asked,
@@ -5055,9 +5270,13 @@ impl<P: Ptt> Station<P> {
             // DISC waited 29 s for a contest to clear and the other station never heard it
             // (10-step-3.md §3.3)
             Outgoing::Link(tx) => !tx.listen_first && !starts_an_exchange(&tx.frames),
+            // a relay goes in the slot the session granted it, as an answer does (ADR-0152)
+            // a relay goes in the slot the session granted it, as an answer does (ADR-0152);
             // silence radiates nothing, so a keying test does not wait for the channel; a
             // datagram has had its own channel access already: the client's DCD and persistence
-            Outgoing::Audio { silent: true, .. } | Outgoing::Datagram { .. } => true,
+            Outgoing::Relay(..)
+            | Outgoing::Audio { silent: true, .. }
+            | Outgoing::Datagram { .. } => true,
             _ => false,
         };
         let radiates = !matches!(
@@ -5188,6 +5407,13 @@ impl<P: Ptt> Station<P> {
     }
 
     /// Take the transmission at the head of the queue — judged and allowed — and render it.
+    /// A datagram's last piece going on the air: the datagram's report waits for its end.
+    fn datagram_going(&mut self, reference: Option<String>, last: bool) {
+        if last {
+            self.datagrams.on_air = Some(datagrams::OnAir { reference });
+        }
+    }
+
     fn render_next(&mut self, now: f64) {
         let Some(outgoing) = self.pending.pop_front() else {
             return;
@@ -5207,6 +5433,7 @@ impl<P: Ptt> Station<P> {
                 lead_s = tx.lead_s;
                 (tx.frames, tx.origin)
             }
+            Outgoing::Relay(relay, origin) => return self.render_relay(now, &relay, origin),
             Outgoing::Frames(frames, origin) => (frames, origin),
             Outgoing::Drive(frames) => (frames, Origin::station("drive")),
             Outgoing::Datagram {
@@ -5215,9 +5442,7 @@ impl<P: Ptt> Station<P> {
                 last,
                 ..
             } => {
-                if last {
-                    self.datagrams.on_air = Some(datagrams::OnAir { reference });
-                }
+                self.datagram_going(reference, last);
                 (frames, Origin::station("datagram"))
             }
             // handled above, before anything is popped
@@ -5306,6 +5531,41 @@ impl<P: Ptt> Station<P> {
         self.playing_test = cuttable;
         let with_id = self.stats.cw_ids > ids_before;
         self.tx_tag = Some(self.tag(now, origin, &frames, with_id));
+    }
+
+    /// Render a digipeater's relay (ADR-0152): the air's, each frame in its own place, held to
+    /// the relay slot as an answer is held to its slot. Nothing of it is the engine's: what
+    /// becomes of it goes to the digipeater.
+    fn render_relay(&mut self, now: f64, relay: &Relay, origin: Origin) {
+        let rendered = self.air.render_relay(relay).unwrap_or_else(|error| {
+            self.events.push(format!("error:cannot relay: {error}"));
+            None
+        });
+        self.record_level_notes(now);
+        let Some(crate::air::Rendered { audio, .. }) = rendered else {
+            self.relay_dropped(now);
+            return;
+        };
+        if let Some(recording) = &mut self.recording {
+            for frame in &relay.frames {
+                recording.sent(crate::record::SentRecord::of(frame, now));
+            }
+        }
+        let audio_rate = self.air.info().audio_rate as f64;
+        let lead = (self.config.key_lead_s * audio_rate) as usize;
+        let tail = (self.tail_s() * audio_rate) as usize;
+        self.playback.extend(std::iter::repeat_n(0.0f32, lead));
+        self.playback.extend(audio);
+        self.keying = Some(KeyWindow {
+            not_before: Some(relay.not_before),
+            not_after: Some(relay.not_after),
+            frames_samples: self.playback.len(),
+            relay: true,
+            ..KeyWindow::default()
+        });
+        self.playback.extend(std::iter::repeat_n(0.0f32, tail));
+        self.playing_test = false;
+        self.tx_tag = Some(self.tag(now, origin, &relay.frames, false));
     }
 
     /// The frames rendered by the air; `None` when there is nothing to send, or for what would
@@ -5960,6 +6220,9 @@ impl<P: Ptt> Station<P> {
             // a scan does not leave a frame arriving (ADR-0129 rule 4)
             self.scan_arriving(end_s, pending.detect_confidence, pending.floor, now);
             self.engine.on_preamble(start_s, now, Some(frame_s));
+            if let Some(digipeater) = &mut self.digipeater {
+                digipeater.on_preamble(start_s, now, Some(frame_s));
+            }
         }
     }
 
@@ -6388,6 +6651,7 @@ impl<P: Ptt> Station<P> {
                 direction: Direction::Originate,
             }),
             Outgoing::Link(LinkTx { frames, .. })
+            | Outgoing::Relay(Relay { frames, .. }, _)
             | Outgoing::Frames(frames, _)
             | Outgoing::Drive(frames)
             | Outgoing::Datagram { frames, .. } => {
@@ -6404,6 +6668,13 @@ impl<P: Ptt> Station<P> {
                 let audio = edges.ok_or("an empty burst")?;
                 let (what, direction) = if matches!(outgoing, Outgoing::Drive(_)) {
                     ("a drive burst".to_owned(), Direction::Operator)
+                } else if matches!(outgoing, Outgoing::Relay(..)) {
+                    // a digipeater repeats what another station sent, when it is granted the
+                    // time (ADR-0152): it begins nothing
+                    (
+                        "a relay of another station's transmission".to_owned(),
+                        Direction::Respond,
+                    )
                 } else {
                     self.describe_frames(frames, air)
                 };
@@ -6628,6 +6899,7 @@ impl<P: Ptt> Station<P> {
                 }
                 self.pump();
             }
+            Some(Outgoing::Relay(..)) => self.relay_dropped(now),
             Some(Outgoing::Datagram {
                 reference, last, ..
             }) => self.refuse_datagram(reference, last, &why),
@@ -7158,6 +7430,7 @@ fn holds_the_dial(next: &Outgoing) -> Option<&'static str> {
         Outgoing::Frames(frames, _) if is_beacon(frames) => None,
         Outgoing::Datagram { .. } => None,
         Outgoing::Frames(..) | Outgoing::Link(..) => Some("an answer"),
+        Outgoing::Relay(..) => Some("a relay"),
         Outgoing::Identifier => Some("the identifier"),
         Outgoing::Drive(_) | Outgoing::Pause { .. } => Some("a drive check"),
         Outgoing::Audio { tone: true, .. } => Some("a tuner tone"),
@@ -10398,7 +10671,7 @@ mod tests {
                 .claim(PROGRAM, Some("RadioPost"), &["WD5EMA".to_owned()])
                 .expect("valid");
             air.a
-                .connect_for(Some(PROGRAM), "KK4XYZ", None, false, None, None)
+                .connect_for(Some(PROGRAM), "KK4XYZ", None, &CallAsked::default())
                 .expect("idle");
             air.run(60.0, |a, b| a.connected() && b.connected());
             assert!(
@@ -10531,7 +10804,7 @@ mod tests {
             .claim(PROGRAM, Some("RadioPost"), &["WD5EMA".to_owned()])
             .expect("valid");
         air.a
-            .connect_for(Some(PROGRAM), "N0NONE", None, false, None, None)
+            .connect_for(Some(PROGRAM), "N0NONE", None, &CallAsked::default())
             .expect("idle");
         air.run_a_alone(200.0, |a| a.state() == State::Idle);
         assert_eq!(air.a.state(), State::Idle, "the call gave up");
@@ -13958,9 +14231,7 @@ mod tests {
                 Some(HOST_PROGRAM),
                 "W4ODA",
                 Some("KK4XYZ-10"),
-                false,
-                None,
-                None
+                &CallAsked::default()
             ),
             Err(NOT_HELD)
         );
@@ -13981,7 +14252,7 @@ mod tests {
             .claim(client, Some("RadioPost client"), &["W4ODA".to_owned()])
             .expect("valid");
         air.a
-            .connect_for(Some(client), "KK4XYZ", None, false, None, None)
+            .connect_for(Some(client), "KK4XYZ", None, &CallAsked::default())
             .expect("idle");
         air.run(90.0, |a, b| a.connected() && b.connected());
         assert_eq!(air.a.owner(), Some(client));
@@ -14029,7 +14300,7 @@ mod tests {
         // nobody answers: the call keeps going until the program goes
         claim_for_host(&mut air.b, &["KK4XYZ"], false);
         air.a
-            .connect_for(Some(client), "KK4XYZ", None, false, None, None)
+            .connect_for(Some(client), "KK4XYZ", None, &CallAsked::default())
             .expect("idle");
         air.run(10.0, |_, _| false);
         assert_eq!(air.a.state(), State::Connecting);

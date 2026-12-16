@@ -3585,6 +3585,14 @@ input.mhz {
   letter-spacing: normal;
 }
 
+/* a callsign with its SSID: WD5EMA-10, or the placeholder "own callsign" */
+input.call {
+  font-family: var(--mono);
+  width: calc(12ch + 20px);
+  text-transform: uppercase;
+  letter-spacing: normal;
+}
+
 input.address {
   font-family: var(--mono);
   width: calc(21ch + 20px);

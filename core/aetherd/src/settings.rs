@@ -372,6 +372,21 @@ pub const RULES: &[Rule] = &[
               TNC that knows it hears",
         ..rule("kiss.packet_format")
     },
+    // ── the FM digipeater (ADR-0152) ─────────────────────────────────────────────────
+    Rule {
+        // a station relays for others because its operator set it up to, at its site: a
+        // profile switched to, made elsewhere, must neither start nor stop it
+        scope: Scope::Machine,
+        why: "whether this station repeats other stations' sessions is its operator's choice \
+              at its site, not a profile's (ADR-0152)",
+        ..rule("digipeater.enabled")
+    },
+    Rule {
+        scope: Scope::Machine,
+        why: "the callsign stations name to go through this one: VARA FM's digipeaters use SSID \
+              -4; empty is the station's own (ADR-0152)",
+        ..rule("digipeater.callsign")
+    },
 ];
 
 /// The rule for a key: its own, the rule of the table it is in, or the default.
@@ -488,6 +503,10 @@ wait_for_clear = true
 max_clients = 4
 trace = false
 packet_format = "fx25"
+
+[digipeater]
+enabled = false
+callsign = ""
 
 [log]
 format = "text"
