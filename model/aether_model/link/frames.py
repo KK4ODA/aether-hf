@@ -324,6 +324,12 @@ its answer goes in (ADR-0069). A caller raises it every second try, so a called 
 computer decodes late is reached; an answer carries 0."""
 
 
+CAP_VIA = 0x20
+"""Capability bit 5, in a call of the FM air (ADR-0152): the call goes through a digipeater,
+named in the frame after it (:class:`ViaBody`). The try is the connect request and that frame,
+back to back; the called station answers only the digipeater's relay of it."""
+
+
 def with_level(caps: int, level: int) -> int:
     """A capability byte with the answer slot's gap level set (bits 3–4)."""
     return (caps & ~CAP_LEVEL_MASK & 0xFF) | ((level & 0x03) << CAP_LEVEL_SHIFT)
@@ -393,6 +399,32 @@ class ConnectBody:
             turnaround_s=turnaround,
             identifier_s=identifier,
         )
+
+
+@dataclass(frozen=True)
+class ViaBody:
+    """The second frame of a call through a digipeater (ADR-0152 §2.5): a CONNECT_REQ whose body
+    is the caller's callsign and the digipeater's. Fourteen bytes, short of every connect body, so
+    a station that knows no digipeating reads it as no call. With its DATA header it fits FM's
+    lowest rung, which the connect body and a third callsign do not."""
+
+    src: str
+    via: str
+
+    def encode(self) -> bytes:
+        return pack_callsign(self.src) + pack_callsign(self.via)
+
+    @classmethod
+    def decode(cls, body: bytes) -> ViaBody:
+        if len(body) != VIA_BODY_BYTES:
+            raise ValueError("not a via body")
+        return cls(
+            src=unpack_callsign(body[:CALL_BYTES]),
+            via=unpack_callsign(body[CALL_BYTES : 2 * CALL_BYTES]),
+        )
+
+
+VIA_BODY_BYTES = 2 * CALL_BYTES
 
 
 CONNECT_BODY_BYTES = 2 * CALL_BYTES + 3

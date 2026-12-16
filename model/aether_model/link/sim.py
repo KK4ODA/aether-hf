@@ -41,7 +41,7 @@ from __future__ import annotations
 import heapq
 import math
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -122,6 +122,8 @@ class SimFrame:
     echo: float | None = None
     """The path's echo as the frame reads it: :attr:`TwoStationSim.echo` on a frame of the
     tone floor's own kinds, ``None`` on every other."""
+    relay: bool = False
+    """A digipeater's relay of another station's frame (ADR-0152)."""
 
     def decode(self, buffer: object | None = None) -> tuple[bytes | None, object]:
         prior = float(buffer) if isinstance(buffer, (int, float)) else 0.0
@@ -153,6 +155,8 @@ class _Ev:
     kind: str = field(compare=False)
     who: int = field(compare=False)
     data: object = field(compare=False)
+    src: int = field(default=-1, compare=False)
+    """The station whose transmission a frame or a preamble is of."""
 
 
 @dataclass
@@ -198,8 +202,17 @@ class TwoStationSim:
         count_misread: float = 0.0,
         echo: float | None = None,
         on_deliver: Callable[[int, bytes, float], None] | None = None,
+        others: Sequence[object] = (),
+        hears: Callable[[int, int], bool] | None = None,
+        link_snr: Callable[[int, int, float], float] | None = None,
     ) -> None:
-        self.st = [_Station(a), _Station(b)]
+        self.st = [_Station(a), _Station(b), *(_Station(cast("GrantedEngine", o)) for o in others)]
+        self.hears = hears
+        """Whether a station hears another at all (receiver, sender): a digipeater's two
+        stations may not hear each other (ADR-0152). Unset, every station hears every other."""
+        self.link_snr = link_snr
+        """The SNR a station hears another at, at a time (receiver, sender, time), in place of
+        :attr:`snr_db` and :attr:`snr_schedule`. Unset, every path is the one channel."""
         self.on_deliver = on_deliver
         """Called with (station, data, time) for every delivery to a station's program: a
         program that answers what it was handed, a moment later, with :meth:`send_at`."""
@@ -322,8 +335,8 @@ class TwoStationSim:
     def snr_at(self, t: float) -> float:
         return self.snr_schedule(t) if self.snr_schedule is not None else self.snr_db
 
-    def _push(self, t: float, kind: str, who: int, data: object = None) -> None:
-        heapq.heappush(self._q, _Ev(t, self._seq, kind, who, data))
+    def _push(self, t: float, kind: str, who: int, data: object = None, src: int = -1) -> None:
+        heapq.heappush(self._q, _Ev(t, self._seq, kind, who, data, src))
         self._seq += 1
 
     def _pump(self, who: int, at: float) -> None:
@@ -361,7 +374,18 @@ class TwoStationSim:
         # the PHY's lead before a call try's or an acceptance's frames (FM's level ladder): air,
         # but nothing the other station's receiver reports
         t += getattr(tx, "lead_s", 0.0)
-        for frame in tx.frames:
+        # a digipeater's relay keeps each frame in its place, a frame it missed a silence
+        # (ADR-0152); every other transmission's frames go back to back
+        offsets = getattr(tx, "offsets", None)
+        base = t
+        receivers = [
+            r
+            for r in range(len(self.st))
+            if r != who and (self.hears is None or self.hears(r, who))
+        ]
+        for i, frame in enumerate(tx.frames):
+            if offsets:
+                t = base + offsets[i]
             dur = timing.frame_s(frame)
             if st.first_frame is None:
                 st.first_frame = (t, t + dur, frame.container is Container.CONTROL)
@@ -371,15 +395,18 @@ class TwoStationSim:
             control = frame.container is Container.CONTROL
             floor = frame.floor if control else timing.is_floor(frame.mode)
             sof = timing.preamble_detect_s_for(floor)
-            if sof is not None:
-                # acquisition succeeds far below every mode's decode threshold (P2-3: 100 %
-                # at −5 dB), so a listening receiver is assumed to see every preamble — a
-                # control frame's too, as the daemon hands the engine every trusted one
-                # (ADR-0016), each once its family announces it — and the layout it names,
-                # so the frame's own length
-                self._push(t + sof, "preamble", 1 - who, (t, t + sof, dur, frame.container))
-            self._push(t + dur, "arrive", 1 - who, (frame, t, t + dur, cut))
+            for rx in receivers:
+                if sof is not None:
+                    # acquisition succeeds far below every mode's decode threshold (P2-3: 100 %
+                    # at −5 dB), so a listening receiver is assumed to see every preamble — a
+                    # control frame's too, as the daemon hands the engine every trusted one
+                    # (ADR-0016), each once its family announces it — and the layout it names,
+                    # so the frame's own length
+                    self._push(t + sof, "preamble", rx, (t, t + sof, dur, frame.container), src=who)
+                self._push(t + dur, "arrive", rx, (frame, t, t + dur, cut), src=who)
             t += dur
+        if offsets:
+            t = max(t, base + (tx.duration_s - getattr(tx, "lead_s", 0.0) - identifier_s))
         t += identifier_s  # the closing identifier, behind the frames or alone (ADR-0075)
         st.tx_end = t
         self._push(t, "tx_done", who)
@@ -399,7 +426,7 @@ class TwoStationSim:
         for ev in self._q:
             if ev.kind == "tx_done" and ev.who == who:
                 continue
-            if ev.kind in ("arrive", "preamble") and ev.who == 1 - who:
+            if ev.kind in ("arrive", "preamble") and ev.src == who:
                 if ev.kind == "arrive":
                     frame, t0, t1, _ = cast("tuple[TxFrame, float, float, bool]", ev.data)
                 else:
@@ -408,7 +435,7 @@ class TwoStationSim:
                     continue  # not begun: never sent
                 if ev.kind == "arrive" and t1 > now + 1e-9:
                     # on the air at the cut: it arrives cut
-                    kept.append(_Ev(ev.t, ev.seq, ev.kind, ev.who, (frame, t0, t1, True)))
+                    kept.append(_Ev(ev.t, ev.seq, ev.kind, ev.who, (frame, t0, t1, True), ev.src))
                     continue
             kept.append(ev)
         heapq.heapify(kept)
@@ -430,16 +457,18 @@ class TwoStationSim:
         self._pump(who, now)
 
     def _busy(self, who: int, t0: float, t1: float) -> bool:
-        deaf = self.rx_recovery_s[who]
+        deaf = self.rx_recovery_s[who] if who < len(self.rx_recovery_s) else 0.0
         return any(a < t1 - 1e-9 and t0 + 1e-9 < b + deaf for a, b in self.st[who].busy)
 
     def _deliver(self, rx: int, frame: TxFrame, t0: float, t1: float, *, cut: bool = False) -> None:
+        src = self._src  # the sender, set by the run loop (subclasses keep this signature)
         if self.unheard is not None and self.unheard(rx, frame.container, t0):
             return  # never detected
         if self._busy(rx, t0, t1):
             return  # half-duplex or collision: the receiver was transmitting
         arrival = t1 + self.prop_s
-        snr = self.snr_at(0.5 * (t0 + t1))
+        mid = 0.5 * (t0 + t1)
+        snr = self.snr_at(mid) if self.link_snr is None else self.link_snr(rx, src, mid)
         if self.frame_snr_offset is not None:
             snr += self.frame_snr_offset(frame)
         if frame.level_qdb:
@@ -449,6 +478,8 @@ class TwoStationSim:
         sf = self._factory(frame, snr, t0 + self.prop_s, arrival)
         if sf is None:
             return
+        if frame.relay and isinstance(sf, SimFrame):
+            sf.relay = True
         if cut:
             if not isinstance(sf, SimFrame):
                 return  # a real modem's frame cannot be cut here: it is not delivered
@@ -534,35 +565,38 @@ class TwoStationSim:
         return list(self.st[who].busy)
 
     def overlaps(self) -> list[tuple[float, float]]:
-        """Every stretch both stations radiated at once."""
+        """Every stretch two stations radiated at once."""
         out = []
-        for a0, a1 in self.st[0].busy:
-            for b0, b1 in self.st[1].busy:
-                lo, hi = max(a0, b0), min(a1, b1)
-                if hi > lo + 1e-9:
-                    out.append((lo, hi))
+        n = len(self.st)
+        for i in range(n):
+            for j in range(i + 1, n):
+                for a0, a1 in self.st[i].busy:
+                    for b0, b1 in self.st[j].busy:
+                        lo, hi = max(a0, b0), min(a1, b1)
+                        if hi > lo + 1e-9:
+                            out.append((lo, hi))
         return sorted(out)
 
     def run(self, until: float = 600.0, idle_gap: float = 3.0) -> float:
         """Advance until both engines have been idle for ``idle_gap`` seconds or ``until``
         is reached. Returns the final simulation time."""
         if self.phantoms_per_min > 0.0:
-            for who in (0, 1):
+            for who in range(len(self.st)):
                 self._push(
                     self.t + self.rng.expovariate(self.phantoms_per_min / 60.0), "phantom", who
                 )
-        for who in (0, 1):
+        for who in range(len(self.st)):
             self._pump(who, self.t)
         last = 0.0
         while self.t < until:
             nq = self._q[0].t if self._q else math.inf
-            nds = [self.st[w].engine.next_deadline() for w in (0, 1)]
+            nds = [s.engine.next_deadline() for s in self.st]
             nt = min([nq] + [d for d in nds if d is not None] or [math.inf])
             if not math.isfinite(nt) or nt > until:
                 break
             self.t = nt
             progressed = False
-            for who in (0, 1):
+            for who in range(len(self.st)):
                 dl = self.st[who].engine.next_deadline()
                 if dl is not None and dl <= nt + 1e-9:
                     self.st[who].engine.tick(nt)
@@ -572,6 +606,7 @@ class TwoStationSim:
                 ev = heapq.heappop(self._q)
                 if ev.kind == "arrive":
                     fr, t0, t1, cut = cast("tuple[TxFrame, float, float, bool]", ev.data)
+                    self._src = ev.src
                     self._deliver(ev.who, fr, t0, t1, cut=cut)
                 elif ev.kind == "preamble":
                     t0, t1, frame_s, container = cast(

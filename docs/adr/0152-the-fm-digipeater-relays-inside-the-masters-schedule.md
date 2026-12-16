@@ -2,7 +2,7 @@
 
 **Status:** proposed, 2026-12-16 (the author chose "one session, relay slots" on 2026-12-16, after
 the design proposal at <https://claude.ai/artifact/K67rP5WX55Ck3bc286k6FY>). Accepted when §6's
-criteria pass. Nothing is built yet. FM only; HF unchanged. It reverses the FM proposal's
+criteria pass. Step 2, the model, is built (§7). FM only; HF unchanged. It reverses the FM proposal's
 Decision 5 for relaying through one digipeater and amends ADR-0124 §2.2 once built.
 
 ## 1. Context
@@ -148,3 +148,61 @@ against 1.5 s. Estimates; the harness replaces them.
   vectors and the harness, byte for byte or within the baseline's ranges.
 - **D5, a third station.** A station that hears only C holds its calls for the relayed session
   (the reservation, ADR-0120 §2.4) and never keys over it in the harness.
+
+## 7. The model (step 2, 2026-12-16)
+
+Built in `aether_model.link`: the relay slot in `GrantedEngine` (`connect(..., via=)`,
+`_relay_start`, `_relay_reserve`, `_note_echo`), the digipeater role (`digipeater.Digipeater`), and
+the simulator for any number of stations (`TwoStationSim(others=, hears=, link_snr=)`). The tests
+are `model/tests/test_digipeater.py`. Building it changed four things against §2.
+
+1. **C keeps each frame's place and its count** (§2.3 step 2 said C restates the count). C keys its
+   relay at the same moment after A's end that all three stations compute, and sends each decoded
+   frame at the offset it had in A's transmission. A frame C missed leaves silence where it was.
+   So B's anchor, the end of C's relay, is where A, B and C each reckon it, whatever C decoded. A
+   restated count would have moved B's anchor by the frames C missed, which A cannot know.
+2. **The relayed call is two frames.** The connect body at FM's lowest rung (27 bytes) has no room
+   for a third callsign. A relayed call sends the connect body with a new capability bit,
+   `CAP_VIA` (0x20), and `count` 1, then a second `CONNECT_REQ` frame whose body is `ViaBody`: the
+   caller's and the digipeater's callsigns, 14 bytes. A station of today reads that second frame
+   as a connect body too short and ignores it.
+3. **An open window holds the slave's transmission and its relay.** When the master leaves a
+   window open for the slave to speak first, the slave keys only if its transmission and C's relay
+   of it both end inside the window. The first build let the relay run past the window, and the
+   master waited twice for every window: a chat line from B took 10.2 s median.
+4. **The endpoints hear only the relay.** In a relayed session A and B drop every frame they hear
+   from each other directly, and every relay of their own transmission (`_echo_until`). The
+   session's timers count an exchange twice (`_exchange_s`).
+
+The relay flag is an attribute of the simulator's frame (`TxFrame.relay`); on the air it is the
+control frame's `0x10` bit (§2.6), which the port adds with FM protocol 3.
+
+### 7.1 Results in the model
+
+| Measure | Direct | Through C | Criterion |
+|---|---|---|---|
+| Bulk, 40 kB at 22 dB, median of 3 | 53 to 57 s | 115 to 124 s | ratio 0.469, D3 needs 0.40 |
+| Bulk, 40 kB at 12 dB, median of 3 | 122 to 143 s | 272 to 292 s | ratio 0.471 |
+| Chat line from A (caller), 18 dB, median | 5.32 s | 7.25 s | D3 asked 4.5 s |
+| Chat line from B (called), 18 dB, median | 1.4 s | 8.57 s | |
+
+No radiated overlap in any run. Every relayed session in the tests delivers both ways and ends
+idle, with field stations' timing (keying lead up to 0.35 s, decode latency with a tail, 0.15 s
+deaf after transmitting, two false detections a minute), with C hearing B 8 dB under A, and with A
+and B also in reach of each other. A direct call beside a digipeater keys nothing at C. HF's
+granted and link vectors and FM's vectors regenerate byte for byte (D4 in the model).
+
+The tests catch a wrong relay time: C keying 0.6 s late overlapped B in 4 of 4 draws, and 0.6 s
+early lost the session's data in 3 of 4.
+
+### 7.2 The chat criterion
+
+D3's chat half cannot pass as written. It came from §4's estimate, which assumed the master keys
+a line as soon as it is typed. It does not: a master with nothing to send leaves the slave an open
+window and waits it out, so a direct line from the caller already takes 5.3 s median in the model.
+The relayed line from A, 7.25 s, is 1.36 times direct. The relayed line from B, 8.57 s against
+1.4 s, is the open window's whole cycle, now twice as long. Changing the criterion is the author's
+call (§6 was set before any run).
+
+Not yet built in the model: the three-station formal check, C missing a whole header on purpose,
+and D5's third station.

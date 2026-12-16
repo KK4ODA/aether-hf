@@ -62,6 +62,7 @@ from typing import TypedDict
 from aether_model.link.frames import (
     CAP_COMPRESSION,
     CAP_LEVEL_MASK,
+    CAP_VIA,
     CONNECT_BODY_8_BYTES,
     FM_PROTOCOL_BASE,
     FRAGMENT_HEADER,
@@ -83,6 +84,7 @@ from aether_model.link.frames import (
     GrantKind,
     IdentFrame,
     ProbeBody,
+    ViaBody,
     bandwidth_code,
     bandwidth_hz_of,
     caller_code,
@@ -530,6 +532,10 @@ class GrantConfig:
     the station's last frame — a length above 0 then only says that the callsign identifies,
     and the length declared is the frames' on the floor (:meth:`GrantedEngine.data_identifier_s`),
     whatever family the closing takes."""
+    relay_turnaround_s: float = 0.0
+    """The digipeater's radio in a relayed session (ADR-0152): how long after its relay it hears
+    again. The slot after a relay starts no sooner. The model takes it as known; on the air the
+    digipeater states it (ADR-0152 §2.5)."""
     answer_gap_s: float = 0.0
     """The least time between the end of the other station's frames and this station radiating:
     the operator's ``[radio] answer_gap_ms``, or what this station learned the other needs
@@ -724,6 +730,8 @@ class _Slot:
     frames are none: a measurement always carries its header, and the slot's silence says the
     header or the answer was lost, not that the rung measured was too fast (ADR-0077)."""
     granted: int = 0
+    tx_s: float = 0.0
+    """The granting transmission's length: in a relayed session its relay is as long."""
     tx_end: float = 0.0
     start: float = 0.0
     end_max: float = 0.0
@@ -857,6 +865,18 @@ class GrantedEngine:
         both-ways try's two parts are answered once."""
         self._peer_caller_code = -1
         """The caller code of the session's caller, for its acceptance."""
+        self._via: str | None = None
+        """The digipeater this station calls through (ADR-0152)."""
+        self._relayed = False
+        """The session goes through a digipeater (ADR-0152): every transmission of either
+        station is relayed in the slot the master's header grants the digipeater, and only the
+        relays count here."""
+        self._echo_until = -math.inf
+        """The digipeater's relay of this station's own last transmission ends here: a relayed
+        frame begun before it is this station's own, heard again."""
+        self._flight_meta: list[tuple[float, bool]] = []
+        """Beside :attr:`_in_flight`: each transmission's length and the family of its last
+        frame, from which its relay's place is reckoned."""
         self._tx_queue = bytearray()
         """What :meth:`send` was given and no frame carries yet. Kept across the start of a
         session — what an idle station is handed goes in the next one — and cleared at its end:
@@ -1060,6 +1080,8 @@ class GrantedEngine:
         heard_db: float | None = None,
         call_s: float | None = None,
         tries: int | None = None,
+        *,
+        via: str | None = None,
     ) -> None:
         """Call a station; the caller is the session's master once it reads the acceptance.
         The first try goes once the last slot this station granted can no longer be in use.
@@ -1068,9 +1090,14 @@ class GrantedEngine:
         ``call_s``: the call's tries keep starting for at least this long (ADR-0129): a call to
         a station that scans its channels makes :meth:`tries_lasting` tries.
         ``tries``: this call's tries, 1 to :data:`MAX_CALL_TRIES`, in place of ``call_tries``:
-        the count a host program gave with ``RETRIES`` (ADR-0126 §12)."""
+        the count a host program gave with ``RETRIES`` (ADR-0126 §12).
+        ``via``: the digipeater the session goes through (ADR-0152), FM only."""
         if self.state is not State.IDLE:
             raise RuntimeError("already in a session")
+        if via is not None:
+            pack_callsign(via.upper())
+            if self.timing.floor_modes > 0:
+                raise ValueError("a digipeater relays FM sessions only (ADR-0152)")
         _check_tries(tries)
         self._calling_as(as_call)
         remote = remote_call.upper()
@@ -1090,6 +1117,8 @@ class GrantedEngine:
         self._left = None
         self._disarm("leave")
         self._reset_session()
+        self._via = None if via is None else via.upper()
+        self._relayed = self._via is not None
         self._my_ident_s = self._ident_for(self.my_call)
         self._cause = "connect"
         # an identifier still owed to another station's session goes first: the call waits
@@ -1521,6 +1550,7 @@ class GrantedEngine:
         if not self._in_flight:
             return
         granted, _, _ = self._in_flight.pop(0)
+        self._note_echo(now if frames_end is None else frames_end)
         if granted is not None and granted is self._slot and not granted.final:
             self._slot.final = True
             self._open_slot(now if frames_end is None else frames_end)
@@ -1537,6 +1567,7 @@ class GrantedEngine:
         if not self._in_flight:
             return
         granted, ident, measured = self._in_flight.pop(0)
+        self._note_echo(self.now)
         self._owe_again(ident)
         self._ask_again(measured)
         if granted is None or granted is not self._slot or granted.final:
@@ -1552,6 +1583,8 @@ class GrantedEngine:
         self.now = max(self.now, now)
         if self._in_flight:
             _, ident, measured = self._in_flight.pop(0)
+            if self._flight_meta:
+                self._flight_meta.pop(0)
             self._owe_again(ident)
             self._ask_again(measured)
         self.stats.dropped += 1
@@ -1603,6 +1636,10 @@ class GrantedEngine:
         self.now = max(self.now, now)
         self._cause = "frame"
         self.last_data = None
+        if frame.t_start < self._echo_until - 1e-9 and getattr(frame, "relay", False):
+            return  # the digipeater's relay of this station's own transmission (ADR-0152)
+        if self._relayed and self.state is not State.IDLE and not getattr(frame, "relay", False):
+            return  # the other station heard directly: in a relayed session only relays count
         payload, _ = frame.decode(None)
         if frame.container is Container.CONTROL:
             if payload is not None:  # a control frame not read changes nothing
@@ -1707,6 +1744,27 @@ class GrantedEngine:
         gap = max(self._budget(floor) + cfg.key_s, granter_turnaround) + cfg.guard_s
         return end + gap + cfg.levels_s[min(level, len(cfg.levels_s) - 1)]
 
+    def _relay_start(self, end: float, floor: bool, sender_turnaround: float) -> float:
+        """Where the digipeater's relay of a transmission ending at ``end`` starts, as all three
+        stations reckon it (ADR-0152 §2.3): a slot at level 0, its gap past the sender's
+        turnaround."""
+        return self._slot_start(end, floor, 0, sender_turnaround)
+
+    def _relay_reserve(self, floor: bool) -> float:
+        """What a relay adds after this station's transmission besides its own length: the
+        relay's gap and the slack it may start late by."""
+        return self._relay_start(0.0, floor, self._declared_turnaround()) + self.cfg.slack_s
+
+    def _note_echo(self, frames_end: float) -> None:
+        """A transmission of this station's ended: in a relayed session its relay, which this
+        station hears as frames of its own, ends one gap and its own length later."""
+        if not self._flight_meta:
+            return
+        dur, last_floor = self._flight_meta.pop(0)
+        if self._relayed:
+            start = self._relay_start(frames_end, last_floor, self._declared_turnaround())
+            self._echo_until = max(self._echo_until, start + dur)
+
     def _after(self, end: float, floor: bool, other_turnaround: float) -> float:
         """The earliest this station keys after the other's transmission ends at ``end``: with
         its last frame decoded, and radiating no sooner than the other hears again (§3.2). The
@@ -1777,7 +1835,8 @@ class GrantedEngine:
         idle = (
             self._ctl_s(has_floor) + self._window_s(has_floor, self.cfg.window_doublings) + 2 * gap
         )
-        return max(busy, idle)
+        # a relayed exchange is each transmission and its relay (ADR-0152 §2.7)
+        return max(busy, idle) * (2 if self._relayed else 1)
 
     def _link_timeout(self) -> float:
         exchanges = (
@@ -2018,6 +2077,9 @@ class GrantedEngine:
             )
         )
         self._in_flight.append((granting, owed, _carries_measurement(frames)))
+        self._flight_meta.append((dur, self._sent_floor))
+        if granting is not None:
+            granting.tx_s = dur
         self.stats.transmissions += 1
         on_air = self.now + self._own_latency()
         if not_before is not None:
@@ -2057,9 +2119,31 @@ class GrantedEngine:
         slot = self._slot
         if slot is None:
             return
+        slack = 0.0 if slot.open_window else self.cfg.slack_s
+        if self._relayed:
+            # the other station hears this transmission in the digipeater's relay, and answers a
+            # slot after the relay; this station hears the answer in its relay (ADR-0152 §2.3).
+            # Frames begun before the relay ends are this station's own, heard again
+            relay_end = self._relay_start(end, slot.last_floor, slot.granter_turnaround_s)
+            relay_end += slot.tx_s
+            turnaround = max(slot.granter_turnaround_s, self.cfg.relay_turnaround_s)
+            slot.tx_end = relay_end
+            slot.start = self._slot_start(relay_end, slot.last_floor, slot.level, turnaround)
+            if slot.open_window:
+                # the slave's transmission and its relay both end inside an open window
+                # (_try_window); the slave reckons the window from the relay of this header,
+                # which may start its slack late
+                slot.end_max = slot.start + slot.grant_s + self.cfg.slack_s
+            else:
+                answered = slot.start + slot.grant_s + 2 * self.cfg.slack_s
+                answer_floor = any(slot.answer_floors)
+                relayed = self._relay_start(answered, answer_floor, self._peer_turnaround_s)
+                slot.end_max = relayed + self.cfg.slack_s + slot.grant_s
+            self._arm_wait()
+            return
         slot.tx_end = end
         slot.start = self._slot_start(end, slot.last_floor, slot.level, slot.granter_turnaround_s)
-        slot.end_max = slot.start + slot.grant_s + (0.0 if slot.open_window else self.cfg.slack_s)
+        slot.end_max = slot.start + slot.grant_s + slack
         self._arm_wait()
 
     def _slot_close(self, slot: _Slot) -> float:
@@ -2239,7 +2323,8 @@ class GrantedEngine:
         lead = self.timing.call_lead_s
         ofdm = self.timing.data_frame_s_for(self.robust_mode(False))
         if kind == "C":
-            return lead + ofdm
+            # a call through a digipeater adds the frame that names it (ADR-0152 §2.5)
+            return lead + ofdm * (2 if self._via is not None else 1)
         floor = self.timing.data_frame_s_for(self.robust_mode(True))
         return lead + (floor if kind == "S" else ofdm + floor)
 
@@ -2254,7 +2339,7 @@ class GrantedEngine:
         body = ConnectBody(
             self.my_call,
             self.remote_call,
-            caps=with_level(self.cfg.capabilities, level),
+            caps=with_level(self.cfg.capabilities, level) | (CAP_VIA if self._via else 0),
             version=self.cfg.protocol,
             turnaround_s=self.cfg.turnaround_s,
             identifier_s=self._my_ident_s,
@@ -2267,7 +2352,17 @@ class GrantedEngine:
             )
             return TxFrame(Container.DATA, payload, mode=mode, rv=0, follows=follows)
 
-        if kind == "C":
+        if kind == "C" and self._via is not None:
+            # the call names its digipeater in a frame of its own (ADR-0152 §2.5)
+            mode = self.robust_mode(False)
+            via = encode_data(
+                DataHeader(DataKind.CONNECT_REQ, 0, self.session),
+                ViaBody(self.my_call, self._via).encode(),
+                self.timing.capacity(mode),
+            )
+            frames = [frame(False, 1), TxFrame(Container.DATA, via, mode=mode, rv=0)]
+            families = frozenset({False})
+        elif kind == "C":
             frames = [frame(False, 0)]
             families = frozenset({False})
         elif kind == "S":
@@ -2335,9 +2430,23 @@ class GrantedEngine:
         req = self._call_for_us(body)
         if req is None:
             return
-        both = not frame.floor and (frame.follows or 0) >= 1
-        end = frame.t_end + (self.timing.data_frame_s_for(self.robust_mode(True)) if both else 0.0)
-        start = self._slot_start(end, both or frame.floor, level_of(req.caps), req.turnaround_s)
+        relayed = bool(req.caps & CAP_VIA)
+        if relayed != bool(getattr(frame, "relay", False)):
+            # a call through a digipeater is answered in its relay only, and a relay of a call
+            # that names none is nobody's (ADR-0152 §2.5)
+            return
+        turnaround = req.turnaround_s
+        if relayed:
+            # the try is the connect request and the frame naming the digipeater (ADR-0152)
+            both = False
+            end = frame.t_end + (frame.follows or 0) * (frame.t_end - frame.t_start)
+            turnaround = max(turnaround, self.cfg.relay_turnaround_s)
+        else:
+            both = not frame.floor and (frame.follows or 0) >= 1
+            end = frame.t_end + (
+                self.timing.data_frame_s_for(self.robust_mode(True)) if both else 0.0
+            )
+        start = self._slot_start(end, both or frame.floor, level_of(req.caps), turnaround)
         floor = self._acceptance_floor(frame, both=both)
         # a both-ways try heard again says the acceptance was lost: the floor's outlasts a VOX
         # hold and comes through an echo, and its caller listens for it (ADR-0126 §9)
@@ -2360,9 +2469,12 @@ class GrantedEngine:
         self._left = None
         self._disarm("leave")
         self._reset_session()
+        self._via = None
+        self._relayed = relayed
+        self._echo_until = -math.inf
         self._my_ident_s = self._ident_for(self.my_call)
-        self.peer_capabilities = req.caps & ~CAP_LEVEL_MASK & 0xFF
-        self._peer_turnaround_s = req.turnaround_s
+        self.peer_capabilities = req.caps & ~CAP_LEVEL_MASK & ~CAP_VIA & 0xFF
+        self._peer_turnaround_s = turnaround
         self._peer_identifier_s = req.identifier_s
         self._peer_caller_code = caller_code(req.src)
         self.state = State.CONNECTED
@@ -2445,6 +2557,8 @@ class GrantedEngine:
         self._disarm("connect")
         self.peer_capabilities = acc.capabilities()
         self._peer_turnaround_s = acc.turnaround_s
+        if self._relayed:
+            self._peer_turnaround_s = max(acc.turnaround_s, self.cfg.relay_turnaround_s)
         self._peer_identifier_s = acc.identifier_s
         self._level_asked = acc.level
         self.state = State.CONNECTED
@@ -2590,7 +2704,7 @@ class GrantedEngine:
         if ctl.kind is not GrantKind.ANSWER:
             return
         slot = self._slot
-        if slot is not None and not slot.open_window:
+        if slot is not None and not slot.open_window and not self._relayed:
             late = frame.t_start - slot.start - self.cfg.slack_s
             if late > self._peer_late_s:
                 self._peer_late_s = late
@@ -3232,6 +3346,10 @@ class GrantedEngine:
         if not (self._has_work() or self._disc_requested):
             return
         room = end - on_air - self._ctl_s(floor)
+        if self._relayed:
+            # the relay too ends inside the window (ADR-0152 §2.3): the transmission takes at
+            # most half of what is left after the relay's gap and its slack
+            room = (end - on_air - self._relay_reserve(floor)) / 2 - self._ctl_s(floor)
         if room < 0:
             return
         self._window = None
@@ -3275,6 +3393,9 @@ class GrantedEngine:
         if window_end is not None:
             dur = sum(self.timing.frame_s(f) for f in frames)
             not_after = window_end - dur
+            if self._relayed:
+                last = self._is_floor_tx(frames[-1])
+                not_after = window_end - 2 * dur - self._relay_reserve(last)
         self._transmit(frames, not_after=not_after, not_before=not_before)
 
     def _data_floor_only(self) -> bool:

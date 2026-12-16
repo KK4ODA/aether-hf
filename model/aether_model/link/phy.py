@@ -35,6 +35,11 @@ class TxFrame:
     """How many more frames of its burst follow this DATA frame, at most three (ADR-0041).
     The engine sets it when it lays out a burst; a PHY whose frame cannot carry it (the tone
     floor's) leaves it off the air."""
+    relay: bool = False
+    """A digipeater's relay of another station's frame (ADR-0152): its bytes, rung and RV are
+    the original's. The model marks every relayed frame; on the air the relay header's flag
+    says it for its transmission. ``SoftFrame`` reports it as ``relay`` where it can; a PHY that
+    cannot leaves it out, and the engine reads ``False``."""
     level_qdb: int = 0
     """The level this frame goes at, from the station's drive level, in quarter decibels: an
     FM air's level calibration (ADR-0117 §2.3) sets it for a block when it is cut, and every
