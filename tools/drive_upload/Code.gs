@@ -319,12 +319,25 @@ function read(asked) {
  */
 function purge(asked) {
   const folderId = PROPS.getProperty('FOLDER_ID');
-  const found = DriveApp.searchFiles("'" + folderId + "' in parents and trashed = true");
+  // Drive's own API: DriveApp.searchFiles found none of the trashed uploads (2026-12-16).
+  const auth = {'Authorization': 'Bearer ' + ScriptApp.getOAuthToken()};
   const inTrash = {};
-  while (found.hasNext()) {
-    const f = found.next();
-    if (f.isTrashed()) inTrash[f.getId()] = {id: f.getId(), name: f.getName(), size: f.getSize()};
-  }
+  let page = '';
+  do {
+    const url = 'https://www.googleapis.com/drive/v3/files?pageSize=1000' +
+        '&fields=nextPageToken,files(id,name,size,trashed)' +
+        '&q=' + encodeURIComponent("'" + folderId + "' in parents and trashed = true") +
+        (page ? '&pageToken=' + encodeURIComponent(page) : '');
+    const response = UrlFetchApp.fetch(url, {headers: auth, muteHttpExceptions: true});
+    if (response.getResponseCode() !== 200) {
+      return {ok: false, error: 'Drive would not list the trash: ' + response.getContentText().slice(0, 200)};
+    }
+    const listed = JSON.parse(response.getContentText());
+    (listed.files || []).forEach((f) => {
+      if (f.trashed) inTrash[f.id] = {id: f.id, name: f.name, size: Number(f.size || 0)};
+    });
+    page = listed.nextPageToken || '';
+  } while (page);
   if (asked.dry) return {ok: true, files: Object.keys(inTrash).map((id) => inTrash[id])};
   const done = [];
   const failed = [];
@@ -333,7 +346,7 @@ function purge(asked) {
     if (!f) return;
     const response = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id, {
       method: 'delete',
-      headers: {'Authorization': 'Bearer ' + ScriptApp.getOAuthToken()},
+      headers: auth,
       muteHttpExceptions: true,
     });
     (response.getResponseCode() === 204 ? done : failed).push(f);
