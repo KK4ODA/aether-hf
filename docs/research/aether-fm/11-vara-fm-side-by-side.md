@@ -29,8 +29,8 @@ screenshot of the program's own window; **[anec]** the operator's report.
 | Radio | Icom IC-9700, FM-D, USB audio, keyed by RTS | Yaesu FTM-6000 on a Digirig |
 | Power | 5 W in every Aether run; 5 W in the VARA runs, one at 50 W with no difference the operator could see [anec] | 50 W |
 | Aether FM | portable `aetherd --air fm`, 0.2.0-beta.202 (zips `fm-air-b2fcf4bc` in the morning, `fm-air-6c8ac7b0` in the evening), RadioPost client 0.1.0-beta.58/59 | the same, RadioPost Gateway as WD5EMA-12 |
-| VARA FM | WIDE, registered copy (`C:\VARA FM_9700`), driven by Winlink Express 1.8.6.0; drive set by VARA's Auto Tune at the home station [anec]; 4.4.3 in the last run [anec] | 4.4.0 WIDE [screen], 4.4.3 in the last run [anec]; RMS gateway WD5EMA-15 |
-| Drive | set by Aether's level calibration, the far station measuring (ADR-0117); home's slider −27 dB, the mountain's −15 or −12 dB | |
+| VARA FM | WIDE, registered copy (`C:\VARA FM_9700`), driven by Winlink Express 1.8.6.0; drive −15 dB at the mountain in every run, home's set by VARA's Auto Tune [anec]; 4.4.3 in the last run [anec] | 4.4.0 WIDE [screen], 4.4.3 in the last run [anec]; RMS gateway WD5EMA-15 |
+| Drive | set by Aether's level calibration, the far station measuring (ADR-0117); home's slider −27 dB, the mountain's −15 or −12 dB | the mountain's −15 dB in every run; home's set by Auto Tune [anec] |
 | Channel | 145.530 MHz simplex, about 7 miles | |
 
 Both modems sent from the mountain to home in every screenshot: the mountain's window shows TX in
@@ -103,11 +103,12 @@ and Winlink's B2F resume carried it on; no Aether session ended early. VARA FM's
 top rate in WIDE is 25 210 b/s through a 9600 data port; through a radio's microphone and speaker
 path, as here, users report 3 to 9 kb/s on handhelds ([00-proposal.md](00-proposal.md) §H) [anec].
 So this VARA install ran well under what others report, and why is not known from here: its level,
-its Auto Tune's result, the FTM-6000's audio path and the mountain's 1200 baud Soundmodem port
+the mountain's fixed −15 dB drive, the FTM-6000's audio path and the mountain's 1200 baud Soundmodem port
 sharing the radio are all candidates, and none was checked.
 
-Not compared: a weak path, the other direction, or a repeater. The drive was set two different ways (VARA's Auto Tune
-at home; Aether's calibration at both ends), as each modem is meant to be used. A fair statement
+Not compared: a weak path, the other direction, or a repeater. The drive was set two different ways (VARA's
+mountain at a fixed −15 dB and home by its Auto Tune; Aether's calibration at both ends). The
+mountain sent the file in every run, so VARA's data went at the fixed −15 dB, as each modem is meant to be used. A fair statement
 for a README is therefore: on one strong simplex path, Aether FM moved a 50 kB file at 3 to
 3.8 kbit/s and VARA FM moved the same file at about 1 kbit/s.
 
