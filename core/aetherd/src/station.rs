@@ -3125,6 +3125,7 @@ impl<P: Ptt> Station<P> {
             floor: false,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         };
         for n in 0..bursts {
             if n > 0 {
@@ -5360,6 +5361,7 @@ impl<P: Ptt> Station<P> {
                 floor: self.engine.sent_floor(),
                 follows: 0,
                 level_qdb: 0,
+                relay: false,
             })
             .collect()
     }
@@ -10630,6 +10632,7 @@ mod tests {
                     floor: true,
                     follows: 0,
                     level_qdb: 0,
+                    relay: false,
                 })
                 .collect();
             station
@@ -11113,6 +11116,7 @@ mod tests {
             floor: false,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         };
         let identifier_s = station.identifier_length_for("W4ODA");
         let rate = station.config.params.audio_rate as f64;
@@ -12262,6 +12266,7 @@ mod tests {
                 floor: false,
                 follows: 0,
                 level_qdb: 0,
+                relay: false,
             }],
             Origin::station("test"),
         ));
@@ -15592,6 +15597,7 @@ mod tests {
                 floor: false,
                 follows: 0,
                 level_qdb: 0,
+                relay: false,
             }],
             origin: Origin::station("test"),
             window: KeyWindow {

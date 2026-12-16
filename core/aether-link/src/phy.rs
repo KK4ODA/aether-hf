@@ -43,6 +43,9 @@ pub struct TxFrame {
     /// copy, re-encode and piece of the block keeps it. Never on the air; HF's air sends every
     /// frame at the drive level and ignores it.
     pub level_qdb: i16,
+    /// A digipeater's relay of another station's frame (ADR-0152): its bytes, rung and RV are
+    /// the original's. On the air the relay header's flag says it for its transmission.
+    pub relay: bool,
 }
 
 /// A frame the physical layer detected, whether or not its payload decoded.
@@ -75,6 +78,11 @@ pub trait SoftFrame {
     /// on the tone floor's own kinds, `None` on every other frame.
     fn echo(&self) -> Option<f64> {
         None
+    }
+    /// Whether the frame came in a digipeater's relay (ADR-0152); `false` from a PHY that
+    /// cannot tell.
+    fn relay(&self) -> bool {
+        false
     }
     /// When the frame started, in the receiver's clock.
     fn t_start(&self) -> f64;

@@ -1398,6 +1398,7 @@ mod tests {
             floor: false,
             follows: 1,
             level_qdb: 0,
+            relay: false,
         };
         let data = TxFrame {
             container: Container::Data,
@@ -1407,6 +1408,7 @@ mod tests {
             floor: false,
             follows: 0,
             level_qdb: -40,
+            relay: false,
         };
         let audio = tx
             .render(&[control.clone(), data.clone()], 0.0)
@@ -1452,6 +1454,7 @@ mod tests {
             floor: false,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         };
         let audio = a
             .render(&[call], level::LADDER_S)
@@ -1485,6 +1488,7 @@ mod tests {
             floor: false,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         };
         let audio = b
             .render(&[accept], level::LADDER_S)
@@ -1578,6 +1582,7 @@ mod tests {
                     floor: false,
                     follows: (21 - seq).min(3),
                     level_qdb: 0,
+                    relay: false,
                 }
             })
             .collect();
@@ -1639,6 +1644,7 @@ mod tests {
             floor: false,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         };
         let audio = a
             .render(&[call], level::LADDER_S)
@@ -1671,6 +1677,7 @@ mod tests {
             floor: false,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         };
         // the acceptance with its report is lost on the air
         let _lost = b.render(&[control()], level::LADDER_S).expect("renders");

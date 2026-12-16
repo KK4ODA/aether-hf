@@ -9,18 +9,22 @@
 //! * [`phy`] — what the engine needs from a physical layer, and nothing more.
 //! * [`granted`] — the link engine, granted slots (ADR-0069).
 //! * [`datagram`] — another program's frames outside sessions (ADR-0019).
+//! * [`digipeater`] — a station that relays an FM session inside the master's schedule
+//!   (ADR-0152).
 
 pub mod datagram;
+pub mod digipeater;
 pub mod frames;
 pub mod granted;
 pub mod phy;
 pub mod rate;
 
+pub use digipeater::{DigiAction, Digipeater, Relay};
 pub use frames::{
-    BeaconBody, BeaconLevels, BeaconPosition, CONTROL_BYTES, ConnectBody, DATA_HEADER, DataHeader,
-    DataKind, FrameError, GRANT_WIDE_BYTES, GrantFrame, GrantKind, HeardLevel, IdentFrame,
-    ProbeBody, WIDE_WINDOW, WINDOW, beacon_code, ident_callsign, identification_frames,
-    is_identification,
+    BeaconBody, BeaconLevels, BeaconPosition, CAP_VIA, CONTROL_BYTES, ConnectBody, DATA_HEADER,
+    DataHeader, DataKind, FrameError, GRANT_WIDE_BYTES, GrantFrame, GrantKind, HeardLevel,
+    IdentFrame, ProbeBody, VIA_BODY_BYTES, ViaBody, WIDE_WINDOW, WINDOW, beacon_code,
+    ident_callsign, identification_frames, is_identification,
 };
 pub use granted::{
     Action, DataHeard, GrantConfig, GrantStats, GrantedEngine, IdentifyBy, LadderRung,

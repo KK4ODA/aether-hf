@@ -1744,6 +1744,11 @@ class GrantedEngine:
         gap = max(self._budget(floor) + cfg.key_s, granter_turnaround) + cfg.guard_s
         return end + gap + cfg.levels_s[min(level, len(cfg.levels_s) - 1)]
 
+    @property
+    def relayed(self) -> bool:
+        """The session goes through a digipeater (ADR-0152)."""
+        return self._relayed
+
     def _relay_start(self, end: float, floor: bool, sender_turnaround: float) -> float:
         """Where the digipeater's relay of a transmission ending at ``end`` starts, as all three
         stations reckon it (ADR-0152 §2.3): a slot at level 0, its gap past the sender's

@@ -16,8 +16,8 @@
 use std::{cell::RefCell, collections::VecDeque, fs, path::PathBuf};
 
 use aether_link::{
-    Action, Container, GrantConfig, GrantStats, GrantedEngine, HarqBuffer, IdentifyBy, PhyTiming,
-    SoftFrame, State, TxFrame, frames::PROTOCOL_VERSION, granted::Role,
+    Action, Container, DigiAction, Digipeater, GrantConfig, GrantStats, GrantedEngine, HarqBuffer,
+    IdentifyBy, PhyTiming, SoftFrame, State, TxFrame, frames::PROTOCOL_VERSION, granted::Role,
 };
 use serde_json::Value;
 
@@ -164,6 +164,7 @@ fn config(doc: &Value) -> GrantConfig {
             Some(other) => panic!("no identifier method {other}"),
         },
         answer_gap_s: num(&doc["answer_gap_s"]),
+        relay_turnaround_s: doc.get("relay_turnaround_s").map_or(0.0, num),
         floor_answer_memory: int(&doc["floor_answer_memory"]),
         hold_unknown: doc["hold_unknown"].as_bool().expect("hold_unknown"),
         decode_budget_s: pair(&doc["decode_budget_s"]),
@@ -189,6 +190,7 @@ fn config(doc: &Value) -> GrantConfig {
 type Decode = (Option<f64>, Option<Vec<u8>>, f64);
 
 /// A frame as the model handed it to its engine, answering decodes from the record.
+#[allow(clippy::struct_excessive_bools)]
 struct Replayed {
     control: bool,
     mode: usize,
@@ -200,6 +202,7 @@ struct Replayed {
     echo: Option<f64>,
     t_start: f64,
     t_end: f64,
+    relay: bool,
     decodes: RefCell<VecDeque<Decode>>,
     at: String,
 }
@@ -238,6 +241,9 @@ impl SoftFrame for Replayed {
     }
     fn t_end(&self) -> f64 {
         self.t_end
+    }
+    fn relay(&self) -> bool {
+        self.relay
     }
     fn decode(&self, buffer: Option<&HarqBuffer>) -> (Option<Vec<u8>>, HarqBuffer) {
         let (want, payload, out) = self.decodes.borrow_mut().pop_front().unwrap_or_else(|| {
@@ -292,6 +298,8 @@ impl Replay<'_> {
             echo: opt(&doc["echo"]),
             t_start: num(&doc["t_start"]),
             t_end: num(&doc["t_end"]),
+            // written only for a digipeater's relay (ADR-0152)
+            relay: doc["relay"].as_bool().unwrap_or(false),
             decodes: RefCell::new(decodes),
             at: at.to_owned(),
         }
@@ -307,6 +315,7 @@ impl Replay<'_> {
             && usize::from(got.follows) == int(&want["follows"])
             // written only where a level was set (ADR-0117): absent is the drive level
             && i64::from(got.level_qdb) == want["level_qdb"].as_i64().unwrap_or(0)
+            && got.relay == want["relay"].as_bool().unwrap_or(false)
     }
 
     fn check_actions(&self, got: &[Action], want: &[Value], at: &str) {
@@ -411,6 +420,11 @@ fn check_digest(e: &GrantedEngine, want: &Value, at: &str) {
         "state",
         want["state"].as_str() == Some(state_name(e.state())),
         state_name(e.state()).to_owned(),
+    );
+    check(
+        "relayed",
+        want["relayed"].as_bool().unwrap_or(false) == e.relayed(),
+        e.relayed().to_string(),
     );
     check(
         "role",
@@ -530,6 +544,80 @@ fn check_digest(e: &GrantedEngine, want: &Value, at: &str) {
     assert!(wrong.is_empty(), "{at}: {}", wrong.join("; "));
 }
 
+/// A digipeater's inputs and actions (ADR-0152), replayed against the port.
+fn replay_digipeater(replay: &Replay<'_>, session: &str, doc: &Value) {
+    let call = doc["call"].as_str().expect("call");
+    let mut digi = Digipeater::new(call, timing(&doc["timing"]), config(&doc["config"]));
+    let mut said: Option<&Value> = None;
+    for (step, entry) in doc["trace"].as_array().expect("trace").iter().enumerate() {
+        let at = format!("{session}/{call} step {step}");
+        if let Some(want) = entry.get("drain") {
+            let got = digi.drain();
+            let want = want.as_array().expect("actions");
+            assert_eq!(got.len(), want.len(), "{at}: {got:?} against {want:?}");
+            for (g, w) in got.iter().zip(want) {
+                let ok = match g {
+                    DigiAction::Event { name, detail } => {
+                        w["event"].as_str() == Some(name) && w["detail"].as_str() == Some(detail)
+                    }
+                    DigiAction::Relay(r) => w.get("relay").is_some_and(|wf| {
+                        let wf = wf.as_array().expect("frames");
+                        let offsets = w["offsets"].as_array().expect("offsets");
+                        r.frames.len() == wf.len()
+                            && r.frames
+                                .iter()
+                                .zip(wf)
+                                .all(|(f, x)| replay.tx_frame_matches(f, x))
+                            && r.offsets.len() == offsets.len()
+                            && r.offsets
+                                .iter()
+                                .zip(offsets)
+                                .all(|(a, b)| close(*a, num(b)))
+                            && close(r.duration_s, num(&w["duration_s"]))
+                            && close(r.not_before, num(&w["not_before"]))
+                            && close(r.not_after, num(&w["not_after"]))
+                            && close(r.lead_s, num(&w["lead_s"]))
+                    }),
+                };
+                assert!(ok, "{at}: {g:?}, the model's {w}");
+            }
+            continue;
+        }
+        let name = entry["in"].as_str().expect("input");
+        let at = format!("{at} ({name})");
+        let now = num(&entry["now"]);
+        match name {
+            "tick" => digi.tick(now),
+            "on_frame" => {
+                let frame = replay.frame(&entry["frame"], &at);
+                digi.on_frame(&frame, now);
+                assert!(
+                    frame.decodes.borrow().is_empty(),
+                    "{at}: the port decoded the frame less often than the model"
+                );
+            }
+            "on_preamble" => digi.on_preamble(num(&entry["t_start"]), now, None),
+            "on_tx_done" => digi.on_tx_done(now, None),
+            "on_tx_cut_unread" => digi.on_tx_cut_unread(now),
+            "on_tx_dropped" => digi.on_tx_dropped(now),
+            other => panic!("{at}: unknown input {other}"),
+        }
+        if let Some(after) = entry.get("after") {
+            said = Some(after);
+        }
+        if let Some(want) = said {
+            assert_eq!(digi.relayed, int(&want["relayed"]), "{at}: relayed");
+            assert_eq!(digi.dropped, int(&want["dropped"]), "{at}: dropped");
+            assert!(
+                close_opt(digi.next_deadline(), opt(&want["next_deadline"])),
+                "{at}: next deadline {:?}, the model {}",
+                digi.next_deadline(),
+                want["next_deadline"]
+            );
+        }
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn replay_station(replay: &Replay<'_>, session: &str, doc: &Value) {
     let call = doc["call"].as_str().expect("call");
@@ -547,7 +635,7 @@ fn replay_station(replay: &Replay<'_>, session: &str, doc: &Value) {
         let at = format!("{at} ({name})");
         match name {
             "connect" => engine
-                .connect_lasting(
+                .connect_via(
                     entry["remote"].as_str().expect("remote"),
                     entry["as"].as_str(),
                     opt(&entry["heard"]),
@@ -555,6 +643,7 @@ fn replay_station(replay: &Replay<'_>, session: &str, doc: &Value) {
                     entry["tries"]
                         .as_u64()
                         .and_then(|n| usize::try_from(n).ok()),
+                    entry["via"].as_str(),
                 )
                 .expect("connect"),
             "probe" => engine
@@ -658,7 +747,11 @@ fn replay_file(file: &str, generator: &str, at_least: usize) {
     for session in sessions {
         let name = session["name"].as_str().expect("name");
         for station in session["stations"].as_array().expect("stations") {
-            replay_station(&replay, name, station);
+            if station["digipeater"].as_bool() == Some(true) {
+                replay_digipeater(&replay, name, station);
+            } else {
+                replay_station(&replay, name, station);
+            }
         }
     }
 }

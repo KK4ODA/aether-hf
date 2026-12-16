@@ -518,6 +518,7 @@ mod tests {
             floor: true,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         };
         let audio = sender
             .render(std::slice::from_ref(&frame), 0.0)

@@ -176,6 +176,8 @@ def tx_frame_doc(f: TxFrame) -> dict[str, Any]:
         # a level only where one was set (ADR-0117): HF's frames all go at the drive level, and
         # their documents stay as they were
         **({"level_qdb": f.level_qdb} if f.level_qdb else {}),
+        # a digipeater's relay (ADR-0152) only where it is one
+        **({"relay": True} if f.relay else {}),
     }
 
 
@@ -229,6 +231,8 @@ def digest(e: GrantedEngine) -> dict[str, Any]:
     # many frames of its last transmission the other station said it never detected (ADR-0099)
     out["families"] = None if e.rate.families is None else list(e.rate.families)
     out["peer_missed"] = e.peer_missed
+    if e.relayed:
+        out["relayed"] = True  # a session through a digipeater (ADR-0152)
     return out
 
 
@@ -242,6 +246,7 @@ class _Proxy:
             setattr(self, name, getattr(frame, name))
         self.follows = getattr(frame, "follows", None)
         self.echo = getattr(frame, "echo", None)
+        self.relay = getattr(frame, "relay", False)
 
     def decode(self, buffer: object | None = None) -> tuple[bytes | None, object]:
         payload, out = self._frame.decode(buffer)
@@ -323,6 +328,91 @@ class Recorder:
         }
 
 
+class DigiRecorder:
+    """Every input of a digipeater (ADR-0152), and every action it drained, in order: the
+    replay of `granted_vectors.rs` hands the port the same and compares."""
+
+    INPUTS = ("tick", "on_frame", "on_preamble", "on_tx_done", "on_tx_cut_unread", "on_tx_dropped")
+
+    def __init__(self, digi: Any) -> None:
+        self.digi = digi
+        self.call = digi.my_call
+        self.timing = timing_doc(digi.timing)
+        self.config = config_doc(digi.cfg)
+        self.trace: list[dict[str, Any]] = []
+        self._depth = 0
+        self._said: dict[str, Any] | None = None
+        for name in self.INPUTS:
+            self._wrap(name)
+        drain = digi.drain
+
+        def drained() -> list[Any]:
+            out = drain()
+            if out:
+                self.trace.append({"drain": [self._action(a) for a in out]})
+            return out
+
+        digi.drain = drained
+
+    def _wrap(self, name: str) -> None:
+        method = getattr(self.digi, name)
+
+        def wrapped(*args: Any) -> Any:
+            if self._depth:
+                return method(*args)  # the digipeater calling itself: not an input
+            entry: dict[str, Any] = {"in": name}
+            self._depth += 1
+            try:
+                if name == "on_frame":
+                    frame, now = args
+                    calls: list[dict[str, Any]] = []
+                    entry["frame"] = frame_doc(frame, calls)
+                    entry["now"] = bits(now)
+                    result = method(_Proxy(frame, calls), now)
+                else:
+                    entry["now"] = bits(args[0])
+                    if name == "on_preamble":
+                        entry["t_start"] = bits(args[0])
+                        entry["now"] = bits(args[1])
+                    result = method(*args)
+            finally:
+                self._depth -= 1
+            said = {
+                "relayed": self.digi.relayed,
+                "dropped": self.digi.dropped,
+                "next_deadline": bits(self.digi.next_deadline()),
+            }
+            if said != self._said:
+                entry["after"] = said
+                self._said = said
+            self.trace.append(entry)
+            return result
+
+        setattr(self.digi, name, wrapped)
+
+    @staticmethod
+    def _action(a: Any) -> dict[str, Any]:
+        if isinstance(a, Event):
+            return {"event": a.name, "detail": a.detail}
+        return {
+            "relay": [tx_frame_doc(f) for f in a.frames],
+            "offsets": [bits(o) for o in a.offsets],
+            "duration_s": bits(a.duration_s),
+            "not_before": bits(a.not_before),
+            "not_after": bits(a.not_after),
+            "lead_s": bits(a.lead_s),
+        }
+
+    def doc(self) -> dict[str, Any]:
+        return {
+            "call": self.call,
+            "digipeater": True,
+            "timing": self.timing,
+            "config": self.config,
+            "trace": self.trace,
+        }
+
+
 def frame_doc(frame: Any, calls: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "control": frame.container is Container.CONTROL,
@@ -335,17 +425,19 @@ def frame_doc(frame: Any, calls: list[dict[str, Any]]) -> dict[str, Any]:
         "echo": bits(getattr(frame, "echo", None)),
         "t_start": bits(frame.t_start),
         "t_end": bits(frame.t_end),
+        **({"relay": True} if getattr(frame, "relay", False) else {}),
         "decodes": calls,
     }
 
 
 INPUTS: dict[str, Callable[..., dict[str, Any]]] = {
-    "connect": lambda remote, as_call=None, heard_db=None, call_s=None, tries=None: {
+    "connect": lambda remote, as_call=None, heard_db=None, call_s=None, tries=None, via=None: {
         "remote": remote,
         "as": as_call,
         **({} if heard_db is None else {"heard": bits(heard_db)}),
         **({} if call_s is None else {"call_s": bits(call_s)}),
         **({} if tries is None else {"tries": tries}),
+        **({} if via is None else {"via": via}),
     },
     "probe": lambda remote, as_call=None: {"remote": remote, "as": as_call},
     "disconnect": lambda drain_s=None: {"drain_s": bits(drain_s)},
@@ -1697,6 +1789,7 @@ def one_family_levels() -> list[Recorder]:
 
 def _fm_pair(
     caller: dict[str, Any] | None = None,
+    called: dict[str, Any] | None = None,
 ) -> tuple[GrantedEngine, GrantedEngine, Recorder, Recorder]:
     """Two stations on the FM air (ADR-0119): its frame lengths, its ladder, its protocol and
     its symbol rate in the capability byte; ``caller`` changes the first station's settings."""
@@ -1712,7 +1805,7 @@ def _fm_pair(
         return GrantConfig(**{**base, **extra})
 
     a = GrantedEngine("W4ODA", timing, config(caller or {}), seed=13)
-    b = GrantedEngine("KK4XYZ", timing, config({}), seed=14)
+    b = GrantedEngine("KK4XYZ", timing, config(called or {}), seed=14)
     return a, b, Recorder(a, 13), Recorder(b, 14)
 
 
@@ -1786,7 +1879,74 @@ def fm_try_lost() -> list[Recorder]:
     return [ra, rb]
 
 
-SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
+def fm_relayed(
+    *, weak_leg: bool = False, chat: bool = False, seed: int = 86
+) -> Callable[[], list[Any]]:
+    """A session through a digipeater (ADR-0152): A and B out of each other's reach, C relaying
+    each transmission in its slot, with a field station's timing; ``weak_leg`` puts C's path to
+    B 8 dB under its path to A, so C misses frames and the session recovers them end to end;
+    ``chat`` has both programs write short lines into an idle link, B's going in the master's
+    open windows and in the one frame a keepalive grants (§7.3)."""
+
+    def run() -> list[Any]:
+        from aether_model.link.digipeater import Digipeater
+
+        # in the chat, turnarounds that differ and outlast the slot's own gap: the relay of a
+        # frame that does not say its sender waits out the longer (ADR-0152 §2.3)
+        a, b, ra, rb = (
+            _fm_pair({"turnaround_s": 0.2}, {"turnaround_s": 1.2}) if chat else _fm_pair()
+        )
+        t = a.timing
+        c = Digipeater("WD5EMA-5", t, replace(a.cfg))
+        rc = DigiRecorder(c)
+        rng = random.Random(seed)
+
+        def link_snr(rx: int, tx: int, _t: float) -> float:
+            return 9.0 if weak_leg and {rx, tx} == {1, 2} else 17.0
+
+        sim = TwoStationSim(
+            a,
+            b,
+            seed=seed,
+            thresholds=t.mode_threshold_db,
+            control_thresholds=t.control_threshold_db,
+            others=[c],
+            hears=lambda r, s: {r, s} != {0, 1},
+            link_snr=link_snr,
+            **_station_model(rng, t),
+        )
+        to_b, to_a = _message(rng, 3000), _message(rng, 600)
+        if chat:
+            to_b, to_a = b"", b""
+            for k in range(3):
+                line_a, line_b = _message(rng, 30 + 10 * k), _message(rng, 25 + 8 * k)
+                sim.send_at(0, 20.0 + 37.0 * k, line_a)
+                sim.send_at(1, 31.0 + 37.0 * k + 3.0 * k, line_b)
+                to_b, to_a = to_b + line_a, to_a + line_b
+        a.connect(b.my_call, via="WD5EMA-5")
+        if not chat:
+            a.send(to_b)
+            b.send(to_a)
+        now = 0.0
+        while now < 900.0 and not (sim.delivered(1) == to_b and sim.delivered(0) == to_a):
+            now += 0.5
+            sim.run(until=now)
+        if sim.delivered(1) != to_b or sim.delivered(0) != to_a or sim.overlaps():
+            raise SystemExit("fm-relayed: the session did not deliver, or overlapped")
+        a.disconnect()
+        limit = now + 300.0
+        while now < limit and not (a.state is State.IDLE and b.state is State.IDLE):
+            now += 0.5
+            sim.run(until=now)
+        sim.run(until=sim.t + 15.0)
+        if c.relayed == 0:
+            raise SystemExit("fm-relayed: the digipeater relayed nothing")
+        return [ra, rb, rc]
+
+    return run
+
+
+SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "clean-wide": clean_wide,
     "weak-narrow": weak_narrow,
     "good-wide-field": fading_field(WIDE, "good", 6.0, 31, 1500),
@@ -1856,6 +2016,10 @@ SESSIONS: dict[str, Callable[[], list[Recorder]]] = {
     "fm-headers": fm_headers,
     # a lost try in a room of 22 (ADR-0151 §2.8); last, for the same reason
     "fm-try-lost": fm_try_lost,
+    # a session through a digipeater (ADR-0152); last, for the same reason
+    "fm-relayed": fm_relayed(),
+    "fm-relayed-weak-leg": fm_relayed(weak_leg=True, seed=87),
+    "fm-relayed-chat": fm_relayed(chat=True, seed=88),
 }
 
 

@@ -50,13 +50,13 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use crate::{
     frames::{
-        AcceptFrame, CAP_COMPRESSION, CAP_LEVEL_MASK, CONNECT_BODY_8_BYTES, ConnectBody,
+        AcceptFrame, CAP_COMPRESSION, CAP_LEVEL_MASK, CAP_VIA, CONNECT_BODY_8_BYTES, ConnectBody,
         DataHeader, DataKind, FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame, MAX_BURST,
-        MAX_FOLLOWS, MISSED_UNKNOWN, PROTOCOL_VERSION, Piece, ProbeBody, REPORT, WIDE_FIELD_MAX,
-        WIDE_MISSED_UNKNOWN, WIDE_WINDOW, WINDOW, bandwidth_code, bandwidth_hz_of, caller_code,
-        data_capacity, data_kind, decode_data, encode_data, ident_callsign, identification_frames,
-        in_window, is_acceptance, is_identification, level_of, pack_callsign, pieces, seq_after,
-        seq_distance, with_level,
+        MAX_FOLLOWS, MISSED_UNKNOWN, PROTOCOL_VERSION, Piece, ProbeBody, REPORT, ViaBody,
+        WIDE_FIELD_MAX, WIDE_MISSED_UNKNOWN, WIDE_WINDOW, WINDOW, bandwidth_code, bandwidth_hz_of,
+        caller_code, data_capacity, data_kind, decode_data, encode_data, ident_callsign,
+        identification_frames, in_window, is_acceptance, is_identification, level_of,
+        pack_callsign, pieces, seq_after, seq_distance, with_level,
     },
     phy::{Container, HarqBuffer, PhyTiming, SoftFrame, TxFrame},
     rate::{CONTROL_THRESHOLD_DB, FrameOutcome, RateController, TRY_FRAMES_EVERY},
@@ -480,6 +480,9 @@ pub struct GrantConfig {
     /// its slots that late (07-protocol-8.md §10). Set by
     /// [`set_answer_gap`](GrantedEngine::set_answer_gap).
     pub answer_gap_s: f64,
+    /// The digipeater's radio in a relayed session (ADR-0152): how long after its relay it
+    /// hears again. The slot after a relay starts no sooner.
+    pub relay_turnaround_s: f64,
     /// [`DECODE_BUDGET_S`].
     pub decode_budget_s: [f64; 2],
     /// [`KEY_S`].
@@ -558,6 +561,7 @@ impl Default for GrantConfig {
             identifiers: BTreeMap::new(),
             identify_by: IdentifyBy::Morse,
             answer_gap_s: 0.0,
+            relay_turnaround_s: 0.0,
             decode_budget_s: DECODE_BUDGET_S,
             key_s: KEY_S,
             guard_s: GUARD_S,
@@ -719,6 +723,7 @@ struct Heard {
     trusted: bool,
     follows: Option<u8>,
     echo: Option<f64>,
+    relay: bool,
     t_start: f64,
     t_end: f64,
 }
@@ -732,6 +737,7 @@ impl Heard {
             trusted: frame.trusted(),
             follows: frame.follows(),
             echo: frame.echo(),
+            relay: frame.relay(),
             t_start: frame.t_start(),
             t_end: frame.t_end(),
         }
@@ -849,6 +855,8 @@ struct Slot {
     /// header or the answer was lost, not that the rung measured was too fast (ADR-0077).
     data: bool,
     granted: usize,
+    /// The granting transmission's length: in a relayed session its relay is as long.
+    tx_s: f64,
     tx_end: f64,
     start: f64,
     end_max: f64,
@@ -874,6 +882,7 @@ impl Slot {
             open_window: false,
             data: false,
             granted: 0,
+            tx_s: 0.0,
             tx_end: 0.0,
             start: 0.0,
             end_max: 0.0,
@@ -1101,6 +1110,18 @@ pub struct GrantedEngine {
     call_answered: Option<(u8, i64)>,
     /// The caller code of the session's caller, for its acceptance.
     peer_caller_code: u8,
+    /// The digipeater this station calls through (ADR-0152).
+    via: Option<String>,
+    /// The session goes through a digipeater (ADR-0152): every transmission of either station
+    /// is relayed in the slot the master's header grants the digipeater, and only the relays
+    /// count here.
+    relayed: bool,
+    /// The digipeater's relay of this station's own last transmission ends here: a relayed
+    /// frame begun before it is this station's own, heard again.
+    echo_until: f64,
+    /// Beside `in_flight`: each transmission's length and the family of its last frame, from
+    /// which its relay's place is reckoned.
+    flight_meta: VecDeque<(f64, bool)>,
     /// What [`send`](Self::send) was given and no frame carries yet: kept across the start of a
     /// session, cleared at its end (ADR-0052).
     tx_queue: VecDeque<u8>,
@@ -1380,6 +1401,10 @@ impl GrantedEngine {
             call_plan: Vec::new(),
             call_answered: None,
             peer_caller_code: 0,
+            via: None,
+            relayed: false,
+            echo_until: f64::NEG_INFINITY,
+            flight_meta: VecDeque::new(),
             tx_queue: VecDeque::new(),
             top_acked_mode: None,
             records: BTreeMap::new(),
@@ -1907,8 +1932,40 @@ impl GrantedEngine {
         call_s: Option<f64>,
         tries: Option<usize>,
     ) -> Result<(), &'static str> {
+        self.connect_via(remote_call, as_call, heard_db, call_s, tries, None)
+    }
+
+    /// The session goes through a digipeater (ADR-0152).
+    #[must_use]
+    pub fn relayed(&self) -> bool {
+        self.relayed
+    }
+
+    /// [`connect_lasting`](Self::connect_lasting) through a digipeater (ADR-0152), FM only.
+    ///
+    /// # Errors
+    /// As [`connect_lasting`](Self::connect_lasting), a digipeater's callsign that cannot be
+    /// packed, and a digipeater on an air with a floor family (HF).
+    pub fn connect_via(
+        &mut self,
+        remote_call: &str,
+        as_call: Option<&str>,
+        heard_db: Option<f64>,
+        call_s: Option<f64>,
+        tries: Option<usize>,
+        via: Option<&str>,
+    ) -> Result<(), &'static str> {
         if self.state != State::Idle {
             return Err("already in a session");
+        }
+        let via = via.map(|v| v.trim().to_ascii_uppercase());
+        if let Some(via) = &via {
+            if pack_callsign(via).is_err() {
+                return Err("the digipeater's callsign cannot be packed");
+            }
+            if self.timing.floor_modes > 0 {
+                return Err("a digipeater relays FM sessions only (ADR-0152)");
+            }
         }
         check_tries(tries)?;
         let remote = remote_call.trim().to_ascii_uppercase();
@@ -1934,6 +1991,8 @@ impl GrantedEngine {
         self.left = None;
         self.deadlines.remove(Timer::Leave);
         self.reset_session();
+        self.relayed = via.is_some();
+        self.via = via;
         self.my_ident_s = self.ident_for(&self.my_call.clone());
         self.cause = "connect";
         // an identifier still owed to another station's session goes first: the call waits
@@ -2414,6 +2473,7 @@ impl GrantedEngine {
         let Some((granted, _, _)) = self.in_flight.pop_front() else {
             return;
         };
+        self.note_echo(frames_end.unwrap_or(now));
         let current = self.slot.as_ref().map(|s| (s.id, s.final_));
         if let (Some(id), Some((slot_id, false))) = (granted, current)
             && id == slot_id
@@ -2437,6 +2497,7 @@ impl GrantedEngine {
         let Some((granted, ident, measured)) = self.in_flight.pop_front() else {
             return;
         };
+        self.note_echo(self.now);
         self.owe_again(ident);
         self.ask_again(measured);
         let current = self.slot.as_ref().map(|s| (s.id, s.final_));
@@ -2458,6 +2519,7 @@ impl GrantedEngine {
     pub fn on_tx_dropped(&mut self, now: f64) {
         self.now = self.now.max(now);
         if let Some((_, ident, measured)) = self.in_flight.pop_front() {
+            self.flight_meta.pop_front();
             self.owe_again(ident);
             self.ask_again(measured);
         }
@@ -2531,6 +2593,12 @@ impl GrantedEngine {
         self.cause = "frame";
         self.last_data = None;
         let heard = Heard::of(frame);
+        if heard.relay && heard.t_start < self.echo_until - 1e-9 {
+            return; // the digipeater's relay of this station's own transmission (ADR-0152)
+        }
+        if self.relayed && self.state != State::Idle && !heard.relay {
+            return; // the other station heard directly: in a relayed session only relays count
+        }
         let (payload, _) = frame.decode(None);
         if frame.container() == Container::Control {
             // a control frame not read changes nothing
@@ -2656,6 +2724,32 @@ impl GrantedEngine {
         end + gap + cfg.levels_s[level.min(cfg.levels_s.len() - 1)]
     }
 
+    /// Where the digipeater's relay of a transmission ending at `end` starts, as all three
+    /// stations reckon it (ADR-0152 §2.3): a slot at level 0, its gap past the sender's
+    /// turnaround.
+    #[must_use]
+    pub fn relay_start(&self, end: f64, floor: bool, sender_turnaround: f64) -> f64 {
+        self.slot_start(end, floor, 0, sender_turnaround)
+    }
+
+    /// What a relay adds after this station's transmission besides its own length: the relay's
+    /// gap and the slack it may start late by.
+    fn relay_reserve(&self, floor: bool) -> f64 {
+        self.relay_start(0.0, floor, self.declared_turnaround()) + self.config.slack_s
+    }
+
+    /// A transmission of this station's ended: in a relayed session its relay, which this
+    /// station hears as frames of its own, ends one gap and its own length later.
+    fn note_echo(&mut self, frames_end: f64) {
+        let Some((dur, last_floor)) = self.flight_meta.pop_front() else {
+            return;
+        };
+        if self.relayed {
+            let start = self.relay_start(frames_end, last_floor, self.declared_turnaround());
+            self.echo_until = self.echo_until.max(start + dur);
+        }
+    }
+
     /// The earliest this station keys after the other's transmission ends at `end`: with its
     /// last frame decoded, and radiating no sooner than the other hears again (§3.2). The
     /// keying latency counted is this station's own, never more than the protocol's.
@@ -2746,7 +2840,8 @@ impl GrantedEngine {
         let idle = self.ctl_s(has_floor)
             + self.window_s(has_floor, self.config.window_doublings)
             + 2.0 * gap;
-        busy.max(idle)
+        // a relayed exchange is each transmission and its relay (ADR-0152 §2.7)
+        busy.max(idle) * if self.relayed { 2.0 } else { 1.0 }
     }
 
     fn link_timeout(&self) -> f64 {
@@ -3024,6 +3119,7 @@ impl GrantedEngine {
                         floor,
                         follows: 0,
                         level_qdb: 0,
+                        relay: false,
                     });
                     ident_frames += 1;
                 }
@@ -3049,6 +3145,12 @@ impl GrantedEngine {
             lead_s: keying.lead_s,
         });
         self.in_flight.push_back((granting, carried, measured));
+        self.flight_meta.push_back((dur, self.sent_floor));
+        if let (Some(id), Some(slot)) = (granting, self.slot.as_mut())
+            && slot.id == id
+        {
+            slot.tx_s = dur;
+        }
         self.stats.transmissions += 1;
         let mut on_air = self.now + self.own_latency();
         if let Some(earliest) = keying.not_before {
@@ -3074,6 +3176,7 @@ impl GrantedEngine {
             floor,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         }
     }
 
@@ -3098,6 +3201,36 @@ impl GrantedEngine {
         let Some(slot) = self.slot.as_ref() else {
             return;
         };
+        if self.relayed {
+            // the other station hears this transmission in the digipeater's relay, and answers
+            // a slot after the relay; this station hears the answer in its relay (ADR-0152
+            // §2.3). Frames begun before the relay ends are this station's own, heard again
+            let relay_end =
+                self.relay_start(end, slot.last_floor, slot.granter_turnaround_s) + slot.tx_s;
+            let turnaround = slot
+                .granter_turnaround_s
+                .max(self.config.relay_turnaround_s);
+            let start = self.slot_start(relay_end, slot.last_floor, slot.level, turnaround);
+            let end_max = if slot.open_window {
+                // the slave's transmission and its relay both end inside an open window
+                // (try_window); the slave reckons the window from the relay of this header,
+                // which may start its slack late
+                start + slot.grant_s + self.config.slack_s
+            } else {
+                let answered = start + slot.grant_s + 2.0 * self.config.slack_s;
+                let answer_floor = slot.answer_floors.floor;
+                self.relay_start(answered, answer_floor, self.peer_turnaround_s)
+                    + self.config.slack_s
+                    + slot.grant_s
+            };
+            if let Some(slot) = self.slot.as_mut() {
+                slot.tx_end = relay_end;
+                slot.start = start;
+                slot.end_max = end_max;
+            }
+            self.arm_wait();
+            return;
+        }
         let start = self.slot_start(end, slot.last_floor, slot.level, slot.granter_turnaround_s);
         let end_max = start
             + slot.grant_s
@@ -3198,6 +3331,7 @@ impl GrantedEngine {
             floor: false,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         }
     }
 
@@ -3371,7 +3505,8 @@ impl GrantedEngine {
         let lead = self.timing.call_lead_s;
         let ofdm = self.timing.data_frame_s_for(self.robust_mode(false));
         if kind == b'C' {
-            return lead + ofdm;
+            // a call through a digipeater adds the frame that names it (ADR-0152 §2.5)
+            return lead + ofdm * if self.via.is_some() { 2.0 } else { 1.0 };
         }
         let floor = self.timing.data_frame_s_for(self.robust_mode(true));
         lead + if kind == b'S' { floor } else { ofdm + floor }
@@ -3390,7 +3525,8 @@ impl GrantedEngine {
         let body = ConnectBody {
             src: self.my_call.clone(),
             dst: self.remote_call.clone(),
-            caps: with_level(self.config.capabilities, u8::try_from(level).unwrap_or(3)),
+            caps: with_level(self.config.capabilities, u8::try_from(level).unwrap_or(3))
+                | if self.via.is_some() { CAP_VIA } else { 0 },
             version: self.config.protocol,
             snr_db: None,
             turnaround_s: self.config.turnaround_s,
@@ -3407,7 +3543,9 @@ impl GrantedEngine {
             piece: None,
         };
         let mut frames = Vec::new();
+        let via = if kind == b'C' { self.via.clone() } else { None };
         let parts: &[(bool, u8)] = match kind {
+            b'C' if via.is_some() => &[(false, 1)],
             b'C' => &[(false, 0)],
             b'S' => &[(true, 0)],
             _ => &[(false, 1), (true, 0)],
@@ -3420,6 +3558,19 @@ impl GrantedEngine {
             let mut frame = Self::data_frame(payload, mode);
             frame.follows = follows;
             frames.push(frame);
+        }
+        if let Some(via) = via {
+            // the call names its digipeater in a frame of its own (ADR-0152 §2.5)
+            let mode = self.robust_mode(false);
+            let named = ViaBody {
+                src: self.my_call.clone(),
+                via,
+            };
+            let Ok(named) = named.encode() else { return };
+            let Ok(payload) = encode_data(&header, &named, self.timing.capacity(mode)) else {
+                return;
+            };
+            frames.push(Self::data_frame(payload, mode));
         }
         let families = match kind {
             b'C' => Families::of(false),
@@ -3494,17 +3645,32 @@ impl GrantedEngine {
         let Some(req) = self.call_for_us(body) else {
             return;
         };
-        let both = !frame.floor && frame.follows.unwrap_or(0) >= 1;
-        let end = if both {
-            frame.t_end + self.timing.data_frame_s_for(self.robust_mode(true))
+        let relayed = req.caps & CAP_VIA != 0;
+        if relayed != frame.relay {
+            // a call through a digipeater is answered in its relay only, and a relay of a call
+            // that names none is nobody's (ADR-0152 §2.5)
+            return;
+        }
+        let mut turnaround = req.turnaround_s;
+        let (both, end) = if relayed {
+            // the try is the connect request and the frame naming the digipeater (ADR-0152)
+            turnaround = turnaround.max(self.config.relay_turnaround_s);
+            let follows = f64::from(frame.follows.unwrap_or(0));
+            (false, frame.t_end + follows * (frame.t_end - frame.t_start))
         } else {
-            frame.t_end
+            let both = !frame.floor && frame.follows.unwrap_or(0) >= 1;
+            let end = if both {
+                frame.t_end + self.timing.data_frame_s_for(self.robust_mode(true))
+            } else {
+                frame.t_end
+            };
+            (both, end)
         };
         let start = self.slot_start(
             end,
             both || frame.floor,
             usize::from(level_of(req.caps)),
-            req.turnaround_s,
+            turnaround,
         );
         let floor = self.acceptance_floor(frame, both);
         // a both-ways try heard again says the acceptance was lost: the floor's outlasts a VOX
@@ -3531,9 +3697,12 @@ impl GrantedEngine {
         self.left = None;
         self.deadlines.remove(Timer::Leave);
         self.reset_session();
+        self.via = None;
+        self.relayed = relayed;
+        self.echo_until = f64::NEG_INFINITY;
         self.my_ident_s = self.ident_for(&req.dst);
-        self.peer_capabilities = req.caps & !CAP_LEVEL_MASK;
-        self.peer_turnaround_s = req.turnaround_s;
+        self.peer_capabilities = req.caps & !CAP_LEVEL_MASK & !CAP_VIA;
+        self.peer_turnaround_s = turnaround;
         self.peer_identifier_s = req.identifier_s;
         self.peer_caller_code = caller_code(&req.src).unwrap_or(0);
         self.state = State::Connected;
@@ -3613,6 +3782,7 @@ impl GrantedEngine {
             floor: answer.floor,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         };
         let keying = Keying {
             lead_s: self.timing.call_lead_s,
@@ -3643,6 +3813,9 @@ impl GrantedEngine {
         self.deadlines.remove(Timer::Connect);
         self.peer_capabilities = acc.capabilities();
         self.peer_turnaround_s = acc.turnaround_s;
+        if self.relayed {
+            self.peer_turnaround_s = acc.turnaround_s.max(self.config.relay_turnaround_s);
+        }
         self.peer_identifier_s = acc.identifier_s;
         self.level_asked = usize::from(acc.level);
         self.state = State::Connected;
@@ -3853,6 +4026,7 @@ impl GrantedEngine {
         }
         if let Some(slot) = self.slot.as_ref()
             && !slot.open_window
+            && !self.relayed
         {
             let late = frame.t_start - slot.start - self.config.slack_s;
             if late > self.peer_late_s {
@@ -4193,6 +4367,10 @@ impl GrantedEngine {
                 let idle = !self.has_work() && !self.disc_requested;
                 if idle && self.now - self.heard_at < self.config.keepalive_s {
                     (0, true, self.config.window_doublings.min(self.idle_windows))
+                } else if idle && self.relayed {
+                    // a relayed answer is a whole relayed exchange late (ADR-0152 §7.3): room
+                    // for one frame lets a line typed meanwhile go in it, not only the request
+                    (1.min(fit), false, 0)
                 } else {
                     (0, false, 0)
                 }
@@ -4670,7 +4848,12 @@ impl GrantedEngine {
         if !(self.has_work() || self.disc_requested) {
             return;
         }
-        let room = end - on_air - self.ctl_s(floor);
+        let mut room = end - on_air - self.ctl_s(floor);
+        if self.relayed {
+            // the relay too ends inside the window (ADR-0152 §2.3): the transmission takes at
+            // most half of what is left after the relay's gap and its slack
+            room = (end - on_air - self.relay_reserve(floor)) / 2.0 - self.ctl_s(floor);
+        }
         if room < 0.0 {
             return;
         }
@@ -4723,6 +4906,12 @@ impl GrantedEngine {
         if let Some(window_end) = window_end {
             let frames_s: f64 = frames.iter().map(|f| self.timing.frame_s(f)).sum();
             keying.not_after = Some(window_end - frames_s);
+            if self.relayed
+                && let Some(last) = frames.last()
+            {
+                let last = self.is_floor_tx(last);
+                keying.not_after = Some(window_end - 2.0 * frames_s - self.relay_reserve(last));
+            }
         }
         self.transmit(frames, keying, None);
     }
@@ -5198,6 +5387,7 @@ impl GrantedEngine {
                 floor: false,
                 follows,
                 level_qdb: rec.level_qdb,
+                relay: false,
             });
             // every copy of a block, re-encoded or not, is charged to the rung it was cut at
             let air = self.frame_s(self.timing.is_floor(rung));
@@ -5273,6 +5463,7 @@ impl GrantedEngine {
                 floor: false,
                 follows,
                 level_qdb: rec.level_qdb,
+                relay: false,
             });
         }
         self.stats.frames_sent += frames.len();
@@ -5323,6 +5514,7 @@ impl GrantedEngine {
                 floor: false,
                 follows,
                 level_qdb: 0,
+                relay: false,
             });
         }
         self.stats.frames_sent += count;

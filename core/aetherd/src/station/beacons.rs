@@ -382,6 +382,7 @@ impl<P: Ptt> Station<P> {
             floor: false,
             follows: 0,
             level_qdb: 0,
+            relay: false,
         })
     }
 

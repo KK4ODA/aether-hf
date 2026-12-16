@@ -542,6 +542,52 @@ pub const CAP_LEVEL_SHIFT: u8 = 3;
 /// The mask of the level bits.
 pub const CAP_LEVEL_MASK: u8 = 0x03 << CAP_LEVEL_SHIFT;
 
+/// Capability bit 5, in a call of the FM air (ADR-0152): the call goes through a digipeater,
+/// named in the frame after it ([`ViaBody`]). The try is the connect request and that frame,
+/// back to back; the called station answers only the digipeater's relay of it.
+pub const CAP_VIA: u8 = 0x20;
+
+/// The second frame of a call through a digipeater (ADR-0152 §2.5): a `CONNECT_REQ` whose body
+/// is the caller's callsign and the digipeater's. Fourteen bytes, short of every connect body,
+/// so a station that knows no digipeating reads it as no call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViaBody {
+    /// The caller.
+    pub src: String,
+    /// The digipeater.
+    pub via: String,
+}
+
+/// Bytes a [`ViaBody`] occupies.
+pub const VIA_BODY_BYTES: usize = 2 * CALL_BYTES;
+
+impl ViaBody {
+    /// The body's bytes.
+    ///
+    /// # Errors
+    /// A callsign that does not pack.
+    pub fn encode(&self) -> Result<Vec<u8>, FrameError> {
+        let mut out = Vec::with_capacity(VIA_BODY_BYTES);
+        out.extend_from_slice(&pack_callsign(&self.src)?);
+        out.extend_from_slice(&pack_callsign(&self.via)?);
+        Ok(out)
+    }
+
+    /// Read a body.
+    ///
+    /// # Errors
+    /// A body of another length, or a callsign that does not unpack.
+    pub fn decode(body: &[u8]) -> Result<Self, FrameError> {
+        if body.len() != VIA_BODY_BYTES {
+            return Err(FrameError::BadLength);
+        }
+        Ok(Self {
+            src: unpack_callsign(&body[..CALL_BYTES])?,
+            via: unpack_callsign(&body[CALL_BYTES..])?,
+        })
+    }
+}
+
 /// A capability byte with the answer slot's gap level set (bits 3–4).
 #[must_use]
 pub const fn with_level(caps: u8, level: u8) -> u8 {
