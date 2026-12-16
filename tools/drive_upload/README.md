@@ -111,7 +111,8 @@ powershell -ExecutionPolicy Bypass -File Archive-AetherUploads.ps1
 Then make it daily, after the 7:17 review, from a PowerShell window in the script's folder:
 
 ```
-schtasks /Create /TN "Aether uploads to Dropbox" /SC DAILY /ST 09:00 /TR "powershell -ExecutionPolicy Bypass -File \"$PWD\Archive-AetherUploads.ps1\" -Delete"
+$run = New-ScheduledTaskAction -Execute powershell.exe -Argument "-ExecutionPolicy Bypass -File `"$PWD\Archive-AetherUploads.ps1`" -Delete"
+Register-ScheduledTask -TaskName 'Aether uploads to Dropbox' -Action $run -Trigger (New-ScheduledTaskTrigger -Daily -At 9am)
 ```
 
 The task runs only while you are signed in, which Drive for desktop and the **Yes**/**No** window
