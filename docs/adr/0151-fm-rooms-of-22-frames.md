@@ -2,7 +2,7 @@
 
 **Status:** accepted, built 2026-12-15 (the author chose "go with A": build longer FM rooms and
 measure speed and fade cost before any air test). Model, port and vectors built; the harness A/B
-of §5 passes K1 to K5. On the air in F3 (§6) and F4 (§7); §2.6 to §2.8 came from them. Link protocol: FM protocol 2 (version 34). FM protocol 1 stations do not connect to it.
+of §5 passes K1 to K5. On the air in F3 (§6), F4 (§7) and F5 (§8); §2.6 to §2.8 came from them. Link protocol: FM protocol 2 (version 34). FM protocol 1 stations do not connect to it.
 HF unchanged.
 
 ## 1. Context
@@ -213,3 +213,18 @@ to the stall of §2.8; run 3's acceptance read strong, its first rooms went at r
 frames decoded) and the run stayed at rung 4. In runs 1 and 2 the mountain sat at its slider and
 home's answers asked for 1 to 2 dB more.
 
+
+## 8. Session F5 on the air
+
+2026-12-15 23:30Z to 23:38Z, zip `fm-air-6c8ac7b0` at both stations, the 50 kB random file down
+to home twice, home's slider at −27 dB. With the mountain at −15 dB: 3.68 kbit/s; the run opened
+at rung 4 and took about 35 s to reach rung 5. With the mountain at −12 dB: 3.77 kbit/s, 80 % of
+rung 5's rate; home read the mountain about 3 dB cleaner (Stage 1 SNDR 15.5 against 12.9 dB).
+§2.8 worked in both: three rung-6 tries lost in one room went once as six rung-4 pieces in a room
+of their own, and the room after it was full. No forfeit, silent slot or late drop.
+
+The remaining loss is ordinary frames lost in fades: each holds the 24-frame window like a try
+did, and run 2's room after two such losses carried 15 frames. A wider acknowledgement window
+would win about 4 % and needs another FM protocol; the author chose to stop here (2026-12-15).
+The mountain still ran at its slider at −12 dB with home asking for 1 to 2 dB more; F4's run at
+−5 dB was the slowest, so −12 dB stays its setting.
