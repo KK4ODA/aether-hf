@@ -106,6 +106,27 @@ could go within 15 minutes, with a banner that offers **Disconnect** and **Abort
 ([report 22](docs/research/link-architecture/22-wle-p2p-80m-beta175.md),
 [ADR-0134](docs/adr/0134-a-programs-inactivity-timer-is-not-its-operator.md)).
 
+### Aether FM beside VARA FM (work in progress)
+
+Aether FM, the FM air under development (Phase 10, not released), went on the air with RadioPost
+in December. On 2026-12-15 the author ran it and VARA FM in turn on 145.530 MHz simplex, between
+home (an Icom IC-9700 at 5 W) and the Stone Mountain station (a Yaesu FTM-6000 at 50 W), about
+7 miles, through the same radios and antennas. Both sent from the mountain to home.
+
+| | Aether FM | VARA FM 4.4 (registered, WIDE at both ends) |
+| --- | --- | --- |
+| Whole 50 kB random file, 5 runs | 2.95 to 3.77 kbit/s, measured from the stations' recordings | not recorded |
+| Mid-transfer reading | 4.15 to 4.62 kbit/s (the panel's last 30 s), 16-QAM 5/6 | 1188 bps in VARA's window, one bar near 2400 |
+| Highest the operator saw | over 4 kbit/s | about 2.5 kbit/s |
+| Drive | set by the far station's measurement | set by VARA's Auto Tune at home |
+
+![Left, the mountain's Aether FM panel during a 50 kB transfer: rung 5, 16-QAM 5/6, 4.62 kbit/s over the last 30 seconds, SNR 13.3 dB. Right, the mountain's VARA FM 4.4.0 window 12 minutes later: WIDE, 1188 bps, its bars at 1200 bps](docs/images/fm-vara-side-by-side.png)
+
+<sub>The mountain's screen on 2026-12-15 at 23:37Z (Aether FM) and 23:49Z (VARA FM). One path,
+one day and one direction: an observation, not a benchmark. VARA is read only from its own window,
+and its whole-transfer time was not logged. The conditions and the limits are in
+[the notes](docs/research/aether-fm/11-vara-fm-side-by-side.md).</sub>
+
 ## Works with Winlink apps
 
 Winlink's own programs talk to Aether as they talk to VARA. They use VARA HF's published host
@@ -778,7 +799,7 @@ distilled from how the community has received other open HF modems are in
 | 7 — The 500 Hz waveform and the link probe | the bandwidth peer-to-peer contacts use, the bandwidth in the handshake, answer-only, a two-way probe | done |
 | 9 — The modem's second rung | a faster start, the tone floor and the middle tone kinds, fading and NVIS receivers, an A/B bench against another modem, the deferred pilot/prefix/2750 Hz experiments, time diversity — each with its curve | **in progress**: the tone floor, fast tones and four-tone kinds, fast-fading and echo-aware receivers, stuck frames in pieces done; the A/B runs and P9-3 open; time diversity paused |
 | 8 — Aether on a phone | the modem in a Pi-sized box the phone talks to, then a phone app, then the modem in the phone | back burner |
-| 10 — Aether FM | an FM modem on the same link layer, with legacy packet and the level set by the far station's measurement | **started 2026-11-13**: the plan and its thirteen ADRs written, the daemon behind a PHY boundary (proven unchanged for HF), the FM channel model and its recording bench built; recordings of real radios wait for a dummy load and an attenuator |
+| 10 — Aether FM | an FM modem on the same link layer, with legacy packet and the level set by the far station's measurement | **started 2026-11-13**: radios recorded on the air and the channel model fitted (2026-12-12), the waveform chosen, the modem built, simplex sessions on the air from 2026-12-12 and RadioPost mail from 2026-12-14, on a branch and not released ([beside VARA FM](#aether-fm-beside-vara-fm-work-in-progress)) |
 
 ## Architecture in one paragraph
 
