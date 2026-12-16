@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Aether HF</title>
+    <title>Aether</title>
     <link rel="icon" href="favicon.png" type="image/png" />
     <link rel="stylesheet" href="style.css" />
     <script src="theme.js"></script>
@@ -29,7 +29,7 @@
     <header class="bar">
       <h1 class="brand">
         <img class="brand-mark" src="mark.png" alt="" width="20" height="20" />
-        <span class="brand-name">Aether <span class="brand-hf">HF</span></span>
+        <span class="brand-name">Aether <span class="brand-hf" id="brand-air" title="The air this window's modem runs: HF or FM">HF</span></span>
       </h1>
       <!-- the display well: what an operator reads at a glance, on every tab; in Compact and
            Mini the tuner tone and the signal window's button beside it -->
@@ -94,7 +94,7 @@
       <button class="tab" role="tab" id="tab-diagnostics" title="Signal analysis — constellation, spectrum and waterfall — the receiver's readings, the rules and every frame" data-panel="diagnostics" aria-selected="false" aria-controls="panel-diagnostics" tabindex="-1">Diagnostics</button>
       <button class="tab" role="tab" id="tab-setup" title="Callsign and rules, radio interface, receive level, modem and application settings" data-panel="setup" aria-selected="false" aria-controls="panel-setup" tabindex="-1">Setup</button>
       <button class="tab" role="tab" id="tab-log" title="The modem's log, and sending your files or a test report" data-panel="log" aria-selected="false" aria-controls="panel-log" tabindex="-1">Log</button>
-      <button class="tab" role="tab" id="tab-help" title="About Aether HF and its updates, getting on the air, test sessions and where to read more" data-panel="help" aria-selected="false" aria-controls="panel-help" tabindex="-1">Help / About</button>
+      <button class="tab" role="tab" id="tab-help" title="About Aether and its updates, getting on the air, test sessions and where to read more" data-panel="help" aria-selected="false" aria-controls="panel-help" tabindex="-1">Help / About</button>
     </nav>
 
     <main>
@@ -122,7 +122,7 @@
       <div class="note warn unsaved-banner mismatch-banner" id="mismatch-banner" title="A station called or probed this one in another bandwidth or under another of its callsigns, or called or answered in another version of the link protocol — or a call of this station's went unanswered while the same operator was heard under another SSID, or a station called a callsign a program answered for while that program is not running" role="alert" hidden>
         <span id="mismatch-banner-text" title="Who, in which bandwidth or version, and what to do"></span>
         <button class="small" id="btn-mismatch-setup" title="Open Setup step 4, where the bandwidth is set">Setup step 4</button>
-        <button class="small" id="btn-mismatch-update" title="Check for a newer version of Aether HF: this station's is the older one" hidden>Check for Updates</button>
+        <button class="small" id="btn-mismatch-update" title="Check for a newer version of Aether: this station's is the older one" hidden>Check for Updates</button>
         <button class="small" id="btn-mismatch-answer" title="Answer calls to this callsign too, from now until the modem restarts or an external program names its own callsigns; to keep it, add it in Setup step 1" hidden>Answer as it too</button>
         <button class="small" id="btn-mismatch-call" title="Call the station heard under the same callsign with another SSID" hidden>Call it</button>
         <button type="button" class="banner-x" id="btn-mismatch-dismiss" aria-label="Dismiss" title="Dismiss: hide this warning until a station calls or probes in another bandwidth, or calls in another version, again">×</button>
@@ -1208,7 +1208,7 @@
         <!-- the log is the tab: it takes the window, its filters and tools in its head -->
         <section class="pane log-pane" id="log-pane" aria-labelledby="log-title" title="What the modem and the panel reported, newest last">
           <div class="pane-head toolbar log-toolbar">
-            <h2 class="card-title" id="log-title" title="What the modem and the panel reported, newest last. The log is what the modem and this panel reported since the panel opened, newest last: sessions, beacons sent and heard, probes and tests, what the rules decided, and anything that went wrong, in its colour. Send files… is how anything leaves this station. Send my files to the Aether project is the usual one: choose which sessions and how far back, tick audio if the recordings were asked for, and press Send — one zip of your logs, the diagnostic bundle and the sessions goes to the project's folder, with a bar to show it going. Email my files to someone writes the same zip and opens an email to attach it to. Ask a station to send me its files writes an email with a link that opens their Aether HF ready to send. Report my last test as a GitHub issue opens a pre-filled issue for the project. Nothing leaves without your press, and never what was typed: the zip waits in the shared folder beside your settings.">Log</h2>
+            <h2 class="card-title" id="log-title" title="What the modem and the panel reported, newest last. The log is what the modem and this panel reported since the panel opened, newest last: sessions, beacons sent and heard, probes and tests, what the rules decided, and anything that went wrong, in its colour. Send files… is how anything leaves this station. Send my files to the Aether project is the usual one: choose which sessions and how far back, tick audio if the recordings were asked for, and press Send — one zip of your logs, the diagnostic bundle and the sessions goes to the project's folder, with a bar to show it going. Email my files to someone writes the same zip and opens an email to attach it to. Ask a station to send me its files writes an email with a link that opens their Aether ready to send. Report my last test as a GitHub issue opens a pre-filled issue for the project. Nothing leaves without your press, and never what was typed: the zip waits in the shared folder beside your settings.">Log</h2>
             <span class="live" id="log-live" data-live="true" title="New entries arrive at the bottom; scroll up to hold the view still, and back down to follow again">following</span>
             <span class="sub numerals" id="log-count" title="Entries shown, of those kept (the newest 500)">0 entries</span>
             <div class="chips" role="group" aria-label="Show in the log" title="Which entries the log shows">
@@ -1271,9 +1271,9 @@
           <div class="about-head">
             <img class="about-mark" src="mark.png" alt="" width="44" height="44" />
             <div>
-              <h3 class="about-title" id="about-title" title="Aether HF">Aether HF</h3>
-              <p class="sub about-tagline">An open-source HF data modem for amateur radio: ARQ sessions from a tone floor at −14 dB to 64-QAM, a public air-interface specification, and a VARA-compatible host interface.</p>
-              <p class="sub about-credit" title="Who wrote Aether HF, and who tested it on the air">By KK4ODA. Thanks to ND1J, WC4Y, KE4QCM, W4TGA, KQ4SAX, KO4WX, KG9NI and K5DAT for valuable on-air testing.</p>
+              <h3 class="about-title" id="about-title" title="Aether">Aether</h3>
+              <p class="sub about-tagline">An open-source HF and FM data modem for amateur radio: on HF, ARQ sessions from a tone floor at −14 dB to 64-QAM, a public air-interface specification, and a VARA-compatible host interface.</p>
+              <p class="sub about-credit" title="Who wrote Aether, and who tested it on the air">By KK4ODA. Thanks to ND1J, WC4Y, KE4QCM, W4TGA, KQ4SAX, KO4WX, KG9NI and K5DAT for valuable on-air testing.</p>
             </div>
           </div>
           <div class="about-grid">
@@ -1284,7 +1284,7 @@
               <dt>Latest</dt><dd class="numerals" id="about-latest" title="The newest version the channel offers, once checked">—</dd>
               <dt>Source</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf" target="_blank" rel="noopener" title="The project on GitHub: source, releases, issues">github.com/KK4ODA/aether-hf</a></dd>
               <dt>Manual</dt><dd><a id="about-manual" href="docs/manual.pdf" target="_blank" rel="noopener" title="The operator's manual for this version, a PDF installed with Aether: it opens in your browser with no Internet, and Ctrl+F searches it">Operator's manual (PDF)</a></dd>
-              <dt>License</dt><dd id="about-license" title="Aether HF is free software: use it, change it and pass it on under either license, at your choice. It comes with no warranty"><a href="docs/LICENSE-MIT.txt" target="_blank" rel="noopener" title="The MIT license's text">MIT</a> or <a href="docs/LICENSE-APACHE.txt" target="_blank" rel="noopener" title="The Apache License 2.0's text">Apache 2.0</a> · <a href="docs/THIRD-PARTY-LICENSES.txt" target="_blank" rel="noopener" title="The licenses and notices of the open-source crates Aether HF is built from, as each one ships them">third-party</a></dd>
+              <dt>License</dt><dd id="about-license" title="Aether is free software: use it, change it and pass it on under either license, at your choice. It comes with no warranty"><a href="docs/LICENSE-MIT.txt" target="_blank" rel="noopener" title="The MIT license's text">MIT</a> or <a href="docs/LICENSE-APACHE.txt" target="_blank" rel="noopener" title="The Apache License 2.0's text">Apache 2.0</a> · <a href="docs/THIRD-PARTY-LICENSES.txt" target="_blank" rel="noopener" title="The licenses and notices of the open-source crates Aether is built from, as each one ships them">third-party</a></dd>
             </dl>
             <div class="about-update" id="about-update" data-state="idle" title="Updates: whether a newer version is available, and checking for one">
               <p class="about-status" id="about-update-status" title="What the updater knows">Not checked yet.</p>
@@ -1373,14 +1373,14 @@
               <dl class="kv">
                 <dt>Releases and installers</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/releases" target="_blank" rel="noopener" title="Every release, with its installers and notes">github.com/KK4ODA/aether-hf/releases</a></dd>
                 <dt>The operator's manual</dt><dd><a class="numerals" href="docs/manual.pdf" target="_blank" rel="noopener" title="The operator's manual, illustrated: setting up, every tab, making a contact, the other programs, the readings, troubleshooting and a glossary. A PDF installed with Aether: it opens in your browser with no Internet, and Ctrl+F searches it">manual.pdf</a></dd>
-                <dt>Installing and setting up</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/install.md" target="_blank" rel="noopener" title="Installing Aether HF and setting it up">docs/user/install.md</a></dd>
+                <dt>Installing and setting up</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/install.md" target="_blank" rel="noopener" title="Installing Aether and setting it up">docs/user/install.md</a></dd>
                 <dt>Where to operate</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/frequency-plan.md" target="_blank" rel="noopener" title="The frequency plan">docs/user/frequency-plan.md</a></dd>
                 <dt>The rules Aether checks</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/fcc-regulatory-controls.md" target="_blank" rel="noopener" title="FCC regulatory controls: how Aether reads Part 97, with links to the e-CFR">docs/user/fcc-regulatory-controls.md</a></dd>
                 <dt>The field-test protocol</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/field-test.md" target="_blank" rel="noopener" title="How a field test is run and reported">docs/user/field-test.md</a></dd>
                 <dt>VarAC, Winlink Express and Pat</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/host-programs.md" target="_blank" rel="noopener" title="Setting up VarAC, Winlink Express and Pat with Aether">docs/user/host-programs.md</a></dd>
                 <dt>KISS programs</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/kiss.md" target="_blank" rel="noopener" title="APRS and packet programs, and VarAC broadcasts, on the KISS port">docs/user/kiss.md</a></dd>
                 <dt>A Winlink gateway</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/winlink-gateway.md" target="_blank" rel="noopener" title="RMS Trimode at the gateway and Winlink Express in the field, step by step">docs/user/winlink-gateway.md</a></dd>
-                <dt>A gateway</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/gateway-kit.md" target="_blank" rel="noopener" title="Running Aether HF as an unattended gateway">docs/user/gateway-kit.md</a></dd>
+                <dt>A gateway</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/blob/master/docs/user/gateway-kit.md" target="_blank" rel="noopener" title="Running Aether as an unattended gateway">docs/user/gateway-kit.md</a></dd>
                 <dt>Bugs and ideas</dt><dd><a class="numerals" href="https://github.com/KK4ODA/aether-hf/issues" target="_blank" rel="noopener" title="Report a bug or suggest an idea">github.com/KK4ODA/aether-hf/issues</a></dd>
               </dl>
               <p class="sub">

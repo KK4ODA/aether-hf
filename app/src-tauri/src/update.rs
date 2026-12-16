@@ -342,7 +342,7 @@ fn open_window(app: &AppHandle) {
     }
     let built =
         tauri::WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("update.html".into()))
-            .title("Aether HF updates")
+            .title("Aether updates")
             .inner_size(600.0, 560.0)
             .min_inner_size(440.0, 380.0)
             .resizable(true)
@@ -352,7 +352,7 @@ fn open_window(app: &AppHandle) {
         // the window could not be made: the one thing left is a native box
         app.dialog()
             .message(format!("Could not open the updates window: {error}"))
-            .title("Aether HF updates")
+            .title("Aether updates")
             .kind(MessageDialogKind::Error)
             .show(|_| {});
     }
@@ -988,7 +988,7 @@ pub fn restore_previous(app: &AppHandle) {
     app.dialog()
         .message(format!(
             "Go back from {current} to {version}? The modem will stop, {version} will \
-             install over this version, and Aether HF will start again. {settings}"
+             install over this version, and Aether will start again. {settings}"
         ))
         .title("Restore the previous version")
         .kind(MessageDialogKind::Warning)
@@ -1051,7 +1051,7 @@ fn run_installer(app: &AppHandle, installer: &Path, swap: Option<(PathBuf, PathB
 fn report(app: &AppHandle, text: String) {
     app.dialog()
         .message(text)
-        .title("Aether HF updates")
+        .title("Aether updates")
         .kind(MessageDialogKind::Error)
         .show(|_| {});
 }

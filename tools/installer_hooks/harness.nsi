@@ -10,7 +10,8 @@ Unicode true
 !define AETHER_GLANCE_MS 300
 !define AETHER_CLOSE_MS 2000
 !define MAINBINARYNAME "aether-hf"
-!define PRODUCTNAME "Aether HF"
+!define PRODUCTNAME "Aether"
+!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}"
 !define BUNDLEID "org.aetherhf.hooktest"
 !include LogicLib.nsh
 !include FileFunc.nsh
@@ -18,7 +19,7 @@ Unicode true
 !include "${HOOKS}"
 Var UpdateMode
 Var PassiveMode
-Name "Aether HF hooks test"
+Name "Aether hooks test"
 RequestExecutionLevel user
 !ifdef INTERACTIVE
   OutFile "harness-ui.exe"

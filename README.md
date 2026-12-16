@@ -12,6 +12,10 @@ server. Its air interface is published, every transmission is checked against th
 rules before the radio keys, and the same modem runs as a desktop application on Windows,
 Linux and macOS or headless on a Raspberry Pi gateway.
 
+The desktop application is called **Aether** from 0.3.0-beta.3: one program for Aether HF and,
+in beta, Aether FM, a window per radio. An update of an Aether HF installation keeps its
+settings and, on Windows, its folder.
+
 **Start here, on one printed page each:**
 [Aether HF with VarAC](docs/user/one-page-varac.pdf) ·
 [Aether HF with Winlink Express](docs/user/one-page-winlink-express.pdf). Installing, Setup, the

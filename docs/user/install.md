@@ -1,4 +1,4 @@
-# Installing Aether HF
+# Installing Aether
 
 Everything is on the [releases page](https://github.com/KK4ODA/aether-hf/releases). Each
 release carries the desktop application for Windows, Linux and macOS, the daemon on its own
@@ -14,7 +14,13 @@ One thing to install and one thing to double-click. It contains the modem daemon
 ### Windows
 
 Download `aether-hf_<version>_x64-setup.exe` and run it. It installs for the current user
-under `%LOCALAPPDATA%\Aether HF\` and needs no administrator rights.
+under `%LOCALAPPDATA%\Aether\` and needs no administrator rights.
+
+**From Aether HF.** The program was called Aether HF until 0.3.0-beta.3. An update of an
+Aether HF installation stays in its folder, `%LOCALAPPDATA%\Aether HF\`, because VarAC, RMS
+Trimode and Winlink Express start `aether-hf.exe` there. The program keeps its file name and
+its settings. Windows then lists it as *Aether* under *Settings › Apps*, and the desktop and
+Start menu shortcuts are named *Aether*.
 
 **About the SmartScreen warning.** The installer is not yet signed with a Windows code-signing
 certificate, so Windows will say "Windows protected your PC" the first time. Click *More
@@ -116,7 +122,7 @@ window has gone. A
 daemon the application did not start (a gateway service) runs on, and closing asks
 nothing.
 
-**Uninstalling** (*Settings › Apps*, or *Uninstall Aether HF* from the Start menu) removes
+**Uninstalling** (*Settings › Apps*, or *Uninstall Aether* from the Start menu) removes
 the program. What you made is yours, and it stays unless you say otherwise. The uninstaller
 asks first about settings and caches: answering No (or pressing Enter) keeps everything and
 asks nothing more. Answering Yes goes on to the next question, and so on:
@@ -143,6 +149,9 @@ A Debian package, `aether-hf_<version>_amd64.deb`, for Debian 12 / Ubuntu 22.04 
 sudo apt install ./aether-hf_<version>_amd64.deb
 ```
 
+The package is named `aether` from 0.3.0-beta.3 and replaces the `aether-hf` package of
+earlier versions; the program is still `aether-hf`.
+
 or an AppImage, `aether-hf_<version>_amd64.AppImage`, which runs from wherever you put it
 (`chmod +x` it first). Both need ALSA; the package declares it. The configuration is
 `~/.config/aether-hf/station.toml`.
@@ -150,18 +159,18 @@ or an AppImage, `aether-hf_<version>_amd64.AppImage`, which runs from wherever y
 ### macOS
 
 `aether-hf_<version>_aarch64.dmg` runs on Apple Silicon (any Mac from 2020 on, macOS 11 or
-later). Open it and drag *Aether HF* into *Applications*.
+later). Open it and drag *Aether* into *Applications*.
 
 **It is not signed by Apple.** Signing and notarizing a Mac application needs an Apple
 Developer account, which this project does not have yet. The app carries an ad-hoc signature, so
 the first time you open it macOS says Apple could not verify it. Close that message, open *System
-Settings*, *Privacy & Security*, and click *Open Anyway* on Aether HF's line under *Security*.
+Settings*, *Privacy & Security*, and click *Open Anyway* on Aether's line under *Security*.
 Click *Open Anyway* again when macOS asks, and give your Mac's password. After that it opens
 normally.
 
-The first time Aether opens the radio's sound card, macOS asks whether Aether HF may use the
+The first time Aether opens the radio's sound card, macOS asks whether Aether may use the
 microphone: click *Allow*. macOS counts every sound card as a microphone, and without it Aether
-hears nothing. If you refused, turn *Aether HF* on in *System Settings*, *Privacy & Security*,
+hears nothing. If you refused, turn *Aether* on in *System Settings*, *Privacy & Security*,
 *Microphone*, then quit Aether and open it again.
 
 Aether HF 0.2.0-beta.193 and earlier, and the nightly builds of 2026-12-06 and earlier, carried
@@ -199,13 +208,13 @@ before your next contact, and ask the stations you work with to do the same. A c
 an answer to, a station on another protocol is not taken as a contact: the panel says which
 of the two needs to update.
 
-**If Aether HF is still running.** On Windows the installer and the uninstaller wait for
+**If Aether is still running.** On Windows the installer and the uninstaller wait for
 it first. After an update started from the application, they wait up to 20 seconds for it
 to finish closing. If it is still open, they close it, and ask first when you run them
 yourself. It ends a session and releases the radio before it closes. The modem itself is
 never stopped by force: it is asked to stop. If something else still holds a file, such as
 an antivirus or a copy started as administrator, the old file is renamed to
-`aether-hf.exe.old` (or `aetherd.exe.old`) and the new one is installed beside it. Aether HF
+`aether-hf.exe.old` (or `aetherd.exe.old`) and the new one is installed beside it. Aether
 deletes the old one the next time it starts. The installer's details name the program that
 held the file. Versions up to beta 113 stopped instead with *Failed to kill Aether HF*. To
 install over one of those by hand, choose *Do not uninstall* on the installer's first page,

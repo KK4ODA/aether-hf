@@ -160,6 +160,8 @@ const CHECKS = [
       if ($("wz-air").closest(".step")?.dataset.step !== "2") out.push("Air is not in step 2");
       if ($("wz-air").value !== "hf") out.push("Air reads " + $("wz-air").value + " on an HF station");
       if ($("radio-bandwidth-row").hidden) out.push("Bandwidth is hidden on HF");
+      if ($("brand-air")?.textContent !== "HF") out.push("the header names the air " + $("brand-air")?.textContent + " on an HF station");
+      if (!$("brand-air")?.title) out.push("the header's air has no tooltip");
       $("wz-air").value = "fm";
       $("wz-air").dispatchEvent(new Event("change", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 100));

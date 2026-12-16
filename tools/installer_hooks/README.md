@@ -20,7 +20,8 @@ from bundler 2.10 that stopped updates with *Failed to kill Aether HF*.
 - **`--installer`** builds the real installer, with the Tauri CLI `release.yml` pins
   (`TAURI_CLI`), from placeholder binaries in a copy of `app/` in the work folder, and runs it
   silently: a fresh install, an update while the shell holds on until asked, an update while
-  something never lets go, and an uninstall.
+  something never lets go, an uninstall, and an update over an installation made under the
+  old name, Aether HF (it goes into the old folder and takes over its entry and shortcuts).
 
 Wine's Restart Manager reports nothing, so `fake_rstrtmgr.c` takes its place. NSIS loads
 plugins' DLLs from the system folder only, so the fake goes into the prefix's `syswow64`. A

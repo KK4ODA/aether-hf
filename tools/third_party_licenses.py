@@ -34,7 +34,7 @@ SHIPPED = [
     (ROOT / "core" / "Cargo.toml", {"aetherd"}),
     (ROOT / "app" / "src-tauri" / "Cargo.toml", {"aether-app"}),
 ]
-PRODUCT = "Aether HF"
+PRODUCT = "Aether"
 OWN = "MIT OR Apache-2.0: LICENSE-MIT.txt and LICENSE-APACHE.txt, beside this file"
 
 # the licences' own texts, for a crate that ships none; Apache 2.0 first, since it names no

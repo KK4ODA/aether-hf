@@ -1,4 +1,4 @@
-//! The Aether HF desktop shell.
+//! The Aether desktop shell.
 //!
 //! A window around the station panel, and a supervisor for the daemon underneath it. The
 //! panel itself is in `app/ui` and is the same files `aetherd` serves to a browser
@@ -214,7 +214,7 @@ fn main() {
                 // going back is the wrong advice when the settings are a newer version's:
                 // that is what going back did (beta.56 to beta.52, 2026-09-25)
                 let hint = if message.contains("written by a newer aetherd") {
-                    "Your settings were written by a newer version of Aether HF than this one. \
+                    "Your settings were written by a newer version of Aether than this one. \
                      Install that version again: Help > Releases on GitHub."
                 } else {
                     "If this began after an update, Help > Restore the previous version goes \
@@ -222,7 +222,7 @@ fn main() {
                 };
                 app.dialog()
                     .message(format!("{message}\n\n{hint}"))
-                    .title("Aether HF could not start the modem")
+                    .title("Aether could not start the modem")
                     .kind(MessageDialogKind::Error)
                     .show(|_| {});
             } else if update::after_start(app.handle()) {
@@ -549,7 +549,7 @@ pub(crate) fn ensure_daemon_at(
                 format!("the modem daemon stopped ({status}) without saying why")
             } else {
                 format!(
-                    "The modem daemon stopped:\n\n{said}\n\nFix the setting it names, then start Aether HF again. The configuration is {}.",
+                    "The modem daemon stopped:\n\n{said}\n\nFix the setting it names, then start Aether again. The configuration is {}.",
                     config.display()
                 )
             });
@@ -756,7 +756,7 @@ fn confirm_close(window: &tauri::Window) {
     window
         .dialog()
         .message(close::message(&interrupted))
-        .title("Close Aether HF?")
+        .title("Close Aether?")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             "Close anyway".to_owned(),
@@ -772,14 +772,14 @@ fn confirm_close(window: &tauri::Window) {
 
 /// A daemon that stopped, or would not start again, explained on screen.
 fn explain(app: &tauri::AppHandle, message: &str) {
-    explain_titled(app, "Aether HF lost the modem", message);
+    explain_titled(app, "Aether lost the modem", message);
 }
 
 /// The same, under a title of its own: an added radio's names the radio.
 pub(crate) fn explain_titled(app: &tauri::AppHandle, title: &str, message: &str) {
     app.dialog()
         .message(format!(
-            "{message}\n\nFix the setting it names if it names one, then start Aether HF \
+            "{message}\n\nFix the setting it names if it names one, then start Aether \
              again. Help > Open the configuration folder has the log."
         ))
         .title(title)
@@ -1124,7 +1124,7 @@ mod tests {
         );
         let shared = PathBuf::from(r"\\?\UNC\server\share\manual.pdf");
         assert_eq!(plain_path(shared.clone()), shared);
-        let linux = PathBuf::from("/usr/lib/Aether HF/ui/docs/manual.pdf");
+        let linux = PathBuf::from("/usr/lib/Aether/ui/docs/manual.pdf");
         assert_eq!(plain_path(linux.clone()), linux);
     }
 

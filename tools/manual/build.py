@@ -63,7 +63,7 @@ HEADING = re.compile(r"^(#{1,6}) (.+?)\s*$")
 IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
 CAPTION = re.compile(r"^\*Figure (\d+)\. ")
 LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")
-DESCRIBES = re.compile(r"^\| \*\*Describes\*\* \| Aether HF ([^ |]+)", re.MULTILINE)
+DESCRIBES = re.compile(r"^\| \*\*Describes\*\* \| Aether ([^ |]+)", re.MULTILINE)
 HEADER_ROW = re.compile(r"^\| \*\*(\w+)\*\* \| ([^|]+?) \|$", re.MULTILINE)
 CHANGE_ROW = re.compile(r"^\| (\d+\.\d+\.\d+) \| (\d{4}-\d{2}-\d{2}) \| ", re.MULTILINE)
 FENCE = "```"
@@ -222,7 +222,7 @@ def header_problems(text: str) -> list[str]:
     m = DESCRIBES.search(text)
     version = release_version()
     if not m:
-        found.append("the header has no `| **Describes** | Aether HF X |` row")
+        found.append("the header has no `| **Describes** | Aether X |` row")
     elif m.group(1) != version:
         found.append(f"it describes {m.group(1)}, the repository is {version}")
     return found

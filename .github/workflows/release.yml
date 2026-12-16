@@ -335,10 +335,12 @@ jobs:
               base="$(basename "$file")"
               case "$base" in
                 # the macOS updater bundle carries neither version nor architecture in its
-                # name, and the manifest keys the platform on both
-                "Aether HF.app.tar.gz"|"Aether HF.app.tar.gz.sig")
-                  base="aether-hf_${version}_${arch}.app.tar.gz${base#Aether HF.app.tar.gz}" ;;
-                *) base="${base/Aether HF_/aether-hf_}" ;;
+                # name, and the manifest keys the platform on both. The program is Aether
+                # from 0.3.0-beta.3 (Aether HF before); the files keep the aether-hf_ names
+                # the manifests, the site and the operators' links know.
+                "Aether.app.tar.gz"|"Aether.app.tar.gz.sig")
+                  base="aether-hf_${version}_${arch}.app.tar.gz${base#Aether.app.tar.gz}" ;;
+                *) base="${base/Aether_/aether-hf_}" ;;
               esac
               mv "$file" "dist/$base"
             done
@@ -477,7 +479,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
-          name: ${{ env.CHANNEL == 'nightly' && format('Nightly {0}', env.VERSION) || format('Aether HF {0}', env.VERSION) }}
+          name: ${{ env.CHANNEL == 'nightly' && format('Nightly {0}', env.VERSION) || format('Aether {0}', env.VERSION) }}
           body_path: notes.md
           prerelease: ${{ env.CHANNEL != 'stable' }}
           make_latest: ${{ env.CHANNEL == 'stable' }}

@@ -11,7 +11,8 @@ files beside it. A fake `curl.exe` logs what the modem was asked.
 The hook scenarios drive `harness.nsi`, which inserts the hooks with waits cut to a tenth.
 With `--installer` the real installer is built as well, by the Tauri CLI that `release.yml`
 pins, from placeholder binaries (a copy of `app/` in the work folder: nothing in the tree is
-touched), and run silently through a fresh install, two updates and an uninstall.
+touched), and run silently through a fresh install, two updates, an uninstall, and an
+update over an installation made under the old name, Aether HF.
 
 What this cannot show: Windows' own Restart Manager with real processes, the shell answering
 its request (`stop_on_exit` in `main.rs`) and the real curl.exe. Those need Windows.
@@ -449,6 +450,104 @@ def installer_scenarios(bench: Bench, setup: Path) -> None:
         "the programs are gone, and what was set aside",
         not {"aether-hf.exe", "aetherd.exe", "aether-hf.exe.old"} & set(left),
     )
+
+    print("R5. an update over an installation made under the old name, Aether HF")
+    old_scenario(bench)
+
+
+def wine_folder(bench: Bench, variable: str) -> Path:
+    """Where a Windows folder variable (%USERPROFILE%, %APPDATA%) is, as a Linux path."""
+    said = subprocess.run(
+        ["wine", "cmd", "/c", "echo", f"%{variable}%"],
+        env=bench.env,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    found = subprocess.run(
+        ["winepath", "-u", said], env=bench.env, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    return Path(found)
+
+
+def reg(bench: Bench, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["wine", "reg", *args], env=bench.env, check=False, capture_output=True, text=True
+    )
+
+
+def old_scenario(bench: Bench) -> None:
+    """An Aether HF installation is updated by the first build named Aether.
+
+    The installer is given no folder, as an update is: it must find the old installation by its
+    uninstall entry, install into its folder (other programs start aether-hf.exe there), take
+    over the entry and rename the shortcuts, and make no second copy in %LOCALAPPDATA%\\Aether.
+    """
+    uninstall = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+    # nothing of the new name yet: R1 to R4 made and removed one
+    reg(bench, "delete", rf"{uninstall}\Aether", "/f")
+    reg(bench, "delete", r"HKCU\Software\Aether contributors", "/f")
+    old = bench.t / "old"
+    shutil.rmtree(old, ignore_errors=True)
+    old.mkdir()
+    (old / "aether-hf.exe").write_bytes(b"OLD")
+    (old / "aetherd.exe").write_bytes(b"OLD")
+    reg(bench, "add", rf"{uninstall}\Aether HF", "/v", "DisplayName", "/d", "Aether HF", "/f")
+    reg(
+        bench,
+        "add",
+        rf"{uninstall}\Aether HF",
+        "/v",
+        "InstallLocation",
+        "/d",
+        r"\"C:\t\old\"",
+        "/f",
+    )
+    reg(
+        bench,
+        "add",
+        r"HKCU\Software\Aether HF contributors\Aether HF",
+        "/ve",
+        "/d",
+        r"C:\t\old",
+        "/f",
+    )
+    desktop = wine_folder(bench, "USERPROFILE") / "Desktop"
+    programs = wine_folder(bench, "APPDATA") / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    local = wine_folder(bench, "LOCALAPPDATA")
+    for folder in (desktop, programs):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "Aether HF.lnk").write_bytes(b"old shortcut")
+        (folder / "Aether.lnk").unlink(missing_ok=True)
+    shutil.rmtree(local / "Aether", ignore_errors=True)
+
+    (bench.t / "rm.log").unlink(missing_ok=True)
+    done = subprocess.run(
+        ["wine", str(bench.t / "setup.exe"), "/S", "/UPDATE", "/P"],
+        env=bench.env,
+        check=False,
+        timeout=600,
+    )
+    bench.check("exit 0", done.returncode == 0)
+    bench.check(
+        "the new programs written in the old folder",
+        (old / "aether-hf.exe").read_bytes()[:2] == b"MZ"
+        and (old / "aetherd.exe").read_bytes()[:2] == b"MZ"
+        and (old / "uninstall.exe").exists(),
+    )
+    bench.check("no second copy in %LOCALAPPDATA%\\Aether", not (local / "Aether").exists())
+    entry = reg(bench, "query", rf"{uninstall}\Aether", "/v", "InstallLocation")
+    bench.check("the entry is Aether's, in the old folder", r"C:\t\old" in entry.stdout)
+    bench.check(
+        "the old entries are gone",
+        reg(bench, "query", rf"{uninstall}\Aether HF").returncode != 0
+        and reg(bench, "query", r"HKCU\Software\Aether HF contributors").returncode != 0,
+    )
+    for name, folder in (("desktop", desktop), ("Start menu", programs)):
+        bench.check(
+            f"the {name} shortcut renamed",
+            (folder / "Aether.lnk").exists() and not (folder / "Aether HF.lnk").exists(),
+        )
 
 
 def main() -> None:

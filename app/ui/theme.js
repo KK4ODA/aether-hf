@@ -1,4 +1,4 @@
-// Aether HF — the panel's colours: dark, or light for a screen in daylight or sunlight.
+// Aether — the panel's colours: dark, or light for a screen in daylight or sunlight.
 //
 // A plain script, loaded in the head of the panel and of the undocked signal window before
 // anything is drawn, so a light panel never opens dark first. The choice is the operator's

@@ -33,7 +33,7 @@ pub fn open(app: &AppHandle, owner: &str, control: &str) {
     let title = app
         .get_webview_window(owner)
         .and_then(|w| w.title().ok())
-        .unwrap_or_else(|| "Aether HF".to_owned());
+        .unwrap_or_else(|| "Aether".to_owned());
     let built = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::External(url))
         .title(format!("{title} — signal analysis"))
         .inner_size(860.0, 640.0)

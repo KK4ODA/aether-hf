@@ -1,4 +1,4 @@
-; Aether HF's installer hooks (tauri.conf.json: bundle > windows > nsis > installerHooks).
+; Aether's installer hooks (tauri.conf.json: bundle > windows > nsis > installerHooks).
 ;
 ; Before the installer replaces the program, and before the uninstaller removes it, nothing
 ; may hold its files. Tauri's own check (CheckIfAppIsRunning, from bundler 2.10) asks the
@@ -35,7 +35,7 @@
 ;
 ; A recordings folder set elsewhere with [record] dir is never touched. An update runs the
 ; old uninstaller with /UPDATE, and a passive or silent uninstall asks nothing: those keep
-; everything. Only files Aether HF writes are named, so a folder the operator has put
+; everything. Only files Aether writes are named, so a folder the operator has put
 ; something else into is left with that in it.
 
 !define /ifndef ERROR_MORE_DATA 234
@@ -175,7 +175,7 @@
   ${If} ${Errors}
     DetailPrint "Windows would not let it be moved aside either."
   ${Else}
-    DetailPrint "Moved it aside to $5; Aether HF deletes it at its next start."
+    DetailPrint "Moved it aside to $5; ${PRODUCTNAME} deletes it at its next start."
   ${EndIf}
 !macroend
 
@@ -273,7 +273,73 @@
   Pop $0
 !macroend
 
+; The program was called Aether HF until 0.3.0-beta.3. An installation made under that name has
+; its uninstall entry, its folder and its shortcuts under the old name, and an update (which
+; passes no folder) would otherwise install a second copy in $LOCALAPPDATA\Aether beside it.
+; Other programs point at the old folder too: VarAC, RMS Trimode and Winlink Express start
+; aether-hf.exe there, and a taskbar pin names it. So an install that finds the old entry and
+; no entry of the new name goes into the old folder (AETHER_FIND_OLD), and once its files are
+; written takes the old entry's place and renames its shortcuts (AETHER_TAKE_OVER_OLD). The
+; settings need nothing: they stay in %APPDATA%\aether-hf under either name. A folder the
+; operator chose (/D, or another folder on the folder page) is kept, and the old installation then stays
+; as it was, beside the new one.
+!define AETHER_OLD_NAME "Aether HF"
+!define AETHER_OLD_UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${AETHER_OLD_NAME}"
+!define AETHER_OLD_MANUKEY "Software\Aether HF contributors"
+Var AetherOldDir
+
+!macro AETHER_FIND_OLD
+  Push $0
+  Push $1
+  StrCpy $AetherOldDir ""
+  ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayName"
+  ${If} $0 == ""
+  ${AndIf} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}"
+    ReadRegStr $0 SHCTX "${AETHER_OLD_UNINSTKEY}" "InstallLocation"
+    ; written quoted ("C:\...\Aether HF")
+    StrCpy $1 $0 1
+    ${If} $1 == '"'
+      StrCpy $0 $0 "" 1
+      StrCpy $0 $0 -1
+    ${EndIf}
+    ${If} $0 != ""
+    ${AndIf} ${FileExists} "$0\${MAINBINARYNAME}.exe"
+      StrCpy $AetherOldDir $0
+      StrCpy $INSTDIR $0
+      SetOutPath $INSTDIR
+      DetailPrint "${AETHER_OLD_NAME} is installed in $INSTDIR: ${PRODUCTNAME} takes its place there."
+    ${EndIf}
+  ${EndIf}
+  Pop $1
+  Pop $0
+!macroend
+
+; One shortcut: where the old name's is, the new name's goes, aimed at the program.
+!macro AETHER_RENAME_SHORTCUT dir
+  ${If} ${FileExists} "${dir}\${AETHER_OLD_NAME}.lnk"
+    Delete "${dir}\${AETHER_OLD_NAME}.lnk"
+    ${IfNot} ${FileExists} "${dir}\${PRODUCTNAME}.lnk"
+      CreateShortcut "${dir}\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+      !ifmacrodef SetLnkAppUserModelId
+        !insertmacro SetLnkAppUserModelId "${dir}\${PRODUCTNAME}.lnk"
+      !endif
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro AETHER_TAKE_OVER_OLD
+  ${If} $AetherOldDir != ""
+    DeleteRegKey SHCTX "${AETHER_OLD_UNINSTKEY}"
+    DeleteRegKey SHCTX "${AETHER_OLD_MANUKEY}\${AETHER_OLD_NAME}"
+    DeleteRegKey /ifempty SHCTX "${AETHER_OLD_MANUKEY}"
+    !insertmacro AETHER_RENAME_SHORTCUT "$DESKTOP"
+    !insertmacro AETHER_RENAME_SHORTCUT "$SMPROGRAMS"
+    DetailPrint "The ${AETHER_OLD_NAME} entry and shortcuts are now ${PRODUCTNAME}'s."
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro AETHER_FIND_OLD
   !insertmacro AETHER_LET_GO
 !macroend
 
@@ -289,6 +355,7 @@
 ; Explorer has had it); Tauri's template sends it only for file associations, and Aether
 ; registers none.
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro AETHER_TAKE_OVER_OLD
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'
 !macroend
 
@@ -310,7 +377,7 @@
     ${If} ${FileExists} "$R0\*.*"
     ${OrIf} ${FileExists} "$R1\*.*"
       MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
-        "Also remove Aether HF's settings and caches?$\n$\n\
+        "Also remove ${PRODUCTNAME}'s settings and caches?$\n$\n\
 Settings: station.toml and its backups, the dial memories.$\n\
 Caches: the installers kept for going back, the window's stored data.$\n$\n\
 They are in $R0 and $R1.$\n$\n\

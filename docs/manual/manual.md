@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.60.0 |
+| **Version** | 1.61.0 |
 | **Updated** | 2026-12-16 |
-| **Describes** | Aether HF 0.3.0-beta.2 |
+| **Describes** | Aether 0.3.0-beta.2 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -219,15 +219,15 @@ window ([the gateway kit](../user/gateway-kit.md)).
    - Linux: the `.deb` file (Debian, Ubuntu) or the `.AppImage` file (any other).
 3. Run it. The installers are not code-signed yet, so your computer asks once:
    - Windows: SmartScreen says it protected your PC. Click **More info**, then **Run anyway**.
-   - macOS: drag **Aether HF** to **Applications** and open it there. macOS says Apple could not
+   - macOS: drag **Aether** to **Applications** and open it there. macOS says Apple could not
      verify it. Close that message, open **System Settings**, **Privacy & Security**, and click
-     **Open Anyway** on Aether HF's line under **Security**. Click **Open Anyway** again when
+     **Open Anyway** on Aether's line under **Security**. Click **Open Anyway** again when
      macOS asks, and give your Mac's password.
-4. Open **Aether HF**. The first time, it opens on **Setup** ([next chapter](#5-your-first-contact-in-brief)).
+4. Open **Aether**. The first time, it opens on **Setup** ([next chapter](#5-your-first-contact-in-brief)).
 
-On macOS, the first time Aether opens the radio's sound card, macOS asks whether Aether HF may
+On macOS, the first time Aether opens the radio's sound card, macOS asks whether Aether may
 use the microphone. Click **Allow**: macOS counts every sound card as a microphone, and without
-it Aether hears nothing from the radio. If you clicked **Don't Allow**, turn **Aether HF** on in
+it Aether hears nothing from the radio. If you clicked **Don't Allow**, turn **Aether** on in
 **System Settings**, **Privacy & Security**, **Microphone**, then quit Aether and open it again.
 
 On macOS, Aether HF 0.2.0-beta.193 and earlier, and the nightly builds of 2026-12-06 and earlier,
@@ -241,7 +241,12 @@ xattr -dr com.apple.quarantine "/Applications/Aether HF.app"
 
 Then open it as any other app.
 
-[Installing Aether HF](../user/install.md) has the details: checking a download against
+**From Aether HF.** The program was called Aether HF until 0.3.0-beta.3. Updating an Aether HF
+installation keeps its settings, and on Windows its folder too, since VarAC, RMS Trimode and
+Winlink Express start Aether from there. The shortcuts and Windows' list of installed apps say
+**Aether** after the update.
+
+[Installing Aether](../user/install.md) has the details: checking a download against
 `SHA256SUMS`, where each system keeps its files, updating, going back to an earlier version and
 uninstalling.
 
@@ -798,7 +803,7 @@ One Aether runs several radios: an HF radio and an FM radio, or two of either, a
 Each radio has its own modem, its own settings and its own window, titled with its air and name
 (*Aether — FM, IC-9700*). The window you set up first is the first radio's, and it may be either
 air: step 2's **Air** says which ([Step 2. Radio interface](#step-2-radio-interface)), and its
-title follows (*Aether HF* or *Aether — FM*). The desktop shortcut starts every radio and opens
+title follows (*Aether — HF* or *Aether — FM*). The desktop shortcut starts every radio and opens
 every window.
 
 ![Setup step 2 with + Add a radio beside its title, an FM radio, the IC-9700, under Other radios, and the Add a radio window filled in for a TM-D710 on FM](screens/radios.png)
@@ -2071,7 +2076,7 @@ them off in Setup step 5.
 
 | Subject | Document |
 |---|---|
-| Installing, checking downloads, updating, uninstalling | [Installing Aether HF](../user/install.md) |
+| Installing, checking downloads, updating, uninstalling | [Installing Aether](../user/install.md) |
 | VarAC, on one printed page | [Aether HF with VarAC](../user/one-page-varac.md) ([PDF](../user/one-page-varac.pdf)) |
 | Winlink Express, on one printed page | [Aether HF with Winlink Express](../user/one-page-winlink-express.md) ([PDF](../user/one-page-winlink-express.pdf)) |
 | On-air testing, for testers | [The tester's guide](../user/tester-guide.md) |
@@ -2207,3 +2212,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.58.0 | 2026-12-16 | [Radios](#radios): one Aether runs several radios, HF and FM at once, each with its own modem, settings and window; Setup's **Radios** box adds, opens and removes them, and the shortcut opens every radio's window (ADR-0112 §2.5). |
 | 1.59.0 | 2026-12-16 | [Radios](#radios): **+ Add a radio** sits beside step 2's title, and the radios added are listed under **Other radios** at the foot of step 2, in place of a Radios box of their own. |
 | 1.60.0 | 2026-12-16 | [Step 2. Radio interface](#step-2-radio-interface): **Air** makes the first radio HF or FM, so a station with only an FM radio sets that up directly; choosing FM sets the rules to None and hides **Bandwidth** and **Radio mode**. The main window's title names its air ([Radios](#radios)). |
+| 1.61.0 | 2026-12-16 | The program is now called **Aether**: [Installing Aether](#4-installing-aether) says what an update from Aether HF keeps (its settings, and on Windows its folder) and what changes (the shortcuts' names). The first radio's window is titled *Aether — HF* or *Aether — FM* ([Radios](#radios)). |

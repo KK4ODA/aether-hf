@@ -1,4 +1,4 @@
-// Aether HF station panel.
+// Aether station panel.
 //
 // Talks to `aetherd` over the control API in `docs/spec/control-api.md`: a WebSocket at
 // /v1 carrying requests correlated by id, and unsolicited events. Plain ES modules with no
@@ -4870,7 +4870,7 @@ async function afterProfileLoad(answer, lead, before) {
   if (changes) parts.push(changes);
   if ((report.unknown ?? []).length) {
     parts.push(
-      `Left out — this version has no setting called ${report.unknown.join(", ")}${answer.aether_version ? ` (the profile was written by Aether HF ${answer.aether_version})` : ""}.`,
+      `Left out — this version has no setting called ${report.unknown.join(", ")}${answer.aether_version ? ` (the profile was written by Aether ${answer.aether_version})` : ""}.`,
     );
   }
   if ((report.invalid ?? []).length) {
@@ -5078,7 +5078,7 @@ async function importProfileFile(file) {
   if ((report.unknown ?? []).length) remarks.push(`settings this version does not have: ${report.unknown.join(", ")}`);
   if ((report.invalid ?? []).length) remarks.push(`values that will be kept at the default: ${report.invalid.map((r) => r.key).join(", ")}`);
   if ((report.missing_hardware ?? []).length) remarks.push(`devices not on this computer: ${describeMissing(report.missing_hardware)}`);
-  const written = answer.aether_version ? ` (written by Aether HF ${answer.aether_version})` : "";
+  const written = answer.aether_version ? ` (written by Aether ${answer.aether_version})` : "";
   noteProfile(`Imported ${name}${written}.${remarks.length ? ` ${remarks.join("; ")}.` : ""}`, remarks.length ? "warn" : undefined);
   log(`profile ${name} imported`);
   if (window.confirm(`Load ${name} now?${remarks.length ? `\n\n${remarks.join(".\n")}.` : ""}`)) {
@@ -6715,9 +6715,14 @@ let airTitled = null;
 
 /// The main window's title names its air; an added radio's window is titled by the shell.
 function applyAirTitle(air) {
-  if (air === airTitled || shellWindow() !== "main") return;
+  if (air === airTitled) return;
   airTitled = air;
-  const title = air === "fm" ? "Aether — FM" : "Aether HF";
+  // the header's name says which air this window's modem runs, in every window
+  const brand = $("brand-air");
+  if (brand) brand.textContent = air === "fm" ? "FM" : "HF";
+  // a radio added in Setup has its own title from the shell ("Aether — FM, <name>")
+  if (shellWindow() !== "main") return;
+  const title = air === "fm" ? "Aether — FM" : "Aether — HF";
   document.title = title;
   const current = window.__TAURI__?.window?.getCurrentWindow?.();
   current?.setTitle?.(title)?.catch?.(() => {});
@@ -7471,7 +7476,7 @@ function describeUpdate(view) {
       return ["busy", "Checking for updates…", null];
     case "up-to-date":
       return view.checked === false
-        ? ["idle", "Not checked yet since Aether HF started.", null]
+        ? ["idle", "Not checked yet since Aether started.", null]
         : ["current", "Up to date: this is the newest version on the channel.", view.current];
     case "no-stable-yet":
       return ["current", "No stable release yet: this beta is the newest. Choose betas in Setup step 5 to be offered the next one.", view.current];
@@ -7482,9 +7487,9 @@ function describeUpdate(view) {
     case "downloading":
       return ["busy", `Downloading ${view.version}${percent}`, view.version];
     case "installing":
-      return ["busy", `Installing ${view.version}: the modem stops, and Aether HF starts again on it.`, view.version];
+      return ["busy", `Installing ${view.version}: the modem stops, and Aether starts again on it.`, view.version];
     case "restart-required":
-      return ["available", `Installed ${view.version}: restart Aether HF to run it.`, view.version];
+      return ["available", `Installed ${view.version}: restart Aether to run it.`, view.version];
     case "complete":
       return ["complete", `Updated to ${view.version} from ${view.from}.`, view.version];
     case "incomplete":
@@ -8318,7 +8323,7 @@ function applyShareMode() {
     button.title = "Write the zip and open an email to attach it to";
   } else if (mode === "ask") {
     button.textContent = "Write request";
-    button.title = "Open an email to the other operator with a link that opens their Aether HF ready to send";
+    button.title = "Open an email to the other operator with a link that opens their Aether ready to send";
   } else {
     button.textContent = "Open the report";
     button.title = "Open a pre-filled GitHub issue with your last Test session's numbers, for the project";
@@ -8328,8 +8333,8 @@ function applyShareMode() {
     project: `Your logs and the sessions you choose, as one zip, to ${target?.to && target.to !== PROJECT_CALL ? `${target.to}'s upload folder` : `the Aether project (${PROJECT_CALL})`}. Never what was typed.`,
     email: "Writes one zip and opens an email to attach it to.",
     ask: ownsProject()
-      ? "Writes an email to the other operator: its link opens their Aether HF ready to send the files to the project's folder."
-      : "Writes an email to the other operator: its link opens their Aether HF ready to email the files to you.",
+      ? "Writes an email to the other operator: its link opens their Aether ready to send the files to the project's folder."
+      : "Writes an email to the other operator: its link opens their Aether ready to email the files to you.",
     report: "A GitHub issue for the project, pre-filled with your last Test session: a free GitHub account is needed. Attach the test's .json from the recordings folder.",
   }[mode];
 }
@@ -8454,14 +8459,14 @@ async function prepareShare() {
     const body = [
       "Hi,",
       "",
-      `Could you send me your Aether HF files from the last ${period}${audio ? ", with the recordings" : ""}? It is one button.`,
+      `Could you send me your Aether files from the last ${period}${audio ? ", with the recordings" : ""}? It is one button.`,
       "",
-      "With Aether HF running, open this link — it opens the Log tab with the form filled in:",
+      "With Aether running, open this link — it opens the Log tab with the form filled in:",
       link,
       "",
       toProject
-        ? `Then press Send. The files go straight to the Aether project's folder: no email, no attachment. (Or in Aether HF: Log tab > Send files… > "Send my files to the Aether project" > Send.)`
-        : `Then press "Prepare email" and attach the zip it shows you. (Or in Aether HF: Log tab > Send files… > "Email my files to someone", to ${email}.)`,
+        ? `Then press Send. The files go straight to the Aether project's folder: no email, no attachment. (Or in Aether: Log tab > Send files… > "Send my files to the Aether project" > Send.)`
+        : `Then press "Prepare email" and attach the zip it shows you. (Or in Aether: Log tab > Send files… > "Email my files to someone", to ${email}.)`,
       "",
       what,
       "",
@@ -8469,7 +8474,7 @@ async function prepareShare() {
       me,
     ].join("\n");
     try {
-      await openMail(mailto("", `Aether HF: your files from our contact (${me} – ${station})`, body));
+      await openMail(mailto("", `Aether: your files from our contact (${me} – ${station})`, body));
       note.textContent = `An email to ${station} is open in your mail program: add their address and send it.`;
     } catch (error) {
       note.textContent = `Could not open the mail program (${error.message ?? error}). The link to send them: ${link}`;
@@ -8499,14 +8504,14 @@ async function prepareShare() {
   const body = [
     "Hi,",
     "",
-    `Attached are my Aether HF files from the last ${hours === 1 ? "hour" : `${hours} hours`}${station ? `, sessions with ${station}` : ""}: ${sessions}, the logs and the diagnostic bundle (${result.name}, ${size}).`,
+    `Attached are my Aether files from the last ${hours === 1 ? "hour" : `${hours} hours`}${station ? `, sessions with ${station}` : ""}: ${sessions}, the logs and the diagnostic bundle (${result.name}, ${size}).`,
     "",
     "73,",
     result.callsign || me,
   ].join("\n");
   const shown = await showSharedFile(result.path);
   try {
-    await openMail(mailto(email, `Aether HF files from ${result.callsign || me}${station ? ` — sessions with ${station}` : ""}`, body));
+    await openMail(mailto(email, `Aether files from ${result.callsign || me}${station ? ` — sessions with ${station}` : ""}`, body));
   } catch {
     // the file is written either way; the note says where
   }
@@ -8601,7 +8606,7 @@ async function sendByUpload() {
     }
   } catch (error) {
     note.textContent = error.code === "unknown_method"
-      ? "This modem is older than the Send button: update Aether HF, or use Email my files to someone."
+      ? "This modem is older than the Send button: update Aether, or use Email my files to someone."
       : error.message;
     $("share-upload-progress").hidden = true;
     log(`files not sent to ${to}: ${error.message}`, "warn", "share");

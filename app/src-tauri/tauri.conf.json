@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Aether HF",
+  "productName": "Aether",
   "mainBinaryName": "aether-hf",
   "version": "0.3.0-beta.2",
   "identifier": "org.aetherhf.desktop",
@@ -10,7 +10,7 @@
   "app": {
     "windows": [
       {
-        "title": "Aether HF",
+        "title": "Aether",
         "width": 1000,
         "height": 700,
         "minWidth": 420,
@@ -42,11 +42,11 @@
       "icons/icon.png",
       "icons/icon.ico"
     ],
-    "publisher": "Aether HF contributors",
+    "publisher": "Aether contributors",
     "copyright": "MIT OR Apache-2.0",
     "category": "Utility",
-    "shortDescription": "Open-source HF data modem",
-    "longDescription": "An open-source HF ARQ data modem for amateur radio, with a public air-interface specification and a VARA-compatible host interface.",
+    "shortDescription": "Open-source HF and FM data modem",
+    "longDescription": "An open-source HF and FM ARQ data modem for amateur radio, with a public air-interface specification and a VARA-compatible host interface.",
     "externalBin": [
       "binaries/aetherd"
     ],
@@ -70,7 +70,9 @@
         "depends": [
           "libasound2t64 | libasound2"
         ],
-        "section": "hamradio"
+        "section": "hamradio",
+        "conflicts": ["aether-hf"],
+        "replaces": ["aether-hf"]
       }
     }
   },

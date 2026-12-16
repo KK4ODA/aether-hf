@@ -1,4 +1,4 @@
-// Aether HF — the updates window.
+// Aether — the updates window.
 //
 // A page of the desktop shell's own (bundled with the panel, served from the binary), so it
 // works while the modem is stopped and the network is down. The shell keeps the state and
@@ -28,13 +28,13 @@ const PHASES = {
   },
   "up-to-date": {
     title: "You have the newest version",
-    text: (v) => `Aether HF ${v.current} is the newest on the ${v.channel} channel.`,
+    text: (v) => `Aether ${v.current} is the newest on the ${v.channel} channel.`,
     buttons: ["restore", "check", "close"],
   },
   "no-stable-yet": {
     title: "No stable release yet",
     text: (v) =>
-      `Aether HF ${v.current} is a beta, and this installation follows the stable ` +
+      `Aether ${v.current} is a beta, and this installation follows the stable ` +
       "channel, which has nothing to offer until the first stable release. To be offered " +
       "the next beta, choose “betas too” under Setup › Application settings › Updates and " +
       "save; the next check uses it.",
@@ -44,24 +44,24 @@ const PHASES = {
     // a version of another link protocol (ADR-0041) is not a suggestion: the two cannot connect
     title: (v) =>
       v.incompatible
-        ? `Update required: Aether HF ${v.version}`
-        : `Aether HF ${v.version} is available`,
+        ? `Update required: Aether ${v.version}`
+        : `Aether ${v.version} is available`,
     text: (v) =>
       (v.incompatible
-        ? `Aether HF ${v.version} speaks link protocol ${v.incompatible.theirs}; ` +
+        ? `Aether ${v.version} speaks link protocol ${v.incompatible.theirs}; ` +
           `${v.current} speaks ${v.incompatible.ours}. Stations on different protocols ` +
           "cannot connect to each other, so install it now — and ask the stations you work " +
           "to update too. "
         : "") +
       `You have ${v.current}.${v.date ? ` Published ${published(v.date)}.` : ""} Installing ` +
-      "stops the modem, installs over this version and starts Aether HF again; your " +
+      "stops the modem, installs over this version and starts Aether again; your " +
       "settings are kept, and so is the version you have now.",
     buttons: ["later", "install"],
     offered: "Available",
     notes: true,
   },
   downloading: {
-    title: (v) => `Downloading Aether HF ${v.version}`,
+    title: (v) => `Downloading Aether ${v.version}`,
     text: () => "The installer is signed; anything the project's key did not sign is refused.",
     buttons: [],
     offered: "Downloading",
@@ -69,9 +69,9 @@ const PHASES = {
     busy: true,
   },
   installing: {
-    title: (v) => `Installing Aether HF ${v.version}`,
+    title: (v) => `Installing Aether ${v.version}`,
     text: () =>
-      "The modem is stopping and the installer is starting. Aether HF closes and starts " +
+      "The modem is stopping and the installer is starting. Aether closes and starts " +
       "again by itself; this can take a minute.",
     buttons: [],
     offered: "Installing",
@@ -79,13 +79,13 @@ const PHASES = {
     busy: true,
   },
   "restart-required": {
-    title: (v) => `Aether HF ${v.version} is installed`,
-    text: () => "Start Aether HF again to run it. The modem stops and starts with it.",
+    title: (v) => `Aether ${v.version} is installed`,
+    text: () => "Start Aether again to run it. The modem stops and starts with it.",
     buttons: ["later", "restart"],
     offered: "Installed",
   },
   complete: {
-    title: (v) => `Updated to Aether HF ${v.version}`,
+    title: (v) => `Updated to Aether ${v.version}`,
     text: (v) => `This is the first start since ${v.from}. Here is what changed.`,
     buttons: ["restore", "close"],
     notes: true,
@@ -125,7 +125,7 @@ function render(view) {
   $("text").textContent = spec.text(view) ?? "";
   $("current").textContent = view.current ?? "—";
   $("channel").textContent = `${view.channel ?? ""} channel`;
-  document.title = `Aether HF updates — ${$("title").textContent}`;
+  document.title = `Aether updates — ${$("title").textContent}`;
 
   const offered = spec.offered ?? (spec.from ? "Replaced" : null);
   $("offered-box").hidden = !offered;
@@ -172,7 +172,7 @@ function render(view) {
     fineprint.hidden = false;
     fineprint.textContent =
       "If nothing happens after a minute, the installer may be waiting behind another " +
-      "window; if Aether HF does not come back, the releases page has every version.";
+      "window; if Aether does not come back, the releases page has every version.";
   } else {
     fineprint.hidden = true;
   }

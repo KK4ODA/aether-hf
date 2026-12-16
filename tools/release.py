@@ -58,7 +58,7 @@ SITES: list[tuple[Path, str]] = [
     # (CONTRIBUTING rule 12): a bump that left it behind would describe the last one
     (
         ROOT / "docs" / "manual" / "manual.md",
-        r"(?m)^(?P<pre>\| \*\*Describes\*\* \| Aether HF )(?P<v>[^ |]+)(?P<post> \|)",
+        r"(?m)^(?P<pre>\| \*\*Describes\*\* \| Aether )(?P<v>[^ |]+)(?P<post> \|)",
     ),
 ]
 

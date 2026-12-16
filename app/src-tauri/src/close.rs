@@ -67,7 +67,7 @@ pub fn message(interrupted: &[String]) -> String {
         .map(|line| format!("•  {line}"))
         .collect();
     format!(
-        "Closing Aether HF stops the modem, and with it:\n\n{}\n\nIf you close, the modem \
+        "Closing Aether stops the modem, and with it:\n\n{}\n\nIf you close, the modem \
          ends a session on the air before it stops — a disconnect, and its callsign in Morse \
          when it is set to identify — which can take a quarter of a minute after the window \
          has gone.",
