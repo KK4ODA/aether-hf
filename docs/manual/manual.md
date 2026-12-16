@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.59.0 |
+| **Version** | 1.60.0 |
 | **Updated** | 2026-12-16 |
 | **Describes** | Aether HF 0.3.0-beta.2 |
 | **Licence** | CC BY 4.0 |
@@ -546,6 +546,11 @@ refuse, but you remain the control operator.
 
 *Figure 15. Setup step 2, with a Yaesu keyed and tuned over CAT.*
 
+- **Air**: **HF** for an SSB radio, **FM (beta)** for an FM radio on its data port. A station
+  with only an FM radio picks FM here and never sets up an HF one. Saving a change restarts the
+  modem on the new air. Choosing FM sets the rules in step 1 to **None**: the US rules Aether
+  carries cover HF and 6 m only. On FM, step 4 has no **Bandwidth** and this step no **Radio
+  mode**; put the radio in FM or its data FM mode yourself.
 - **Preset**: picking a known interface (an Icom with USB audio, a Yaesu, a Digirig, a SignaLink,
   a DRA or URI board) fills in the fields below, once. It is not a setting itself: the fields are
   what the modem uses, and you can change any of them afterwards. Changing one by hand shows
@@ -791,8 +796,10 @@ modem, which takes a few seconds; the window comes back by itself.
 
 One Aether runs several radios: an HF radio and an FM radio, or two of either, at the same time.
 Each radio has its own modem, its own settings and its own window, titled with its air and name
-(*Aether — FM, IC-9700*). The window you set up first is the first radio's. The desktop
-shortcut starts every radio and opens every window.
+(*Aether — FM, IC-9700*). The window you set up first is the first radio's, and it may be either
+air: step 2's **Air** says which ([Step 2. Radio interface](#step-2-radio-interface)), and its
+title follows (*Aether HF* or *Aether — FM*). The desktop shortcut starts every radio and opens
+every window.
 
 ![Setup step 2 with + Add a radio beside its title, an FM radio, the IC-9700, under Other radios, and the Add a radio window filled in for a TM-D710 on FM](screens/radios.png)
 
@@ -801,7 +808,7 @@ shortcut starts every radio and opens every window.
 **+ Add a radio**, beside step 2's title, asks for:
 
 - **Name**: what the window's title calls it.
-- **Air**: **HF**, or **FM (beta)**. Aether FM has been on the air with a TM-D710, an FTM-6000
+- **Air**: **HF**, or **FM (beta)**; the window offers the air it does not run itself. Aether FM has been on the air with a TM-D710, an FTM-6000
   and an IC-9700. Hand-held radios, radios with a speech compressor and a SignaLink on VOX are
   not tried yet.
 - **Callsign**: the callsign this radio answers to. Give it another SSID than the other radios.
@@ -2199,3 +2206,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.57.0 | 2026-12-13 | [KISS programs](#24-kiss-programs): on Aether FM's air an open squelch's noise is not read as a busy channel; the noise coming back after a burst had held KISS answers 7 to 20 s (Phase E, 2026-12-13). |
 | 1.58.0 | 2026-12-16 | [Radios](#radios): one Aether runs several radios, HF and FM at once, each with its own modem, settings and window; Setup's **Radios** box adds, opens and removes them, and the shortcut opens every radio's window (ADR-0112 §2.5). |
 | 1.59.0 | 2026-12-16 | [Radios](#radios): **+ Add a radio** sits beside step 2's title, and the radios added are listed under **Other radios** at the foot of step 2, in place of a Radios box of their own. |
+| 1.60.0 | 2026-12-16 | [Step 2. Radio interface](#step-2-radio-interface): **Air** makes the first radio HF or FM, so a station with only an FM radio sets that up directly; choosing FM sets the rules to None and hides **Bandwidth** and **Radio mode**. The main window's title names its air ([Radios](#radios)). |

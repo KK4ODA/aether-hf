@@ -857,6 +857,13 @@
                 <button id="btn-radio-add" title="Add another radio, HF or FM, with its own sound card and keying: it runs on a modem of its own, in a window of its own, beside this one" hidden>+ Add a radio</button>
               </div>
               <div class="row">
+                <label for="wz-air" title="What this radio is: an HF radio on SSB, or an FM radio on VHF or UHF">Air</label>
+                <select id="wz-air" class="narrow" title="HF: Aether HF's air, through an SSB radio. FM: Aether FM, through an FM radio's data port (beta: tried on a TM-D710, an FTM-6000 and an IC-9700). Saving a change restarts the modem on the new air; choosing FM sets the rules in step 1 to None, since the US rules Aether carries cover HF and 6 m only. A station with both radios runs the other with + Add a radio">
+                  <option value="hf">HF</option>
+                  <option value="fm">FM (beta)</option>
+                </select>
+              </div>
+              <div class="row">
                 <label for="wz-profile" title="Known interfaces: picking one fills in the fields below, once">Preset</label>
                 <select id="wz-profile" title="Fill in the devices and radio control below for a known interface: picking one fills them in once, and you can change any of them afterwards; the fields below are what the modem uses, and changing them by hand shows Manual here"></select>
               </div>
@@ -972,7 +979,7 @@
               <div class="card-head step-head">
                 <h3 class="card-title step-title" title="Bandwidth, speed, the busy channel, the turnaround, the answer gap, the key limit, the identifier and band edges. A change here takes effect once the station is idle, with no restart."><span class="step-num">4</span>Modem settings</h3>
               </div>
-              <div class="row">
+              <div class="row" id="radio-bandwidth-row">
                 <label for="radio-bandwidth" title="This station's own bandwidth">Bandwidth</label>
                 <select id="radio-bandwidth" title="The station's own bandwidth: 2300 Hz for Winlink, Pat and the most data; 500 Hz for peer-to-peer and VarAC. Both stations of a session run the same one, and a call across a difference brings up the warning at the top naming who has to change. A 2300 Hz station answers a 500 Hz call at 500 Hz and comes back after the session. An external program (Winlink Express, VarAC, Trimode) may move the station while it is connected, and the header says so; RadioPost does not change it while it listens, so a station that answers runs this">
                   <option value="2300">2300 Hz</option>

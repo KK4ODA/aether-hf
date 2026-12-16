@@ -1938,6 +1938,12 @@ impl<P: Ptt> Station<P> {
         &self.engine
     }
 
+    /// The air this station runs (`hf`, `fm`), as `[radio] air` writes it.
+    #[must_use]
+    pub fn air_name(&self) -> &'static str {
+        self.air.name()
+    }
+
     /// The air's own level under the drive (FM, ADR-0117), in the slider's decibels: the drive,
     /// the level sent at, whether a report set it, and what the other station asks above the
     /// drive. `null` on an air whose level is the drive.

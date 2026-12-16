@@ -191,6 +191,11 @@ pub trait ChannelSense {
 
 /// One air: the physical layer and channel sense, as the station sees them (ADR-0113 §2.2).
 pub trait Air {
+    /// Its name as `[radio] air` writes it (`hf`, `fm`): the panel's Setup and the window's title
+    /// follow it.
+    fn name(&self) -> &'static str {
+        "hf"
+    }
     /// What it is.
     fn info(&self) -> AirInfo;
     /// The link engine's numbers.

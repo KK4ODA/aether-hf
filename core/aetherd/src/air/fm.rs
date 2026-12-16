@@ -936,6 +936,9 @@ impl FmAir {
 }
 
 impl Air for FmAir {
+    fn name(&self) -> &'static str {
+        "fm"
+    }
     fn identifies_every_transmission(&self) -> bool {
         true
     }

@@ -2633,6 +2633,9 @@ fn status_object<P: Ptt>(
     // the FM air's level under the slider, which is its ceiling (ADR-0117): the panel's Max
     // drive, Running at, and the hint when the other station asks for more
     status["drive"] = station.drive_status();
+    // the air the modem runs, which `--air` may set over the file: Setup's Air and the
+    // window's title follow it
+    status["air"] = json!(station.air_name());
     status
 }
 

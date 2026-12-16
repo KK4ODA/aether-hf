@@ -152,6 +152,29 @@ const CHECKS = [
     })()`,
   },
   {
+    scene: "setup",
+    what: "Setup step 2's Air: FM hides Bandwidth and Radio mode, sets the rules to None and is saved as radio.air",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      if (!$("wz-air").title) out.push("Air has no tooltip");
+      if ($("wz-air").closest(".step")?.dataset.step !== "2") out.push("Air is not in step 2");
+      if ($("wz-air").value !== "hf") out.push("Air reads " + $("wz-air").value + " on an HF station");
+      if ($("radio-bandwidth-row").hidden) out.push("Bandwidth is hidden on HF");
+      $("wz-air").value = "fm";
+      $("wz-air").dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 100));
+      if (!$("radio-bandwidth-row").hidden) out.push("Bandwidth still shows on FM");
+      if (!$("radio-mode-row").hidden) out.push("Radio mode still shows on FM");
+      if ($("reg-profile").value !== "none") out.push("the rules read " + $("reg-profile").value + " on FM");
+      if (!/: air[,.]/.test($("setup-unsaved").textContent)) out.push("Setup does not say the air is not saved: " + $("setup-unsaved").textContent);
+      if ($("wz-air").closest(".step")?.dataset.unsaved !== "true") out.push("step 2 is not marked unsaved");
+      $("btn-radio-add").click();
+      if ($("radio-air").value !== "fm") out.push("Add a radio offers " + $("radio-air").value + " from an HF window");
+      $("radio-dialog").close();
+      return out;
+    })()`,
+  },
+  {
     scene: "debug-mode",
     what: "debug mode's window lets go of the panel when the modem goes, and asks again when it is back",
     page: DEBUG_LOST,

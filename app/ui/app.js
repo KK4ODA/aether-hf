@@ -3900,6 +3900,9 @@ async function loadConfig() {
   select($("reg-license"), rules.license_class ?? "");
   select($("reg-sideband"), rules.sideband ?? "usb");
   select($("radio-mode"), liveConfig.radio?.rig_mode ?? "data");
+  // the air of the file, which is what the modem runs unless it was started with --air
+  select($("wz-air"), liveConfig.radio?.air ?? "hf");
+  showAirRows();
   labelRadioMode();
   $("reg-margin").value = String(rules.edge_margin_hz ?? 50);
   $("reg-band-plan").checked = rules.band_plan !== false;
@@ -3956,7 +3959,7 @@ let setupTouched = false;
 
 const SETUP_STEP_OF = [
   [/^(callsign$|operator\.|regulatory\.(profile|control|license_class|sideband)$)/, 1],
-  [/^(audio\.(input|output)$|ptt\.|panel\.interface$|radio\.rig_mode$)/, 2],
+  [/^(audio\.(input|output)$|ptt\.|panel\.interface$|radio\.(rig_mode|air)$)/, 2],
   [/^(radio\.|regulatory\.(edge_margin_hz|band_plan|log_permitted)$)/, 4],
   [/^(update\.|record\.|host\.|kiss\.)/, 5],
 ];
@@ -3981,6 +3984,7 @@ const SETTING_NAMES = {
   "radio.cw_id_wpm": "Morse speed",
   "radio.identify_by": "identify by",
   "radio.rig_mode": "radio mode",
+  "radio.air": "air",
   "regulatory.edge_margin_hz": "band edges",
   "regulatory.band_plan": "band-plan guidance",
   "regulatory.log_permitted": "automatic log",
@@ -4278,7 +4282,7 @@ function showKeyingFields() {
   $("cat-row").hidden = !cat;
   $("civ-fields").hidden = !cat || $("ptt-protocol").value !== "icom";
   // only CAT, rigctld and FLRig can ask the radio its mode
-  $("radio-mode-row").hidden = !(cat || network);
+  $("radio-mode-row").hidden = !(cat || network) || $("wz-air").value === "fm";
   showDialSource(chosen, cat);
 }
 
@@ -4414,6 +4418,7 @@ function formChanges() {
   changes["radio.cw_id"] = cwidSetting;
   changes["radio.identify_by"] = $("radio-identify-by").value;
   changes["radio.rig_mode"] = $("radio-mode").value;
+  changes["radio.air"] = $("wz-air").value;
   changes["update.channel"] = $("update-channel").value;
   changes["update.check"] = $("update-check").checked;
   changes["record.auto"] = $("record-auto").checked;
@@ -6684,6 +6689,40 @@ async function saveTxLevel() {
   }
 }
 
+// ── The radio's air in Setup and in the window's title ─
+// The first radio is HF or FM by Setup step 2's Air, so a station with only an FM radio runs
+// it there and never sets up an HF one (Facundo, 2026-12-16). The rows that mean something
+// on one air only follow the choice; a change takes effect when the modem restarts.
+
+/// Show the rows of the air chosen: an FM radio has no bandwidth to pick and no sideband mode.
+function showAirRows() {
+  const fm = $("wz-air").value === "fm";
+  $("radio-bandwidth-row").hidden = fm;
+  if (fm) $("radio-mode-row").hidden = true;
+}
+
+/// FM chosen: the rules go to None, since the US rules Aether carries have no VHF or UHF band
+/// and would refuse every transmission. HF chosen: the rules are left for step 1.
+function airChanged() {
+  showAirRows();
+  if ($("wz-air").value === "fm" && $("reg-profile").value !== "none") {
+    select($("reg-profile"), "none");
+    $("reg-profile").dispatchEvent(new Event("change"));
+  }
+}
+
+let airTitled = null;
+
+/// The main window's title names its air; an added radio's window is titled by the shell.
+function applyAirTitle(air) {
+  if (air === airTitled || shellWindow() !== "main") return;
+  airTitled = air;
+  const title = air === "fm" ? "Aether — FM" : "Aether HF";
+  document.title = title;
+  const current = window.__TAURI__?.window?.getCurrentWindow?.();
+  current?.setTitle?.(title)?.catch?.(() => {});
+}
+
 // ── Aether FM's level under the slider (ADR-0117) ─
 // On the FM air the slider is a ceiling: the two stations set the level from the ladder and the
 // probes, never above it. The slider is then Max drive, the level in use is Running at, and when
@@ -7688,7 +7727,8 @@ function wireRadios() {
     fillRadioDialog();
     $("radio-name").value = "";
     $("radio-call").value = "";
-    $("radio-air").value = "hf";
+    // the other air first: a station adds the radio it does not have yet
+    $("radio-air").value = lastStatus?.air === "fm" ? "hf" : "fm";
     $("radio-dialog-error").hidden = true;
     $("radio-dialog-go").disabled = false;
     $("radio-dialog").showModal();
@@ -7776,6 +7816,7 @@ function wire() {
   wireScans();
   $("radio-cwid-wpm").addEventListener("input", showCwidCap);
   $("radio-identify-by").addEventListener("change", showIdentifyBy);
+  $("wz-air").addEventListener("change", airChanged);
   $("radio-cwid").addEventListener("change", () => {
     // the box is the setting only where the callsign leaves it to the operator
     if (cwidRequired === null) cwidSetting = $("radio-cwid").checked;
@@ -8616,6 +8657,7 @@ function applyFaults(status) {
   applyPower(status.power ?? null);
   applyDialMoved(status.dial_moved ?? null);
   applyDrive(status.drive ?? null);
+  applyAirTitle(status.air ?? "hf");
   applyRadioMode(status.radio_mode ?? null);
   applyScans(status.host ?? null);
 }

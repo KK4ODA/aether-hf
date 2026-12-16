@@ -42,6 +42,9 @@ impl Watched {
 }
 
 impl Air for Watched {
+    fn name(&self) -> &'static str {
+        self.air.name()
+    }
     fn info(&self) -> AirInfo {
         self.air.info()
     }
