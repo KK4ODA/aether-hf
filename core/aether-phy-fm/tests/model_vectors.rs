@@ -372,7 +372,7 @@ fn the_frame_words_are_the_models() {
     let w = &v["frame_words"];
     let tol = f(&v["sample_tolerance"]);
     let words = word_codebook(u(&w["length"]));
-    assert_eq!(words.len(), 4 * u(&w["length"]));
+    assert_eq!(words.len(), 8 * u(&w["length"]));
     for (row, want) in w["rows"]
         .as_array()
         .unwrap()
@@ -405,6 +405,7 @@ fn the_frame_words_are_the_models() {
             entry["following"].as_u64().unwrap(),
             "{value}"
         );
+        assert_eq!(got.relay, entry["relay"].as_bool().unwrap(), "{value}");
         assert_eq!(got.value(), value);
     }
 }

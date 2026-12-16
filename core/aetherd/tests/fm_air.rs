@@ -276,7 +276,7 @@ fn two_fm_stations_calibrate_and_carry_a_session() {
         assert_eq!(caps["phy"], "aether-fm");
         assert_eq!(caps["bandwidths_hz"], serde_json::json!([2400]));
         assert_eq!(caps["modes"].as_array().map(Vec::len), Some(10));
-        assert_eq!(caps["link_protocol"], 34);
+        assert_eq!(caps["link_protocol"], 35);
     }
     // ADR-0123: each transmission names its sender in its header or control frame, a call
     // in its body; no Morse identifier goes, and no transmission leaves its header out
@@ -348,7 +348,7 @@ fn the_link_states_fm_s_protocol_and_no_hf_bandwidth() {
     let air = FmAir::new("W4ODA");
     assert_eq!(
         air.link_protocol(),
-        Some(aether_link::frames::FM_PROTOCOL_BASE + 2)
+        Some(aether_link::frames::FM_PROTOCOL_BASE + 3)
     );
     // what an FM station states keeps none of HF's bandwidth bits
     assert_eq!(air.capabilities(0xff) & 0x06, 0);

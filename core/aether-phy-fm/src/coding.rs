@@ -520,9 +520,14 @@ impl Codeword {
 /// The frame word's length (ADR-0116 §8.2).
 pub const WORD_SYMBOLS: usize = 64;
 
+/// Where the relay words begin (ADR-0152 §2.6): a digipeater's relay of a frame sends the word
+/// 256 above the original's.
+pub const RELAY_WORDS: usize = 256;
+
 /// What a frame's word says (ADR-0116 §8.2; the model's `FrameWord`): the rung its codeword is
-/// at (`None` for a control frame, always at the lowest rung), the copy and how many frames of
-/// the transmission follow it.
+/// at (`None` for a control frame, always at the lowest rung), the copy, how many frames of the
+/// transmission follow it, and whether a digipeater relays it (ADR-0152 §2.6). The relay's mark
+/// is in the word, so a receiver knows a relay before it decodes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrameWord {
     /// Index into [`LADDER`], or `None` for a control frame.
@@ -531,28 +536,34 @@ pub struct FrameWord {
     pub copy: u8,
     /// Frames of the transmission after this one, 0–3.
     pub following: u8,
+    /// A digipeater's relay.
+    pub relay: bool,
 }
 
 impl FrameWord {
-    /// The word's value: the rung plus one in the top four bits, the copy in the next two, the
-    /// count in the last two.
+    /// The word's value: the rung plus one in bits 4 to 7, the copy in bits 2 and 3, the count
+    /// in bits 0 and 1, and [`RELAY_WORDS`] more for a relay.
     #[must_use]
     pub fn value(self) -> usize {
         let top = self.rung.map_or(0, |r| r + 1);
-        top << 4 | usize::from(self.copy & 3) << 2 | usize::from(self.following & 3)
+        let relay = if self.relay { RELAY_WORDS } else { 0 };
+        relay | top << 4 | usize::from(self.copy & 3) << 2 | usize::from(self.following & 3)
     }
 
     /// The word a value names, or `None` for a value no frame sends.
     #[must_use]
     pub fn of(value: usize) -> Option<Self> {
-        let top = value >> 4;
-        if value >= 256 || top > LADDER.len() {
+        let relay = value >= RELAY_WORDS;
+        let v = if relay { value - RELAY_WORDS } else { value };
+        let top = v >> 4;
+        if value >= 2 * RELAY_WORDS || top > LADDER.len() {
             return None;
         }
         Some(Self {
             rung: top.checked_sub(1),
-            copy: (value >> 2 & 3) as u8,
-            following: (value & 3) as u8,
+            copy: (v >> 2 & 3) as u8,
+            following: (v & 3) as u8,
+            relay,
         })
     }
 }

@@ -34,9 +34,10 @@ goes in the version fields as ``PROTOCOL_BASE + n``. The acceptance's field has 
 numbers stand at 13, and the connect body keeps its turnaround and identifier bytes from 8 up, so
 an FM call carries them."""
 
-PROTOCOL = PROTOCOL_BASE + 2
-"""FM link protocol 2, as the version fields carry it: protocol 1's with rooms of up to 22 data
-frames and a 24-frame window (ADR-0151)."""
+PROTOCOL = PROTOCOL_BASE + 3
+"""FM link protocol 3, as the version fields carry it: protocol 2's rooms of up to 22 data frames
+and 24-frame window (ADR-0151), and calls through a digipeater, whose relays send the relay
+words (ADR-0152 §2.6)."""
 
 SYMBOL_RATE_CODES: dict[float, int] = {2000.0: 0, 1600.0: 1, 2400.0: 2}
 """The symbol rate a call or an acceptance went at, in the capability byte's bits 1–2: on FM

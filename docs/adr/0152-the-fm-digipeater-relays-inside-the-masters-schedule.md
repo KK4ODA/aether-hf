@@ -2,7 +2,8 @@
 
 **Status:** proposed, 2026-12-16 (the author chose "one session, relay slots" on 2026-12-16, after
 the design proposal at <https://claude.ai/artifact/K67rP5WX55Ck3bc286k6FY>). Accepted when §6's
-criteria pass. Step 2, the model, is built (§7). FM only; HF unchanged. It reverses the FM proposal's
+criteria pass. Step 2, the model, and step 3, the port with its replay vectors and the relay
+words on the air, are built (§7, §7.4). FM only; HF unchanged. It reverses the FM proposal's
 Decision 5 for relaying through one digipeater and amends ADR-0124 §2.2 once built.
 
 ## 1. Context
@@ -84,9 +85,28 @@ relayed tries.
 
 ### 2.6 Frames
 
-The FM control frame's flags byte has one free bit, `0x10` (the callsign's length uses the low four
-bits): `relayed`. In A's header it says the transmission belongs to a relayed session; in C's
-header it says this is a relay. The engine's seven bytes do not change. No HF frame changes.
+A relay says so in each frame's word (ADR-0116 §8.2). The word codebook doubles: the 256 words
+of today over a Chu sequence of root 3, and 256 relay words, the same Walsh-Hadamard rows over a
+Chu sequence of root 13. A relay sends the word 256 above the original's. The receiver scores all
+512 and knows a relay before it decodes the frame, so the endpoints drop a direct frame or an
+echo of their own unread, and copies combine only with copies of the same hop. The engine's bytes
+and the codewords do not change. No HF frame changes.
+
+Root 13 is the odd root that keeps a relay word furthest from every other word: a real
+correlation of 0.252 at most (roots 1 to 63: 0.252 to 0.5), so any two words stay 1.49 word
+lengths apart in squared distance, where today's are 2. Today's words keep their distances among
+themselves; a word's margin, the best score less the next, falls from about 1 to about 0.75 on a
+clean frame. On the model (the lowest rung's frame and control frames, 40 of each kind a point),
+direct and relay words alike read right 40 of 40 at the noise where the codeword decoded 29 and
+30 of 40, and 29 and 34 of 40 where it decoded none.
+
+The first draft put the mark in the control frame's free flag bit, `0x10`. It was built and
+replaced the same day: a relayed call is two data frames with no control frame, and a frame that
+does not decode says nothing of its control bytes, so the bit could not mark either.
+
+A relay's control frame names the digipeater and carries no level report and no Δ: what C hears
+of a station is no report the other station may act on. An endpoint reads no ladder and no probe
+levels from a relay.
 
 FM protocol 3 (version 35) carries it; a station of FM protocol 2 refuses a protocol 3 call as it
 refuses any other version. One digipeater per path; two is a later ADR.
@@ -175,7 +195,7 @@ are `model/tests/test_digipeater.py`. Building it changed four things against §
    session's timers count an exchange twice (`_exchange_s`).
 
 The relay flag is an attribute of the simulator's frame (`TxFrame.relay`); on the air it is the
-control frame's `0x10` bit (§2.6), which the port adds with FM protocol 3.
+frame word (§2.6), FM protocol 3.
 
 ### 7.1 Results in the model
 
@@ -220,3 +240,17 @@ a request for room.
 
 Not yet built in the model: the three-station formal check, C missing a whole header on purpose,
 and D5's third station.
+
+### 7.4 The port and the air (step 3, 2026-12-16)
+
+`aether_link::digipeater` is the model's digipeater, `GrantedEngine::connect_via` the relayed
+call, and the replay vectors carry three relayed sessions with the digipeater's own trace
+(`fm-relayed`, `-weak-leg`, `-chat`). The FM air renders a `TxFrame` marked `relay` with the relay
+word and hands the engine a heard frame's mark from its word (§2.6); the PHY vectors hold the 512
+words and a relayed frame received through an echo.
+
+Levels in a relayed session are not built. An endpoint reads no report from a relay, so A and B
+keep the level they had: the default, or what an earlier direct session set. §2.4's calibration
+toward C needs C to report each station's level in its relay of the other's transmission; that
+waits for the bench (step 6), where the levels can be measured.
+

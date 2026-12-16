@@ -270,14 +270,16 @@ def detect_case() -> dict[str, Any]:
     }
 
 
-WORD_ROWS = [0, 1, 63, 64, 130, 255]
+WORD_ROWS = [0, 1, 63, 64, 130, 255, 256, 302, 511]
 
 FRAMES = [
-    # word (rung or None, copy, following), payload seed, lead, gain, ppm, echo, noise, seed
+    # word (rung or None, copy, following[, relay]), payload seed, lead, gain, ppm, echo, noise, seed
     ((None, 0, 2), 300, 4100, 0.4, 0.0, (0, 0.0), 0.05, 51),
     ((0, 0, 0), 301, 6000, 0.3, 90.0, (0, 0.0), 0.3, 52),
     ((3, 2, 1), 302, 5200, 0.4, -60.0, (23, 0.25), 0.03, 53),
     ((8, 3, 3), 303, 4700, 0.4, 20.0, (0, 0.0), 0.003, 54),
+    # a digipeater's relay (ADR-0152 §2.6): the word 256 above the original's
+    ((5, 1, 2, True), 304, 5000, 0.4, -30.0, (11, 0.2), 0.03, 55),
 ]
 
 HARQ_NOISE = 1.1
@@ -290,12 +292,18 @@ def frame_word_cases() -> dict[str, Any]:
     p = wf.ScFdeParams(word=cd.WORD_SYMBOLS)
     sc = wf.ScFde(p)
     table = []
-    for v in range(256):
+    for v in range(2 * cd.RELAY_WORDS):
         fw = cd.FrameWord.of(v)
         table.append(
             None
             if fw is None
-            else {"value": v, "rung": fw.rung, "copy": fw.copy, "following": fw.following}
+            else {
+                "value": v,
+                "rung": fw.rung,
+                "copy": fw.copy,
+                "following": fw.following,
+                "relay": fw.relay,
+            }
         )
     cw = cd.frame_codeword(cd.LADDER[3], p.data)
     data = payload(cw.payload_bytes, 200)
@@ -310,16 +318,16 @@ def frame_word_cases() -> dict[str, Any]:
         interleaved[cw._perm] = e
         copies.append(np.packbits(interleaved).tobytes().hex())
     frames = []
-    for (rung, copy, following), p_seed, lead, gain, ppm, echo, noise, n_seed in FRAMES:
-        fw = cd.FrameWord(rung, copy, following)
-        fcw = cd.frame_codeword(cd.LADDER[rung or 0], p.data)
+    for word, p_seed, lead, gain, ppm, echo, noise, n_seed in FRAMES:
+        fw = cd.FrameWord(*word)
+        fcw = cd.frame_codeword(cd.LADDER[fw.rung or 0], p.data)
         sent = payload(fcw.payload_bytes, p_seed)
-        symbols = fcw.encode(sent, 0, copy)
+        symbols = fcw.encode(sent, 0, fw.copy)
         blocks = [symbols[: p.data], symbols[p.data :]]
         heard = impaired(sc.audio(blocks, fw.value), lead, gain, ppm, echo, noise, n_seed, 2400)
         r = sc.receive(heard, lead + 37, 2)
         assert r is not None
-        full = fcw.soft(np.concatenate(r.symbols), np.concatenate(r.noise_var), 0, copy)
+        full = fcw.soft(np.concatenate(r.symbols), np.concatenate(r.noise_var), 0, fw.copy)
         decoded = fcw.decode_soft(full)
         frames.append(
             {

@@ -291,22 +291,30 @@ def frame_codeword(rung: Rung, data_per_block: int) -> Codeword:
 
 
 WORD_SYMBOLS = 64
-"""The frame word's length (ADR-0116 §8.2): 256 words, one a value of :class:`FrameWord`."""
+"""The frame word's length (ADR-0116 §8.2): 512 words, one a value of :class:`FrameWord`."""
 
 MAX_COPY = 3
 MAX_FOLLOWING = 3
+
+RELAY_WORDS = 256
+"""Where the relay words begin (ADR-0152 §2.6): a digipeater's relay of a frame sends the word
+256 above the original's."""
 
 
 @dataclass(frozen=True)
 class FrameWord:
     """What a frame's word says (ADR-0116 §8.2): the rung its codeword is at (``None`` for a
-    control frame, which is always at the lowest), the copy (the redundancy version) and how
-    many frames of the transmission follow it. Value: the rung plus one in the top four bits,
-    the copy in the next two, the count in the last two; 0 to 175 in use."""
+    control frame, which is always at the lowest), the copy (the redundancy version), how many
+    frames of the transmission follow it, and whether a digipeater relays it (ADR-0152 §2.6).
+    Value: the rung plus one in bits 4 to 7, the copy in bits 2 and 3, the count in bits 0 and
+    1, and 256 more for a relay; 0 to 175 and 256 to 431 in use. The mark is in the word, not
+    the codeword, so a receiver knows a relay before it decodes it, and the relay's codeword is
+    the original's."""
 
     rung: int | None
     copy: int = 0
     following: int = 0
+    relay: bool = False
 
     def __post_init__(self) -> None:
         if self.rung is not None and not 0 <= self.rung < len(LADDER):
@@ -317,12 +325,14 @@ class FrameWord:
     @property
     def value(self) -> int:
         top = 0 if self.rung is None else self.rung + 1
-        return top << 4 | self.copy << 2 | self.following
+        return (RELAY_WORDS if self.relay else 0) | top << 4 | self.copy << 2 | self.following
 
     @classmethod
     def of(cls, value: int) -> FrameWord | None:
         """The word a value names, or ``None`` for a value no frame sends."""
-        top = value >> 4
-        if not 0 <= value < 256 or top > len(LADDER):
+        relay = value >= RELAY_WORDS
+        v = value - RELAY_WORDS if relay else value
+        top = v >> 4
+        if not 0 <= value < 2 * RELAY_WORDS or top > len(LADDER):
             return None
-        return cls(None if top == 0 else top - 1, value >> 2 & 3, value & 3)
+        return cls(None if top == 0 else top - 1, v >> 2 & 3, v & 3, relay)

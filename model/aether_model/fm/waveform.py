@@ -53,20 +53,28 @@ def chu(length: int, root: int = 1) -> ComplexArray:
     return np.asarray(np.exp(-1j * math.pi * root * n * n / length), dtype=np.complex128)
 
 
+RELAY_ROOT = 13
+"""The Chu root of a digipeater's relay words (ADR-0152 §2.6): of the odd roots, 13 keeps a relay
+word furthest from every other word (a real correlation of 0.252 at most, against 0.29 to 0.5)."""
+
+
 def word_codebook(length: int) -> ComplexArray:
-    """The frame words (ADR-0116 §8.2): ``4·length`` words of ``length`` symbols, word ``k`` the
-    Walsh-Hadamard row ``k mod length`` turned a quarter ``k // length`` times, chip by chip times
-    a Chu sequence of root 3 so that every word's spectrum is flat. Any two words are
-    ``2·length`` apart in squared distance or more."""
+    """The frame words (ADR-0116 §8.2): ``8·length`` words of ``length`` symbols. Word ``k`` under
+    ``4·length`` is the Walsh-Hadamard row ``k mod length`` turned a quarter ``k // length``
+    times, chip by chip times a Chu sequence of root 3 so that every word's spectrum is flat; any
+    two of them are ``2·length`` apart in squared distance or more. The next ``4·length`` are the
+    same rows over a Chu sequence of root :data:`RELAY_ROOT`: a digipeater's relay of the word
+    ``k − 4·length`` (ADR-0152 §2.6), at least ``1.49·length`` from every other word."""
     if length < 1 or length & (length - 1):
         raise ValueError("a frame word's length is a power of two")
     i = np.arange(length)
     # Sylvester's Hadamard matrix: (-1) to the number of bits row and column share
     shared = np.bitwise_and(i[:, None], i[None, :])
     ones = np.array([bin(int(v)).count("1") for v in shared.ravel()]).reshape(length, length)
-    rows = np.where(ones % 2 == 0, 1.0, -1.0) * chu(length, 3)[None, :]
+    signs = np.where(ones % 2 == 0, 1.0, -1.0)
     turns = np.array([1, 1j, -1, -1j])
-    return np.asarray(np.concatenate([t * rows for t in turns]), dtype=np.complex128)
+    words = [t * signs * chu(length, root)[None, :] for root in (3, RELAY_ROOT) for t in turns]
+    return np.asarray(np.concatenate(words), dtype=np.complex128)
 
 
 def _ortho_fft(x: ComplexArray) -> ComplexArray:

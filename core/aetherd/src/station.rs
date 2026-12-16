@@ -240,6 +240,8 @@ pub struct PhyFrame {
     snr_3k_db: f64,
     follows: Option<u8>,
     echo: Option<f64>,
+    /// A digipeater's relay (ADR-0152 §2.6).
+    relay: bool,
     /// The rung of the ladder it was sent at; 0 for a control frame.
     rung: usize,
     decoder: Rc<RefCell<dyn FrameDecoder>>,
@@ -295,6 +297,10 @@ impl SoftFrame for PhyFrame {
 
     fn echo(&self) -> Option<f64> {
         self.echo
+    }
+
+    fn relay(&self) -> bool {
+        self.relay
     }
 
     fn t_start(&self) -> f64 {
@@ -4307,6 +4313,7 @@ impl<P: Ptt> Station<P> {
                 snr_3k_db: decoded.snr_3k_db,
                 follows: decoded.follows,
                 echo: decoded.echo,
+                relay: decoded.relay,
                 soft: decoded.soft,
                 decoder: self.air.decoder(),
                 trusted,

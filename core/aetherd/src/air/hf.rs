@@ -109,6 +109,7 @@ impl HfAir {
             mode_confidence: frame.mode_confidence(),
             detect_confidence: frame.detect_confidence(&air),
             follows: frame.follows(),
+            relay: false,
             echo: frame.echo(),
             data_noise: frame.data_noise().map(|tones| {
                 tones

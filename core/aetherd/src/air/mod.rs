@@ -94,6 +94,8 @@ pub struct HeardFrame {
     pub detect_confidence: f64,
     /// How many frames of its burst follow it, if it says (ADR-0068).
     pub follows: Option<u8>,
+    /// A digipeater's relay, as its frame word says (FM, ADR-0152 §2.6); `false` on HF.
+    pub relay: bool,
     /// The echo it read, if its family reads one (ADR-0087).
     pub echo: Option<f64>,
     /// A fast tone frame's data tones: each one's audio frequency as it arrived with the

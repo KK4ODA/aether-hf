@@ -70,9 +70,13 @@ pub struct ScFde {
     ifft_word: Arc<dyn Fft<f64>>,
 }
 
-/// The frame words (ADR-0116 §8.2; the model's `word_codebook`): `4·length` words, word `k` the
-/// Walsh-Hadamard row `k mod length` turned a quarter `k / length` times, chip by chip times a
-/// Chu sequence of root 3.
+/// The Chu root of a digipeater's relay words (ADR-0152 §2.6; the model's `RELAY_ROOT`).
+pub const RELAY_ROOT: u64 = 13;
+
+/// The frame words (ADR-0116 §8.2; the model's `word_codebook`): `8·length` words. Word `k`
+/// under `4·length` is the Walsh-Hadamard row `k mod length` turned a quarter `k / length` times,
+/// chip by chip times a Chu sequence of root 3; the next `4·length` are the same rows over a Chu
+/// sequence of root [`RELAY_ROOT`], a digipeater's relay of word `k − 4·length`.
 ///
 /// # Panics
 /// If `length` is not a power of two.
@@ -82,28 +86,30 @@ pub fn word_codebook(length: usize) -> Vec<Vec<Complex64>> {
         length.is_power_of_two(),
         "a frame word's length is a power of two"
     );
-    let c = chu(length, 3);
     let turns = [
         Complex64::new(1.0, 0.0),
         Complex64::new(0.0, 1.0),
         Complex64::new(-1.0, 0.0),
         Complex64::new(0.0, -1.0),
     ];
-    let mut out = Vec::with_capacity(4 * length);
-    for t in turns {
-        for row in 0..length {
-            out.push(
-                (0..length)
-                    .map(|col| {
-                        let sign = if (row & col).count_ones() % 2 == 0 {
-                            1.0
-                        } else {
-                            -1.0
-                        };
-                        t * sign * c[col]
-                    })
-                    .collect(),
-            );
+    let mut out = Vec::with_capacity(8 * length);
+    for root in [3, RELAY_ROOT] {
+        let c = chu(length, root);
+        for t in turns {
+            for row in 0..length {
+                out.push(
+                    (0..length)
+                        .map(|col| {
+                            let sign = if (row & col).count_ones() % 2 == 0 {
+                                1.0
+                            } else {
+                                -1.0
+                            };
+                            t * sign * c[col]
+                        })
+                        .collect(),
+                );
+            }
         }
     }
     out

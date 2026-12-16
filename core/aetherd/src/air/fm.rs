@@ -43,9 +43,10 @@ use crate::station::Biquad;
 /// The sound card's rate the FM air runs at.
 pub const AUDIO_RATE: usize = 48_000;
 
-/// FM link protocol 2, as the version fields carry it (ADR-0119 §2.4): rooms of up to 22
-/// frames and a 24-frame window (ADR-0151). FM protocol 1 (33) had HF's six and sixteen.
-pub const PROTOCOL: u8 = FM_PROTOCOL_BASE + 2;
+/// FM link protocol 3, as the version fields carry it (ADR-0119 §2.4): protocol 2's rooms of up
+/// to 22 frames and 24-frame window (ADR-0151), and calls through a digipeater, whose relays
+/// send the relay words (ADR-0152 §2.6). FM protocol 1 (33) had HF's six and sixteen.
+pub const PROTOCOL: u8 = FM_PROTOCOL_BASE + 3;
 
 /// Each rung's 10 % point in the receiver's SNR reading, slowest first (`fm/air.py`).
 pub const THRESHOLD_DB: [f64; 10] = [-3.8, 2.0, 3.7, 7.1, 10.7, 12.0, 16.1, 17.6, 20.8, 22.7];
@@ -554,6 +555,7 @@ impl FmAir {
                         rung: Some(frame.mode),
                         copy: frame.rv & 3,
                         following: frame.follows.min(3),
+                        relay: frame.relay,
                     },
                     frame.payload.clone(),
                 )
@@ -570,6 +572,7 @@ impl FmAir {
                         rung: None,
                         copy: 0,
                         following: 0,
+                        relay: frame.relay,
                     },
                     engine,
                 )
@@ -579,11 +582,13 @@ impl FmAir {
         let payload = if frame.container == Container::Control {
             let engine = payload;
             let delta = level::measure_delta(&self.hearing.high, &self.hearing.low);
+            // a relay names the digipeater and says nothing of the levels: what the digipeater
+            // hears of a station is no report the other station may act on (ADR-0152 §2.6)
             ControlFrame {
                 engine,
                 callsign: self.callsign.clone(),
-                report: self.hearing.report,
-                delta_db: delta,
+                report: self.hearing.report.filter(|_| !frame.relay),
+                delta_db: delta.filter(|_| !frame.relay),
             }
             .encode()
             .map_err(|e| format!("{e:?}"))?
@@ -750,7 +755,13 @@ impl FmAir {
                 .as_ref()
                 .and_then(|p| decoded_sndr(code, p, soft.copy, &soft.symbols))
         };
-        let ladder = self.find_ladder(at);
+        // a relay's ladder and levels are the digipeater's, not the station's it repeats: nothing
+        // of them is reported to that station (ADR-0152 §2.6)
+        let ladder = if word.relay {
+            None
+        } else {
+            self.find_ladder(at)
+        };
         let payload = if control {
             let frame = decoded.and_then(|p| ControlFrame::decode(&p).ok());
             if let Some(frame) = &frame {
@@ -765,6 +776,7 @@ impl FmAir {
             // §2.3), so a limiter's distortion counts; the receiver's SNR reads the noise
             // alone and kept rising past the level that carries the most data.
             if ladder.is_none()
+                && !word.relay
                 && let Some(sndr) = sndr
             {
                 if decoded.as_deref().is_some_and(probed_high) {
@@ -788,6 +800,7 @@ impl FmAir {
             mode_confidence: 1.0 + r.word_margin.max(0.0),
             detect_confidence: rho2 / detect::THRESHOLD,
             follows: (!control).then_some(word.following),
+            relay: word.relay,
             echo: None,
             data_noise: None,
             symbols: soft.symbols.iter().map(|c| (c.re, c.im)).collect(),

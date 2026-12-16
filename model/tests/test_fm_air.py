@@ -175,7 +175,7 @@ def test_fm_protocol_2_grants_rooms_of_22_frames_and_carries_more() -> None:
     protocol 2 grants up to 22 and carries the same reply faster. Protocol 1 keeps six. 1.2, not
     1.25: a lost try goes again at the choice (§2.8), which the simulator's combining charges
     3 to 4 % that the air did not give back."""
-    old_bps, old_room = _bulk(air.PROTOCOL - 1, 20.0)
+    old_bps, old_room = _bulk(air.PROTOCOL_BASE + 1, 20.0)
     new_bps, new_room = _bulk(air.PROTOCOL, 20.0)
     assert (old_room, new_room) == (MAX_DATA, WIDE_MAX_DATA)
     assert new_bps > 1.2 * old_bps, (old_bps, new_bps)
@@ -413,3 +413,24 @@ def test_a_cut_is_declared_lost_at_both_ends_within_a_minute(queued: int) -> Non
                 ended[who] = t - cut
     assert len(ended) == 2
     assert max(ended.values()) < 60.0, ended
+
+
+def test_a_relay_says_so_in_its_frame_word() -> None:
+    """ADR-0152 §2.6: a digipeater's relay sends the word 256 above the original's, read back as a
+    relay before any decoding; a relay word stands 1.49 word lengths or more from every other."""
+    from aether_model.fm import coding as cd
+    from aether_model.fm import waveform as wf
+
+    for word in (cd.FrameWord(None), cd.FrameWord(9, 3, 2)):
+        relay = cd.FrameWord(word.rung, word.copy, word.following, relay=True)
+        assert relay.value == word.value + 256
+        assert cd.FrameWord.of(relay.value) == relay
+        assert cd.FrameWord.of(word.value) == word
+    assert cd.FrameWord.of(512) is None
+    words = wf.word_codebook(cd.WORD_SYMBOLS)
+    assert len(words) == 512
+    n = cd.WORD_SYMBOLS
+    gram = np.real(words.conj() @ words.T) / n
+    np.fill_diagonal(gram, -np.inf)
+    assert gram[:256, :256].max() < 1e-9  # the direct words as before: 2·n apart
+    assert 2 * n * (1 - gram.max()) >= 1.49 * n

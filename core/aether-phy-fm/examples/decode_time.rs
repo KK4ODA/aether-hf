@@ -60,6 +60,7 @@ fn main() {
             rung: Some(k),
             copy: 0,
             following: 0,
+            relay: false,
         }
         .value();
         let snr = POINTS[k] + 2.0;

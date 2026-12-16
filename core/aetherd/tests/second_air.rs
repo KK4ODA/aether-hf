@@ -458,6 +458,7 @@ impl BpskAir {
                 detect_confidence: p.confidence,
                 // the count of frames to follow is a header field (ADR-0119 §2.1)
                 follows: (!control).then_some(follows),
+                relay: false,
                 echo: None,
                 data_noise: None,
                 symbols: Vec::new(),
