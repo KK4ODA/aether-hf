@@ -55,7 +55,13 @@ $log = Join-Path $Destination 'archive-log.txt'
 function Say([string]$text) {
     $line = '{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $text
     Write-Output $line
-    Add-Content -LiteralPath $log -Value $line
+    # Dropbox, or the file open in an editor, can hold the log for a moment.
+    # Try again for about five seconds; a log line never stops the run.
+    for ($try = 1; $try -le 25; $try++) {
+        try { Add-Content -LiteralPath $log -Value $line -ErrorAction Stop; return }
+        catch { Start-Sleep -Milliseconds 200 }
+    }
+    Write-Warning "Could not write to $log; the line above is not in the log."
 }
 
 function StampOf([string]$name) {
