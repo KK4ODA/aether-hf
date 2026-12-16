@@ -614,7 +614,7 @@ const CHECKS = [
       const banner = $("dial-moved-banner"), x = $("btn-dial-moved-dismiss");
       if (banner.hidden) out.push("the moved-radio banner is hidden");
       const text = $("dial-moved-banner-text").textContent;
-      if (!text.includes("moved from 3.5900 MHz to 7.1013 MHz during the call with KK4ODA-1"))
+      if (!text.includes("moved from 3.5900 MHz to 7.1013 MHz during the call with KK4ODA-1") || !text.includes("puts it back on 3.5900 MHz"))
         out.push("the moved-radio banner reads '" + text + "'");
       if (!banner.title || !x.title || x.getAttribute("aria-label") !== "Dismiss")
         out.push("the banner or its × has no tooltip or name");

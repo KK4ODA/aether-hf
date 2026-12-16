@@ -112,10 +112,12 @@ RADIO 2 SCANSTART
 `2` is the `PORTNUM` of Aether's port. On the bench, with the scan stopped this way, 6 calls in 6
 connected in 3 to 8 s, and the radio did not move during any session.
 
-Aether says when the radio moves anyway. With CAT, rigctld or flrig keying it reads the dial before
-each transmission, and a dial that changes during a call, a probe or a session is said once: a
-`dial` line in its log, and the **Radio moved** banner in its panel, with the dial the radio went
-to.
+Aether keeps a contact on its dial if the radio moves anyway. With CAT, rigctld or flrig keying it
+reads the dial before each transmission. A dial that changes during a call, a probe or a session is
+said once: a `dial` line in its log, and the **Radio moved** banner in its panel. Before each later
+transmission of the contact Aether puts the radio back on the contact's dial, and while the radio
+will not go there it sends nothing. linbpq still steps the radio away again between Aether's
+transmissions, so the other station's answers are missed: stop the scan as above.
 
 **The callsigns linbpq claims are linbpq's.** When linbpq attaches, its `MYCALL` claims the node's
 callsign and those of its applications, and the first program to claim a callsign keeps it.
