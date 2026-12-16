@@ -321,7 +321,7 @@ fn show(app: &AppHandle, phase: Phase) {
         view.clone()
     };
     let _ = app.emit_to(WINDOW, "update", &view);
-    let _ = app.emit_to(PANEL, "update", &view);
+    tell_panels(app, &view);
 }
 
 /// Tell the panel's About card where the updater stands: it asks once when it loads.
@@ -330,7 +330,21 @@ pub fn tell_panel(app: &AppHandle) {
     let Ok(view) = state.view.lock().map(|view| view.clone()) else {
         return;
     };
-    let _ = app.emit_to(PANEL, "update", &view);
+    tell_panels(app, &view);
+}
+
+/// Every radio's window has the About card: the first radio's and those added in Setup.
+fn tell_panels(app: &AppHandle, view: &View) {
+    for label in app.webview_windows().into_keys() {
+        if is_panel(&label) {
+            let _ = app.emit_to(label.as_str(), "update", view);
+        }
+    }
+}
+
+/// A radio's window: the first radio's, or one added in Setup (`radio-<id>`).
+fn is_panel(label: &str) -> bool {
+    label == PANEL || label.starts_with("radio-")
 }
 
 /// Open the window, or bring it to the front if it is open.
@@ -1059,6 +1073,15 @@ fn report(app: &AppHandle, text: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_radio_window_is_told_and_no_other() {
+        assert!(is_panel("main"));
+        assert!(is_panel("radio-2"));
+        assert!(!is_panel("signal"));
+        assert!(!is_panel("signal-radio-2"));
+        assert!(!is_panel("updater"));
+    }
 
     #[test]
     fn the_link_protocol_is_the_modems_and_an_offer_of_another_is_incompatible() {
