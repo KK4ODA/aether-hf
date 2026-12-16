@@ -854,6 +854,7 @@
             <li class="step card console-card" data-step="2">
               <div class="card-head step-head">
                 <h3 class="card-title step-title" title="The sound card, and how the radio is keyed and tuned. A serial port keys the radio through its RTS or DTR line, or by the radio's own CAT command on the CAT port, which needs no second port and also reads the dial frequency the rules need. The rate is the one in the radio's menu; an Icom also needs its CI-V address (IC-7300 94, IC-705 A4, IC-9700 A2). Yaesu radios keyed over CAT transmit from the DATA input. rigctld and FLRig are the other ways to both, and an external program can tune through either at the same time. A radio's USB connection often shows two ports: Yaesu's Enhanced port carries CAT and its Standard port the RTS line; Icom's single port carries both. A DRA, URI or other CM108-class interface keys through its codec's own GPIO pin (3 on those boards). External program: the external program (VarAC, Winlink Express) owns the radio, keys it on PTT ON and tunes it, as with VARA; Aether opens no port on the radio and the rules in step 1 are None. None: a VOX interface such as a SignaLink, or listening only. Without CAT, rigctld or FLRig the radio cannot report its dial: say where it is on the Session tab before transmitting."><span class="step-num">2</span>Radio interface</h3>
+                <button id="btn-radio-add" title="Add another radio, HF or FM, with its own sound card and keying: it runs on a modem of its own, in a window of its own, beside this one" hidden>+ Add a radio</button>
               </div>
               <div class="row">
                 <label for="wz-profile" title="Known interfaces: picking one fills in the fields below, once">Preset</label>
@@ -929,6 +930,26 @@
               </div>
               <p class="note warn" id="rate-note" title="Something to check about the CAT rate" role="alert" hidden></p>
               <p class="note warn" id="hardware-note" title="A device the configuration names that this computer does not have" role="alert" hidden></p>
+              <!-- the radios this installation runs beside this window's (ADR-0112 §2.5): under
+                   the desktop app only, each one a modem and a window of its own -->
+              <div class="field-group" id="radios-group" role="group" aria-labelledby="radios-title" hidden>
+                <h4 class="sub-heading" id="radios-title" title="The radios added to this computer's Aether. This window is the first radio's; each one added has a modem and a window of its own, opened with Aether">Other radios</h4>
+                <div class="table-scroll">
+                  <table class="hostapps" title="The radios added to this computer's Aether, one row each">
+                    <thead>
+                      <tr>
+                        <th scope="col" title="The radio's name: its window's title says it">Name</th>
+                        <th scope="col" title="The air the radio runs: HF, or FM (beta)">Air</th>
+                        <th scope="col" title="The control port of the radio's modem: a program that drives that radio connects here">Port</th>
+                        <th scope="col" title="Whether the radio's window is open">Window</th>
+                        <th scope="col" title="Open the radio's window, or remove the radio">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="radios-rows"></tbody>
+                  </table>
+                </div>
+                <p class="sub" id="radios-note" title="What the last change to the radios did" role="status" aria-live="polite"></p>
+              </div>
             </li>
 
             <!-- 3 -->
@@ -1145,29 +1166,6 @@
           </ol>
         </div>
 
-        <!-- the radios this installation runs beside this window's (ADR-0112 §2.5): under the
-             desktop app only, each one a modem and a window of its own -->
-        <section class="card console-card" id="radios-card" aria-labelledby="radios-title" title="The radios this computer's Aether runs. This window is the first radio's; each radio added here has a modem and a window of its own, opened with Aether" hidden>
-          <div class="tool-row">
-            <h3 class="card-title" id="radios-title" title="The radios this computer's Aether runs. This window is the first radio's; each radio added here has a modem and a window of its own, opened with Aether">Radios</h3>
-            <button id="btn-radio-add" title="Add a radio: an HF or an FM radio with its own sound card and keying, run by a modem of its own in a window of its own">Add radio…</button>
-            <span class="sub" id="radios-note" title="What the last change to the radios did" role="status" aria-live="polite"></span>
-          </div>
-          <div class="table-scroll" id="radios-pane" hidden>
-            <table class="hostapps" title="The radios added to this computer's Aether, one row each">
-              <thead>
-                <tr>
-                  <th scope="col" title="The radio's name: its window's title says it">Name</th>
-                  <th scope="col" title="The air the radio runs: HF, or FM (beta)">Air</th>
-                  <th scope="col" title="The control port of the radio's modem: a program that drives that radio connects here">Port</th>
-                  <th scope="col" title="Whether the radio's window is open">Window</th>
-                  <th scope="col" title="Open the radio's window, or remove the radio">Actions</th>
-                </tr>
-              </thead>
-              <tbody id="radios-rows"></tbody>
-            </table>
-          </div>
-        </section>
 
         <!-- what the modem is running now, and the modes it has: reference, folded away -->
         <details class="card console-card fold-card" id="config-card" title="The modem's running configuration, as its file says">
@@ -1435,7 +1433,7 @@
     <!-- a radio added (ADR-0112 §2.5): its settings are written beside this station's, and
          its own modem and window start -->
     <dialog class="confirm-dialog" id="radio-dialog" aria-labelledby="radio-dialog-title" title="Add a radio with its own modem and window">
-      <h3 id="radio-dialog-title" title="Add a radio with its own modem and window">Add radio</h3>
+      <h3 id="radio-dialog-title" title="Add a radio with its own modem and window">Add a radio</h3>
       <div class="radio-form">
         <label for="radio-name" title="What to call the radio: its window's title says it">Name</label>
         <input id="radio-name" type="text" maxlength="40" spellcheck="false" placeholder="IC-9700" title="What to call the radio: its window's title says it, Aether — FM, IC-9700" />

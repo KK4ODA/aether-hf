@@ -1326,16 +1326,16 @@ const SCENES = {
     `for (const s of document.querySelectorAll(".steps > .step")) s.hidden = s.dataset.step !== "5"`,
     `document.querySelectorAll("#hostapps-rows input[type=checkbox]")[1].click()`],
           clip: ["#hostapps-dialog"]},
-  // Setup's Radios (ADR-0112 §2.5): the first radio's window, an FM radio added, and the
+  // Setup step 2's + Add a radio and Other radios (ADR-0112 §2.5): the first radio's window, an FM radio added, and the
   // window Add radio opens, filled in for a second FM radio
   radios: {timeline: "idle", height: 900, after: [tab("setup"),
-    `for (const s of document.querySelectorAll(".steps > .step")) s.hidden = true`,
+    `for (const s of document.querySelectorAll(".steps > .step")) s.hidden = s.dataset.step !== "2"`,
     `document.querySelector(".stepper")?.setAttribute("hidden", "")`,
     `document.getElementById("btn-radio-add").click()`,
     `document.getElementById("radio-name").value = "TM-D710"`,
     `document.getElementById("radio-air").value = "fm"`,
     `document.getElementById("radio-call").value = "KK4ODA-3"`],
-           clip: ["#radios-card", "#radio-dialog"]},
+           clip: ['.step[data-step="2"]', "#radio-dialog"]},
 };
 
 // the ended banner comes down by itself 15 s after a session ends: the shot is of the panel

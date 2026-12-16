@@ -7567,7 +7567,7 @@ let radioRemoveTimer = null;
 function renderRadios() {
   const rows = $("radios-rows");
   rows.replaceChildren();
-  $("radios-pane").hidden = radiosSeen.length === 0;
+  $("radios-group").hidden = radiosSeen.length === 0;
   const here = shellWindow();
   for (const radio of radiosSeen) {
     const tr = document.createElement("tr");
@@ -7661,7 +7661,7 @@ function showRadioLine() {
 function wireRadios() {
   const events = shellEvents();
   if (!events?.listen) return;
-  $("radios-card").hidden = false;
+  $("btn-radio-add").hidden = false;
   events
     .listen("radios", (event) => {
       const said = event.payload ?? {};

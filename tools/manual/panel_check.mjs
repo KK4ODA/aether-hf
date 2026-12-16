@@ -121,11 +121,12 @@ const DEBUG_LOST = `(async () => {
 const CHECKS = [
   {
     scene: "setup",
-    what: "Setup's Radios: the radios listed, and Add radio asks the shell for what the form says",
+    what: "Setup step 2's + Add a radio and Other radios: the radios listed, and Add radio asks the shell for what the form says",
     page: `(async () => {
       const out = [], $ = (id) => document.getElementById(id);
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      if ($("radios-card").hidden) return ["the Radios card is hidden under the app"];
+      if ($("btn-radio-add").hidden) return ["+ Add a radio is hidden under the app"];
+      if ($("btn-radio-add").closest(".step")?.dataset.step !== "2") out.push("+ Add a radio is not in step 2");
       const rows = [...document.querySelectorAll("#radios-rows tr")];
       if (rows.length !== 1) out.push(rows.length + " radios listed, not 1");
       else if (!rows[0].textContent.includes("FM (beta)")) out.push("the row reads " + rows[0].textContent);

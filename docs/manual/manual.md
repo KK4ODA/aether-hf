@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.58.0 |
+| **Version** | 1.59.0 |
 | **Updated** | 2026-12-16 |
 | **Describes** | Aether HF 0.3.0-beta.1 |
 | **Licence** | CC BY 4.0 |
@@ -794,11 +794,11 @@ Each radio has its own modem, its own settings and its own window, titled with i
 (*Aether — FM, IC-9700*). The window you set up first is the first radio's. The desktop
 shortcut starts every radio and opens every window.
 
-![Setup's Radios box with an FM radio, the IC-9700, and the Add radio window filled in for a TM-D710 on FM](screens/radios.png)
+![Setup step 2 with + Add a radio beside its title, an FM radio, the IC-9700, under Other radios, and the Add a radio window filled in for a TM-D710 on FM](screens/radios.png)
 
-*Figure 19. Radios: the radios added, and the Add radio window.*
+*Figure 19. Step 2's + Add a radio, the radios added, and the Add a radio window.*
 
-**Add radio…** asks for:
+**+ Add a radio**, beside step 2's title, asks for:
 
 - **Name**: what the window's title calls it.
 - **Air**: **HF**, or **FM (beta)**. Aether FM has been on the air with a TM-D710, an FTM-6000
@@ -815,13 +815,15 @@ on, up to eight radios. A program that drives a radio, RadioPost for one, connec
 radio's port, and its external programs and KISS ports move up by ten the same way (8310 and
 8110 for the first radio added).
 
+The radios added are listed under **Other radios** at the foot of step 2:
+
 - **Open** starts a closed radio's modem and brings its window forward.
 - **Remove** stops the radio's modem, closes its window and takes it off the list. Press it
   twice. The radio's settings stay in the `radios` folder beside Aether's own settings.
 
 Closing a radio's window stops that radio's modem, and asks first when a session is under way.
-Closing the first radio's window closes Aether and every radio. The Radios box shows only in the
-desktop app, not in a browser.
+Closing the first radio's window closes Aether and every radio. **+ Add a radio** shows only in
+the desktop app, not in a browser.
 
 ## 8. The Session tab
 
@@ -2196,3 +2198,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.56.0 | 2026-12-13 | [Step 2](#step-2-radio-interface)'s **Radio mode** on Aether FM's air: an FM mode is the right one, and Aether never changes it; CAT, rigctld and FLRig keying refused every FM transmission before (Phase E, 2026-12-13). |
 | 1.57.0 | 2026-12-13 | [KISS programs](#24-kiss-programs): on Aether FM's air an open squelch's noise is not read as a busy channel; the noise coming back after a burst had held KISS answers 7 to 20 s (Phase E, 2026-12-13). |
 | 1.58.0 | 2026-12-16 | [Radios](#radios): one Aether runs several radios, HF and FM at once, each with its own modem, settings and window; Setup's **Radios** box adds, opens and removes them, and the shortcut opens every radio's window (ADR-0112 §2.5). |
+| 1.59.0 | 2026-12-16 | [Radios](#radios): **+ Add a radio** sits beside step 2's title, and the radios added are listed under **Other radios** at the foot of step 2, in place of a Radios box of their own. |
