@@ -30,15 +30,25 @@ $ErrorActionPreference = 'Stop'
 $roots = Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Root }
 
 if (-not $Destination) {
-    $rel = 'Users\Facundo\Dropbox (Personal)\Ham Radio\Software\Aether\Recordings'
-    $Destination = $roots | ForEach-Object { Join-Path $_ $rel } |
+    # Dropbox says where its personal folder is in info.json; else try the usual places.
+    $tail = 'Ham Radio\Software\Aether\Recordings'
+    $bases = @()
+    foreach ($info in @("$env:LOCALAPPDATA\Dropbox\info.json", "$env:APPDATA\Dropbox\info.json")) {
+        if (Test-Path -LiteralPath $info) {
+            $j = Get-Content -LiteralPath $info -Raw | ConvertFrom-Json
+            if ($j.personal) { $bases += $j.personal.path }
+        }
+    }
+    $bases += Join-Path $env:USERPROFILE 'Dropbox (Personal)'
+    $bases += $roots | ForEach-Object { Join-Path $_ 'Users\Facundo\Dropbox (Personal)' }
+    $Destination = $bases | ForEach-Object { Join-Path $_ $tail } |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
 if (-not $Source) {
     $Source = $roots | ForEach-Object { Join-Path $_ 'My Drive\Aether HF uploads' } |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
-if (-not $Destination) { throw 'Dropbox Recordings folder not found on any drive.' }
+if (-not $Destination) { throw 'Dropbox Recordings folder not found. Give it with -Destination "<path>".' }
 if (-not $Source) { throw 'Google Drive "My Drive\Aether HF uploads" not found (is Drive for desktop running?).' }
 
 $log = Join-Path $Destination 'archive-log.txt'
