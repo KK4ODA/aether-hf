@@ -6,8 +6,11 @@ both of its doors today, but only on Aether HF's own signal. Its users are on VH
 VARA FM or packet radios, and Aether HF cannot reach them. So:
 
 - **Today:** RMS Packet works with Aether on the bench. Use it to learn the setup, not on the air.
-- **On the air:** wait for Aether FM (Phase 10 of the roadmap). What Aether FM must offer RMS
-  Packet is in [the FM plan's RMS Packet note](../research/aether-fm/03-rms-packet.md).
+- **On an FM radio** (0.3.0-beta.5 and later): the external programs port speaks VARA FM's
+  commands (`CONNECTED … NARROW`, no `BW`). Set the channel width to *Narrow*. Its *Vara FM*
+  channel still stays off the air, for the listing reason below; the AGW port packet gateways use
+  is not built yet. What else Aether FM must offer is in [the FM plan's RMS Packet
+  note](../research/aether-fm/03-rms-packet.md).
 
 **Do not put RMS Packet on the air with Aether HF.** RMS Packet reports its VARA FM channel to
 Winlink as *VARA FM*, on the frequency you give it. A VARA FM station that called it would get no

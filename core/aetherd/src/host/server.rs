@@ -30,7 +30,7 @@ use crate::{
         methods::to_base64,
         protocol::{ApiError, ConnectionKind, ControlHandle, Request, Response},
     },
-    host::vara::{DEFAULT_COMMAND_PORT, HostAction, HostState, Notification},
+    host::vara::{DEFAULT_COMMAND_PORT, HostAction, HostAir, HostState, Notification, Width},
     polled::{Closer, PolledStream},
 };
 
@@ -780,6 +780,10 @@ fn serve_commands(
     {
         host.bandwidth_hz = hz;
     }
+    // on the FM air the port speaks VARA FM's commands (ADR-0124 §2.2)
+    if capabilities["phy"] == "aether-fm" {
+        host.air = HostAir::Fm;
+    }
     // the net bit rate of each mode, for the BITRATE line a host shows as the link speed
     let mut bit_rates = bit_rates_of(&capabilities);
     let mut last_mode: Option<usize> = None;
@@ -1458,10 +1462,16 @@ fn serve_commands(
                             &mut writer,
                             &Notification::CqFrame {
                                 source: source.to_owned(),
-                                bandwidth_hz: event.data["bandwidth_hz"]
-                                    .as_u64()
-                                    .and_then(|hz| u32::try_from(hz).ok())
-                                    .unwrap_or(host.bandwidth_hz),
+                                // VARA FM's frame names digipeaters where HF's says the
+                                // bandwidth, and nothing relays here
+                                width: (host.air == HostAir::Hf).then(|| {
+                                    Width::Hz(
+                                        event.data["bandwidth_hz"]
+                                            .as_u64()
+                                            .and_then(|hz| u32::try_from(hz).ok())
+                                            .unwrap_or(host.bandwidth_hz),
+                                    )
+                                }),
                             }
                             .line(),
                         )
@@ -1656,7 +1666,7 @@ fn report_state(
                     &Notification::Connected {
                         caller,
                         called: callee,
-                        bandwidth_hz: host.bandwidth_hz,
+                        width: host.width(),
                     }
                     .line(),
                 )
@@ -3924,6 +3934,44 @@ mod tests {
         assert_eq!(
             client.expect(|l| l.starts_with("CONNECTED")),
             "CONNECTED KK4XYZ W4ODA 500"
+        );
+    }
+
+    #[test]
+    fn on_the_fm_air_the_port_speaks_vara_fm() {
+        // VARA FM's published commands (ADR-0124 §2.2): no BW command reaches the modem,
+        // CONNECTED names the mode, and a beacon heard is a CQ frame with no bandwidth
+        let (modem, server) = Modem::start(|method, _| match method {
+            "capabilities" => json!({"phy": "aether-fm", "bandwidth_hz": 2400, "modes": []}),
+            _ => json!({}),
+        });
+        let mut client = Client::connect(&server);
+        client.send("MYCALL W4ODA");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
+        client.send("LISTEN ON");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
+        client.send("BW2300");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "WRONG");
+        assert_eq!(
+            params_of(&modem, "bandwidth.set"),
+            Vec::<serde_json::Value>::new()
+        );
+        modem.publish(
+            "frame",
+            json!({"decoded": true, "kind": "beacon", "from": "KK4XYZ", "bandwidth_hz": 2400}),
+        );
+        assert_eq!(
+            client.expect(|l| l.starts_with("CQFRAME")),
+            "CQFRAME KK4XYZ"
+        );
+        modem.publish(
+            "state",
+            json!({"name": "connected", "detail": "KK4XYZ (slave)", "callsign": "W4ODA"}),
+        );
+        modem.publish("ptt", json!({"on": true, "host_keys": false}));
+        assert_eq!(
+            client.expect(|l| l.starts_with("CONNECTED")),
+            "CONNECTED KK4XYZ W4ODA NARROW"
         );
     }
 

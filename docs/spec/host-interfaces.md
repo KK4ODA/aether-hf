@@ -179,6 +179,24 @@ API's `probe` and the panel's Probe button, not through this adapter.
 
 ---
 
+## 5a. On the FM air: VARA FM's commands
+
+On a station running the FM air (its `capabilities` say `phy` `aether-fm`) the port speaks VARA
+FM's published commands, from the same list (EA5HVK, 13 February 2022), as ADR-0124 §2.2 has it.
+What differs from the HF tables above:
+
+| Line | On the FM air | Why |
+|---|---|---|
+| `BW500`, `BW2300`, `BW2750` | `WRONG`, and nothing reaches the modem | The list marks them VARA HF's. An FM station's mode is its own setting |
+| `CONNECTED <caller> <called> NARROW` | In place of the bandwidth in hertz | VARA FM's form ends with its mode. Aether FM runs in the voice band, which VARA FM calls narrow |
+| `CQFRAME <source>` (host to modem) | A beacon, as on HF; a number after the source is ignored, any other word is a digipeater and is `WRONG` | VARA FM's form is `CQFRAME <source> <digi1> <digi2>`, and nothing relays here |
+| `CQFRAME <call>` (modem to host) | No bandwidth after the callsign | VARA FM's frame has no bandwidth there |
+| `VERSION` | `VERSION Aether FM <version>` | The modem's own name, with the air it runs |
+
+Everything else is as on HF. `CONNECT … via` is refused on both airs. A program's channel width
+setting (RMS Packet's and Winlink Express's *Narrow* or *Wide*) is not sent to the modem; set it to
+*Narrow*.
+
 ## 6. How it is built
 
 The adapter is a *client of the modem's own control API*. It sends `capabilities` (on attach,

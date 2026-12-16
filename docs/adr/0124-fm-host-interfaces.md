@@ -2,7 +2,8 @@
 
 **Status:** proposed, 2026-11-14. This is the Aether FM proposal's FM-12
 (`docs/research/aether-fm/00-proposal.md` §C, §L). It is accepted when §5's benches pass, in
-steps 10.4 and 10.5. Nothing is built for it yet.
+steps 10.4 and 10.5. Built so far (2026-12-16): §2.1's `air` in `status` and `phy` in
+`capabilities`, and §2.2 (`host-interfaces.md` §5a). §5's benches are not run yet.
 
 ## 1. Context
 

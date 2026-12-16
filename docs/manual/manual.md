@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.63.0 |
+| **Version** | 1.64.0 |
 | **Updated** | 2026-12-16 |
 | **Describes** | Aether 0.3.0-beta.4 |
 | **Licence** | CC BY 4.0 |
@@ -1468,6 +1468,14 @@ bandwidth; your own come back when the program leaves. Setup always shows your o
   under *Automatic* control sends no beacon: set **Control** back to *Local* (or *Remote*) in Setup
   step 1, in the profile you run VarAC under. A CQ Aether turns down is answered `WRONG`, and the
   Log says why (a *host* line, also in the tooltip of the program's name in the header).
+
+### On an FM radio
+
+On a radio whose **Air** is FM, the same port speaks VARA FM's commands. Point the program's *Vara
+FM* settings at `127.0.0.1` and that radio's external programs port ([The programs and their
+ports](#20-the-programs-and-their-ports)), and set its channel width to **Narrow**: Aether FM runs
+in the voice band, and the program's choice is not sent to the modem. `CONNECTED` says `NARROW`, a
+`BW` command is refused, and `VERSION` answers *Aether FM*.
 - The first transmission after a program attaches is checked on its own: if the receive audio does
   not change while the radio is keyed, the Log says the radio may not be transmitting. A program set
   to key a port nothing is wired to is found at once. A radio that sends its own signal back on its
@@ -1675,8 +1683,9 @@ Winlink lists them as VARA HF, and a VARA station could not connect to one.
 
 RMS Packet is Winlink's gateway for VHF and UHF. Its *Vara FM* setting connects to Aether's external
 programs port, and its *KISS ACKMODE* packet channel to the KISS port; both carry a Winlink session
-on the bench. Keep it off the air with Aether HF: it reports its channel to Winlink as VARA FM, and
-its users are on VHF and UHF, where Aether HF cannot reach them. It waits for Aether FM.
+on the bench. On an FM radio Aether speaks VARA FM's commands ([On an FM radio](#on-an-fm-radio)).
+Keep its *Vara FM* channel off the air all the same: it reports the channel to Winlink as VARA FM,
+and VARA FM users who call it would get no answer they can read.
 [RMS Packet with Aether](../user/rms-packet.md) has the setup, what was tried and what waits.
 
 ## 23. RadioPost
@@ -2231,3 +2240,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.61.0 | 2026-12-16 | The program is now called **Aether**: [Installing Aether](#4-installing-aether) says what an update from Aether HF keeps (its settings, and on Windows its folder) and what changes (the shortcuts' names). The first radio's window is titled *Aether — HF* or *Aether — FM* ([Radios](#radios)). [Aether FM in beta](#26-aether-fm-in-beta): chapter 26 says the FM air is in beta from 0.3.0-beta.1, with the three radios tried and the measured simplex speed; it had said Aether FM was in no release. |
 | 1.62.0 | 2026-12-16 | [The programs and their ports](#20-the-programs-and-their-ports) lists the control ports of the radios added (8525, 8535, …). [RadioPost](#23-radiopost): a radio added is reached on its own port, and a gateway with an HF and an FM radio puts the FM one in **More modems** with a 12.5 kHz channel. |
 | 1.63.0 | 2026-12-16 | The **Radio moved** banner ([Banners](#banners)): a contact keeps its dial. Before each transmission of a call, a probe or a session, Aether puts a radio another program or the knob moved back on the contact's dial, and sends nothing while it will not go; it had only said the move and transmitted on the new dial. KG9NI's linbpq moved the radio between 40, 30 and 20 m for ten minutes of a session on 30 m, and Aether transmitted on 40 m (2026-12-15). |
+| 1.64.0 | 2026-12-16 | [On an FM radio](#on-an-fm-radio): on the FM air the external programs port speaks VARA FM's commands (`CONNECTED` says `NARROW`, `BW` is refused, `VERSION` says *Aether FM*); set the program's channel width to Narrow. [RMS Packet](#rms-packet) says why its *Vara FM* channel still stays off the air. |

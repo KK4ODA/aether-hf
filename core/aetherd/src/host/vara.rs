@@ -21,6 +21,11 @@
 //! `WRONG` when something is under way — a client told `OK` for 500 Hz that went on
 //! transmitting 2300 would be outside what its operator chose. `LISTEN ON` / `OFF` decides
 //! whether calls are answered, off until the program says otherwise, as VARA has it.
+//!
+//! On the FM air the port speaks VARA FM's published commands (ADR-0124 §2.2, ROADMAP P10-9):
+//! `CONNECTED` and `CQFRAME` name the FM mode, `NARROW`, in place of a bandwidth (Aether FM runs
+//! in the voice band, as VARA FM's narrow mode does); the `BW` commands, published for VARA HF
+//! alone, are `WRONG`; a `CQFRAME` naming digipeaters is `WRONG`, since nothing relays here.
 
 use std::fmt::Write as _;
 
@@ -35,7 +40,46 @@ pub fn version_string() -> String {
     // Three words, like the published reply's shape — <product> <band> <version> — so a
     // host that takes the version from the fourth token of the line finds one. VarAC does,
     // and "Aether-HF-0.2.0" put an exception in its log. The name is still this modem's.
-    format!("Aether HF {}", reported_version(env!("CARGO_PKG_VERSION")))
+    version_on(false)
+}
+
+/// What `VERSION` answers on the air the station runs: `Aether FM <version>` on the FM air.
+#[must_use]
+pub fn version_on(fm: bool) -> String {
+    let band = if fm { "FM" } else { "HF" };
+    format!(
+        "Aether {band} {}",
+        reported_version(env!("CARGO_PKG_VERSION"))
+    )
+}
+
+/// The air the station runs, which decides which of VARA's published command sets the port
+/// speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostAir {
+    /// VARA HF's.
+    Hf,
+    /// VARA FM's (ADR-0124 §2.2).
+    Fm,
+}
+
+/// What `CONNECTED` and `CQFRAME` say of the signal: its bandwidth in hertz on HF, VARA FM's
+/// word for the mode on the FM air.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Width {
+    /// HF: the bandwidth, in hertz.
+    Hz(u32),
+    /// The FM air: Aether FM runs in the voice band, which VARA FM calls `NARROW`.
+    Narrow,
+}
+
+impl std::fmt::Display for Width {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Hz(hz) => write!(f, "{hz}"),
+            Self::Narrow => f.write_str("NARROW"),
+        }
+    }
 }
 
 /// The version as `VERSION` says it: a stable release's plain number with `-stable` glued on.
@@ -180,6 +224,9 @@ pub struct HostState {
     /// them, and its operators set a call's tries there. Unset, a call makes Setup's call
     /// tries (ADR-0126 §12).
     pub tries: Option<usize>,
+    /// The air the station runs (its `capabilities`' `phy`): on the FM air the port speaks VARA
+    /// FM's published commands (ADR-0124 §2.2).
+    pub air: HostAir,
     /// Settings the host asked for that this modem hears and does not act on.
     pub recorded: Recorded,
 }
@@ -220,6 +267,7 @@ impl Default for HostState {
             bandwidth_hz: BANDWIDTH_HZ,
             bandwidth_asked: None,
             tries: None,
+            air: HostAir::Hf,
         }
     }
 }
@@ -371,8 +419,8 @@ impl HostState {
                 self.cw_id = false;
                 HostOutcome::ok()
             }
-            ("CQFRAME", args) => Self::cq_frame(args),
-            ("VERSION", []) => HostOutcome::just(&format!("VERSION {}", version_string())),
+            ("CQFRAME", args) => self.cq_frame(args),
+            ("VERSION", []) => HostOutcome::just(&format!("VERSION {}", self.version())),
             ("BUFFER", []) => HostOutcome::just(&format!("BUFFER {}", self.buffer)),
             ("TUNE", [what]) => self.tune(what),
             // the level VarAC would set back; recorded, because the scale VARA uses for
@@ -381,7 +429,7 @@ impl HostState {
                 self.recorded.drive_level = Some((*level).to_owned());
                 HostOutcome::ok()
             }
-            ("BW2300" | "BW500" | "BW2750", []) => Self::bandwidth(verb),
+            ("BW2300" | "BW500" | "BW2750", []) => self.bandwidth(verb),
             ("RETRIES", [count]) => self.retries(count),
             // the KISS port's channel access, as VARA has it (ADR-0019)
             ("IGNOREKISSDCD", [on @ ("ON" | "OFF")]) => {
@@ -414,7 +462,19 @@ impl HostState {
     /// `CQFRAME <source> <bandwidth>`: a beacon under the name the host gave it (ADR-0024). The
     /// server says `OK` once the modem has taken it, or `WRONG` when it refused: a program told
     /// `OK` for a CQ that never went shows it as sent.
-    fn cq_frame(args: &[&str]) -> HostOutcome {
+    ///
+    /// VARA FM's form is `CQFRAME <source> <digi1> <digi2>`: on the FM air a word after the
+    /// source that is not a number names a digipeater, and nothing relays here, so it is
+    /// `WRONG`.
+    fn cq_frame(&self, args: &[&str]) -> HostOutcome {
+        if self.air == HostAir::Fm
+            && args
+                .iter()
+                .skip(1)
+                .any(|word| !word.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return HostOutcome::wrong();
+        }
         HostOutcome {
             replies: Vec::new(),
             action: HostAction::CqFrame(args.first().map(|source| (*source).to_owned())),
@@ -427,7 +487,13 @@ impl HostState {
     /// station outside what its operator chose, `VarAC` at 500 Hz on a calling frequency most
     /// of all (ADR-0026). Winlink Express sends its widest setting, 2750 Hz unless changed, and
     /// a 2300 Hz station is inside what that asks for.
-    fn bandwidth(verb: &str) -> HostOutcome {
+    ///
+    /// The list publishes them for VARA HF alone: on the FM air they are `WRONG`, an FM
+    /// station's mode being its own setting (ADR-0124 §2.2).
+    fn bandwidth(&self, verb: &str) -> HostOutcome {
+        if self.air == HostAir::Fm {
+            return HostOutcome::wrong();
+        }
         match Self::bandwidth_of(verb) {
             Some(hz) => HostOutcome {
                 replies: Vec::new(),
@@ -440,6 +506,22 @@ impl HostState {
     /// The bandwidth a `BW<n>` command names.
     fn bandwidth_of(command: &str) -> Option<u32> {
         command.strip_prefix("BW")?.parse().ok()
+    }
+
+    /// What `VERSION` answers: the modem's name with the air it runs.
+    fn version(&self) -> String {
+        version_on(self.air == HostAir::Fm)
+    }
+
+    /// What `CONNECTED` says of the signal: the bandwidth the station runs, or on the FM air
+    /// VARA FM's `NARROW`.
+    #[must_use]
+    pub const fn width(&self) -> Width {
+        if matches!(self.air, HostAir::Fm) {
+            Width::Narrow
+        } else {
+            Width::Hz(self.bandwidth_hz)
+        }
     }
 
     fn set_callsigns(&mut self, calls: &[&str]) -> HostOutcome {
@@ -473,8 +555,8 @@ pub enum Notification {
         /// The station that was called. A host takes a `CONNECTED` whose second callsign is
         /// not its own as somebody else's business, so the order is not decoration.
         called: String,
-        /// The bandwidth in use, in hertz.
-        bandwidth_hz: u32,
+        /// The bandwidth in use, or the FM mode.
+        width: Width,
     },
     /// An incoming call is being answered: sent to the called side as soon as the station
     /// takes the call, before it keys its acceptance and before `CONNECTED`. A scanning RMS
@@ -519,9 +601,10 @@ pub enum Notification {
     CqFrame {
         /// The station that sent it.
         source: String,
-        /// The bandwidth, in hertz. A beacon does not say which its sender runs, so this is
-        /// the receiving station's.
-        bandwidth_hz: u32,
+        /// The bandwidth, in hertz (the beacon's sender's, or this station's for a beacon
+        /// that does not say), or on the FM air nothing: VARA FM's frame names digipeaters
+        /// there, and nothing relays here.
+        width: Option<Width>,
     },
 }
 
@@ -538,9 +621,9 @@ impl Notification {
             Self::Connected {
                 caller,
                 called,
-                bandwidth_hz,
+                width,
             } => {
-                let _ = write!(out, "CONNECTED {caller} {called} {bandwidth_hz}");
+                let _ = write!(out, "CONNECTED {caller} {called} {width}");
             }
             Self::Pending => out.push_str("PENDING"),
             Self::CancelPending => out.push_str("CANCELPENDING"),
@@ -563,11 +646,11 @@ impl Notification {
             }
             Self::LinkRegistered => out.push_str("LINK REGISTERED"),
             Self::MissingSoundcard => out.push_str("MISSING SOUNDCARD"),
-            Self::CqFrame {
-                source,
-                bandwidth_hz,
-            } => {
-                let _ = write!(out, "CQFRAME {source} {bandwidth_hz}");
+            Self::CqFrame { source, width } => {
+                let _ = write!(out, "CQFRAME {source}");
+                if let Some(width) = width {
+                    let _ = write!(out, " {width}");
+                }
             }
         }
         out
@@ -918,14 +1001,68 @@ mod tests {
             Notification::Connected {
                 caller: "W4ODA".into(),
                 called: "KK4XYZ".into(),
-                bandwidth_hz: BANDWIDTH_HZ,
+                width: Width::Hz(BANDWIDTH_HZ),
             }
             .line(),
             "CONNECTED W4ODA KK4XYZ 2300"
         );
         assert_eq!(
+            Notification::Connected {
+                caller: "W4ODA".into(),
+                called: "KK4XYZ".into(),
+                width: Width::Narrow,
+            }
+            .line(),
+            "CONNECTED W4ODA KK4XYZ NARROW"
+        );
+        assert_eq!(
+            Notification::CqFrame {
+                source: "W4ODA-9".into(),
+                width: Some(Width::Hz(500)),
+            }
+            .line(),
+            "CQFRAME W4ODA-9 500"
+        );
+        assert_eq!(
+            Notification::CqFrame {
+                source: "W4ODA".into(),
+                width: None,
+            }
+            .line(),
+            "CQFRAME W4ODA"
+        );
+        assert_eq!(
             Notification::Registered("W4ODA".into()).line(),
             "REGISTERED W4ODA"
+        );
+    }
+
+    #[test]
+    fn on_the_fm_air_the_port_speaks_vara_fms_commands() {
+        let mut host = state();
+        host.air = HostAir::Fm;
+        assert_eq!(host.width(), Width::Narrow);
+        // the BW commands are published for VARA HF alone
+        for line in ["BW500", "BW2300", "BW2750"] {
+            let outcome = host.command(line);
+            assert_eq!(outcome.replies, vec!["WRONG"], "{line}");
+            assert_eq!(outcome.action, HostAction::None, "{line}");
+        }
+        assert_eq!(host.bandwidth_asked, None);
+        // a CQ frame with no digipeater is a beacon; one naming a digipeater is refused
+        assert_eq!(
+            host.command("CQFRAME W4ODA").action,
+            HostAction::CqFrame(Some("W4ODA".to_owned()))
+        );
+        assert_eq!(host.command("CQFRAME W4ODA WIDE1-1").replies, vec!["WRONG"]);
+        assert!(host.command("VERSION").replies[0].starts_with("VERSION Aether FM "));
+        // HF is as before
+        let mut hf = state();
+        assert_eq!(hf.width(), Width::Hz(BANDWIDTH_HZ));
+        assert!(hf.command("VERSION").replies[0].starts_with("VERSION Aether HF "));
+        assert_eq!(
+            hf.command("CQFRAME KK4ODA-9 500").action,
+            HostAction::CqFrame(Some("KK4ODA-9".to_owned()))
         );
     }
 }
