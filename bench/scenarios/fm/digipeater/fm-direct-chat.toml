@@ -1,0 +1,29 @@
+name = "fm-direct-chat"
+description = """The direct twin of fm-digi-chat: A and B hear each other at 30 dB CNR on a 12.5 kHz channel, no
+digipeater. Its line times are what ADR-0152's D3 compares the relayed ones with."""
+tags = ["fm", "fm-digipeater"]
+air = "fm"
+bandwidth = 2300
+seconds = 400
+seed = 11
+transfer_s = 120
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+
+[path]
+fm_profile = "narrow"
+cnr_db = 30.0
+
+[script]
+steps = ["connect", "message 120", "reply 120", "message 120", "reply 120", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0

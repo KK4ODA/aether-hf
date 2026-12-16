@@ -4817,7 +4817,7 @@ impl<P: Ptt> Station<P> {
         self.learn_from(&report, now);
         // what the receiver follows, if this is the session's station (ADR-0079)
         self.heard_offset(&report);
-        self.note_other_session(control, payload, now);
+        self.note_other_session(control, frame.relay, payload, now);
         // a piece of somebody's datagram: joined with the others, and named by the first
         if report.kind == "datagram"
             && let Some(piece) = payload
@@ -7252,9 +7252,15 @@ impl<P: Ptt> Station<P> {
     }
 
     /// A decoded frame of a session not this station's holds the channel ([`Self::other_session`]).
-    fn note_other_session(&mut self, control: bool, payload: Option<&[u8]>, now: f64) {
+    /// A digipeater's relay of one holds longer: a side of the session it relays may be one this
+    /// station cannot hear (ADR-0152, [`reserve`]).
+    fn note_other_session(&mut self, control: bool, relay: bool, payload: Option<&[u8]>, now: f64) {
         if let Some(heard) = payload.and_then(|p| self.other_session(control, p)) {
-            self.reservation.heard(now, heard);
+            if relay {
+                self.reservation.heard_relayed(now, heard);
+            } else {
+                self.reservation.heard(now, heard);
+            }
         }
     }
 

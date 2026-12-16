@@ -1,0 +1,51 @@
+name = "fm-digi-third-station"
+description = """A third station beside a relayed session (ADR-0152 D5): D hears only the digipeater C, at
+30 dB CNR, as a station on the far side of the hill from both ends would. While A and B's session
+runs through C, D calls a station that is not there: it holds its call for the session it hears
+(the reservation, ADR-0120 §2.4) and never keys over C. A sends 6 kB."""
+tags = ["fm", "fm-digipeater"]
+air = "fm"
+bandwidth = 2300
+seconds = 900
+seed = 11
+transfer_s = 600
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+[stations.c]
+callsign = "WD5EMA"
+identify_by = "data"
+digipeater = "WD5EMA-5"
+[stations.d]
+callsign = "N4DDD"
+bystander = true
+identify_by = "data"
+
+[path]
+fm_profile = "narrow"
+cnr_db = 30.0
+[path.a_to_b]
+heard = false
+[path.b_to_a]
+heard = false
+[path.a_to_d]
+heard = false
+[path.d_to_a]
+heard = false
+[path.b_to_d]
+heard = false
+[path.d_to_b]
+heard = false
+
+[script]
+steps = ["connect via=WD5EMA-5", "call d N0NE", "message 6000", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0

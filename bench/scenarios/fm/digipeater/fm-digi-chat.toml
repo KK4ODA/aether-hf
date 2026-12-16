@@ -1,0 +1,38 @@
+name = "fm-digi-chat"
+description = """Aether FM through a digipeater (ADR-0152): A and B cannot hear each other, C between them
+hears both at 30 dB CNR on a 12.5 kHz channel and relays as WD5EMA-5. A calls B through C, and short
+lines go both ways, as DeKalb ARES chatted through the mountain's VARA FM digipeater."""
+tags = ["fm", "fm-digipeater"]
+air = "fm"
+bandwidth = 2300
+seconds = 400
+seed = 11
+transfer_s = 120
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+[stations.c]
+callsign = "WD5EMA"
+identify_by = "data"
+digipeater = "WD5EMA-5"
+
+[path]
+fm_profile = "narrow"
+cnr_db = 30.0
+[path.a_to_b]
+heard = false
+[path.b_to_a]
+heard = false
+
+[script]
+steps = ["connect via=WD5EMA-5", "message 120", "reply 120", "message 120", "reply 120", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0

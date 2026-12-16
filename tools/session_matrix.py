@@ -945,6 +945,13 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
                 ptt=cfg.get("ptt", "none"),
                 # the station's grid square, which its beacons carry (ADR-0142)
                 operator=f'\n[operator]\ngrid = "{cfg["grid"]}"\n' if cfg.get("grid") else "",
+            )
+            # `digipeater = "WD5EMA-5"`: the station relays sessions called through that
+            # callsign (schema 20, ADR-0152); a later migration carries the table through
+            + (
+                f'\n[digipeater]\nenabled = true\ncallsign = "{cfg["digipeater"]}"\n'
+                if cfg.get("digipeater") and schema >= 20
+                else ""
             ),
             encoding="utf-8",
         )
@@ -1060,11 +1067,14 @@ def step(run: Run, text: str) -> bool:
     if word == "connect":
         began = run.air_s()
         params: dict = {"remote": b.callsign}
-        # `connect call_s=54`, or `connect call_s=scan`: as long as the station scanned says
+        # `connect call_s=54`, or `connect call_s=scan`: as long as the station scanned says;
+        # `connect via=WD5EMA-5`: through that digipeater (ADR-0152)
         for option in arg.split():
             key, _, value = option.partition("=")
             if key == "call_s":
                 params["call_s"] = run.scan_s if value == "scan" else float(value)
+            elif key == "via":
+                params["via"] = value
         call(a.control, "connect", params)
         run.connected = run.wait(
             "connected",
@@ -1489,7 +1499,12 @@ def step(run: Run, text: str) -> bool:
 def session_ends(run: Run) -> list[str]:
     """How each station's last session ended, from its history — asked while it runs."""
     ends = []
-    for st in run.stations.values():
+    for who, st in run.stations.items():
+        # a digipeater holds no session of its own: it relays the others' (ADR-0152); a
+        # `bystander` station's calls are meant to come to nothing
+        cfg = run.scenario.get("stations", {}).get(who, {})
+        if cfg.get("digipeater") or cfg.get("bystander"):
+            continue
         try:
             sessions = call(st.control, "sessions.list")["result"].get("sessions", [])
             ends.append(sessions[0]["end"] if sessions else "none")
@@ -1781,6 +1796,12 @@ def run_one(
                 run.final_states.append(str(status["state"]))
                 enabled = (status.get("identifier") or {}).get("enabled")
                 st.identifies = None if enabled is None else bool(enabled)
+                # a digipeater's account (ADR-0152): transmissions relayed, and not sent
+                digi = status.get("digipeater")
+                if digi:
+                    run.transfers.append(
+                        f"{st.who} relayed {digi.get('relayed')} dropped {digi.get('dropped')}"
+                    )
             except (OSError, KeyError, ValueError):
                 run.final_states.append("unknown")
     except Exception as error:

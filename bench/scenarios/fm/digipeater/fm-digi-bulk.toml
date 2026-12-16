@@ -1,0 +1,38 @@
+name = "fm-digi-bulk"
+description = """Aether FM through a digipeater (ADR-0152): A and B hidden from each other, C between them at 30 dB
+CNR relaying as WD5EMA-5. A sends a 20 kB file that does not compress: D3's bulk rate against
+fm-direct-bulk."""
+tags = ["fm", "fm-digipeater"]
+air = "fm"
+bandwidth = 2300
+seconds = 900
+seed = 11
+transfer_s = 600
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+[stations.c]
+callsign = "WD5EMA"
+identify_by = "data"
+digipeater = "WD5EMA-5"
+
+[path]
+fm_profile = "narrow"
+cnr_db = 30.0
+[path.a_to_b]
+heard = false
+[path.b_to_a]
+heard = false
+
+[script]
+steps = ["connect via=WD5EMA-5", "message 20000", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0

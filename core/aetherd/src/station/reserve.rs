@@ -21,6 +21,15 @@
 //!   one behind the `DISC_ACK`, the quiet of the slot's end and the other station's after it.
 //!   Until the channel has been quiet [`RESERVE_GAP_S`], for at most [`RESERVE_CLOSING_S`].
 //!
+//! A digipeater's relay of a session (ADR-0152) holds longer: the station that relay came from,
+//! or the one that answers it, may be out of this station's hearing, as both ends are for a
+//! station on the far side of the hill from them. Between two relays heard lies a whole
+//! transmission it cannot hear, so a relay holds [`RESERVE_RELAY_S`] past it, and a relayed DISC
+//! [`RESERVE_RELAYED_DISC_S`]. Learning the gaps is not enough: the call and its acceptance come
+//! a short exchange apart, and the first data transmission after them, up to the key's 30 s,
+//! is longer (harness `fm-digi-third-station`, 2026-12-16: a third station called 9 s after the
+//! acceptance's relay, over the relay of a data transmission it never heard).
+//!
 //! Like the 802.11 network allocation vector, a hold starts only on a frame decoded: a frame
 //! that did not decode starts nothing. Only the closing's is lengthened by what the busy
 //! detector hears, as any call already waits for a clear channel: a Morse identifier is no
@@ -44,6 +53,14 @@ pub const RESERVE_MAX_S: f64 = 45.0;
 /// slowest an identifier is usually sent, and the quiet between them (ADR-0075). A channel
 /// busy with something else for longer is no closing, and the plain clear-channel wait has it.
 pub const RESERVE_CLOSING_S: f64 = 40.0;
+
+/// How long a digipeater's relay heard holds, seconds: the transmission of the station this one
+/// may not hear, the key's 30 s at most, then the quiet before the relay of it.
+pub const RESERVE_RELAY_S: f64 = 30.0 + RESERVE_GAP_S;
+
+/// How long a relayed DISC holds: its `DISC_ACK`, which this station may not hear, and the relay
+/// of that `DISC_ACK`.
+pub const RESERVE_RELAYED_DISC_S: f64 = 2.0 * RESERVE_DISC_S;
 
 /// What a decoded frame of another session says of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +109,19 @@ impl Reservation {
         };
     }
 
+    /// A digipeater's relay of a frame of another session, decoded at `now` (ADR-0152): held as
+    /// [`Self::heard`] holds, and at least [`RESERVE_RELAY_S`] past it, or
+    /// [`RESERVE_RELAYED_DISC_S`] past a relayed DISC.
+    pub fn heard_relayed(&mut self, now: f64, what: Heard) {
+        self.heard(now, what);
+        let at_least = match what {
+            Heard::Session => RESERVE_RELAY_S,
+            Heard::Leaving => RESERVE_RELAYED_DISC_S,
+            Heard::Over => return,
+        };
+        self.until = self.until.max(now + at_least);
+    }
+
     /// What the busy detector says of the channel at `now`: during a closing, a busy channel
     /// is its identifiers, and the hold lasts until the channel has been quiet a gap.
     pub fn channel(&mut self, now: f64, busy: bool) {
@@ -122,6 +152,23 @@ impl Reservation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relay_holds_past_a_transmission_this_station_cannot_hear() {
+        let mut reservation = Reservation::default();
+        // the relays of a call and of its acceptance, an exchange apart
+        reservation.heard_relayed(10.0, Heard::Session);
+        reservation.heard_relayed(18.5, Heard::Session);
+        // the caller's first data transmission, unheard here, runs 9 s; its relay follows
+        assert!(reservation.holds(18.5 + 9.0 + 1.0));
+        assert!(reservation.holds(18.5 + RESERVE_RELAY_S - 0.1));
+        assert!(!reservation.holds(18.5 + RESERVE_RELAY_S + 0.1));
+        // a relayed DISC waits for the DISC_ACK and its relay; the relayed DISC_ACK ends it
+        reservation.heard_relayed(50.0, Heard::Leaving);
+        assert!(reservation.holds(50.0 + RESERVE_DISC_S + 1.0));
+        reservation.heard_relayed(60.0, Heard::Over);
+        assert!(!reservation.holds(60.0 + RESERVE_CLOSING_S + 0.1));
+    }
 
     #[test]
     fn a_frame_heard_holds_for_the_longest_quiet_inside_a_session() {

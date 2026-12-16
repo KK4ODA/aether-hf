@@ -3,8 +3,8 @@
 **Status:** proposed, 2026-12-16 (the author chose "one session, relay slots" on 2026-12-16, after
 the design proposal at <https://claude.ai/artifact/K67rP5WX55Ck3bc286k6FY>). Accepted when §6's
 criteria pass. Step 2, the model, and step 3, the port with its replay vectors and the relay
-words on the air, are built (§7, §7.4), and step 5, the daemon, the
-host port, the control API, the panel and the manual (§7.5). FM only; HF unchanged. It reverses the FM proposal's
+words on the air, are built (§7, §7.4), step 5, the daemon, the
+host port, the control API, the panel and the manual (§7.5), and step 4, the harness (§7.6). FM only; HF unchanged. It reverses the FM proposal's
 Decision 5 for relaying through one digipeater and amends ADR-0124 §2.2 once built.
 
 ## 1. Context
@@ -278,3 +278,38 @@ arrive whole by 28.5 s, the session ends by 38.9 s, C relays 7 transmissions and
 no two stations' transmissions meet at any receiver. A call through a station with no digipeater
 is not answered, and HF refuses one.
 
+### 7.6 The harness (step 4, 2026-12-16)
+
+The channel server takes `heard = false` on a path: the receiver hears nothing of that sender, and
+its deafness is judged against the station it does hear. A scenario station's `digipeater = "X"`
+turns its `[digipeater]` on, `connect via=X` calls through it, and the run says how many
+transmissions the digipeater relayed and dropped. `bench/scenarios/fm/digipeater/` holds five
+relayed scenarios (chat, 20 kB bulk, one hop at 14 dB CNR, a 10 Hz Rician fade between A and C,
+and a station D that hears only C and calls while the session runs) and two direct twins. Three
+draws of each (seeds s, s+1000, s+2000):
+
+| Scenario | Relayed | Direct |
+|---|---|---|
+| Bulk, 20 kB | 2 712, 2 712, 2 980 bit/s | 5 424 bit/s (all three) |
+| Chat, caller to called | 4 s | 2 s |
+| Chat, called to caller | 5 s | 2–3 s |
+| Weak hop, 4 kB from A | 744 bit/s | |
+| Weak hop, 1 kB from B over the weak hop | 55–64 bit/s | |
+| Fade at A, 4 kB from A | 280–389 bit/s | |
+| Third station, 6 kB | 2 553–2 759 bit/s | |
+
+Every run completes with no collision and no radiated overlap (D1, D2). Bulk is 0.50 to 0.55 of
+direct (D3's bulk passes). The chat line from caller to called takes 4 s, inside 4.5 s; the reply
+takes 5 s, which §7.2's open question covers. The twelve direct FM scenarios of
+`bench/scenarios/fm/` pass on this build with no collision (D4 on the harness).
+
+D5 failed on the first run: D called 27.8 s in, over C's relay at 28.6 s. D's reservation
+(`station/reserve.rs`) had learned only the 8.3 s gap between the call and its acceptance, and
+A's 8.7 s data transmissions were hidden from it. A relayed frame now holds the station's own
+calls `RESERVE_RELAY_S` (34 s: the longest exchange a relayed session has, with the gap margin)
+past it, and a relayed DISC twice the plain DISC's hold (`Reservation::heard_relayed`). D then
+waited for the session's end in all three draws.
+
+Open: the weak hop's reply runs at a tenth of the strong direction's rate (B's rate controller
+measures the hop B to C, which is the one at 14 dB, so the cost is the path's); not checked
+against a direct session on a 14 dB path.

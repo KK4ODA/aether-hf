@@ -698,7 +698,12 @@ class Server:
     through a path with the noise, the other signals and the static it hears; with more than
     two stations, every other station reaches it through a fading path of its own with no
     noise, its level set by that path's ``snr_db`` against the same floor — so the noise is
-    counted once, as a receiver has one floor however many stations it hears."""
+    counted once, as a receiver has one floor however many stations it hears.
+
+    A path with ``heard = false`` carries nothing: the receiver never hears that sender, as two
+    stations on either side of a hill do, and a digipeater between them hears both (ADR-0152).
+    The path still runs, on silence, so the receiver keeps its noise floor; and the signal a
+    receiver is judged on while it is deaf is the first station it does hear."""
 
     def __init__(self, scenario: dict, stations: dict[str, Station]) -> None:
         self.scenario = scenario
@@ -711,6 +716,21 @@ class Server:
         fm = scenario.get("air") == "fm"
         self.gains: dict[tuple[str, str], float] = {}
         names = list(stations)
+        self.hidden = {
+            (tx, rx)
+            for tx in names
+            for rx in names
+            if tx != rx and path_for(scenario, f"{tx}_to_{rx}").get("heard", True) is False
+        }
+        # whose signal each receiver's deafness is judged against: its main peer, or the first
+        # station it hears when that one is hidden from it
+        self.judged = {
+            rx: next(
+                (tx for tx in [main_peer(rx), *names] if tx != rx and (tx, rx) not in self.hidden),
+                main_peer(rx),
+            )
+            for rx in names
+        }
         for rx in names:
             main = main_peer(rx)
             main_snr = path_for(scenario, f"{main}_to_{rx}").get("snr_db", 10.0)
@@ -866,13 +886,19 @@ class Server:
         # a receiver hears only the stations on its own dial (ADR-0129); every path still runs,
         # on silence, so its fading and noise stay as they would have been
         def on(tx: str, rx: str, x: np.ndarray) -> np.ndarray:
+            if (tx, rx) in self.hidden:
+                return np.zeros_like(x)
             return x if self.stations[tx].dial == self.stations[rx].dial else np.zeros_like(x)
 
         for rx, st in self.stations.items():
             main = main_peer(rx)
 
             def heard_from(tx: str, rx: str = rx) -> bool:
-                return bool(keyed[tx].any()) and self.stations[tx].dial == self.stations[rx].dial
+                return (
+                    bool(keyed[tx].any())
+                    and (tx, rx) not in self.hidden
+                    and self.stations[tx].dial == self.stations[rx].dial
+                )
 
             out = self.paths[(main, rx)].process(on(main, rx, audio[main]), keyed=heard_from(main))
             for tx in self.stations:
@@ -883,8 +909,9 @@ class Server:
             deaf = self._deaf(st, keyed[rx])
             out[deaf] = 0.0
             if self.t >= self.outage_until:
-                heard_signal = {**signal, main: on(main, rx, signal[main])}
-                self._note_deaf_hits(st, rx, main, heard_signal, keyed, vox, deaf)
+                judged = self.judged[rx]
+                heard_signal = {**signal, judged: on(judged, rx, signal[judged])}
+                self._note_deaf_hits(st, rx, judged, heard_signal, keyed, vox, deaf)
             if st.rx_sos is not None:
                 out, st.rx_zi = sosfilt(st.rx_sos, out, zi=st.rx_zi)
             if st.agc is not None:
