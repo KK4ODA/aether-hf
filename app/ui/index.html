@@ -428,9 +428,17 @@
           <div class="disclosure-body" id="keying-body" hidden>
             <div class="drive-grid">
               <div class="row">
-                <label for="tx-level">Transmit level</label>
+                <label for="tx-level" id="tx-level-label">Transmit level</label>
                 <input id="tx-level" title="Transmit audio level in dB below full scale; saved when the slider is released" type="range" min="-34" max="0" step="1" value="-12" aria-describedby="tx-level-reading" />
                 <span class="numerals drive-reading" id="tx-level-reading" title="The transmit level now, in dB below full scale: the default is −12 dB (0.25), −32 dB is a tenth of that" aria-live="polite">−12 dB</span>
+              </div>
+              <div class="row" id="fm-running-row" hidden>
+                <span class="label-like">Running at</span>
+                <span class="numerals drive-reading" id="fm-running" title="The level Aether FM sends data at now, in dB below full scale. The two stations set it from the level ladder and the probes; it never goes above Max drive, which is its ceiling" aria-live="polite">—</span>
+              </div>
+              <div class="row" id="fm-asks-row" hidden>
+                <span class="numerals drive-reading" id="fm-asks" title="The other station hears this one best at a level above Max drive. Raise Max drive, or press Use this level" role="status" aria-live="polite"></span>
+                <button class="small" id="btn-use-level" title="Set Max drive to the level the stations found, with 1.5 dB of room for the probes above it. Nothing moves the slider unless you press this">Use this level</button>
               </div>
               <div class="row">
                 <span class="label-like">Last transmit peak</span>
@@ -1062,6 +1070,14 @@
                   <option value="1">1 — tone-36</option>
                 </select>
                 <label class="check" title="Hold a KISS frame until the channel is clear, as VARA's KISS port does; an external program's IGNOREKISSDCD turns this off while it is attached"><input id="kiss-wait" title="Hold a KISS frame until the channel is clear" type="checkbox" checked /> Wait for clear</label>
+              </div>
+              <div class="row" id="kiss-packet-row" hidden>
+                <label for="kiss-packet" title="How the FM air sends a KISS program's frames as 1200 Bd packet">Packet format</label>
+                <select id="kiss-packet" class="narrow" title="FX.25: error-correcting blocks that a TNC without FX.25 still reads as plain AX.25. HDLC: plain AX.25, which every TNC reads. IL2P: only a TNC that knows IL2P hears it">
+                  <option value="fx25">FX.25</option>
+                  <option value="hdlc">HDLC</option>
+                  <option value="il2p">IL2P</option>
+                </select>
               </div>
               <div class="row">
                 <label for="btn-kiss-disconnect" title="The KISS port's state">KISS port</label>

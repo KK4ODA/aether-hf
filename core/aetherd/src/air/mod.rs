@@ -6,6 +6,7 @@
 //! and the channel's occupancy ([`ChannelSense`]). Aether HF's air is [`hf::HfAir`]; Aether FM's
 //! will sit beside it (ADR-0112).
 
+pub mod fm;
 pub mod hf;
 
 use std::{any::Any, cell::RefCell, rc::Rc};
@@ -130,6 +131,15 @@ pub struct Arrival {
     pub detect_confidence: f64,
 }
 
+/// An AX.25 frame the air's packet receiver decoded (ADR-0125), beside the air's own frames.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeardPacket {
+    /// The frame, address field to information, without its FCS.
+    pub frame: Vec<u8>,
+    /// Where its last bit was read, on the station's clock, seconds.
+    pub end_s: f64,
+}
+
 /// What the receiver found in a piece of a block.
 pub struct Heard {
     /// Frames it finished with, in the order found.
@@ -206,9 +216,78 @@ pub trait Air {
     /// Render a burst; `Ok(None)` when there is nothing to send, `Err` with what would not
     /// modulate.
     ///
+    /// `lead_s` is the engine's lead before the frames (`Action::Transmit::lead_s`): FM's level
+    /// ladder ahead of a call's try or an acceptance; 0 on HF.
+    ///
     /// # Errors
     /// A frame the air cannot modulate.
-    fn render(&mut self, frames: &[TxFrame]) -> Result<Option<Rendered>, String>;
+    fn render(&mut self, frames: &[TxFrame], lead_s: f64) -> Result<Option<Rendered>, String>;
+
+    /// The link protocol this air speaks, where it is not HF's.
+    fn link_protocol(&self) -> Option<u8> {
+        None
+    }
+    /// The capability byte the station states: what it offers, with this air's bandwidth.
+    fn capabilities(&self, offered: u8) -> u8 {
+        aether_link::frames::with_bandwidth(offered, self.info().bandwidth_hz)
+    }
+    /// The level the engine's data frames go at, in quarter decibels, on an air that sets its
+    /// own (FM's level loop, ADR-0117); `None` where the level is the station's drive.
+    fn data_level_qdb(&self) -> Option<i16> {
+        None
+    }
+    /// The air's own level against the drive, where it sets one (FM's level loop, ADR-0117):
+    /// the panel's *Running at* reading and its hint. `None` where the level is the drive.
+    fn drive(&self) -> Option<DriveReading> {
+        None
+    }
+    /// The drive (the slider, the air's ceiling) moved by `change_db`: an air that sets its own
+    /// level under it keeps the level it sends at, inside the new ceiling.
+    fn drive_moved(&mut self, _change_db: f64) {}
+    /// What this station's next beacon says of levels (ADR-0149): the middle step of the ladder
+    /// that goes ahead of it and the stations it heard best where; `None` on an air with no
+    /// level calibration.
+    fn beacon_levels(&self) -> Option<aether_link::BeaconLevels> {
+        None
+    }
+    /// A beacon heard from `callsign`, its frame beginning at `start_s` on the station's clock,
+    /// with what it said of levels (ADR-0149).
+    fn heard_beacon(
+        &mut self,
+        _callsign: &str,
+        _start_s: f64,
+        _levels: Option<&aether_link::BeaconLevels>,
+    ) {
+    }
+
+    /// What the air's level calibration did since the last call (ADR-0117): ladders sent and
+    /// judged, reports and deltas told and heard, the levels frames went at. One line each, for
+    /// the recording's `level` events, so a session on real radios can be judged against the
+    /// model afterwards (Phase E). Empty on an air with no level calibration.
+    fn take_level_notes(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// AX.25 frames heard since the last call, for an air that listens for legacy packet too
+    /// (ADR-0125).
+    fn take_packets(&mut self) -> Vec<HeardPacket> {
+        Vec::new()
+    }
+
+    /// The audio of AX.25 `frames` sent as legacy packet, for an air that sends it (ADR-0125
+    /// stage P-b); `None` where packet is not this air's.
+    fn packet_audio(&self, _frames: &[Vec<u8>]) -> Option<Vec<f32>> {
+        None
+    }
+
+    /// Send packet as `format` from the next transmission on (`[kiss] packet_format`); an air
+    /// that sends no packet ignores it.
+    fn set_packet_format(&mut self, _format: crate::config::PacketFormat) {}
+
+    /// How this air sends packet now; `None` for an air that sends none.
+    fn packet_format(&self) -> Option<crate::config::PacketFormat> {
+        None
+    }
 
     /// Whether someone else is on the frequency.
     fn sense(&self) -> &dyn ChannelSense;
@@ -237,6 +316,18 @@ pub trait Air {
         self.lose_captured(0);
     }
 
+    /// Whether every transmission of this air names its sender, so that no identifier of its own
+    /// goes out (ADR-0123: FM's header and control frame carry the callsign). HF identifies at
+    /// a session's end (ADR-0075).
+    fn identifies_every_transmission(&self) -> bool {
+        false
+    }
+
+    /// Whether the air runs more than one bandwidth and the station may move it between them
+    /// (ADR-0026): HF's. FM runs one channel width.
+    fn moves_bandwidth(&self) -> bool {
+        false
+    }
     /// The same air in another bandwidth (ADR-0026), carrying over what carries; `None` where
     /// the air runs one bandwidth.
     fn moved_to(&mut self, _bandwidth_hz: usize, _busy: BusyConfig) -> Option<Box<dyn Air>> {
@@ -249,4 +340,15 @@ pub trait Air {
     }
     /// Centre the receive mixer `hz` from the dial, on an air that can.
     fn set_receive_offset_hz(&mut self, _hz: f64) {}
+}
+
+/// The level an air sends at under the drive, in dB of the drive (0 is the slider).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DriveReading {
+    /// The level data frames go at now, before the ±1.5 dB probe.
+    pub running_db: f64,
+    /// Whether a ladder's report has set it.
+    pub calibrated: bool,
+    /// The level the other station asks for, when it is above what the drive allows.
+    pub asks_db: Option<f64>,
 }

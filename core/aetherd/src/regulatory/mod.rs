@@ -584,12 +584,13 @@ impl Policy {
         s: &Situation,
         tx: &Transmission,
         mode: &str,
-        sideband: Sideband,
+        sideband: Option<Sideband>,
         fixing: bool,
     ) -> Decision {
-        let side = sideband.name().to_uppercase();
-        let what = match Sideband::parse(&mode.to_ascii_lowercase()) {
-            Some(other) if other != sideband => format!(
+        // `None`: the FM air, whose audio goes out only in the radio's FM mode
+        let side = sideband.map_or_else(|| "FM".to_owned(), |s| s.name().to_uppercase());
+        let what = match (sideband, Sideband::parse(&mode.to_ascii_lowercase())) {
+            (Some(sideband), Some(other)) if other != sideband => format!(
                 "the signal would go out on the {} sideband, mirrored, where no station on {side} \
                  hears it, and the rules' reckoning of where it lands would be wrong",
                 if other == Sideband::Lsb {
@@ -598,10 +599,13 @@ impl Policy {
                     "upper"
                 }
             ),
+            (None, _) => "Aether FM's signal goes out only in the radio's FM mode".to_owned(),
             _ => format!("the radio does not send the modem's audio on {side} in it"),
         };
         let next = if fixing {
             format!("Aether is setting the radio to {side}.")
+        } else if sideband.is_none() {
+            "Set the radio to FM (its data FM mode where it has one).".to_owned()
         } else {
             format!(
                 "Set the radio to {side} or its data mode, or let Aether do it (Setup, Radio mode)."

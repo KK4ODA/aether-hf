@@ -48,9 +48,36 @@ impl<P: Ptt> Station<P> {
         self.config.regulatory.sideband.unwrap_or(Sideband::Usb)
     }
 
+    /// Whether the air the station runs is FM's: its audio goes out in the radio's FM mode,
+    /// not on a sideband.
+    fn fm_air(&self) -> bool {
+        self.air.link_protocol().is_some()
+    }
+
+    /// Whether `mode` sends the air's audio: the declared sideband on HF, an FM mode on FM.
+    fn mode_carries(&self, mode: &RigMode) -> bool {
+        if self.fm_air() {
+            mode.is_fm()
+        } else {
+            mode.carries(self.sideband())
+        }
+    }
+
+    /// What the air needs of the radio, for the log: `USB`, `LSB`, or `FM`.
+    fn air_mode_name(&self) -> String {
+        if self.fm_air() {
+            "FM".to_owned()
+        } else {
+            self.sideband().name().to_uppercase()
+        }
+    }
+
     /// The mode the station sets the radio to when it finds it off the sideband; `None` when
-    /// it changes nothing (`check`).
+    /// it changes nothing (`check`), and on the FM air, whose mode the operator sets.
     fn mode_wanted(&self) -> Option<ModeWant> {
+        if self.fm_air() {
+            return None;
+        }
         let sideband = self.sideband();
         match self.config.rig_mode {
             RigModeSetting::Data => Some(ModeWant {
@@ -76,10 +103,14 @@ impl<P: Ptt> Station<P> {
 
     /// The radio's mode when its last reading does not send the audio on the sideband.
     pub(super) fn off_sideband(&self) -> Option<&RigMode> {
-        let sideband = self.sideband();
         self.last_mode()
             .map(|(_, mode)| mode)
-            .filter(|mode| !mode.carries(sideband))
+            .filter(|mode| !self.mode_carries(mode))
+    }
+
+    /// The sideband the gate names in a refusal; `None` on the FM air.
+    pub(super) fn refusal_sideband(&self) -> Option<Sideband> {
+        (!self.fm_air()).then(|| self.sideband())
     }
 
     /// Whether the station is setting the radio back: it changes the mode, and the radio has
@@ -120,14 +151,22 @@ impl<P: Ptt> Station<P> {
     /// The mode in a background reading, taken at `at`: kept, put in the recording, and said
     /// when it changes what the station does.
     pub(super) fn keep_mode(&mut self, at: f64, readings: &Readings) {
+        let fm = self.fm_air();
         let sideband = self.sideband();
+        let carries = move |mode: &RigMode| {
+            if fm {
+                mode.is_fm()
+            } else {
+                mode.carries(sideband)
+            }
+        };
         if let Some(result) = &readings.mode_set {
             let watch = &mut self.rig_mode;
             watch.asked_at = None;
             watch.refused = match (result, &readings.mode) {
                 (Err(why), _) => Some((at, why.clone())),
                 // a radio that took the command and stayed where it was refused it too
-                (Ok(()), Some(mode)) if !mode.carries(sideband) => {
+                (Ok(()), Some(mode)) if !carries(mode) => {
                     Some((at, format!("it still reads {}", mode.name)))
                 }
                 (Ok(()), _) => None,
@@ -148,14 +187,14 @@ impl<P: Ptt> Station<P> {
             .last
             .replace((at, mode.clone()))
             .map(|(_, m)| m);
-        let side = sideband.name().to_uppercase();
-        let (key, line) = if mode.carries(sideband) {
+        let side = self.air_mode_name();
+        let (key, line) = if carries(&mode) {
             let line = match was.as_ref() {
-                Some(was) if !was.carries(sideband) && readings.mode_set.is_some() => format!(
+                Some(was) if !carries(was) && readings.mode_set.is_some() => format!(
                     "the radio was in {}; Aether set it to {}, where its signal goes out",
                     was.name, mode.name
                 ),
-                Some(was) if !was.carries(sideband) => {
+                Some(was) if !carries(was) => {
                     format!("the radio is in {} again: Aether transmits", mode.name)
                 }
                 _ => format!("the radio is in {}", mode.name),
@@ -167,6 +206,10 @@ impl<P: Ptt> Station<P> {
                 mode.name
             );
             match (self.config.rig_mode, &self.rig_mode.refused) {
+                _ if fm => (
+                    format!("off {} fm", mode.name),
+                    format!("{off}: Aether FM will not transmit until it is set to FM"),
+                ),
                 (RigModeSetting::Check, _) => (
                     format!("off {} check", mode.name),
                     format!(
@@ -208,13 +251,13 @@ impl<P: Ptt> Station<P> {
         let Some((at, mode)) = self.last_mode() else {
             return serde_json::Value::Null;
         };
-        let sideband = self.sideband();
-        let carries = mode.carries(sideband);
+        let carries = self.mode_carries(mode);
         serde_json::json!({
             "mode": mode.name,
             "data": mode.data,
             "carries": carries,
-            "sideband": sideband.name(),
+            // what the air needs: the declared sideband on HF, `fm` on the FM air
+            "sideband": if self.fm_air() { "fm".to_owned() } else { self.sideband().name().to_owned() },
             "setting": self.config.rig_mode.name(),
             "fixing": !carries && self.fixing_mode(),
             "refused": self.rig_mode.refused.as_ref().map(|(_, why)| why),
@@ -325,6 +368,48 @@ mod tests {
             .iter()
             .filter(|a| a.set_mode.is_some())
             .count()
+    }
+
+    /// The FM air on a radio keyed by CAT (Phase E, 2026-12-13): the IC-9700 in FM-D sent the
+    /// HF check's refusal for every transmission, and `data` would have set it to USB-D. On FM
+    /// an FM mode carries, and the station never changes the mode.
+    #[test]
+    fn on_the_fm_air_an_fm_mode_carries_and_nothing_is_changed() {
+        let fm_station = |mode| {
+            Station::with_air(
+                StationConfig {
+                    callsign: "W4ODA".to_owned(),
+                    wait_for_clear: false,
+                    rig_mode: RigModeSetting::Data,
+                    ..StationConfig::default()
+                },
+                ModeRadio::in_mode(mode, true),
+                1,
+                Box::new(crate::air::fm::FmAir::new("W4ODA")),
+            )
+        };
+        for mode in ["FM", "FM-D", "DATA-FM", "PKTFM", "FM-N"] {
+            let mut station = fm_station(mode);
+            listen(&mut station, 6.0);
+            assert!(station.off_sideband().is_none(), "{mode}");
+            assert_eq!(changes_asked(&station), 0, "{mode}");
+            let status = station.rig_mode_status();
+            assert_eq!(status["carries"], true, "{mode}");
+            assert_eq!(status["sideband"], "fm");
+        }
+        // a radio left in USB: refused, said, and left for the operator to set
+        let mut station = fm_station("USB");
+        listen(&mut station, 6.0);
+        assert!(station.off_sideband().is_some());
+        assert_eq!(changes_asked(&station), 0);
+        assert_eq!(station.rig_mode_status()["fixing"], false);
+        let events = station.take_events();
+        assert!(
+            events.iter().any(|e| e
+                == "radio:the radio is in USB, which does not send the modem's audio on FM: \
+                    Aether FM will not transmit until it is set to FM"),
+            "{events:?}"
+        );
     }
 
     #[test]

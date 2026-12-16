@@ -72,6 +72,15 @@ snr_db = 8.0
 [path.b_to_a]
 snr_db = 4.0
 
+# Aether FM (Phase D, `bench/scenarios/fm/`, outside the nightly): `air = "fm"` at the top
+# runs both daemons with `--air fm` and each direction through the FM channel model
+# (aether_model.fm.channel.FmLink); the SSB keys above do not apply. A path's keys:
+#   fm_profile = "wide"       # wide, narrow, flat (ADR-0115's presets) or a Gate 2 recorded
+#                             # direction (aether_model.fm.profiles.RADIOS, "/radio" for no
+#                             # station card noise)
+#   cnr_db = 40.0             # carrier to noise in 16 kHz
+#   fading = { doppler_hz = 10.0, rician_k_db = 6.0 }  # in a direction's table only
+
 [[qrm]]                     # another station, heard at "a", "b" or "both"
 kind = "ofdm-arq"           # ofdm-arq (VARA-class), pactor, rtty, ft8 (`count` stations
                             # spread over `spread_hz`, each ± 6 dB, on their 15 s slots),

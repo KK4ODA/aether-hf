@@ -170,6 +170,7 @@ fn grid_position(grid: &str) -> Option<BeaconPosition> {
         bandwidth_hz: None,
         answers: None,
         position: Some(position.clone()),
+        levels: None,
     }
     .encode()
     .ok()
@@ -328,19 +329,25 @@ impl<P: Ptt> Station<P> {
     /// The beacon frame for `queued`: its callsign, the bandwidth the station runs, whether
     /// calls to it are answered now, and its position, on the tone floor.
     fn beacon_frame(&self, queued: &QueuedBeacon) -> Result<TxFrame, &'static str> {
-        let body = BeaconBody {
+        let mut body = BeaconBody {
             callsign: queued.callsign.clone(),
             // which a host program told of the beacon reports beside it (`CQFRAME <call>
             // <bandwidth>`); a receiver of an earlier version reads the callsign and never looks
             // further
-            bandwidth_hz: Some(self.air.info().bandwidth_hz),
+            // FM's capability bits are its symbol rate (ADR-0119 §2.3), not a bandwidth: an FM
+            // beacon states none, and its bits read as 2000 Bd
+            bandwidth_hz: self
+                .air
+                .moves_bandwidth()
+                .then(|| self.air.info().bandwidth_hz),
             // a beacon that says it is answered tells a listener a call will be taken now; one
             // whose callsign nobody answers (VarAC's `-9`) says no (ADR-0140)
             answers: Some(self.answers_call_for(&queued.callsign).is_ok()),
             position: queued.position.clone(),
-        }
-        .encode()
-        .map_err(|_| "the callsign will not pack")?;
+            // on an air that calibrates its level, the ladder ahead and the stations heard best
+            // where (ADR-0149)
+            levels: self.air.beacon_levels(),
+        };
         let header = DataHeader {
             kind: DataKind::Beacon,
             seq: 0,
@@ -353,8 +360,20 @@ impl<P: Ptt> Station<P> {
         // the floor's frames are the same on both airs
         let mode = self.engine.robust_mode(true);
         let capacity = self.engine.timing().capacity(mode);
-        let payload =
-            encode_data(&header, &body, capacity).map_err(|_| "the beacon will not fit")?;
+        // the stations heard go first-heard-last until the rest fits the frame
+        let payload = loop {
+            let bytes = body.encode().map_err(|_| "the callsign will not pack")?;
+            match encode_data(&header, &bytes, capacity) {
+                Ok(payload) => break payload,
+                Err(_) => match body.levels.as_mut() {
+                    Some(levels) if !levels.heard.is_empty() => {
+                        levels.heard.pop();
+                    }
+                    Some(_) => body.levels = None,
+                    None => return Err("the beacon will not fit"),
+                },
+            }
+        };
         Ok(TxFrame {
             container: Container::Data,
             payload,

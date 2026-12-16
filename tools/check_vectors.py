@@ -39,14 +39,27 @@ GENERATORS: list[tuple[str, str]] = [
     ("tools/make_phy_tables.py", "core/aether-phy/data/preamble_tables.json"),
     ("tools/make_link_vectors.py", "core/aether-link/tests/data/link_vectors.json"),
     ("tools/make_granted_vectors.py", "core/aether-link/tests/data/granted_vectors.json"),
+    ("tools/make_fm_vectors.py", "core/aether-phy-fm/tests/data/fm_vectors.json"),
+    ("tools/make_packet_vectors.py", "core/aether-packet/tests/data/packet_vectors.json"),
 ]
 
 
-def close(a: float, b: float) -> bool:
-    return math.isclose(a, b, rel_tol=TOLERANCE, abs_tol=TOLERANCE)
+FILE_TOLERANCE: dict[str, float] = {
+    "fm_vectors.json": 1e-9,
+}
+"""Files whose model goes through numpy's FFT and linear algebra across a whole frame: the FM
+receiver's soft values and symbols differ by about 1e-11 between Linux and macOS or Windows
+(CI, 2026-12-14). 1e-9 is the tolerance the Rust tests read these files at, so it still
+accepts nothing they would not."""
 
 
-def compare(committed: object, fresh: object, path: str, out: list[str]) -> None:
+def close(a: float, b: float, tolerance: float = TOLERANCE) -> bool:
+    return math.isclose(a, b, rel_tol=tolerance, abs_tol=tolerance)
+
+
+def compare(
+    committed: object, fresh: object, path: str, out: list[str], tolerance: float = TOLERANCE
+) -> None:
     """Walk two decoded JSON documents, recording every difference that matters."""
     if isinstance(committed, bool) or isinstance(fresh, bool):
         # bool before int: in Python a bool *is* an int, and True == 1 would slip through
@@ -57,7 +70,7 @@ def compare(committed: object, fresh: object, path: str, out: list[str]) -> None
         if isinstance(committed, int) and isinstance(fresh, int):
             if committed != fresh:
                 out.append(f"{path}: {committed} vs {fresh}")
-        elif not close(float(committed), float(fresh)):
+        elif not close(float(committed), float(fresh), tolerance):
             out.append(f"{path}: {committed!r} vs {fresh!r}")
         return
     if isinstance(committed, dict) and isinstance(fresh, dict):
@@ -67,14 +80,14 @@ def compare(committed: object, fresh: object, path: str, out: list[str]) -> None
             elif key not in fresh:
                 out.append(f"{path}.{key}: no longer generated")
             else:
-                compare(committed[key], fresh[key], f"{path}.{key}", out)
+                compare(committed[key], fresh[key], f"{path}.{key}", out, tolerance)
         return
     if isinstance(committed, list) and isinstance(fresh, list):
         if len(committed) != len(fresh):
             out.append(f"{path}: {len(committed)} entries vs {len(fresh)}")
             return
         for index, (a, b) in enumerate(zip(committed, fresh, strict=True)):
-            compare(a, b, f"{path}[{index}]", out)
+            compare(a, b, f"{path}[{index}]", out, tolerance)
         return
     if committed != fresh:
         out.append(f"{path}: {committed!r} vs {fresh!r}")
@@ -110,7 +123,8 @@ def main() -> int:
             committed = json.loads((root / committed_path).read_text(encoding="utf-8"))
             fresh = json.loads(fresh_path.read_text(encoding="utf-8"))
             differences: list[str] = []
-            compare(committed, fresh, Path(committed_path).name, differences)
+            name = Path(committed_path).name
+            compare(committed, fresh, name, differences, FILE_TOLERANCE.get(name, TOLERANCE))
             if differences:
                 failures += 1
                 print(f"{committed_path} no longer matches the model:", file=sys.stderr)

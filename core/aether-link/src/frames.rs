@@ -505,9 +505,35 @@ pub const GRANTED_VERSION: u8 = 8;
 /// a `CONNECT_ACK` data frame.
 pub const PROTOCOL_VERSION: u8 = 13;
 
+/// Version fields from here up name FM's link protocols (ADR-0119 §2.4): FM's protocol `n` is
+/// carried as `FM_PROTOCOL_BASE + n`, HF's stay under it.
+pub const FM_PROTOCOL_BASE: u8 = 32;
+
 /// A control frame's `missed` when its sender read no count for the transmission it answers, so
 /// cannot say how many of its frames it never detected (ADR-0099).
 pub const MISSED_UNKNOWN: u8 = 7;
+
+/// FM protocol 2's selective-repeat window (ADR-0151): the bitmap's width when a control frame
+/// carries its two more bytes, and the most frames in flight. HF keeps [`WINDOW`].
+pub const WIDE_WINDOW: usize = 24;
+
+/// The largest `count`, `n` or `missed` a control frame's two more bytes carry (ADR-0151):
+/// three bits in the seven bytes and two in the eighth.
+pub const WIDE_FIELD_MAX: u8 = 31;
+
+/// `missed` when its sender read no count, in FM protocol 2's frames (ADR-0151).
+pub const WIDE_MISSED_UNKNOWN: u8 = WIDE_FIELD_MAX;
+
+/// The bytes after a control frame's seven when one of its fields needs them (ADR-0151):
+///
+/// ```text
+/// 7: count, high (2) | n, high (2) | missed, high (2) | 0 (2)
+/// 8: bitmap bits 16-23
+/// ```
+///
+/// Sent only by FM protocol 2 and only when a field needs them; a frame without them reads as
+/// their zeros, so a seven-byte frame means what it always meant.
+pub const GRANT_WIDE_BYTES: usize = 2;
 
 /// Capability bits 3–4, in a request (a call, a probe) of protocol 8: the gap level of the
 /// slot its answer goes in (ADR-0069). A caller raises it every second try, so a called
@@ -705,7 +731,7 @@ pub const GRANT_SNR_UNKNOWN: u8 = 0x20;
 /// measurement — bit `i + 1` set means its measurement frame `i` arrived — and acknowledges
 /// nothing at or above `base` (protocol 9, ADR-0077). In a plain acknowledgement the bit is
 /// always clear: `base` is the first sequence number not received.
-pub const REPORT: u16 = 0x0001;
+pub const REPORT: u32 = 0x0001;
 
 /// Protocol 8's control frame (ADR-0069): seven bytes, 56 bits.
 ///
@@ -759,8 +785,8 @@ pub struct GrantFrame {
     pub measure: bool,
     /// Next sequence number the sender needs.
     pub base: u8,
-    /// Bit *i* set means `base + i` has been received.
-    pub bitmap: u16,
+    /// Bit *i* set means `base + i` has been received (16 bits, 24 with FM protocol 2's).
+    pub bitmap: u32,
     /// How the sender hears the other station, whole decibels, `None` if not measured.
     pub snr_db: Option<f64>,
     /// A header: the slot is sized in floor frames.
@@ -769,6 +795,10 @@ pub struct GrantFrame {
     pub missed: u8,
     /// Frames granted (or an open window's size step) / frames queued.
     pub n: u8,
+    /// Encode with FM protocol 2's two more bytes when a field needs them (ADR-0151): `count`,
+    /// `n` and `missed` up to [`WIDE_FIELD_MAX`], the bitmap [`WIDE_WINDOW`] bits. A decoded
+    /// frame reads them whenever they are there, and says `false` here.
+    pub wide: bool,
 }
 
 impl GrantFrame {
@@ -791,19 +821,45 @@ impl GrantFrame {
             slot_floor: false,
             missed: 0,
             n: 0,
+            wide: false,
         }
     }
 
-    /// Serialise into exactly [`CONTROL_BYTES`] bytes.
+    /// Serialise into [`CONTROL_BYTES`] bytes, or two more when the frame is `wide` and a field
+    /// needs them (ADR-0151).
     #[must_use]
-    pub fn encode(&self) -> [u8; CONTROL_BYTES] {
+    pub fn encode(&self) -> Vec<u8> {
         let snr = match self.snr_db {
             None => GRANT_SNR_UNKNOWN,
             Some(value) => ((value.round_ties_even().clamp(-31.0, 31.0) as i8) as u8) & 0x3F,
         };
+        if self.wide {
+            let count = self.count.min(WIDE_FIELD_MAX);
+            let n = self.n.min(WIDE_FIELD_MAX);
+            let missed = self.missed.min(WIDE_MISSED_UNKNOWN);
+            let high = ((count >> 3) << 6) | ((n >> 3) << 4) | ((missed >> 3) << 2);
+            let more = ((self.bitmap >> 16) & 0xFF) as u8;
+            let mut out = self
+                .seven(count & 0x07, n & 0x07, missed & 0x07, snr)
+                .to_vec();
+            if high != 0 || more != 0 {
+                out.extend_from_slice(&[high, more]);
+            }
+            return out;
+        }
+        self.seven(
+            self.count.min(7),
+            self.n.min(7),
+            self.missed.min(MISSED_UNKNOWN),
+            snr,
+        )
+        .to_vec()
+    }
+
+    fn seven(&self, count: u8, n: u8, missed: u8, snr: u8) -> [u8; CONTROL_BYTES] {
         [
             (self.kind.to_bits() << 6)
-                | (self.count.min(7) << 3)
+                | (count << 3)
                 | (u8::from(self.data_floor) << 2)
                 | (self.level & 0x03),
             ((self.session & 0x7F) << 1) | u8::from(self.fam),
@@ -811,9 +867,7 @@ impl GrantFrame {
             self.base,
             ((self.bitmap >> 8) & 0xFF) as u8,
             (self.bitmap & 0xFF) as u8,
-            (u8::from(self.slot_floor) << 7)
-                | (self.missed.min(MISSED_UNKNOWN) << 4)
-                | (self.n.min(7) & 0x07),
+            (u8::from(self.slot_floor) << 7) | (missed << 4) | (n & 0x07),
         ]
     }
 
@@ -836,9 +890,14 @@ impl GrantFrame {
         let kind = GrantKind::from_bits(payload[0] >> 6);
         let bit = payload[2] & 0x40 != 0;
         let closing = matches!(kind, GrantKind::Disc | GrantKind::DiscAck);
+        let (high, more) = if payload.len() >= CONTROL_BYTES + GRANT_WIDE_BYTES {
+            (payload[7], payload[8])
+        } else {
+            (0, 0)
+        };
         Ok(Self {
             kind,
-            count: (payload[0] >> 3) & 0x07,
+            count: ((payload[0] >> 3) & 0x07) | ((high >> 6) << 3),
             data_floor: payload[0] & 0x04 != 0,
             level: payload[0] & 0x03,
             session: payload[1] >> 1,
@@ -848,10 +907,11 @@ impl GrantFrame {
             measure: bit && !closing,
             snr_db,
             base: payload[3],
-            bitmap: (u16::from(payload[4]) << 8) | u16::from(payload[5]),
+            bitmap: (u32::from(more) << 16) | (u32::from(payload[4]) << 8) | u32::from(payload[5]),
             slot_floor: payload[6] & 0x80 != 0,
-            missed: (payload[6] >> 4) & 0x07,
-            n: payload[6] & 0x07,
+            missed: ((payload[6] >> 4) & 0x07) | (((high >> 2) & 0x03) << 3),
+            n: (payload[6] & 0x07) | (((high >> 4) & 0x03) << 3),
+            wide: false,
         })
     }
 
@@ -861,7 +921,7 @@ impl GrantFrame {
     #[must_use]
     pub fn received(&self, seq: u8) -> bool {
         let distance = seq_distance(seq, self.base);
-        if distance >= WINDOW {
+        if distance >= WIDE_WINDOW {
             return distance >= SEQ_MOD / 2;
         }
         !self.reports() && (self.bitmap >> distance) & 1 == 1
@@ -876,7 +936,7 @@ impl GrantFrame {
     /// In a report: whether the measurement's frame `index` arrived.
     #[must_use]
     pub const fn measured(&self, index: usize) -> bool {
-        self.reports() && index < WINDOW - 1 && (self.bitmap >> (index + 1)) & 1 == 1
+        self.reports() && index < WIDE_WINDOW - 1 && (self.bitmap >> (index + 1)) & 1 == 1
     }
 }
 
@@ -1085,6 +1145,96 @@ pub struct BeaconBody {
     pub answers: Option<bool>,
     /// Where the station is, when the beacon says.
     pub position: Option<BeaconPosition>,
+    /// The level ladder ahead of the beacon and the stations its sender heard best where, on
+    /// an air whose level is calibrated (ADR-0149).
+    pub levels: Option<BeaconLevels>,
+}
+
+/// A station a beacon names, with the level its sender heard that station's beacon ladder best
+/// at (ADR-0149).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeardLevel {
+    /// The named station's code ([`beacon_code`]).
+    pub code: u16,
+    /// The level, dB of the named station's drive, its own ladder's step heard best
+    /// (half decibels on the air).
+    pub best_db: f64,
+    /// The SNDR heard there, dB (whole decibels on the air).
+    pub sndr_db: f64,
+}
+
+/// What a beacon says of levels (ADR-0149): the middle step of the ladder ahead of it, and up
+/// to [`BEACON_HEARD_MOST`] stations heard with the level each is heard best at.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BeaconLevels {
+    /// The ladder's middle step, dB of the sender's drive (half decibels on the air).
+    pub centre_db: f64,
+    /// The stations heard.
+    pub heard: Vec<HeardLevel>,
+}
+
+/// The most stations a beacon names with their levels (ADR-0149).
+pub const BEACON_HEARD_MOST: usize = 3;
+
+/// The tag that opens a beacon's level section (ADR-0149).
+const BEACON_LEVELS_TAG: u8 = 1;
+
+/// A station's code in a beacon's level section: the low sixteen bits of the CRC-32 of its
+/// packed callsign (ADR-0149).
+///
+/// # Errors
+/// If the callsign cannot be packed.
+pub fn beacon_code(call: &str) -> Result<u16, FrameError> {
+    let packed = pack_callsign(call)?;
+    Ok((crc32(&packed) & 0xFFFF) as u16)
+}
+
+/// A level as a beacon carries it: half decibels in a signed byte.
+fn half_db(db: f64) -> u8 {
+    // clamped to the byte, so the cast cannot truncate
+    #[allow(clippy::cast_possible_truncation)]
+    let q = (db * 2.0).round().clamp(-128.0, 127.0) as i8;
+    q.to_ne_bytes()[0]
+}
+
+/// A whole decibel in a signed byte.
+fn whole_db(db: f64) -> u8 {
+    #[allow(clippy::cast_possible_truncation)]
+    let q = db.round().clamp(-128.0, 127.0) as i8;
+    q.to_ne_bytes()[0]
+}
+
+/// The bytes a precision byte at `rest[0]` names, itself included; `None` for one this reader
+/// does not know.
+fn position_len(rest: &[u8]) -> Option<usize> {
+    match rest.first()? {
+        0 => Some(1),
+        1 => Some(3),
+        2 => Some(5),
+        3 => Some(7),
+        _ => None,
+    }
+}
+
+/// The level section after a beacon's position, when there is one and it is whole.
+fn levels_in(rest: &[u8]) -> Option<BeaconLevels> {
+    if rest.first() != Some(&BEACON_LEVELS_TAG) {
+        return None;
+    }
+    let signed = |b: u8| f64::from(i8::from_ne_bytes([b]));
+    let centre_db = signed(*rest.get(1)?) / 2.0;
+    let n = usize::from(*rest.get(2)?);
+    let heard = (0..n)
+        .map(|i| {
+            let e = rest.get(3 + 4 * i..7 + 4 * i)?;
+            Some(HeardLevel {
+                code: u16::from_be_bytes([e[0], e[1]]),
+                best_db: signed(e[2]) / 2.0,
+                sndr_db: signed(e[3]),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(BeaconLevels { centre_db, heard })
 }
 
 /// A Maidenhead square's indices: across and up, in squares of its own size.
@@ -1212,6 +1362,21 @@ impl BeaconBody {
                 out.extend(&step(lon + 180.0, 360.0).to_be_bytes()[1..]);
             }
         }
+        if let Some(levels) = &self.levels {
+            if self.position.is_none() {
+                // precision 0: no position, and the level section follows
+                out.push(0);
+            }
+            out.extend([
+                BEACON_LEVELS_TAG,
+                half_db(levels.centre_db),
+                u8::try_from(levels.heard.len()).map_err(|_| FrameError::OutOfRange)?,
+            ]);
+            for h in &levels.heard {
+                out.extend(h.code.to_be_bytes());
+                out.extend([half_db(h.best_db), whole_db(h.sndr_db)]);
+            }
+        }
         Ok(out)
     }
 
@@ -1227,19 +1392,27 @@ impl BeaconBody {
         let answers = caps
             .filter(|c| c & BEACON_STATES_ANSWERING != 0)
             .map(|c| c & BEACON_ANSWERS != 0);
-        let position = position_in(body.get(CALL_BYTES + 1..).unwrap_or(&[]));
+        let rest = body.get(CALL_BYTES + 1..).unwrap_or(&[]);
+        let position = position_in(rest);
+        let levels = position_len(rest)
+            .and_then(|len| rest.get(len..))
+            .and_then(levels_in);
         Ok(BeaconBody {
             callsign,
             bandwidth_hz,
             answers,
             position,
+            levels,
         })
     }
 }
 
 #[cfg(test)]
 mod beacon_tests {
-    use super::{BeaconBody, BeaconPosition, CALL_BYTES, pack_callsign, with_bandwidth};
+    use super::{
+        BeaconBody, BeaconLevels, BeaconPosition, CALL_BYTES, HeardLevel, beacon_code,
+        pack_callsign, with_bandwidth,
+    };
 
     fn body(answers: Option<bool>, position: Option<BeaconPosition>) -> BeaconBody {
         BeaconBody {
@@ -1247,7 +1420,69 @@ mod beacon_tests {
             bandwidth_hz: Some(2300),
             answers,
             position,
+            levels: None,
         }
+    }
+
+    fn levels(n: usize) -> BeaconLevels {
+        let calls = ["WD5EMA", "N0CALL", "KK4ODA-1"];
+        BeaconLevels {
+            centre_db: -20.5,
+            heard: calls[..n]
+                .iter()
+                .enumerate()
+                .map(|(i, c)| HeardLevel {
+                    code: beacon_code(c).expect("packs"),
+                    best_db: -24.0 + 1.5 * i as f64,
+                    sndr_db: 31.0 - 4.0 * i as f64,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_beacons_levels_read_back_after_any_position_or_none() {
+        for position in [
+            None,
+            Some(BeaconPosition::Grid4("EM73".into())),
+            Some(BeaconPosition::Grid6("EM73tr".into())),
+        ] {
+            for n in 0..=3 {
+                let mut b = body(Some(true), position.clone());
+                b.levels = Some(levels(n));
+                let bytes = b.encode().expect("encodes");
+                assert_eq!(BeaconBody::decode(&bytes).expect("decodes"), b);
+            }
+        }
+        // the section with no position: a precision byte 0, the tag, centre, count, four bytes
+        // a station
+        let mut b = body(Some(true), None);
+        b.levels = Some(levels(3));
+        assert_eq!(
+            b.encode().expect("encodes").len(),
+            CALL_BYTES + 1 + 1 + 3 + 12
+        );
+    }
+
+    #[test]
+    fn a_reader_from_before_the_levels_reads_the_same_position() {
+        let mut b = body(Some(true), Some(BeaconPosition::Grid6("EM73tr".into())));
+        b.levels = Some(levels(2));
+        let bytes = b.encode().expect("encodes");
+        // ADR-0142's reader takes the position and never looks past it
+        assert_eq!(
+            super::position_in(&bytes[CALL_BYTES + 1..]),
+            Some(BeaconPosition::Grid6("EM73tr".into()))
+        );
+        // and with no position, precision 0 is a precision it does not know: no position
+        let mut none = body(Some(true), None);
+        none.levels = Some(levels(1));
+        let bytes = none.encode().expect("encodes");
+        assert_eq!(super::position_in(&bytes[CALL_BYTES + 1..]), None);
+        // a section cut short says no levels; the rest still reads
+        let cut = &bytes[..bytes.len() - 1];
+        let read = BeaconBody::decode(cut).expect("decodes");
+        assert_eq!((read.answers, read.levels), (Some(true), None));
     }
 
     #[test]

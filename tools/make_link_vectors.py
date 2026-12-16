@@ -314,7 +314,8 @@ def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
     """Protocol 8's control frame (ADR-0069): every field at its edges, the session's high bit
     dropped, the SNR's ties to even and its six-bit clamp; protocol 9's measurement bit, which
     is the identifier's in a DISC and a DISC_ACK, and a report (ADR-0077); protocol 12's slot
-    family and count of frames never detected, clamped to three bits (ADR-0099)."""
+    family and count of frames never detected, clamped to three bits (ADR-0099); FM protocol 2's
+    two more bytes (ADR-0151)."""
     out = []
     cases = [
         GrantFrame(GrantKind.HEADER, 42),
@@ -343,6 +344,14 @@ def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
         GrantFrame(GrantKind.DISC, 5, measure=True),
         GrantFrame(GrantKind.ANSWER, 11, measure=True, base=250, bitmap=REPORT | 0b10110),
         GrantFrame(GrantKind.HEADER, 12, base=4, bitmap=0xFFFF),
+        # FM protocol 2's two more bytes (ADR-0151): fields past seven, the bitmap's third byte,
+        # clamped to 31; small fields stay seven bytes
+        GrantFrame(
+            GrantKind.ANSWER, 33, count=22, base=9, bitmap=0xA5_5AC2, missed=19, n=31, wide=True
+        ),
+        GrantFrame(GrantKind.HEADER, 34, count=40, n=8, missed=40, bitmap=0x80_0000, wide=True),
+        GrantFrame(GrantKind.HEADER, 35, count=5, n=6, bitmap=0x0102, missed=2, wide=True),
+        GrantFrame(GrantKind.ANSWER, 36, base=200, bitmap=REPORT | (1 << 23), wide=True),
     ]
     for frame in cases:
         encoded = frame.encode()
@@ -364,6 +373,7 @@ def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
                 "slot_floor": frame.slot_floor,
                 "missed": frame.missed,
                 "n": frame.n,
+                "wide": frame.wide,
                 "encoded": encoded.hex(),
                 "decoded": {
                     "kind": decoded.kind.name,

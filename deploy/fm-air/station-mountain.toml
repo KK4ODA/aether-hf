@@ -1,0 +1,52 @@
+# Aether FM, Phase E: the mountain station (FTM-6000, Stone Mountain).
+# Run by start-fm.cmd, which starts aetherd with --air fm. The panel is at
+# http://127.0.0.1:8525/ : pick the sound card in Setup, then save.
+schema_version = 18
+callsign = "WD5EMA-12"        # an SSID the RMS gateway does not use
+
+[operator]
+grid = "EM73"
+rig = "FTM-6000"
+power_w = 50
+
+[audio]
+# input = "USB Audio CODEC"
+# output = "USB Audio CODEC"
+# Phase A's FTM-6000 level was -18 dBFS RMS: 0.18.
+tx_level = 0.18
+
+[ptt]
+kind = "serial"
+port = "COM12"             # a third VSPE port on the Digirig's line (VARA FM and Soundmodem keep theirs)
+line = "rts"
+
+[radio]
+max_key_s = 30.0
+wait_for_clear = true
+
+[control]
+enabled = true
+bind = "127.0.0.1:8525"    # not 8515, so Aether HF can stay installed and running
+
+[host]
+enabled = false
+
+[kiss]
+# Off: Soundmodem holds 8100 and VARA FM 8300 on this PC.
+enabled = false
+
+[log]
+file = "aetherd-fm.log"
+
+[update]
+check = false
+
+[record]
+auto = true
+notes = "Phase E, 145.530 MHz simplex, Stone Mountain"
+send_to_project = false    # Log tab, Send files... after the session instead
+
+[regulatory]
+# The US profile has no 2 m band yet: the operator checks the rules.
+profile = "none"
+control = "local"

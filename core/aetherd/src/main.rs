@@ -162,6 +162,9 @@ struct Args {
     bandwidth: Option<u32>,
     /// How a busy trace's floor answers the radio's gain.
     busy_variant: Option<String>,
+    /// The air the station runs: HF's unless `--air fm` (Aether FM, hidden until M6: ADR-0112
+    /// §4, the author's O8). Not in the usage.
+    fm: bool,
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
@@ -203,6 +206,11 @@ fn parse_args() -> Result<Option<Args>, String> {
                 return Ok(None);
             }
             "--dry-run" => args.dry_run = true,
+            "--air" => match argv.next().as_deref() {
+                Some("fm") => args.fm = true,
+                Some("hf") => args.fm = false,
+                _ => return Err("--air needs hf or fm".into()),
+            },
             "-c" | "--config" => {
                 args.config = Some(PathBuf::from(argv.next().ok_or("--config needs a path")?));
             }
@@ -353,6 +361,25 @@ fn offline(args: &Args) -> Option<Result<(), String>> {
     Some(replay(wav, args.expect.as_deref(), block_s))
 }
 
+/// The station on HF's air, or on Aether FM's with the hidden `--air fm` (ADR-0112 §4, O8).
+fn station_on_its_air<P: aetherd::ptt::Ptt>(
+    config: &Config,
+    path: &std::path::Path,
+    simulated: bool,
+    ptt: P,
+    fm: bool,
+) -> Station<P> {
+    let seed = seed_from_callsign(&config.callsign);
+    let station = station_config(config, path, simulated);
+    if fm {
+        let mut air = aetherd::air::fm::FmAir::new(&config.callsign);
+        aetherd::air::Air::set_packet_format(&mut air, config.kiss.packet_format);
+        Station::with_air(station, ptt, seed, Box::new(air))
+    } else {
+        Station::new(station, ptt, seed)
+    }
+}
+
 fn run() -> Result<Exit, String> {
     let Some(args) = parse_args()? else {
         return Ok(Exit::Done);
@@ -402,11 +429,7 @@ fn run() -> Result<Exit, String> {
         simulated,
         &mut daemon,
     )?;
-    let mut station = Station::new(
-        station_config(&config, &daemon.path, simulated),
-        ptt,
-        seed_from_callsign(&config.callsign),
-    );
+    let mut station = station_on_its_air(&config, &daemon.path, simulated, ptt, args.fm);
     seed_from_heard(&mut station, &daemon.heard);
     if !daemon.simulated {
         // a simulated channel carries audio whether anything is keyed or not
@@ -1787,6 +1810,7 @@ fn publish_station(
         report_regulatory(station, control, daemon, &decision);
     }
     publish_datagrams(station, control, daemon);
+    publish_packets(station, control, daemon);
     publish_beacons(station, control, daemon);
     let received = station.take_received();
     if !received.is_empty() {
@@ -1797,6 +1821,50 @@ fn publish_station(
         control.publish(&Event::new(
             "data",
             json!({"data": aetherd::control::methods::to_base64(&received)}),
+        ));
+    }
+}
+
+/// Legacy packet heard on the FM air (ADR-0125 stage P-a): each AX.25 frame goes to the clients
+/// as a `packet` event, which the KISS port hands its clients as a type 0 frame. The log names
+/// the frame's addresses and length, never its information field.
+fn publish_packets(
+    station: &mut Station<Box<dyn Ptt>>,
+    control: &aetherd::control::ControlChannel,
+    daemon: &mut DaemonState,
+) {
+    for packet in station.take_packets() {
+        let read = aether_packet::ax25::decode(&packet.frame).ok();
+        let route = read.as_ref().map_or_else(
+            || "an AX.25 frame with addresses it could not read".to_owned(),
+            |f| {
+                let mut route = format!("{}>{}", f.source, f.dest);
+                for a in &f.via {
+                    route.push(',');
+                    route.push_str(&a.to_string());
+                    if a.flag {
+                        route.push('*');
+                    }
+                }
+                route
+            },
+        );
+        daemon.log.record(
+            Level::Info,
+            "packet",
+            &format!("heard {route}, {} bytes", packet.frame.len()),
+            &state_name(station),
+        );
+        control.publish(&Event::new(
+            "packet",
+            json!({
+                "data": aetherd::control::methods::to_base64(&packet.frame),
+                "bytes": packet.frame.len(),
+                "source": read.as_ref().map(|f| f.source.to_string()),
+                "dest": read.as_ref().map(|f| f.dest.to_string()),
+                "monitor": read.as_ref().map(aether_packet::ax25::Frame::monitor),
+                "end_s": packet.end_s,
+            }),
         ));
     }
 }

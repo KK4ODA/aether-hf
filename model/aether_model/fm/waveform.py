@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from fractions import Fraction
 
 import numpy as np
 from numpy.typing import NDArray
@@ -42,7 +41,9 @@ FloatArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 
 SPS = 4
-"""Samples a symbol at which the single-carrier receiver filters and interpolates."""
+"""The fewest samples a symbol at which the single-carrier receiver interpolates."""
+SPAN = 12
+"""Symbols each side of the root-raised-cosine filter's centre."""
 
 
 def chu(length: int, root: int = 1) -> ComplexArray:
@@ -50,6 +51,22 @@ def chu(length: int, root: int = 1) -> ComplexArray:
     autocorrelation."""
     n = np.arange(length)
     return np.asarray(np.exp(-1j * math.pi * root * n * n / length), dtype=np.complex128)
+
+
+def word_codebook(length: int) -> ComplexArray:
+    """The frame words (ADR-0116 §8.2): ``4·length`` words of ``length`` symbols, word ``k`` the
+    Walsh-Hadamard row ``k mod length`` turned a quarter ``k // length`` times, chip by chip times
+    a Chu sequence of root 3 so that every word's spectrum is flat. Any two words are
+    ``2·length`` apart in squared distance or more."""
+    if length < 1 or length & (length - 1):
+        raise ValueError("a frame word's length is a power of two")
+    i = np.arange(length)
+    # Sylvester's Hadamard matrix: (-1) to the number of bits row and column share
+    shared = np.bitwise_and(i[:, None], i[None, :])
+    ones = np.array([bin(int(v)).count("1") for v in shared.ravel()]).reshape(length, length)
+    rows = np.where(ones % 2 == 0, 1.0, -1.0) * chu(length, 3)[None, :]
+    turns = np.array([1, 1j, -1, -1j])
+    return np.asarray(np.concatenate([t * rows for t in turns]), dtype=np.complex128)
 
 
 def _ortho_fft(x: ComplexArray) -> ComplexArray:
@@ -149,6 +166,11 @@ class Received:
     snr_db: float
     start: float
     clock_ppm: float
+    word: int | None = None
+    """The frame word's value (:func:`word_codebook`), when the transmission has one."""
+    word_margin: float = 0.0
+    """How far the best word stands above the next, per symbol, in units of the symbols' power:
+    1 for a clean word, near 0 for a guess."""
 
 
 # ── Candidate A: SC-FDE ────────────────────────────────────────────────
@@ -166,6 +188,9 @@ class ScFdeParams:
     """UW length: the cyclic prefix and pilot of each block."""
     sync: int = 64
     """Length of each of the preamble's two repeated sync sequences."""
+    word: int = 0
+    """Length of the frame word that follows the preamble (ADR-0116 §8.2), in symbols; the UW
+    after it makes it a block of its own. 0: no word (the transmissions Gate 3 measured)."""
 
     @property
     def data(self) -> int:
@@ -184,6 +209,11 @@ class ScFdeParams:
         return (self.guard + 2 * self.sync + self.guard) / self.rate
 
     @property
+    def word_block(self) -> int:
+        """Symbols the frame word's block takes, its UW included: 0 when there is no word."""
+        return self.word + self.guard if self.word else 0
+
+    @property
     def block_s(self) -> float:
         return self.n / self.rate
 
@@ -198,89 +228,122 @@ SCFDE_FLAT = ScFdeParams(rate=4000.0, centre_hz=2700.0)
 
 
 class ScFde:
+    """Candidate A as shipped (ADR-0116 §8.1).
+
+    The transmitter shapes the symbols with a root-raised-cosine filter at the audio rate,
+    ``FS / rate`` samples a symbol, and the receiver filters the mixed-down audio with the same
+    filter and keeps every ``decimation``-th sample, ``sps`` a symbol. Both ratios are whole
+    numbers, so the port computes the same filter (no resampler between the two)."""
+
     def __init__(self, p: ScFdeParams = SCFDE_VOICE) -> None:
         self.p = p
         self.uw = chu(p.guard, 1)
         self.sync = chu(p.sync, 1)
-        self.taps = rrc_taps(p.alpha, SPS, 12)
-        ratio = Fraction(int(FS)) / Fraction(p.rate * SPS).limit_denominator(1000)
-        self._up = ratio.numerator
-        self._down = ratio.denominator
-        if Fraction(p.rate * SPS).limit_denominator(1000) * ratio != int(FS):
-            raise ValueError(f"rate {p.rate} does not resample to {FS}")
+        self.words = word_codebook(p.word) if p.word else np.zeros((0, 0), dtype=np.complex128)
+        audio_sps = FS / p.rate
+        if abs(audio_sps - round(audio_sps)) > 1e-9:
+            raise ValueError(f"rate {p.rate} is not a whole number of samples at {FS}")
+        self.audio_sps = round(audio_sps)
+        # the fewest samples a symbol, four or more, that divide the audio's
+        self.sps = next(k for k in range(SPS, self.audio_sps + 1) if self.audio_sps % k == 0)
+        self.decimation = self.audio_sps // self.sps
+        self.audio_taps = rrc_taps(p.alpha, self.audio_sps, SPAN)
+        self.taps = rrc_taps(p.alpha, self.sps, SPAN)
+        self._up = self.decimation
+        self._down = 1
 
     # transmit
 
-    def symbols(self, blocks: list[ComplexArray]) -> ComplexArray:
-        """The transmission's symbols: the sync's cyclic prefix, the sync twice, a UW, and
-        each block's data followed by a UW."""
+    def symbols(self, blocks: list[ComplexArray], word: int | None = None) -> ComplexArray:
+        """The transmission's symbols: the sync's cyclic prefix, the sync twice, a UW, the
+        frame word and a UW when the profile has one, and each block's data followed by a
+        UW."""
         p = self.p
         parts = [self.sync[-p.guard :], self.sync, self.sync, self.uw]
+        if p.word:
+            if word is None or not 0 <= word < len(self.words):
+                raise ValueError(f"a frame word from 0 to {len(self.words) - 1}, not {word}")
+            parts += [self.words[word], self.uw]
+        elif word is not None:
+            raise ValueError("this profile has no frame word")
         for b in blocks:
             if len(b) != p.data:
                 raise ValueError(f"a block carries {p.data} symbols, not {len(b)}")
             parts += [np.asarray(b, dtype=np.complex128), self.uw]
         return np.concatenate(parts)
 
-    def audio(self, blocks: list[ComplexArray]) -> FloatArray:
-        """The transmission's audio at unit RMS."""
-        s = self.symbols(blocks)
-        up = np.zeros(len(s) * SPS, dtype=np.complex128)
-        up[::SPS] = s
-        bb = np.convolve(up, self.taps)
-        bb = signal.resample_poly(bb, self._up, self._down)
+    def audio(self, blocks: list[ComplexArray], word: int | None = None) -> FloatArray:
+        """The transmission's audio, unit RMS for unit-power symbols: the filter has unit
+        energy at ``audio_sps`` samples a symbol, and the real part of the carrier halves the
+        power, so the scale is ``sqrt(2·audio_sps)``. Fixed, so the level does not depend on
+        what a transmission carries."""
+        s = self.symbols(blocks, word)
+        up = np.zeros(len(s) * self.audio_sps, dtype=np.complex128)
+        up[:: self.audio_sps] = s
+        bb = np.convolve(up, self.audio_taps)
         t = np.arange(len(bb)) / FS
         x = np.real(bb * np.exp(2j * math.pi * self.p.centre_hz * t))
-        return np.asarray(x / np.sqrt(np.mean(x**2)), dtype=np.float64)
+        return np.asarray(x * math.sqrt(2.0 * self.audio_sps), dtype=np.float64)
 
     def length(self, n_blocks: int) -> int:
         """Audio samples of a transmission of ``n_blocks`` (the filter's tails included)."""
-        n_sym = 2 * self.p.guard + 2 * self.p.sync + n_blocks * self.p.n
-        return math.ceil((n_sym * SPS + len(self.taps) - 1) * self._up / self._down)
+        p = self.p
+        n_sym = 2 * p.guard + 2 * p.sync + p.word_block + n_blocks * p.n
+        return n_sym * self.audio_sps + len(self.audio_taps) - 1
 
     # receive
 
     def _baseband(self, audio: FloatArray) -> ComplexArray:
+        """The audio mixed down, filtered by the matched filter and decimated to ``sps``
+        samples a symbol. Output ``k`` is the full-rate filter's output at audio sample
+        ``k·decimation``."""
         t = np.arange(len(audio)) / FS
-        y = 2.0 * audio * np.exp(-2j * math.pi * self.p.centre_hz * t)
-        z = signal.resample_poly(y, self._down, self._up)
-        return np.asarray(np.convolve(z, self.taps, mode="full"), dtype=np.complex128)
+        y = 2.0 * np.asarray(audio, dtype=np.float64) * np.exp(-2j * math.pi * self.p.centre_hz * t)
+        z = signal.fftconvolve(y, self.audio_taps, mode="full")[:: self.decimation]
+        return np.asarray(z, dtype=np.complex128)
 
     def receive(
         self, audio: FloatArray, start: int, n_blocks: int, search_s: float = 0.05
-    ) -> Received:
+    ) -> Received | None:
+        """The blocks of a transmission whose sample ``start`` is known, or None when the
+        channel estimate carries nothing (silence, a closed squelch)."""
         p = self.p
         z = self._baseband(audio)
-        # the RRC filter's delay twice (transmit and receive), at SPS samples a symbol
+        # the RRC filter's delay twice (transmit and receive), at self.sps samples a symbol
         delay = len(self.taps) - 1
         nominal = start * self._down / self._up + delay
         # timing: the two sync sequences, searched around where they should be
-        ref = np.zeros(2 * p.sync * SPS, dtype=np.complex128)
-        ref[::SPS] = np.concatenate([self.sync, self.sync])
-        first_sync = nominal + p.guard * SPS
-        span = int(search_s * p.rate * SPS)
+        ref = np.zeros(2 * p.sync * self.sps, dtype=np.complex128)
+        ref[:: self.sps] = np.concatenate([self.sync, self.sync])
+        first_sync = nominal + p.guard * self.sps
+        span = int(search_s * p.rate * self.sps)
         lo = max(0, int(first_sync) - span)
         hi = min(len(z) - len(ref), int(first_sync) + span)
         seg = z[lo : hi + len(ref)]
         c = np.abs(signal.correlate(seg, ref, mode="valid", method="fft"))
         t_sync = lo + _peak(c)
         # the UWs: each found near where a fixed clock puts it, then one line through them
+        base = p.guard + 2 * p.sync
+        wb = p.word_block
         uw_at = np.array(
-            [p.guard + 2 * p.sync + i * p.n for i in range(n_blocks + 1)], dtype=np.float64
+            ([base] if wb else []) + [base + wb + i * p.n for i in range(n_blocks + 1)],
+            dtype=np.float64,
         )
-        origin = t_sync - p.guard * SPS  # sample of symbol 0 (the sync's prefix)
-        ref_uw = np.zeros(p.guard * SPS, dtype=np.complex128)
-        ref_uw[::SPS] = self.uw
-        slope = float(SPS)
+        origin = t_sync - p.guard * self.sps  # sample of symbol 0 (the sync's prefix)
+        ref_uw = np.zeros(p.guard * self.sps, dtype=np.complex128)
+        ref_uw[:: self.sps] = self.uw
+        slope = float(self.sps)
         icept = origin
         found = []
         for i, k in enumerate(uw_at):
             guess = icept + slope * k
-            a = round(guess) - 2 * SPS
-            if a < 0 or a + len(ref_uw) + 4 * SPS > len(z):
+            a = round(guess) - 2 * self.sps
+            if a < 0 or a + len(ref_uw) + 4 * self.sps > len(z):
                 found.append(np.nan)
                 continue
-            cc = np.abs(signal.correlate(z[a : a + len(ref_uw) + 4 * SPS], ref_uw, mode="valid"))
+            cc = np.abs(
+                signal.correlate(z[a : a + len(ref_uw) + 4 * self.sps], ref_uw, mode="valid")
+            )
             found.append(a + _peak(cc))
             if i >= 3:
                 ok = ~np.isnan(found)
@@ -290,7 +353,7 @@ class ScFde:
         anchors = np.concatenate([[p.guard], uw_at[ok]])
         values = np.concatenate([[t_sync], found_a[ok]])
         slope, icept = _robust_line(anchors, values, 1.0)
-        n_sym = p.guard * 2 + 2 * p.sync + n_blocks * p.n
+        n_sym = p.guard * 2 + 2 * p.sync + wb + n_blocks * p.n
         r = _sinc_interp(z, np.asarray(icept + slope * np.arange(n_sym), dtype=np.float64))
         # a clock off by ε moves the carrier by ε·fc: the UWs' phases, one line through them
         uw_ph = []
@@ -311,34 +374,49 @@ class ScFde:
         # the impulse response, kept inside a window as long as the guard and a half
         h_t = np.fft.ifft(h_s)
         pre, post = p.guard // 4, p.guard + p.guard // 4
-        h_full = np.zeros(p.n, dtype=np.complex128)
-        h_full[:post] = h_t[:post]
-        h_full[-pre:] = h_t[-pre:]
-        h = np.fft.fft(h_full)
         f_s = np.fft.fftfreq(p.sync)
-        f_n = np.fft.fftfreq(p.n)
         level = _smooth_noise(noise_s, f_s, weight=np.abs(sf))
         order = np.argsort(f_s)
-        noise = np.interp(f_n, f_s[order], level[order])
-        symbols = []
-        noises = []
-        snrs = []
-        gains = []
-        for b in range(n_blocks):
-            a = p.guard + 2 * p.sync + p.guard + b * p.n
-            y = _ortho_fft(r[a : a + p.n])
+
+        def equalised(a: int, m: int) -> tuple[ComplexArray, float, float] | None:
+            """The ``m`` symbols from ``r[a]`` (a block whose last ``guard`` are the UW),
+            equalised and turned by the UW's gain, with the UW's error and the MMSE's own."""
+            h_full = np.zeros(m, dtype=np.complex128)
+            h_full[:post] = h_t[:post]
+            h_full[-pre:] = h_t[-pre:]
+            h = np.fft.fft(h_full)
+            f_n = np.fft.fftfreq(m)
+            noise = np.interp(f_n, f_s[order], level[order])
+            y = _ortho_fft(r[a : a + m])
             w = np.conj(h) / (np.abs(h) ** 2 + noise)
             mu = float(np.mean(np.real(w * h)))
+            if not mu > 1e-12:
+                return None
             x = _ortho_ifft(w * y) / mu
-            uw = x[-p.guard :]
-            g = np.sum(uw * np.conj(self.uw)) / p.guard
-            gains.append(g)
+            g = np.sum(x[-p.guard :] * np.conj(self.uw)) / p.guard
             x = x / g
             err = float(np.mean(np.abs(x[-p.guard :] - self.uw) ** 2))
-            model = (1 - mu) / mu
+            return x, err, (1 - mu) / mu
+
+        word: int | None = None
+        word_margin = 0.0
+        if wb:
+            got = equalised(base + p.guard, wb)
+            if got is None:
+                return None
+            scores = np.real(np.conj(self.words) @ got[0][: p.word]) / p.word
+            best = np.argsort(scores)[::-1]
+            word = int(best[0])
+            word_margin = float(scores[best[0]] - scores[best[1]])
+        symbols = []
+        noises = []
+        for b in range(n_blocks):
+            got = equalised(base + p.guard + wb + b * p.n, p.n)
+            if got is None:
+                return None
+            x, err, model = got
             symbols.append(x[: p.data])
             noises.append(np.array([err, model]))
-            snrs.append(err)
         errs = np.array([e[0] for e in noises])
         models = np.array([e[1] for e in noises])
         # the UW's error is read from 32 symbols: one scale for the transmission from the
@@ -352,7 +430,15 @@ class ScFde:
             out_noise.append(np.full(p.data, v))
         snr = -10 * math.log10(max(float(np.median(models * scale)), 1e-12))
         start_s = (icept - delay) * self._up / self._down
-        return Received(symbols, out_noise, snr, float(start_s), (slope / SPS - 1) * 1e6)
+        return Received(
+            symbols,
+            out_noise,
+            snr,
+            float(start_s),
+            (slope / self.sps - 1) * 1e6,
+            word,
+            word_margin,
+        )
 
 
 # ── Candidate B: CP-OFDM ───────────────────────────────────────────────

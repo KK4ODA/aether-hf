@@ -59,6 +59,7 @@ def _scfde_through(link: ch.FmLinkConfig, modulation: str) -> tuple[int, float]:
     x = np.concatenate([np.zeros(LEAD), sc.audio(blocks) * 10 ** (-12 / 20), np.zeros(7200)])
     heard = ch.FmLink(link).process(x, keyed=True)
     r = sc.receive(wf.blank_clicks(heard), LEAD, len(blocks))
+    assert r is not None
     errors = sum(
         int(np.sum((con.llr(s, nv) < 0).astype(np.uint8) != b))
         for s, nv, b in zip(r.symbols, r.noise_var, sent, strict=True)

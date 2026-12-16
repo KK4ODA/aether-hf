@@ -1,0 +1,32 @@
+name = "fm-bulk-weak"
+description = """Aether FM on a 12.5 kHz channel, 16 dB CNR (a weak path): the called station (a gateway) sends a 50 kB file that does not
+compress, as in Phase F's large-transfer row (J.2: 85 % of the rung's rate)."""
+tags = ["fm", "fm-bulk"]
+air = "fm"
+bandwidth = 2300
+seconds = 600
+seed = 7
+transfer_s = 400
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+
+[path.a_to_b]
+fm_profile = "narrow"
+cnr_db = 16.0
+[path.b_to_a]
+fm_profile = "narrow"
+cnr_db = 16.0
+
+[script]
+steps = ["connect", "reply 50000", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0

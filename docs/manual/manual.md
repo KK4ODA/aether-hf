@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.53.0 |
-| **Updated** | 2026-12-12 |
+| **Version** | 1.57.0 |
+| **Updated** | 2026-12-13 |
 | **Describes** | Aether HF 0.2.0 |
 | **Licence** | CC BY 4.0 |
 
@@ -636,6 +636,8 @@ transmitting after three releases shows in the Fault banner, and Aether sends th
   - **USB** sets plain USB.
   - **Check only** changes nothing: set the radio yourself. Choose it if you work phone on the same
     radio while Aether runs and want the radio left where you put it.
+  - On Aether FM's air (a test build) the radio must be in FM: FM, its data FM mode (FM-D, DATA-FM)
+    or narrow FM. Aether checks it the same way but never changes the mode, whatever this says.
 
   A radio already in USB or its data mode is left alone, whatever this says. The Log says what
   Aether found and what it set. A radio that refuses the change is asked again every half minute,
@@ -896,6 +898,13 @@ Click the box's heading to open it.
 - **Set drive**: four six-second bursts of Aether's real signal, five seconds apart.
 - **Transmit level**: the slider, in dB below full scale. **Last transmit peak** is the modem's
   own headroom.
+- On Aether FM's air (a test build, not yet released) the slider is **Max drive**: the most Aether
+  may send at. The two stations set the level under it from a ladder of test tones at the start of
+  each contact, then keep it steady. **Running at** shows that level. When the other station would
+  hear yours best above Max drive, an amber line says what it asks for. **Use this level** sets the
+  slider to the level found, with 1.5 dB of room above it. Nothing moves the slider unless you
+  press it. Set Max drive at or a few dB above where your radio sounds right: the stations can
+  turn the level down from there, never up past it.
 
 **How to set the drive** ([Figure 17](#step-3-receive-level), right):
 
@@ -1699,6 +1708,16 @@ change.
   connect again by itself (RMS Packet).
 - Keep the address at `127.0.0.1` unless the program runs on another computer of yours on a network
   you trust: anyone who can reach the port can make your station transmit.
+- On Aether FM's air (a test build, not yet released), a frame from a KISS program goes as 1200 Bd
+  packet, and **Packet format** appears under the rung. **FX.25** (the default) wraps each frame in
+  error-correcting blocks that a TNC without FX.25 still reads as plain AX.25. **HDLC** is plain
+  AX.25. **IL2P** is heard only by a TNC that knows IL2P. A change takes effect with the next frame.
+  On HF the row is hidden.
+- On Aether FM's air, *Wait for a clear channel* reads the receive audio. A radio whose squelch is
+  open gives its noise all the time, and Aether tells that noise from a station by its hiss above
+  10 kHz: noise is never read as busy. Before this build, the noise coming back after another
+  station's transmission read as busy for 7 to 20 seconds and held the program's answers. A radio
+  whose audio is cut above the voice band cannot be read this way: keep its squelch closed.
 
 [KISS programs](../user/kiss.md) has the details for each program.
 
@@ -2136,3 +2155,7 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.51.1 | 2026-12-10 | The Help tab's picture retaken: **About** thanks KG9NI and K5DAT for their on-air testing too. |
 | 1.52.0 | 2026-12-11 | From the sessions of 2026-12-10 and 12-11. [The Log tab](#12-the-log-tab-and-sending-files): an **advice** line when the other station hears yours under what the slowest rung needs and your data has waited a minute unacknowledged; KG9NI's 52-byte reply took 6 min on 80 m with nothing to say why. [Step 4](#step-4-modem-settings)'s **Answer gap**: a gap learned from a station calling again is taken back when that station reports hearing yours too weakly; KK4ODA-1's gap for KG9NI had climbed to 2 s that way. A scan's move of the radio is no longer logged as a slow pass: a change of band through rigctld held the loop 0.7 s at each move to 80 m. |
 | 1.53.0 | 2026-12-12 | [Step 2. Radio interface](#step-2-radio-interface): on Windows, Aether keys nothing while another program plays on its output device and for half a second after, and the Log says so once (ADR-0150). |
+| 1.54.0 | 2026-12-12 | [KISS programs](#24-kiss-programs): on Aether FM's air, **Packet format** chooses FX.25, HDLC or IL2P for the packet a KISS program's frames go as (configuration schema 18, `kiss.packet_format`). |
+| 1.55.0 | 2026-12-13 | [Keying and drive level](#keying-and-drive-level): on Aether FM's air the slider is **Max drive**, with **Running at**, an amber line when the other station asks for more, and **Use this level**. The stations set the level under the slider; only the operator moves it (Phase E, 2026-12-13). |
+| 1.56.0 | 2026-12-13 | [Step 2](#step-2-radio-interface)'s **Radio mode** on Aether FM's air: an FM mode is the right one, and Aether never changes it; CAT, rigctld and FLRig keying refused every FM transmission before (Phase E, 2026-12-13). |
+| 1.57.0 | 2026-12-13 | [KISS programs](#24-kiss-programs): on Aether FM's air an open squelch's noise is not read as a busy channel; the noise coming back after a burst had held KISS answers 7 to 20 s (Phase E, 2026-12-13). |

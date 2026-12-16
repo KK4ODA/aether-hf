@@ -202,7 +202,8 @@ class ScenarioChannel(CableChannel):
         self.sro = SampleRateOffset(float(BASEBAND_RATE), sro_ppm) if sro_ppm else None
         self._sro_fifo = np.zeros(SRO_CUSHION if sro_ppm else 0, dtype=np.complex128)
 
-    def process(self, audio: np.ndarray) -> np.ndarray:  # type: ignore[override]
+    def process(self, audio: np.ndarray, keyed: bool = True) -> np.ndarray:  # type: ignore[override]
+        del keyed  # an SSB path carries what is played whether or not the radio is keyed
         audio = np.asarray(audio, dtype=np.float64)
         baseband = self._mix_down(audio)
         n = len(baseband)
@@ -233,6 +234,48 @@ class ScenarioChannel(CableChannel):
         if peak > 0.98:
             out = np.tanh(out / 0.98) * 0.98
         return out.astype(np.float32)
+
+
+class FmPath:
+    """One direction of an FM link for a scenario with ``air = "fm"`` (Phase D): the sender's
+    radio, the RF path and the receiver's radio of :class:`aether_model.fm.channel.FmLink`.
+    The path's keys:
+
+    * ``fm_profile`` — ``wide``, ``narrow``, ``flat`` (ADR-0115's presets) or one of Gate 2's
+      recorded directions (:data:`aether_model.fm.profiles.RADIOS`, ``/radio`` for no station
+      card noise); ``wide`` by default;
+    * ``cnr_db`` — the carrier to noise in 16 kHz (40);
+    * ``fading`` — ``{doppler_hz, rician_k_db}``: a mobile's Rician fading (Rayleigh with no
+      ``rician_k_db``).
+
+    The transmitter is keyed while the sending station's radio is: unkeyed, the receiver hears
+    its squelch shut, or the noise of an open one. The model's drive is full scale at the
+    limiter; the daemon's audio arrives as it plays it."""
+
+    def __init__(self, path: dict, seed: int) -> None:
+        from aether_model.fm.channel import FmLink, PathConfig
+        from aether_model.fm.profiles import link, with_path
+
+        config = link(str(path.get("fm_profile", "wide")), float(path.get("cnr_db", 40.0)), seed)
+        fading = path.get("fading")
+        if fading:
+            k = fading.get("rician_k_db")
+            config = with_path(
+                config,
+                PathConfig(
+                    fading="rician",
+                    doppler_hz=float(fading.get("doppler_hz", 5.0)),
+                    rician_k_db=None if k is None else float(k),
+                ),
+            )
+        self.link = FmLink(config)
+        # the band's noise in 3 kHz, which an SSB path's receive chain is set from: an FM
+        # receiver's audio has its own floor, in the profile
+        self.noise_dbfs_3k: float | None = None
+
+    def process(self, audio: np.ndarray, keyed: bool = True) -> np.ndarray:
+        out = self.link.process(np.asarray(audio, dtype=np.float64), keyed=keyed)
+        return np.asarray(out, dtype=np.float32)
 
 
 def extras_for(scenario: dict, at: str, snr_db: float | None, seed: int) -> list[object]:
@@ -664,7 +707,8 @@ class Server:
         self.a, self.b = stations["a"], stations["b"]
         seed = int(scenario.get("seed", 1))
         # (sender, receiver) → the path, and its gain against the receiver's floor
-        self.paths: dict[tuple[str, str], ScenarioChannel] = {}
+        self.paths: dict[tuple[str, str], ScenarioChannel | FmPath] = {}
+        fm = scenario.get("air") == "fm"
         self.gains: dict[tuple[str, str], float] = {}
         names = list(stations)
         for rx in names:
@@ -681,6 +725,10 @@ class Server:
                     if noisy and rx in ("a", "b") and tx in ("a", "b")
                     else seed * 10 + 100 * (names.index(tx) + 1) + names.index(rx)
                 )
+                if fm:
+                    self.paths[(tx, rx)] = FmPath(path, pair_seed)
+                    self.gains[(tx, rx)] = 1.0
+                    continue
                 self.paths[(tx, rx)] = ScenarioChannel(
                     extras_for(scenario, rx, snr, seed) if noisy else [],
                     channel=path.get("profile", "awgn"),
@@ -822,11 +870,15 @@ class Server:
 
         for rx, st in self.stations.items():
             main = main_peer(rx)
-            out = self.paths[(main, rx)].process(on(main, rx, audio[main]))
+
+            def heard_from(tx: str, rx: str = rx) -> bool:
+                return bool(keyed[tx].any()) and self.stations[tx].dial == self.stations[rx].dial
+
+            out = self.paths[(main, rx)].process(on(main, rx, audio[main]), keyed=heard_from(main))
             for tx in self.stations:
                 if tx not in (rx, main):
                     out = out + self.paths[(tx, rx)].process(
-                        on(tx, rx, audio[tx]) * self.gains[(tx, rx)]
+                        on(tx, rx, audio[tx]) * self.gains[(tx, rx)], keyed=heard_from(tx)
                     )
             deaf = self._deaf(st, keyed[rx])
             out[deaf] = 0.0

@@ -36,6 +36,10 @@ name = "aether-link"
 version = "0.2.0"
 
 [[package]]
+name = "aether-packet"
+version = "0.2.0"
+
+[[package]]
 name = "aether-phy"
 version = "0.2.0"
 dependencies = [
@@ -45,12 +49,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-phy-fm"
+version = "0.2.0"
+dependencies = [
+ "aether-fec",
+ "aether-phy",
+ "rustfft",
+]
+
+[[package]]
 name = "aetherd"
 version = "0.2.0"
 dependencies = [
  "aether-fec",
  "aether-link",
+ "aether-packet",
  "aether-phy",
+ "aether-phy-fm",
  "alsa",
  "cpal",
  "ctrlc",

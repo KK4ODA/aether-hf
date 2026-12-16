@@ -442,6 +442,33 @@ const CHECKS = [
     })()`,
   },
   {
+    // Phase E, 2026-12-13: on FM the slider is a ceiling, and the stations asked above it
+    scene: "FM asks above Max drive",
+    define: {timeline: "idle",
+             drive: {drive_db: -15, running_db: -16.5, calibrated: true, asks_db: -10}},
+    what: "the FM air: the slider is Max drive, Running at shows the level, the far station's wish is amber, and Use this level moves the slider only when pressed",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      if ($("tx-level-label").textContent !== "Max drive")
+        out.push("the slider is labelled '" + $("tx-level-label").textContent + "'");
+      if ($("fm-running-row").hidden || $("fm-running").textContent !== "−16.5 dB")
+        out.push("Running at reads '" + $("fm-running").textContent + "'");
+      const asks = $("fm-asks");
+      if ($("fm-asks-row").hidden || !asks.classList.contains("warn") || !asks.textContent.includes("−10.0 dB"))
+        out.push("the hint reads '" + asks.textContent + "'");
+      const before = $("tx-level").value;
+      await sleep(3000);
+      if ($("tx-level").value !== before) out.push("the slider moved without a press");
+      const use = $("btn-use-level");
+      if (use.disabled || !use.title) out.push("Use this level is disabled or has no tooltip");
+      use.click();
+      await sleep(500);
+      if ($("tx-level").value !== "-8") out.push("Use this level set the slider to " + $("tx-level").value);
+      return out;
+    })()`,
+  },
+  {
     // ADR-0143: KK4ODA-2's TS-480HX at 200 W with 65 W in Setup, 2026-11-28
     scene: "power above Setup's",
     define: {timeline: "idle", power: {radio_w: 200, setup_w: 65, over: true}},
@@ -491,6 +518,32 @@ const CHECKS = [
       if (!banner.hidden) out.push("the scans banner stays after Turn it on");
       if (!$("host-scans").checked) out.push("Setup's Scans channels is not ticked after Turn it on");
       if ($("tab-setup").dataset.unsaved === "true") out.push("Setup shows Scans channels as unsaved");
+      return out;
+    })()`,
+  },
+  {
+    scene: "setup",
+    what: "on the HF air, which sends no packet, Setup step 5 hides Packet format",
+    page: `(async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      return document.getElementById("kiss-packet-row").hidden ? [] : ["Packet format shows on the HF air"];
+    })()`,
+  },
+  {
+    // ADR-0125 stage P-b: the FM air sends a KISS program's frames as packet, FX.25 unless set
+    scene: "the FM air's packet format",
+    define: {timeline: "idle", packetFormat: "fx25"},
+    what: "on the FM air Setup step 5 shows Packet format, set from the configuration, with its three choices",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      await sleep(3000);
+      const row = $("kiss-packet-row"), pick = $("kiss-packet");
+      if (row.hidden) out.push("Packet format is hidden on the FM air");
+      if (pick.value !== "fx25") out.push("Packet format starts at '" + pick.value + "', not FX.25");
+      if (!pick.title || !row.querySelector("label").title) out.push("Packet format has no tooltip");
+      if ([...pick.options].map((o) => o.value).join() !== "fx25,hdlc,il2p")
+        out.push("Packet format offers " + [...pick.options].map((o) => o.value).join());
       return out;
     })()`,
   },

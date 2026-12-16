@@ -1,0 +1,31 @@
+name = "fm-phase-e-right-start"
+description = "Phase E's on-air session on Gate 2's recorded radios: the home TM-D710 calls the mountain's FTM-6000 with its drive set for a start at Phase A's level, sends 10 kB and hears 1 kB back."
+tags = ["fm", "phase-e"]
+air = "fm"
+bandwidth = 2300
+seconds = 400
+seed = 5
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+tx_level = 0.25
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+
+[path.a_to_b]
+fm_profile = "d710-ftm6000"
+cnr_db = 30.0
+[path.b_to_a]
+fm_profile = "ftm6000-d710"
+cnr_db = 30.0
+
+[script]
+steps = ["connect", "message 10000", "reply 1000", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0

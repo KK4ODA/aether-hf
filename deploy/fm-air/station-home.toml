@@ -1,0 +1,55 @@
+# Aether FM, Phase E: the home station (TM-D710 or IC-9700).
+# Run by start-fm.cmd, which starts aetherd with --air fm. The panel is at
+# http://127.0.0.1:8525/ : pick the sound card in Setup, then save.
+schema_version = 18
+callsign = "KK4ODA"
+
+[operator]
+grid = "EM73"
+rig = "TM-D710"            # "IC-9700" for the second session
+power_w = 50
+
+[audio]
+# input = "USB Audio CODEC"
+# output = "USB Audio CODEC"
+# Phase A's D710 level was -30 dBFS RMS: 0.044. The calls that start 10 dB off use 0.014
+# and 0.14 (see 09-on-air-plan.md).
+tx_level = 0.044
+
+[ptt]
+kind = "serial"
+port = "COM15"             # the D710's interface; the IC-9700's USB serial for session 2
+line = "rts"
+
+[radio]
+max_key_s = 30.0
+wait_for_clear = true
+
+[control]
+enabled = true
+bind = "127.0.0.1:8525"    # not 8515, so Aether HF can stay installed and running
+
+[host]
+enabled = false
+
+[kiss]
+# Winlink Express's packet connect to the mountain's RMS Packet goes through here.
+enabled = true
+bind = "127.0.0.1:8110"
+packet_format = "fx25"     # hdlc, fx25, il2p: the packet test tries all three
+
+[log]
+file = "aetherd-fm.log"
+
+[update]
+check = false
+
+[record]
+auto = true
+notes = "Phase E, 145.530 MHz simplex, home"
+send_to_project = false    # Log tab, Send files... after the session instead
+
+[regulatory]
+# The US profile has no 2 m band yet: the operator checks the rules.
+profile = "none"
+control = "local"

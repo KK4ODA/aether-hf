@@ -133,6 +133,12 @@ pub struct PhyTiming {
     /// 0.54 s after it starts, where an ordinary preamble takes 0.12 s. `None`: as
     /// `preamble_detect_s`.
     pub floor_preamble_detect_s: Option<f64>,
+    /// Air the PHY sends ahead of a call try's frames and an acceptance's: FM's level ladder
+    /// (ADR-0117 §2.2, §8), which the far station reads back from the audio before the frame
+    /// once the frame decodes, and which is also the radio's key-up lead. The engine counts it
+    /// in the try's and the acceptance's length and in the slot a try grants; nothing else
+    /// changes. 0 on HF.
+    pub call_lead_s: f64,
     /// The echo share above which each rung that has one, by mode, is kept off the ladder
     /// (ADR-0087, [`with_echo_limit`](crate::rate::RateController::with_echo_limit)); empty:
     /// no rung has one.

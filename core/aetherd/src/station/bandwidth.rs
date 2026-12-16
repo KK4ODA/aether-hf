@@ -339,7 +339,8 @@ impl<P: Ptt> Station<P> {
     /// A connection has closed: what it asked for goes, and the station goes back to the
     /// request before it, or its own, once idle.
     pub(super) fn bandwidth_connection_closed(&mut self, connection: ConnectionId) {
-        if self.bandwidth.withdraw(Some(connection)) {
+        // an air of one width moves nowhere, so there is nothing to go back to
+        if self.bandwidth.withdraw(Some(connection)) && self.air.moves_bandwidth() {
             let target = self.bandwidth.target_hz();
             if target != self.bandwidth_hz() {
                 self.note(
@@ -598,6 +599,20 @@ impl<P: Ptt> Station<P> {
         }
     }
 
+    /// The bandwidth a caller's capability byte states, `theirs`, as this station compares it
+    /// with its own, `ours`: 2 750 Hz is the 2 300 Hz air. An air of one width (FM, whose
+    /// capability bits carry its symbol rate, ADR-0119 §2.3) has no bandwidth to disagree on:
+    /// a rate the station does not run is refused by the engine, and said there.
+    fn stated_bandwidth(&self, theirs: usize, ours: usize) -> usize {
+        if !self.air.moves_bandwidth() {
+            ours
+        } else if theirs == 2750 {
+            2300
+        } else {
+            theirs
+        }
+    }
+
     /// A call or a probe to this station, while idle, in a bandwidth whose calls it does not
     /// answer: kept for the panel and said in the log, with both bandwidths and the fix. A
     /// 2 300 Hz station answers 500 Hz calls by moving (the narrower call), so what is left is
@@ -629,7 +644,7 @@ impl<P: Ptt> Station<P> {
         let Some(theirs) = bandwidth_hz_of(caps) else {
             return;
         };
-        let theirs = if theirs == 2750 { 2300 } else { theirs };
+        let theirs = self.stated_bandwidth(theirs, ours);
         // a call or probe to another name of this station's — its base callsign, another SSID
         // — is warned of too (ADR-0057): KO4WX called KK4ODA, at 2 300 Hz, of a station that
         // answers as KK4ODA-1 at 500 Hz, and nothing said either
@@ -843,10 +858,12 @@ impl<P: Ptt> Station<P> {
         let Ok(connect) = ConnectBody::decode(&body) else {
             return;
         };
-        if connect.version == PROTOCOL_VERSION || !self.engine.callsigns.contains(&connect.dst) {
+        // the protocol this station speaks: its air's (FM's, ADR-0119 §2.4) or HF's
+        let speaks = self.air.link_protocol().unwrap_or(PROTOCOL_VERSION);
+        if connect.version == speaks || !self.engine.callsigns.contains(&connect.dst) {
             return;
         }
-        let (src, theirs, ours) = (connect.src, connect.version, PROTOCOL_VERSION);
+        let (src, theirs, ours) = (connect.src, connect.version, speaks);
         let now_ms = super::beacons::unix_ms();
         if self.bandwidth.mismatch.as_ref().is_some_and(|m| {
             m.callsign == src && m.what == "version" && now_ms.saturating_sub(m.at_ms) < 60_000
@@ -858,7 +875,15 @@ impl<P: Ptt> Station<P> {
         } else {
             format!("{src} answered this station's call and the answer was ignored")
         };
-        let fix = if theirs < ours {
+        let fm = aether_link::frames::FM_PROTOCOL_BASE;
+        let fix = if (theirs >= fm) != (ours >= fm) {
+            let air = |p: u8| if p >= fm { "FM" } else { "HF" };
+            format!(
+                "{src} runs Aether's {} air and this station its {} air: they cannot connect.",
+                air(theirs),
+                air(ours)
+            )
+        } else if theirs < ours {
             format!("{src} runs an older version of Aether HF and needs to update to connect.")
         } else {
             "This station runs an older version of Aether HF: update it (Help › Check for \
@@ -964,7 +989,8 @@ impl<P: Ptt> Station<P> {
     /// channel has to have been quiet for [`RETURN_QUIET_S`] first.
     pub(super) fn advance_bandwidth(&mut self, now: f64) {
         let target = self.bandwidth.target_hz();
-        if target == self.bandwidth_hz() {
+        // an air of one width (FM's) has nowhere to go
+        if target == self.bandwidth_hz() || !self.air.moves_bandwidth() {
             // a request withdrawn may leave another in force at the same bandwidth: say whose
             if matches!(
                 self.bandwidth.why,
@@ -1019,6 +1045,9 @@ impl<P: Ptt> Station<P> {
     /// If `hz` is not a bandwidth this version runs, or the engine is not idle — both are
     /// checked by every caller.
     pub(super) fn move_to(&mut self, hz: usize, why: Why) {
+        if !self.air.moves_bandwidth() {
+            return;
+        }
         let params = params_for(hz).expect("a bandwidth this version runs");
         let now = self.now();
         let from = self.bandwidth_hz();

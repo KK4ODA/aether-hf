@@ -19,6 +19,13 @@ from dataclasses import dataclass, field
 
 from aether_model.link.frames import DATA_HEADER
 
+TRY_FRAMES_EVERY = 6
+"""The frames a wait and a try are counted in: a wait is ``probe_every`` transmissions of at most
+this many frames, and a try puts one frame at the rung tried in each this many of a
+transmission's room. Six is the room a transmission had until FM protocol 2 granted 22
+(ADR-0151): counted in rooms of 22, a wait was 132 frames, longer than a 50 kB transfer, and the
+climb stopped where the session began."""
+
 AWGN_THRESHOLD_DB: dict[int, float] = {
     0: -19.0,
     1: -17.3,
@@ -611,7 +618,7 @@ class RateController:
         transmissions (about 160 s) before a try of OFDM and under a minute above it: from a low
         start, or after a stall put the session on the floor, the way back took minutes
         (``04-results.md`` §3.16)."""
-        n = self.burst_frames.get(mode, 1)
+        n = min(self.burst_frames.get(mode, 1), TRY_FRAMES_EVERY)
         return self._probe_wait.get(mode, self.probe_every) * (n * self.frame_air_s.get(mode, 1.0))
 
     def _judge_try(self, mode: int) -> bool:

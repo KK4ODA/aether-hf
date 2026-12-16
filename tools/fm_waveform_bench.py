@@ -210,6 +210,8 @@ def _run(point: Point) -> dict[str, object]:
     try:
         if point.family.startswith("A"):
             r = sc.receive(heard, lead, point.codewords)
+            if r is None:
+                raise ValueError("the channel estimate carries nothing")
             llr = np.stack(
                 [
                     con.llr(s, con.track_noise(s, nv))

@@ -3917,6 +3917,7 @@ async function loadConfig() {
   kissRungWanted = String(kiss.rung ?? 1);
   select($("kiss-rung"), kissRungWanted);
   $("kiss-wait").checked = kiss.wait_for_clear !== false;
+  select($("kiss-packet"), kiss.packet_format ?? "fx25");
   scopes.take(liveConfig.panel?.waterfall);
   noteMissingDevices();
   // the file's devices, not the profile's guess, are what the warning should be about
@@ -3982,6 +3983,7 @@ const SETTING_NAMES = {
   "kiss.bind": "KISS address",
   "kiss.rung": "KISS rung",
   "kiss.wait_for_clear": "KISS clear channel",
+  "kiss.packet_format": "Packet format",
   "update.channel": "update channel",
   "update.check": "update check",
 };
@@ -4425,6 +4427,7 @@ function formChanges() {
   }
   changes["kiss.rung"] = Number($("kiss-rung").value);
   changes["kiss.wait_for_clear"] = $("kiss-wait").checked;
+  changes["kiss.packet_format"] = $("kiss-packet").value;
   // the rules (live keys): an empty choice is sent as empty, and blocks transmitting
   changes["regulatory.profile"] = $("reg-profile").value;
   changes["regulatory.control"] = $("reg-control").value;
@@ -5427,6 +5430,8 @@ const HOST_WARNING_MS = 10 * 60_000;
 
 function applyKiss(kiss, host, datagrams) {
   const k = kiss ?? { enabled: false, listening: false, clients: [] };
+  // only an air that sends packet says how (the FM air, ADR-0125); HF's says null
+  $("kiss-packet-row").hidden = k.packet_format == null;
   const clients = k.clients ?? [];
   const count = clients.length;
   const programs = `${count} program${count === 1 ? "" : "s"}`;
@@ -6668,6 +6673,51 @@ async function saveTxLevel() {
   }
 }
 
+// ── Aether FM's level under the slider (ADR-0117) ─
+// On the FM air the slider is a ceiling: the two stations set the level from the ladder and the
+// probes, never above it. The slider is then Max drive, the level in use is Running at, and when
+// the other station asks for more than the slider allows the line says so in amber. Only the
+// operator's press of Use this level moves the slider (the author's decision, 2026-12-13).
+let driveTarget = null;
+
+function dbText(db) {
+  const r = Math.round(db * 10) / 10;
+  return `${r < 0 ? "−" : ""}${Math.abs(r).toFixed(1)} dB`;
+}
+
+function applyDrive(drive) {
+  const fm = drive != null;
+  $("tx-level-label").textContent = fm ? "Max drive" : "Transmit level";
+  $("tx-level").title = fm
+    ? "The most Aether FM may send at, in dB below full scale: the stations set the level under it. Saved when the slider is released"
+    : "Transmit audio level in dB below full scale; saved when the slider is released";
+  $("fm-running-row").hidden = !fm;
+  if (!fm) {
+    $("fm-asks-row").hidden = true;
+    driveTarget = null;
+    return;
+  }
+  $("fm-running").textContent = drive.calibrated ? dbText(drive.running_db) : "— (not set yet)";
+  const asks = drive.asks_db;
+  // the level found, with the probe's 1.5 dB of room above it, in the slider's whole decibels
+  const wanted = asks ?? (drive.calibrated ? drive.running_db : null);
+  const target = wanted == null ? null : Math.min(0, Math.ceil(wanted + 1.5));
+  driveTarget = target != null && Math.abs(target - drive.drive_db) >= 1 ? target : null;
+  $("fm-asks").textContent = asks != null ? `Far station asks for ${dbText(asks)}` : "";
+  $("fm-asks").classList.toggle("warn", asks != null);
+  $("btn-use-level").textContent = driveTarget == null ? "Use this level" : `Use ${dbText(driveTarget).replace(".0", "")}`;
+  $("fm-asks-row").hidden = driveTarget == null && asks == null;
+  $("btn-use-level").disabled = driveTarget == null;
+}
+
+function wireDrive() {
+  $("btn-use-level").addEventListener("click", async () => {
+    if (driveTarget == null) return;
+    showTxLevel(Number((10 ** (driveTarget / 20)).toFixed(4)));
+    await saveTxLevel();
+  });
+}
+
 // The tone has two buttons and one path: the Session tab's Tuner tone and Compact's Tune (shown
 // in Mini too, beside the display well), so a tone started in one view is stopped from the
 // other.
@@ -7547,6 +7597,7 @@ function wire() {
   wireHostapps();
   wireClipping();
   wirePower();
+  wireDrive();
   wireDialMoved();
   wireScans();
   $("radio-cwid-wpm").addEventListener("input", showCwidCap);
@@ -8390,6 +8441,7 @@ function applyFaults(status) {
   applyAudioMoved(status.audio_card ?? null);
   applyPower(status.power ?? null);
   applyDialMoved(status.dial_moved ?? null);
+  applyDrive(status.drive ?? null);
   applyRadioMode(status.radio_mode ?? null);
   applyScans(status.host ?? null);
 }
@@ -8501,7 +8553,10 @@ function applyRadioMode(mode) {
   if (!mode || mode.carries) return;
   const side = String(mode.sideband ?? "usb").toUpperCase();
   const blocked = "Nothing is transmitted until it is.";
-  $("mode-banner-text").textContent = mode.fixing
+  // the FM air sets no mode: the operator puts the radio in FM
+  $("mode-banner-text").textContent = side === "FM"
+    ? `The radio is in ${mode.mode}: set it to FM, or its data FM mode. ${blocked}`
+    : mode.fixing
     ? `The radio is in ${mode.mode}: Aether is setting it to ${mode.setting === "data" ? `${side}'s data mode` : side}. ${blocked}`
     : mode.refused
       ? `The radio is in ${mode.mode} and did not take Aether's change: set it to ${side} or its data mode. ${blocked}`

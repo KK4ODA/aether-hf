@@ -24,10 +24,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-packet"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "aether-phy"
 version = "0.2.0"
 dependencies = [
  "aether-fec",
+ "rustfft",
+ "serde_json",
+]
+
+[[package]]
+name = "aether-phy-fm"
+version = "0.2.0"
+dependencies = [
+ "aether-fec",
+ "aether-phy",
  "rustfft",
  "serde_json",
 ]
@@ -38,7 +55,9 @@ version = "0.2.0"
 dependencies = [
  "aether-fec",
  "aether-link",
+ "aether-packet",
  "aether-phy",
+ "aether-phy-fm",
  "alsa",
  "cpal",
  "ctrlc",

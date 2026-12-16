@@ -3,7 +3,7 @@
 **Status:** proposed, 2026-11-14. This is the Aether FM proposal's FM-13
 (`docs/research/aether-fm/00-proposal.md` §D.6, §L), with the author's decision 7 (legacy packet
 from the start). It is its own track: specified now, built in step 10.4 beside the core modem,
-and tested in step 10.5. Nothing is built for it yet.
+and tested in step 10.5. Built so far (§6): stage P-a and the AFSK half of stage P-b.
 
 ## 1. Context
 
@@ -22,7 +22,7 @@ testing time (risk R16).
 |---|---|---|---|
 | 1200 baud AFSK | Bell 202 tones (1 200 / 2 200 Hz), NRZI, HDLC framing with bit stuffing and the FCS | Voice path | AX.25 2.2 (TAPR); Bell 202 |
 | 9600 baud | G3RUH: scrambled (1 + x¹² + x¹⁷), shaped baseband | Flat port | James Miller's 1988 design note |
-| FX.25 | Reed-Solomon around an unchanged AX.25 frame, so plain TNCs still read it | Either | The FX.25 specification |
+| FX.25 | Reed-Solomon around an unchanged AX.25 frame, so plain TNCs still read it | Either | The FX.25 specification (its tag table as the TAPR DCC 2020 paper by JE1WAZ prints it) |
 | IL2P | Reed-Solomon, a scrambler and a compact header | Either | The IL2P draft 0.6 (TARPN) |
 | AX.25 connected mode | Connect and disconnect, I-frames, RR, REJ and SREJ, windows and timers | Either | AX.25 2.2 |
 
@@ -87,3 +87,51 @@ The crate, the model, the vectors, the two ports' packet modes, and Setup's pack
   have prevented.
 - **K4 (bit-exactness).** The port matches the model's vectors bit for bit, as every ported layer
   does.
+
+## 6. Built
+
+- **P-a (2026-12-12).** The 1200 baud receiver, model (`model/aether_model/packet/`) and port
+  (`core/aether-packet`), held to `packet_vectors.json`: seven slicers, each with its own clock,
+  over noncoherent tone envelopes at 12 kHz. K1: 1005 of Dire Wolf's 1005 frames on track 1, 963
+  of 983 (98 %) on track 2. The FM air runs it on every captured block; the KISS port hands each
+  frame to every client as type 0.
+- **P-b, AFSK (2026-12-12).** On the FM air a KISS client's type 0 frame goes in AFSK, not as a
+  datagram: 45 flags, the frame and its FCS, 3 flags, at the station's own data level
+  (`Air::packet_audio`). It goes through the datagram queue, so it keeps the client's DCD and
+  persistence, the regulatory gate (judged as 600 to 2800 Hz of audio) and ACKMODE. A frame that
+  does not read as AX.25 is refused. Dire Wolf's `atest` decodes 200 of 200 frames of
+  `aether-packet`'s `afsk_wav` example.
+- **P-b, IL2P (2026-12-12).** IL2P after its specification draft 0.6 (TARPN), model
+  (`packet/il2p.py`, `packet/rs.py`) and port (`il2p.rs`, `rs.rs`), held to the draft's three
+  example packets byte for byte and to `packet_vectors.json`. Every slicer runs an IL2P deframer
+  beside HDLC's on the line levels, so the FM air hears IL2P whenever it hears packet, either
+  polarity, a sync word with one bit wrong. The header's reserved bit (Max FEC in drafts 0.4 and
+  0.5) is set on transmit: Dire Wolf 1.7 reads a clear bit as the older, weaker parity and decoded
+  5 of 100 such packets, against 100 of 100 with it set. Measured with Dire Wolf 1.7: its `atest`
+  decodes 100 of 100 of `afsk_wav … il2p` (type 0 and type 1 headers, trailing CRC); on its own
+  `gen_packets -I 1 -n 50` file the port decodes 43 (atest 45), inverted 44 (atest 44). Not read:
+  IL2P's older baseline parity (`-I 0`), modulo-128 control fields (taken as modulo 8), and the
+  trailing CRC on receive (a packet is complete at its count). The FM air still transmits AFSK
+  with HDLC: a Setup choice between that, IL2P and FX.25 comes once FX.25 is built.
+- **P-b, FX.25 (2026-12-12).** FX.25 model (`packet/fx25.py`) and port (`fx25.rs`), held to
+  `packet_vectors.json`. The Stensat draft (2006) could not be fetched; the format comes from
+  the tag table of the TAPR DCC 2020 paper by JE1WAZ and from Dire Wolf 1.7's transmissions,
+  read as an instrument: a 64-bit tag sent least significant bit first, then the block (the
+  frame as HDLC sends it, flags to the data size, packed least significant bit first, then the
+  parity), all NRZI. The code is RS(255, 255 - check) over `0x11D` with first root alpha^1, its
+  zeros between the data and the parity; `rs.py`/`rs.rs` take the first root as an argument (IL2P
+  keeps alpha^0). The module's blocks equal Dire Wolf's bit for bit on all 12 it sent
+  (`gen_packets -X 16/32/64`); a tag is taken with 5 bits wrong (tags differ in 32 at least).
+  Every slicer runs an FX.25 deframer beside HDLC's, and a frame heard both ways counts once: the
+  FX.25 copy ends its block's tail after the plain copy, and the receiver matches over that
+  reach. On Dire Wolf's noisy files (`gen_packets -X n -n 100`) the receiver decodes 86, 85 and
+  88 of 100 for 16, 32 and 64 check bytes (atest 81, 87, 85); its `atest` decodes 100 of 100 of
+  `afsk_wav … fx25`, all through FX.25. A frame no block holds (over 239 data bytes stuffed, or
+  191 with 64 check bytes) goes as plain AX.25.
+- **P-b, the format sent (2026-12-12, the author's choice: FX.25, choosable in Setup).** The FM
+  air sends a KISS program's frames as FX.25 with 16 check bytes, as plain HDLC, or as IL2P (Max
+  FEC bit set, no CRC, a frame over 1023 bytes as plain HDLC), by `[kiss] packet_format`
+  (configuration schema 18, live; default `fx25`; Setup step 5's **Packet format**, shown only
+  while the air sends packet: `status.kiss.packet_format`, null on HF). FX.25 is the default
+  because a TNC without it still reads the AX.25 frame inside. The air's own receiver hears each
+  format once (`fm.rs` and `tests/fm_air.rs`).

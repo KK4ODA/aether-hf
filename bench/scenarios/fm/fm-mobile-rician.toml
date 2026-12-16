@@ -1,0 +1,32 @@
+name = "fm-mobile-rician"
+description = "Aether FM to a mobile: Rician fading, K 6 dB, 10 Hz Doppler (2 m at 45 mph), 25 dB CNR."
+tags = ["fm"]
+air = "fm"
+bandwidth = 2300
+seconds = 240
+seed = 4
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+
+[path.a_to_b]
+fm_profile = "wide"
+cnr_db = 25.0
+fading = { doppler_hz = 10.0, rician_k_db = 6.0 }
+[path.b_to_a]
+fm_profile = "wide"
+cnr_db = 25.0
+fading = { doppler_hz = 10.0, rician_k_db = 6.0 }
+
+[script]
+steps = ["connect", "message 3000", "reply 600", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0

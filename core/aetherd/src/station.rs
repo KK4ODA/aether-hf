@@ -31,6 +31,7 @@ mod gaps;
 mod host;
 mod identifier_dial;
 mod keyed_audio;
+pub(crate) use keyed_audio::Biquad;
 mod latency;
 mod radio_mode;
 mod radio_reads;
@@ -60,7 +61,7 @@ use aether_link::{
     SoftFrame, State,
     frames::{
         AcceptFrame, ConnectBody, DataKind, IdentFrame, ProbeBody, caller_code, decode_data,
-        identification_frames, is_acceptance, is_identification, unpack_callsign, with_bandwidth,
+        identification_frames, is_acceptance, is_identification, unpack_callsign,
     },
     granted::{HEADER_UNDECODABLE_SHARE, Role},
 };
@@ -336,6 +337,9 @@ enum Outgoing {
         reference: Option<String>,
         /// Whether it is the datagram's last burst.
         last: bool,
+        /// On an air that sends legacy packet, an AX.25 frame's audio, sent in place of
+        /// `frames` (ADR-0125 stage P-b).
+        packet: Option<Vec<f32>>,
     },
     /// Audio to play as it is: a keying test, or a tune tone.
     Audio {
@@ -362,6 +366,8 @@ struct LinkTx {
     /// Made outside every slot — a closing identifier no slot could be had for: it waits for a
     /// clear channel as a call does.
     listen_first: bool,
+    /// The lead before the frames: FM's level ladder (`Action::Transmit::lead_s`).
+    lead_s: f64,
 }
 
 /// When a transmission may radiate, on the station's clock: an answer in a slot from the
@@ -968,6 +974,11 @@ const THROUGHPUT_WINDOW_S: f64 = 30.0;
 /// transmission of nothing by.
 pub(crate) const AUDIO_CENTER_HZ: f64 = 1500.0;
 
+/// Legacy packet's audio (ADR-0125): Bell 202's mark and space, 1200 and 2200 Hz, keyed at
+/// 1200 Bd, judged as 600 to 2800 Hz: the tones and their first keying sidebands.
+const PACKET_CENTRE_HZ: f64 = 1700.0;
+const PACKET_HALF_WIDTH_HZ: f64 = 1100.0;
+
 /// The most constellation points kept from a frame, for the display.
 const CONSTELLATION_POINTS: usize = 1024;
 
@@ -1416,10 +1427,8 @@ impl<P: Ptt> Station<P> {
         let link = GrantConfig {
             // what this station offers, and the bandwidth it transmits in — stated, not
             // negotiated: a call claiming another bandwidth than it arrived in is ignored
-            capabilities: with_bandwidth(
-                offered_capabilities(config.compress),
-                air.info().bandwidth_hz,
-            ),
+            capabilities: air.capabilities(offered_capabilities(config.compress)),
+            protocol: air.link_protocol().unwrap_or(config.link.protocol),
             // the engine keeps the identifier's room itself, in the transmission it places it in
             max_burst_s: config
                 .link
@@ -1927,6 +1936,73 @@ impl<P: Ptt> Station<P> {
     #[must_use]
     pub fn engine(&self) -> &GrantedEngine {
         &self.engine
+    }
+
+    /// The air's own level under the drive (FM, ADR-0117), in the slider's decibels: the drive,
+    /// the level sent at, whether a report set it, and what the other station asks above the
+    /// drive. `null` on an air whose level is the drive.
+    #[must_use]
+    pub fn drive_status(&self) -> serde_json::Value {
+        let Some(d) = self.air.drive() else {
+            return serde_json::Value::Null;
+        };
+        let drive_db = 20.0 * self.config.tx_level.max(1e-6).log10();
+        let round = |x: f64| (x * 10.0).round() / 10.0;
+        serde_json::json!({
+            "drive_db": round(drive_db),
+            "running_db": round(drive_db + d.running_db),
+            "calibrated": d.calibrated,
+            "asks_db": d.asks_db.map(|a| round(drive_db + a)),
+        })
+    }
+
+    /// How the air sends packet now (`[kiss] packet_format`); `None` for an air that sends
+    /// none, as HF's.
+    #[must_use]
+    pub fn packet_format(&self) -> Option<crate::config::PacketFormat> {
+        self.air.packet_format()
+    }
+
+    /// `capabilities` for an air of one width (FM, ADR-0119): its own ladder, thresholds and
+    /// width, its name `aether-fm` (`RadioPost`'s RP-0 §9.4). `None` on HF, whose table the
+    /// control API builds from the waveform it runs.
+    #[must_use]
+    pub fn air_capabilities(&self) -> Option<serde_json::Value> {
+        if self.air.moves_bandwidth() {
+            return None;
+        }
+        let info = self.air.info();
+        let ladder = self.air.ladder();
+        let thresholds = self.air.timing().mode_threshold_db;
+        let modes: Vec<serde_json::Value> = ladder
+            .iter()
+            .enumerate()
+            .map(|(index, rung)| {
+                serde_json::json!({
+                    "index": index,
+                    "name": rung.name,
+                    "payload_bytes": rung.payload_bytes,
+                    "net_bit_rate": (rung.payload_bytes * 8) as f64 / rung.duration_s,
+                    "width_hz": rung.width_hz.round(),
+                    "floor": false,
+                    "threshold_db": thresholds.get(index),
+                })
+            })
+            .collect();
+        let payload: Vec<usize> = ladder.iter().map(|rung| rung.payload_bytes).collect();
+        let frame_s: Vec<f64> = ladder.iter().map(|rung| rung.duration_s).collect();
+        Some(serde_json::json!({
+            "api_version": "0.1",
+            "phy": "aether-fm",
+            "bandwidth_hz": info.bandwidth_hz,
+            "bandwidths_hz": [info.bandwidth_hz],
+            "modes": modes,
+            "usable_modes": aether_link::rate::usable_modes_by_rate(&thresholds, &payload, &frame_s),
+            "reports_preambles": true,
+            "snr_reference_hz": 3000,
+            "link_protocol": self.air.link_protocol(),
+            "beacon": { "program": true, "answers": true, "position": true },
+        }))
     }
 
     /// Whether someone else is on the frequency, and the panel's reading of it.
@@ -2437,7 +2513,15 @@ impl<P: Ptt> Station<P> {
     /// them here is what makes `config.set` mean something before the next restart rather
     /// than after it.
     pub fn apply_live(&mut self, config: &crate::config::Config) {
-        // applied as audio leaves, so it takes effect on a tone already playing
+        // applied as audio leaves, so it takes effect on a tone already playing; an air that
+        // sets its own level under the drive keeps the level it sends at
+        if config.audio.tx_level > 0.0
+            && self.config.tx_level > 0.0
+            && (config.audio.tx_level - self.config.tx_level).abs() > f64::EPSILON
+        {
+            self.air
+                .drive_moved(20.0 * (config.audio.tx_level / self.config.tx_level).log10());
+        }
         self.config.tx_level = config.audio.tx_level;
         self.config.max_key_s = config.radio.max_key_s;
         self.refresh_burst_cap(self.now());
@@ -2473,6 +2557,7 @@ impl<P: Ptt> Station<P> {
         self.config.external_port = config.external_port();
         self.config.program_scans = config.host.scans;
         self.config.rig_mode = config.radio.rig_mode;
+        self.air.set_packet_format(config.kiss.packet_format);
         self.set_regulatory(config.regulatory_in_force());
         // the identifier: on, off and its speed, from the next session on
         let tone_hz = self
@@ -2495,9 +2580,12 @@ impl<P: Ptt> Station<P> {
     /// operator's when the setting is on, and — for a callsign that requires one
     /// (`cwid::required_for`: a US callsign) or while a program attached has said `CWID ON`
     /// (§2.7) — one at the operator's speed whatever the setting says. `None`: this callsign
-    /// sends none.
+    /// sends none, and none on an air whose every transmission names its sender (ADR-0123).
     #[must_use]
     pub fn identifier_for(&self, call: &str) -> Option<CwId> {
+        if self.air.identifies_every_transmission() {
+            return None;
+        }
         self.config.cw_id.or_else(|| {
             (crate::cwid::required_for(call).is_some()
                 || (self.host_asks_identifier() && self.held_by_host(call)))
@@ -2566,7 +2654,10 @@ impl<P: Ptt> Station<P> {
     fn note_required_identifier(&mut self) {
         let call = self.identifying_call();
         let required = crate::cwid::required_for(&call);
-        if self.config.cw_id.is_some() || required.is_none() {
+        if self.config.cw_id.is_some()
+            || required.is_none()
+            || self.air.identifies_every_transmission()
+        {
             self.identifier.noted_required = None;
             return;
         }
@@ -2657,7 +2748,9 @@ impl<P: Ptt> Station<P> {
             "wpm": cw.map_or(self.config.cw_id_wpm, |cw| cw.wpm),
             "sent_wpm": cw.map(|cw| self.sent_wpm(cw)),
             "max_wpm": self.policy.cw_id_max_wpm(),
+            // FM names the sender in every transmission's header (ADR-0123)
             "method": match self.config.identify_by {
+                _ if self.air.identifies_every_transmission() => "header",
                 IdentifyBy::Morse => "morse",
                 IdentifyBy::Data => "data",
             },
@@ -3430,6 +3523,7 @@ impl<P: Ptt> Station<P> {
             self.absorb(heard, now);
         }
         self.note_busy_transition(now);
+        self.record_level_notes(now);
         if let Some(recording) = &mut self.recording {
             if let Some(detector) = self.air.busy_detector() {
                 recording.busy_reading(now, &detector.reading(now));
@@ -4230,6 +4324,10 @@ impl<P: Ptt> Station<P> {
 
         self.heed_preambles(&arrivals, now);
         self.advance_call_arriving(now);
+        // an air that sets its own level (FM's loop) hands the engine what its frames go at
+        if let Some(level_qdb) = self.air.data_level_qdb() {
+            self.engine.set_data_level(level_qdb);
+        }
         self.pump();
     }
 
@@ -4389,6 +4487,24 @@ impl<P: Ptt> Station<P> {
         }
     }
 
+    /// A beacon heard: who sent it and what it says, for its frame report; its ladder and its
+    /// list of levels go to the air (ADR-0149).
+    fn report_beacon(&mut self, report: &mut FrameReport, body: &[u8], start_s: f64) {
+        report.kind = "beacon";
+        if let Ok(beacon) = aether_link::BeaconBody::decode(body) {
+            self.air
+                .heard_beacon(&beacon.callsign, start_s, beacon.levels.as_ref());
+            report.from = Some(beacon.callsign);
+            // an FM beacon's capability bits are a symbol rate (ADR-0119 §2.3)
+            report.bandwidth_hz = beacon
+                .bandwidth_hz
+                .filter(|_| self.air.moves_bandwidth())
+                .and_then(|hz| u32::try_from(hz).ok());
+            report.answering = beacon.answers;
+            report.position = beacon.position;
+        }
+    }
+
     fn report(&mut self, frame: &HeardFrame, rung: usize, now: f64) {
         let control = frame.control;
         let payload = frame.payload.as_deref();
@@ -4429,16 +4545,7 @@ impl<P: Ptt> Station<P> {
             }
         } else if let Some((header, body)) = payload.and_then(|p| decode_data(p).ok()) {
             match header.kind {
-                DataKind::Beacon => {
-                    report.kind = "beacon";
-                    if let Ok(beacon) = aether_link::BeaconBody::decode(&body) {
-                        report.from = Some(beacon.callsign);
-                        report.bandwidth_hz =
-                            beacon.bandwidth_hz.and_then(|hz| u32::try_from(hz).ok());
-                        report.answering = beacon.answers;
-                        report.position = beacon.position;
-                    }
-                }
+                DataKind::Beacon => self.report_beacon(&mut report, &body, span_start),
                 DataKind::ConnectReq | DataKind::ConnectAck => {
                     report.kind = if header.kind == DataKind::ConnectReq {
                         "connect"
@@ -4741,6 +4848,7 @@ impl<P: Ptt> Station<P> {
                     identifier_s,
                     ident_frames,
                     listen_first,
+                    lead_s,
                     ..
                 } => {
                     let origin = Origin {
@@ -4770,6 +4878,7 @@ impl<P: Ptt> Station<P> {
                         identifier_s,
                         ident_frames,
                         listen_first,
+                        lead_s,
                     }));
                 }
                 Action::Deliver(bytes) => self.deliver(&bytes),
@@ -4877,6 +4986,15 @@ impl<P: Ptt> Station<P> {
         // rendered, and keyed only with the leave the policy gives (ADR-0018)
         if !self.gate(now) {
             return;
+        }
+        if matches!(
+            self.pending.front(),
+            Some(Outgoing::Datagram {
+                packet: Some(_),
+                ..
+            })
+        ) {
+            return self.render_packet(now);
         }
         self.render_next(now);
     }
@@ -5064,6 +5182,7 @@ impl<P: Ptt> Station<P> {
         self.answer_rendered = None;
         let cuttable = matches!(outgoing, Outgoing::Drive(_));
         let mut link: Option<(KeyWindow, f64, usize)> = None;
+        let mut lead_s = 0.0;
         let (frames, origin) = match outgoing {
             // the engine's closing identifier on its own (ADR-0075)
             Outgoing::Link(tx) if tx.frames.is_empty() => {
@@ -5071,6 +5190,7 @@ impl<P: Ptt> Station<P> {
             }
             Outgoing::Link(tx) => {
                 link = Some((tx.window, tx.identifier_s, tx.ident_frames));
+                lead_s = tx.lead_s;
                 (tx.frames, tx.origin)
             }
             Outgoing::Frames(frames, origin) => (frames, origin),
@@ -5079,6 +5199,7 @@ impl<P: Ptt> Station<P> {
                 frames,
                 reference,
                 last,
+                ..
             } => {
                 if last {
                     self.datagrams.on_air = Some(datagrams::OnAir { reference });
@@ -5124,7 +5245,7 @@ impl<P: Ptt> Station<P> {
         let Some(crate::air::Rendered {
             audio: rendered,
             first_frame,
-        }) = self.render_frames(&frames)
+        }) = self.render_frames(&frames, lead_s)
         else {
             // nothing of an engine transmission goes out: the engine is told, as for a drop
             if link.is_some() {
@@ -5177,12 +5298,31 @@ impl<P: Ptt> Station<P> {
     /// not modulate. The engine only ever asks for payloads it sized from this same table, so
     /// that cannot happen without a bug; dropping the frame keeps a bug off the air rather than
     /// transmitting something malformed.
-    fn render_frames(&mut self, frames: &[aether_link::TxFrame]) -> Option<crate::air::Rendered> {
-        self.air.render(frames).unwrap_or_else(|error| {
+    fn render_frames(
+        &mut self,
+        frames: &[aether_link::TxFrame],
+        lead_s: f64,
+    ) -> Option<crate::air::Rendered> {
+        let rendered = self.air.render(frames, lead_s).unwrap_or_else(|error| {
             self.events
                 .push(format!("error:cannot modulate frame: {error}"));
             None
-        })
+        });
+        let now = self.now();
+        self.record_level_notes(now);
+        rendered
+    }
+
+    /// The air's level calibration notes since the last call, as the recording's `level`
+    /// events (ADR-0117 on the air, Phase E); dropped when nothing records.
+    fn record_level_notes(&mut self, now: f64) {
+        let notes = self.air.take_level_notes();
+        if let Some(recording) = &mut self.recording {
+            let state = format!("{:?}", self.engine.state());
+            for note in notes {
+                recording.event(now, "level", &note, &state);
+            }
+        }
     }
 
     /// [`Self::render_identifier`], with its account of the air.
@@ -5247,6 +5387,24 @@ impl<P: Ptt> Station<P> {
     }
 
     /// [`Self::render_audio`], with its account of the air.
+    /// A KISS client's AX.25 frame in AFSK (ADR-0125 stage P-b), as its air rendered it.
+    /// Called with one at the head of the queue, judged and allowed.
+    fn render_packet(&mut self, now: f64) {
+        let Some(Outgoing::Datagram {
+            packet: Some(samples),
+            reference,
+            ..
+        }) = self.pending.pop_front()
+        else {
+            return;
+        };
+        self.answer_rendered = None;
+        // a packet is always its datagram's one and last transmission
+        self.datagrams.on_air = Some(datagrams::OnAir { reference });
+        self.render_audio(samples, false);
+        self.tx_tag = Some(self.tag(now, Origin::station("packet"), &[], false));
+    }
+
     fn render_audio_tagged(&mut self, now: f64, samples: Vec<f32>, tone: bool) {
         let what = if tone { "tune" } else { "keying test" };
         if !tone && let Some(watch) = &mut self.keyed_audio {
@@ -5610,7 +5768,7 @@ impl<P: Ptt> Station<P> {
         if self.config.identify_by == IdentifyBy::Data {
             // in the data signal: the gate judged its frames as data (ADR-0127)
             let frames = self.setup_identification(&call);
-            let Some(rendered) = self.render_frames(&frames) else {
+            let Some(rendered) = self.render_frames(&frames, 0.0) else {
                 return;
             };
             self.playback.extend(std::iter::repeat_n(0.0f32, lead));
@@ -5840,12 +5998,10 @@ impl<P: Ptt> Station<P> {
         }
         self.was_busy = busy;
         let level = self.air.sense().level_db();
-        let (margin, floor) = self
+        let floor_and_margin = self
             .air
             .busy_detector()
-            .map_or((f64::NAN, f64::NAN), |detector| {
-                (detector.config().threshold_db, detector.floor_db)
-            });
+            .map(|detector| (detector.floor_db, detector.config().threshold_db));
         // one line per transition, every quantity the decision used, in a fixed order:
         //   signal | floor | delta | margin | threshold | before -> after | reason
         let why = if busy {
@@ -5872,13 +6028,17 @@ impl<P: Ptt> Station<P> {
             .and_then(crate::busy::BusyDetector::gain_db)
             .filter(|&g| g <= -RADIO_GAIN_SHOWN_DB)
             .map_or_else(String::new, |g| format!(" | radio gain {g:.0} dB"));
-        let detail = format!(
-            "{level:.1} dBFS | floor {floor:.1} | delta {:+.1} dB | margin {margin:.1} | \
-             threshold {:.1} dBFS | {} | {why}{gain}",
-            level - floor,
-            floor + margin,
-            if busy { "OFF -> ON" } else { "ON -> OFF" },
-        );
+        let turned = if busy { "OFF -> ON" } else { "ON -> OFF" };
+        // an air with no HF busy detector (FM's squelch, ADR-0120) has no floor or margin to say
+        let detail = match floor_and_margin {
+            Some((floor, margin)) => format!(
+                "{level:.1} dBFS | floor {floor:.1} | delta {:+.1} dB | margin {margin:.1} | \
+                 threshold {:.1} dBFS | {turned} | {why}{gain}",
+                level - floor,
+                floor + margin,
+            ),
+            None => format!("{level:.1} dBFS | {turned} | {why}{gain}"),
+        };
         self.note("busy", &detail);
     }
 
@@ -6203,6 +6363,15 @@ impl<P: Ptt> Station<P> {
             Outgoing::Link(LinkTx { frames, .. }) if frames.is_empty() => {
                 Ok(self.identifier_transmission(self.engine.identifier_call()))
             }
+            // legacy packet: two tones, 1200 and 2200 Hz, keyed at 1200 Bd
+            Outgoing::Datagram {
+                packet: Some(_), ..
+            } => Ok(Transmission {
+                what: "a packet frame".to_owned(),
+                kind: EmissionKind::Data,
+                audio: Edges::tone(PACKET_CENTRE_HZ, PACKET_HALF_WIDTH_HZ),
+                direction: Direction::Originate,
+            }),
             Outgoing::Link(LinkTx { frames, .. })
             | Outgoing::Frames(frames, _)
             | Outgoing::Drive(frames)
@@ -6337,9 +6506,13 @@ impl<P: Ptt> Station<P> {
                     audio: Edges::tone(AUDIO_CENTER_HZ, 0.0),
                     direction: Direction::Originate,
                 });
-            let decision =
-                self.policy
-                    .radio_mode(&s, &tx, &mode.name, self.sideband(), self.fixing_mode());
+            let decision = self.policy.radio_mode(
+                &s,
+                &tx,
+                &mode.name,
+                self.refusal_sideband(),
+                self.fixing_mode(),
+            );
             self.refuse(decision, now);
             return false;
         }
@@ -10920,7 +11093,7 @@ mod tests {
         let ack = GrantFrame::new(aether_link::GrantKind::DiscAck, 7);
         let frame = aether_link::TxFrame {
             container: Container::Control,
-            payload: ack.encode().to_vec(),
+            payload: ack.encode(),
             mode: 0,
             rv: 0,
             floor: false,
@@ -10931,7 +11104,7 @@ mod tests {
         let rate = station.config.params.audio_rate as f64;
         // rendered alone by an air as the station's own is now, so the station's is untouched
         let mut alone = HfAir::new(station.config.params, station.config.busy);
-        let frames = crate::air::Air::render(&mut alone, std::slice::from_ref(&frame))
+        let frames = crate::air::Air::render(&mut alone, std::slice::from_ref(&frame), 0.0)
             .expect("modulates")
             .expect("a frame")
             .audio
@@ -10943,6 +11116,7 @@ mod tests {
             identifier_s,
             ident_frames: 0,
             listen_first: false,
+            lead_s: 0.0,
         }));
         station.render_next(1.0);
         assert_eq!(station.stats.cw_ids, 1);
@@ -15414,6 +15588,7 @@ mod tests {
             identifier_s: 0.0,
             ident_frames: 0,
             listen_first: false,
+            lead_s: 0.0,
         }));
     }
 
