@@ -111,20 +111,21 @@ could go within 15 minutes, with a banner that offers **Disconnect** and **Abort
 Aether FM, the FM air under development (Phase 10, not released), went on the air with RadioPost
 in December. On 2026-12-15 the author ran it and VARA FM in turn on 145.530 MHz simplex, between
 home (an Icom IC-9700 at 5 W) and the Stone Mountain station (a Yaesu FTM-6000 at 50 W), about
-7 miles, through the same radios and antennas. Both sent from the mountain to home.
+7 miles, through the same radios and antennas. Both sent from the mountain to home. Tuning VARA's
+drive by hand at both ends doubled its rate; Aether FM, which sets its own level, was still 1.4 to
+1.8 times faster.
 
 | | Aether FM | VARA FM 4.4.0 and 4.4.3 (registered, WIDE at both ends) |
 | --- | --- | --- |
-| The same 50 kB binary file, over the transfer | 2.95 to 3.77 kbit/s in 5 runs, from the stations' recordings | 0.95 to 1.05 kbit/s in 5, from Winlink Express's log |
-| Mid-transfer reading | 4.15 to 4.62 kbit/s (the panel's last 30 s), 16-QAM 5/6 | 1188 bps in VARA's window, one bar near 2400 |
-| Highest the operator saw | over 4 kbit/s | about 2.5 kbit/s |
+| The same 50 kB binary file, over the transfer | 2.95 to 3.77 kbit/s in 5 runs, from the stations' recordings | 0.95 to 1.05 kbit/s in 5 before tuning by hand; 2.08 kbit/s in 1 after, from Winlink Express's log |
+| Mid-transfer reading | 4.15 to 4.62 kbit/s (the panel's last 30 s), 16-QAM 5/6 | 1188 bps in VARA's window before tuning, 2390 bps after |
 | Sessions ended inside a message | none | three, resumed by Winlink |
-| Drive | set by the far station's measurement | mountain fixed at −15 dB, home set by VARA's Auto Tune |
+| Drive | set by the far station's measurement, no tuning by hand | one Auto Tune at home, then repeated Auto Tune runs in both directions, one at the mountain over Remote Desktop |
 
 ![Left, the mountain's Aether FM panel during a 50 kB transfer: rung 5, 16-QAM 5/6, 4.62 kbit/s over the last 30 seconds, SNR 13.3 dB. Right, the mountain's VARA FM 4.4.0 window 12 minutes later: WIDE, 1188 bps, its bars at 1200 bps](docs/images/fm-vara-side-by-side.png)
 
 <sub>The mountain's screen on 2026-12-15 at 23:37Z (Aether FM) and 23:49Z (VARA FM). One path,
-one day and one direction: an observation, not a benchmark. VARA FM is read from its own window and
+two stations, one day and one direction: an observation, not a benchmark. VARA FM is read from its own window and
 from Winlink Express's log at home; its signal was not recorded. The conditions and the limits are in
 [the notes](docs/research/aether-fm/11-vara-fm-side-by-side.md).</sub>
 
