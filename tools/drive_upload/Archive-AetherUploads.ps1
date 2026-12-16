@@ -125,7 +125,7 @@ foreach ($f in $files) {
 
 Say ("Done: {0} copied ({1:N0} MB), {2} deleted, {3} problems, {4} uploads left for later." -f `
     $copied, ($bytes / 1MB), $deleted, $problems,
-    ((Get-ChildItem -LiteralPath $Source -File -Filter '*.zip').Count - $deleted))
+    @(Get-ChildItem -LiteralPath $Source -File -Filter '*.zip').Count)
 
 # ── Drive's trash: delete for good, with confirmation ──────────────────────────────────────────
 $keyFile = Join-Path $PSScriptRoot 'purge-key.txt'
@@ -139,10 +139,21 @@ function Ask($body) {
     return $answer
 }
 
-try {
-    $listed = Ask @{ action = 'purge'; key = $key; dry = $true }
-} catch {
-    Say "Could not list Drive's trash: $($_.Exception.Message)"; return
+# Drive for desktop passes a deletion on to Drive some seconds or minutes later, so the files
+# deleted in this run may not be in Drive's trash yet: wait for them, five minutes at most.
+$waitUntil = (Get-Date).AddMinutes(5); $waited = $false
+while ($true) {
+    try {
+        $listed = Ask @{ action = 'purge'; key = $key; dry = $true }
+    } catch {
+        Say "Could not list Drive's trash: $($_.Exception.Message)"; return
+    }
+    if (@($listed.files).Count -ge $deleted -or (Get-Date) -gt $waitUntil) { break }
+    if (-not $waited) {
+        Write-Output "Waiting for Drive for desktop to pass on the $deleted deletion(s)..."
+        $waited = $true
+    }
+    Start-Sleep -Seconds 15
 }
 $safe = @($listed.files | Where-Object {
     $s = StampOf $_.name
