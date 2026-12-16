@@ -549,6 +549,7 @@ async fn install(app: AppHandle) {
     // The daemon's binary is about to be replaced, and a file in use cannot be. Stopping it
     // here also releases the transmitter properly, which a replaced binary would not — and
     // the installer is not started until the file really is free.
+    app.state::<crate::radios::Radios>().stop_all();
     crate::stop_daemon(&app.state::<crate::Daemon>());
     if let Err(error) = crate::release_daemon_binary(std::time::Duration::from_secs(15)) {
         show(
@@ -703,6 +704,7 @@ pub fn update_install(app: AppHandle) {
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn update_restart(app: AppHandle) {
+    app.state::<crate::radios::Radios>().stop_all();
     crate::stop_daemon(&app.state::<crate::Daemon>());
     app.restart();
 }
@@ -794,7 +796,7 @@ const SCHEMA_HISTORY: &[(&str, u32)] = &[
     ("0.2.0-beta.161", 15),
     ("0.2.0-beta.180", 16),
     ("0.2.0-beta.189", 17),
-    ("0.2.0-beta.202", 18),
+    ("0.3.0-beta.1", 19),
 ];
 
 /// The settings schema a version reads, if it is one this build knows of.
@@ -1010,6 +1012,7 @@ pub fn restore_previous(app: &AppHandle) {
 /// Run a kept installer over this installation, and get out of its way — first putting
 /// back the settings the earlier version can read, when it cannot read these.
 fn run_installer(app: &AppHandle, installer: &Path, swap: Option<(PathBuf, PathBuf, u32)>) {
+    app.state::<crate::radios::Radios>().stop_all();
     crate::stop_daemon(&app.state::<crate::Daemon>());
     if let Err(error) = crate::release_daemon_binary(std::time::Duration::from_secs(15)) {
         report(app, format!("Could not go back: {error}"));
@@ -1144,7 +1147,7 @@ mod tests {
         assert_eq!(reads("0.2.0-beta.53"), Some(3));
         assert_eq!(reads("0.2.0-beta.55"), Some(4));
         assert_eq!(reads("0.2.0-beta.56"), Some(5));
-        assert_eq!(reads("0.2.0"), reads(env!("CARGO_PKG_VERSION")));
+        assert_eq!(reads("0.2.0"), Some(17));
         assert_eq!(reads("0.1.0"), None);
         // the table's last line is the schema the daemon of this build writes: a schema bump
         // without a line here fails

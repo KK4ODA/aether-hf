@@ -231,7 +231,7 @@ function announce(alive) {
 $("btn-dock").addEventListener("click", async () => {
   if (tauri?.event?.emit) {
     try {
-      await tauri.event.emit("panel-signal", { action: "dock" });
+      await tauri.event.emit("panel-signal", { action: "dock", window: tauri.window?.getCurrentWindow?.().label ?? "signal" });
       return;
     } catch {
       // an older shell: close the window ourselves below

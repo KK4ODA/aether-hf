@@ -120,6 +120,37 @@ const DEBUG_LOST = `(async () => {
 /// Problems found by an expression run in the page: each returns a list of sentences.
 const CHECKS = [
   {
+    scene: "setup",
+    what: "Setup's Radios: the radios listed, and Add radio asks the shell for what the form says",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      if ($("radios-card").hidden) return ["the Radios card is hidden under the app"];
+      const rows = [...document.querySelectorAll("#radios-rows tr")];
+      if (rows.length !== 1) out.push(rows.length + " radios listed, not 1");
+      else if (!rows[0].textContent.includes("FM (beta)")) out.push("the row reads " + rows[0].textContent);
+      $("btn-radio-add").click();
+      await sleep(100);
+      if (!$("radio-dialog").open) return out.concat(["Add radio opens no window"]);
+      for (const id of ["radio-name", "radio-air", "radio-call", "radio-in", "radio-out", "radio-keying", "radio-line"])
+        if (!$(id).title) out.push(id + " has no tooltip");
+      $("radio-dialog-go").click();
+      await sleep(100);
+      if ($("radio-dialog-error").hidden) out.push("a radio with no name is not refused in the window");
+      $("radio-name").value = "TM-D710";
+      $("radio-air").value = "fm";
+      $("radio-call").value = "kk4oda-3";
+      $("radio-dialog-go").click();
+      await sleep(200);
+      const asked = window.__screens.radioAsked ?? {};
+      if (asked.name !== "TM-D710" || asked.air !== "fm" || asked.callsign !== "KK4ODA-3" || asked.keying !== "none")
+        out.push("the shell was asked " + JSON.stringify(asked));
+      if ($("radio-dialog").open) out.push("the window stays open after the radio was added");
+      if (document.querySelectorAll("#radios-rows tr").length !== 2) out.push("the new radio is not listed");
+      return out;
+    })()`,
+  },
+  {
     scene: "debug-mode",
     what: "debug mode's window lets go of the panel when the modem goes, and asks again when it is back",
     page: DEBUG_LOST,

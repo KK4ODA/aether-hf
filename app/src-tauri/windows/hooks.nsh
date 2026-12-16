@@ -54,6 +54,9 @@
 ; Where the shell finds the modem's control port (CONTROL in main.rs), so where it is asked to
 ; stop. `POST /v1/shutdown` over loopback needs no token.
 !define AETHER_SHUTDOWN_URL "http://127.0.0.1:8515/v1/shutdown"
+; The radios added in Setup each have a modem of their own, on 8525, 8535 and up to 8585
+; (`radios.rs`): curl asks each in turn, and a port nobody listens on refuses at once.
+!define AETHER_SHUTDOWN_MORE "http://127.0.0.1:[8525-8585:10]/v1/shutdown"
 ; RM_PROCESS_INFO: the process id and start time (12 bytes), the application's name (256
 ; wide characters), the service's (64), its type, status, session and restartability.
 !define AETHER_RM_PROCESS_INFO 668
@@ -114,7 +117,7 @@
     StrCpy $5 "$SYSDIR\curl.exe"
   ${EndIf}
   ${If} ${FileExists} "$5"
-    nsExec::Exec '"$5" --silent --max-time 5 --request POST --header "Content-Type: application/json" --data "{}" ${AETHER_SHUTDOWN_URL}'
+    nsExec::Exec '"$5" --silent --max-time 5 --request POST --header "Content-Type: application/json" --data "{}" ${AETHER_SHUTDOWN_URL} ${AETHER_SHUTDOWN_MORE}'
     Pop $0
   ${EndIf}
 !macroend

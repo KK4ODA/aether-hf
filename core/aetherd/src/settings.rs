@@ -211,8 +211,16 @@ pub const RULES: &[Rule] = &[
         ..rule("radio.identify_by")
     },
     Rule {
+        scope: Scope::Machine,
+        options: &["hf", "fm"],
+        why: "a modem runs the air of the radio it is wired to: a profile switched to must not \
+              change it (ADR-0112)",
+        ..rule("radio.air")
+    },
+    Rule {
         options: &["data", "plain", "check"],
-        why: "a radio left in LSB, CW, AM or FM sends nothing an Aether station hears, and hears               none of them; Aether sets it back to the data mode or USB, or only says so",
+        why: "a radio left in LSB, CW, AM or FM sends nothing an Aether station hears, and \
+              hears none of them; Aether sets it back to the data mode or USB, or only says so",
         ..rule("radio.rig_mode")
     },
     Rule {
@@ -450,6 +458,7 @@ civ_address = 148
 source = "data"
 
 [radio]
+air = "hf"
 max_key_s = 30.0
 wait_for_clear = true
 busy_threshold_db = 6.0

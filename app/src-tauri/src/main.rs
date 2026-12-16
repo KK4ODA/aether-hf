@@ -27,6 +27,7 @@
 mod aside;
 mod close;
 mod logs;
+mod radios;
 mod signal;
 mod stand_in;
 mod update;
@@ -52,7 +53,7 @@ use tauri_plugin_window_state::StateFlags;
 
 /// Where the daemon listens by default. The shell does not currently offer to change it;
 /// an operator who has moved it can run the daemon themselves and the shell will attach.
-const CONTROL: &str = "127.0.0.1:8515";
+pub(crate) const CONTROL: &str = "127.0.0.1:8515";
 
 /// How long to wait for a freshly started daemon to answer before giving up on it.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
@@ -64,7 +65,7 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The exit status with which the daemon asks to be started again (`RESTART_EXIT_CODE` in
 /// `aetherd`; `EX_TEMPFAIL`). Any other exit is a stop, or a failure.
-const RESTART_EXIT_CODE: i32 = 75;
+pub(crate) const RESTART_EXIT_CODE: i32 = 75;
 
 /// How often the supervisor looks at the daemon it started.
 const WATCH_INTERVAL: Duration = Duration::from_millis(250);
@@ -104,8 +105,8 @@ impl Daemon {
 }
 
 /// What the daemon needs to be started, kept so it can be started again.
-struct Launch {
-    resources: Option<PathBuf>,
+pub(crate) struct Launch {
+    pub(crate) resources: Option<PathBuf>,
 }
 
 /// Why the daemon could not be started, if it could not.
@@ -139,6 +140,7 @@ fn start_or_adopt(resources: Option<&std::path::Path>) -> (Option<Child>, Option
     (started, failure, adopted)
 }
 
+#[allow(clippy::too_many_lines)] // the builder chain reads in one place
 fn main() {
     // started by a host program as its VARA program, this is the process it watches and kills,
     // and nothing of Aether's (`stand_in.rs`)
@@ -185,6 +187,7 @@ fn main() {
             close_confirmed: AtomicBool::new(false),
         })
         .manage(StartupError(failure))
+        .manage(radios::Radios::new())
         .manage(launch)
         .manage(updater)
         .invoke_handler(tauri::generate_handler![
@@ -200,6 +203,9 @@ fn main() {
             install_menu(app)?;
             listen_to_panel(app);
             watch_daemon(app.handle().clone());
+            // the radios added in Setup, each with its modem and window (ADR-0112 §2.5)
+            radios::watch(app.handle().clone());
+            radios::start_all(app.handle());
             // A packaged build has no terminal, so a daemon that would not start has to be
             // explained on screen: the panel would otherwise sit at "not connected" for ever,
             // with the reason — a sound card at the wrong rate, a serial port that is held —
@@ -231,10 +237,19 @@ fn main() {
         })
         .on_window_event(|window, event| {
             // the undocked card going, however it went, puts it back in the panel
-            if window.label() == signal::WINDOW {
+            if signal::is_signal(window.label()) {
                 if matches!(event, tauri::WindowEvent::Destroyed) {
-                    signal::tell_panel(window.app_handle(), false);
+                    signal::tell_panel(
+                        window.app_handle(),
+                        &radios::owner_of(window.label()),
+                        false,
+                    );
                 }
+                return;
+            }
+            // a radio added in Setup: its window closing stops its modem
+            if window.label().starts_with(radios::WINDOW_PREFIX) {
+                radio_window_event(window, event);
                 return;
             }
             // the panel's window closing is the shell closing; the updater's is not
@@ -254,8 +269,22 @@ fn main() {
                 }
                 tauri::WindowEvent::Destroyed => {
                     // the card's window goes with the panel's, or the shell would outlive it
-                    signal::close(window.app_handle());
-                    stop_daemon(&window.state::<Daemon>());
+                    signal::close(window.app_handle(), "main");
+                    // and every radio's with it: the main window is the program
+                    let app = window.app_handle();
+                    let radios = app.state::<radios::Radios>();
+                    radios.set_ending();
+                    for (label, other) in app.webview_windows() {
+                        if label.starts_with(radios::WINDOW_PREFIX) || signal::is_signal(&label) {
+                            let _ = other.destroy();
+                        }
+                    }
+                    let first = std::thread::spawn({
+                        let app = app.clone();
+                        move || stop_daemon(&app.state::<Daemon>())
+                    });
+                    radios.stop_all();
+                    let _ = first.join();
                 }
                 _ => {}
             }
@@ -273,7 +302,68 @@ fn main() {
 /// window's own close it has stopped already and this does nothing.
 fn stop_on_exit(app: &tauri::AppHandle, event: &tauri::RunEvent) {
     if matches!(event, tauri::RunEvent::Exit) {
+        app.state::<radios::Radios>().stop_all();
         stop_daemon(&app.state::<Daemon>());
+    }
+}
+
+/// An added radio's window: closing it asks first when it would interrupt something on the
+/// air, and stops that radio's modem once it has gone.
+fn radio_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    let label = window.label().to_owned();
+    match event {
+        tauri::WindowEvent::CloseRequested { api, .. } => {
+            let radios = window.state::<radios::Radios>();
+            if radios.may_close(&label) {
+                return;
+            }
+            api.prevent_close();
+            let window = window.clone();
+            std::thread::spawn(move || {
+                let control = window.state::<radios::Radios>().control_of(window.label());
+                let interrupted = daemon_status_at(&control)
+                    .map(|status| close::interruptions(&status))
+                    .unwrap_or_default();
+                let close_now = |window: &tauri::Window| {
+                    window
+                        .state::<radios::Radios>()
+                        .confirm_close(window.label());
+                    let _ = window.close();
+                };
+                if interrupted.is_empty() {
+                    close_now(&window);
+                    return;
+                }
+                let target = window.clone();
+                window
+                    .dialog()
+                    .message(close::message(&interrupted))
+                    .title(format!(
+                        "Close {}?",
+                        window.title().unwrap_or_else(|_| "this radio".to_owned())
+                    ))
+                    .kind(MessageDialogKind::Warning)
+                    .buttons(MessageDialogButtons::OkCancelCustom(
+                        "Close anyway".to_owned(),
+                        "Keep running".to_owned(),
+                    ))
+                    .parent(&window)
+                    .show(move |close| {
+                        if close {
+                            close_now(&target);
+                        }
+                    });
+            });
+        }
+        tauri::WindowEvent::Destroyed => {
+            let app = window.app_handle().clone();
+            signal::close(&app, &label);
+            std::thread::spawn(move || {
+                app.state::<radios::Radios>().stop(&label);
+                radios::tell_panels(&app);
+            });
+        }
+        _ => {}
     }
 }
 
@@ -294,18 +384,36 @@ fn listen_to_panel(app: &tauri::App) {
     });
     let handle = app.handle().clone();
     app.listen_any("panel-signal", move |event| {
+        // the window that asked: a panel says its own label, and an older one is the first
+        // radio's
+        let owner = radios::owner_of(&window_of(event.payload()));
         match action_of(event.payload()).as_deref() {
             // built off the event's thread, as the updater's window is: a window made inside
             // a handler the main thread is waiting on can hang on Windows
             Some("undock") => {
                 let handle = handle.clone();
-                tauri::async_runtime::spawn(async move { signal::open(&handle) });
+                let control = handle.state::<radios::Radios>().control_of(&owner);
+                tauri::async_runtime::spawn(async move { signal::open(&handle, &owner, &control) });
             }
-            Some("dock") => signal::close(&handle),
-            Some("state") => signal::tell_panel(&handle, signal::is_open(&handle)),
+            Some("dock") => signal::close(&handle, &owner),
+            Some("state") => {
+                signal::tell_panel(&handle, &owner, signal::is_open(&handle, &owner));
+            }
             _ => {}
         }
     });
+    let handle = app.handle().clone();
+    app.listen_any("panel-radios", move |event| {
+        radios::heard(&handle, event.payload());
+    });
+}
+
+/// The window a panel's event says it came from, `main` when it does not say.
+fn window_of(payload: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(payload)
+        .ok()
+        .and_then(|value| value.get("window")?.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "main".to_owned())
 }
 
 /// The `action` a panel's event names, from its JSON payload.
@@ -373,16 +481,25 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
 
 /// Start the daemon unless one is already listening.
 fn ensure_daemon(resources: Option<&std::path::Path>) -> Result<Option<Child>, String> {
-    if reachable() {
+    ensure_daemon_at(resources, CONTROL, &config_path()?)
+}
+
+/// Start a daemon on `config`, whose control port is `control`, and wait for it to answer
+/// there: the first radio's, or one added in Setup (`radios.rs`).
+pub(crate) fn ensure_daemon_at(
+    resources: Option<&std::path::Path>,
+    control: &str,
+    config: &std::path::Path,
+) -> Result<Option<Child>, String> {
+    if reachable_at(control) {
         // Somebody is already running one — a service, or a terminal. Attaching is right:
         // two modems on one sound card is not a situation to invent behaviour for.
         return Ok(None);
     }
 
     let binary = daemon_path()?;
-    let config = config_path()?;
     let mut command = Command::new(&binary);
-    command.arg("--config").arg(&config);
+    command.arg("--config").arg(config);
     // so the daemon can tell the panel a restart is something it can do for the operator
     command.env("AETHERD_SUPERVISED", "1");
     // so the daemon can tell VarAC where to start Aether (`varac.setup`), wherever it runs from
@@ -408,7 +525,7 @@ fn ensure_daemon(resources: Option<&std::path::Path>) -> Result<Option<Child>, S
     // commonest way a fault is reported and truncating on start threw away the only record
     // of exactly the run worth reading. The last ten runs are also kept under `logs/`, named
     // for when each began: a fault reported days later needs its night's log (`logs.rs`).
-    let log = daemon_log_path(&config);
+    let log = daemon_log_path(config);
     logs::set_aside(&log, std::time::SystemTime::now());
     if let Ok(file) = std::fs::File::create(&log) {
         if let Ok(errors) = file.try_clone() {
@@ -422,7 +539,7 @@ fn ensure_daemon(resources: Option<&std::path::Path>) -> Result<Option<Child>, S
 
     let deadline = Instant::now() + STARTUP_TIMEOUT;
     while Instant::now() < deadline {
-        if reachable() {
+        if reachable_at(control) {
             return Ok(Some(child));
         }
         if let Ok(Some(status)) = child.try_wait() {
@@ -440,7 +557,7 @@ fn ensure_daemon(resources: Option<&std::path::Path>) -> Result<Option<Child>, S
         std::thread::sleep(Duration::from_millis(100));
     }
     Err(format!(
-        "{} started but never answered on {CONTROL}",
+        "{} started but never answered on {control}",
         binary.display()
     ))
 }
@@ -617,10 +734,20 @@ fn confirm_close(window: &tauri::Window) {
             .store(true, Ordering::SeqCst);
         let _ = window.close();
     };
-    // a daemon that does not answer has nothing on the air to protect
-    let interrupted = daemon_status()
+    // a daemon that does not answer has nothing on the air to protect; closing the main
+    // window closes every radio, so each radio's modem is asked too
+    let mut interrupted = daemon_status()
         .map(|status| close::interruptions(&status))
         .unwrap_or_default();
+    for control in window.state::<radios::Radios>().controls() {
+        if let Some(status) = daemon_status_at(&control) {
+            for item in close::interruptions(&status) {
+                if !interrupted.contains(&item) {
+                    interrupted.push(item);
+                }
+            }
+        }
+    }
     if interrupted.is_empty() {
         close_now(window);
         return;
@@ -645,19 +772,24 @@ fn confirm_close(window: &tauri::Window) {
 
 /// A daemon that stopped, or would not start again, explained on screen.
 fn explain(app: &tauri::AppHandle, message: &str) {
+    explain_titled(app, "Aether HF lost the modem", message);
+}
+
+/// The same, under a title of its own: an added radio's names the radio.
+pub(crate) fn explain_titled(app: &tauri::AppHandle, title: &str, message: &str) {
     app.dialog()
         .message(format!(
             "{message}\n\nFix the setting it names if it names one, then start Aether HF \
              again. Help > Open the configuration folder has the log."
         ))
-        .title("Aether HF lost the modem")
+        .title(title)
         .kind(MessageDialogKind::Error)
         .show(|_| {});
 }
 
 /// Where the daemon's own output is kept: beside the configuration, which is the one place
 /// an operator already knows to look.
-fn daemon_log_path(config: &std::path::Path) -> PathBuf {
+pub(crate) fn daemon_log_path(config: &std::path::Path) -> PathBuf {
     config.parent().map_or_else(
         || PathBuf::from("aetherd.log"),
         |dir| dir.join("aetherd.log"),
@@ -665,7 +797,7 @@ fn daemon_log_path(config: &std::path::Path) -> PathBuf {
 }
 
 /// The last few lines of a file, for showing a person.
-fn tail_of(path: &std::path::Path, lines: usize) -> String {
+pub(crate) fn tail_of(path: &std::path::Path, lines: usize) -> String {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let all: Vec<&str> = text.lines().collect();
     let start = all.len().saturating_sub(lines);
@@ -673,7 +805,12 @@ fn tail_of(path: &std::path::Path, lines: usize) -> String {
 }
 
 fn reachable() -> bool {
-    CONTROL.parse().is_ok_and(|address| {
+    reachable_at(CONTROL)
+}
+
+/// Whether a daemon answers on the control port `control`.
+pub(crate) fn reachable_at(control: &str) -> bool {
+    control.parse().is_ok_and(|address| {
         TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
     })
 }
@@ -681,7 +818,7 @@ fn reachable() -> bool {
 /// Where the daemon binary is: beside this one, which is where the bundler's sidecar lands
 /// on every platform, and failing that in the workspace's build output, which is where it
 /// is during development.
-fn daemon_path() -> Result<PathBuf, String> {
+pub(crate) fn daemon_path() -> Result<PathBuf, String> {
     let name = if cfg!(windows) {
         "aetherd.exe"
     } else {
@@ -747,7 +884,7 @@ fn plain_path(path: PathBuf) -> PathBuf {
 }
 
 /// Where the operator's configuration lives.
-fn config_path() -> Result<PathBuf, String> {
+pub(crate) fn config_path() -> Result<PathBuf, String> {
     if let Ok(from_environment) = std::env::var("AETHER_CONFIG") {
         return Ok(PathBuf::from(from_environment));
     }
@@ -850,14 +987,17 @@ pub fn release_daemon_binary(patience: Duration) -> Result<(), String> {
     let deadline = Instant::now() + patience;
     let mut asked = false;
     let mut forced = false;
+    let controls = radios::every_control();
     while Instant::now() < deadline {
-        if !reachable() && writable(&binary) {
+        if !controls.iter().any(|c| reachable_at(c)) && writable(&binary) {
             return Ok(());
         }
         if !asked {
             // a daemon this shell does not own is still asked politely, so it releases the
-            // transmitter on its way out
-            ask_to_stop();
+            // transmitter on its way out: every radio's
+            for control in &controls {
+                ask_to_stop_at(control);
+            }
             asked = true;
         } else if !forced && Instant::now() + Duration::from_secs(3) > deadline {
             forced = true;
@@ -905,8 +1045,13 @@ fn daemon_binary_on_port() -> Option<PathBuf> {
 /// The daemon's `status`, if one answers on the control port: `POST /v1/status` over
 /// loopback, which needs no token, hand-written like `ask_to_stop`.
 fn daemon_status() -> Option<serde_json::Value> {
+    daemon_status_at(CONTROL)
+}
+
+/// The `status` of the daemon on the control port `control`, if one answers.
+pub(crate) fn daemon_status_at(control: &str) -> Option<serde_json::Value> {
     use std::io::{Read as _, Write as _};
-    let address = CONTROL.parse().ok()?;
+    let address = control.parse().ok()?;
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(500)).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
     stream
@@ -926,7 +1071,7 @@ fn daemon_status() -> Option<serde_json::Value> {
 }
 
 /// Whether two paths name one file, allowing for case and the `\\?\` prefix on Windows.
-fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+pub(crate) fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(x), Ok(y)) => x == y,
         _ => a
@@ -937,8 +1082,13 @@ fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
 
 /// `POST /v1/shutdown`, hand-written so the shell carries no HTTP client of its own.
 fn ask_to_stop() {
+    ask_to_stop_at(CONTROL);
+}
+
+/// `POST /v1/shutdown` to the daemon on the control port `control`.
+pub(crate) fn ask_to_stop_at(control: &str) {
     use std::io::Write as _;
-    let Ok(address) = CONTROL.parse() else { return };
+    let Ok(address) = control.parse() else { return };
     let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(500)) else {
         return;
     };

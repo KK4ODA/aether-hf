@@ -1145,6 +1145,30 @@
           </ol>
         </div>
 
+        <!-- the radios this installation runs beside this window's (ADR-0112 §2.5): under the
+             desktop app only, each one a modem and a window of its own -->
+        <section class="card console-card" id="radios-card" aria-labelledby="radios-title" title="The radios this computer's Aether runs. This window is the first radio's; each radio added here has a modem and a window of its own, opened with Aether" hidden>
+          <div class="tool-row">
+            <h3 class="card-title" id="radios-title" title="The radios this computer's Aether runs. This window is the first radio's; each radio added here has a modem and a window of its own, opened with Aether">Radios</h3>
+            <button id="btn-radio-add" title="Add a radio: an HF or an FM radio with its own sound card and keying, run by a modem of its own in a window of its own">Add radio…</button>
+            <span class="sub" id="radios-note" title="What the last change to the radios did" role="status" aria-live="polite"></span>
+          </div>
+          <div class="table-scroll" id="radios-pane" hidden>
+            <table class="hostapps" title="The radios added to this computer's Aether, one row each">
+              <thead>
+                <tr>
+                  <th scope="col" title="The radio's name: its window's title says it">Name</th>
+                  <th scope="col" title="The air the radio runs: HF, or FM (beta)">Air</th>
+                  <th scope="col" title="The control port of the radio's modem: a program that drives that radio connects here">Port</th>
+                  <th scope="col" title="Whether the radio's window is open">Window</th>
+                  <th scope="col" title="Open the radio's window, or remove the radio">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="radios-rows"></tbody>
+            </table>
+          </div>
+        </section>
+
         <!-- what the modem is running now, and the modes it has: reference, folded away -->
         <details class="card console-card fold-card" id="config-card" title="The modem's running configuration, as its file says">
           <summary class="card-head" title="Show or hide the modem's running configuration">
@@ -1406,6 +1430,39 @@
       <div class="confirm-actions">
         <button type="button" class="primary" id="debug-dialog-keep" title="Keep debug mode on: each session a program runs goes to the Aether project a minute after it ends">Keep it on</button>
         <button type="button" id="debug-dialog-off" title="Turn debug mode off: nothing is sent unless you send it from Log, Send files">Turn it off</button>
+      </div>
+    </dialog>
+    <!-- a radio added (ADR-0112 §2.5): its settings are written beside this station's, and
+         its own modem and window start -->
+    <dialog class="confirm-dialog" id="radio-dialog" aria-labelledby="radio-dialog-title" title="Add a radio with its own modem and window">
+      <h3 id="radio-dialog-title" title="Add a radio with its own modem and window">Add radio</h3>
+      <div class="radio-form">
+        <label for="radio-name" title="What to call the radio: its window's title says it">Name</label>
+        <input id="radio-name" type="text" maxlength="40" spellcheck="false" placeholder="IC-9700" title="What to call the radio: its window's title says it, Aether — FM, IC-9700" />
+        <label for="radio-air" title="The air the radio runs">Air</label>
+        <select id="radio-air" class="narrow" title="HF: Aether HF's air, through an SSB radio. FM: Aether FM, through an FM radio's data port (beta: tried on a TM-D710, an FTM-6000 and an IC-9700)">
+          <option value="hf">HF</option>
+          <option value="fm">FM (beta)</option>
+        </select>
+        <label for="radio-call" title="The callsign this radio's modem answers to">Callsign</label>
+        <input id="radio-call" type="text" maxlength="9" spellcheck="false" placeholder="KK4ODA-2" title="The callsign this radio's modem answers to, an SSID allowed: another SSID than this window's keeps calls apart" />
+        <label for="radio-in" title="The sound card the radio's receive audio comes in on">Input</label>
+        <select id="radio-in" title="The sound card the radio's receive audio comes in on: each radio needs its own"></select>
+        <label for="radio-out" title="The sound card that feeds the radio's transmit audio">Output</label>
+        <select id="radio-out" title="The sound card that feeds the radio's transmit audio: each radio needs its own"></select>
+        <label for="radio-keying" title="How the modem keys the radio">Keying</label>
+        <select id="radio-keying" title="How the modem keys the radio: a serial port's RTS or DTR line, or none (VOX, or keying set up later in the radio's own Setup)"></select>
+        <label for="radio-line" title="The serial line that keys the radio">Line</label>
+        <select id="radio-line" class="narrow" title="The serial line that keys the radio: RTS on a Digirig and most interfaces">
+          <option value="rts">RTS</option>
+          <option value="dtr">DTR</option>
+        </select>
+      </div>
+      <p class="sub" title="What happens next">The radio's modem starts and its window opens. The rest is set in that window's Setup, as here.</p>
+      <p class="confirm-error" id="radio-dialog-error" title="Why the radio was not added" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button type="button" class="primary" id="radio-dialog-go" title="Add the radio, start its modem and open its window">Add</button>
+        <button type="button" class="quiet" id="radio-dialog-cancel" title="Close this window: nothing changes">Cancel</button>
       </div>
     </dialog>
   </body>

@@ -2375,6 +2375,15 @@ let signalChannel = null;
 
 const shellEvents = () => window.__TAURI__?.event ?? null;
 
+/** This window's label in the shell ("main", "radio-2"), or "main" outside it. */
+const shellWindow = () => {
+  try {
+    return window.__TAURI__?.window?.getCurrentWindow?.().label ?? "main";
+  } catch {
+    return "main";
+  }
+};
+
 function scopesWanted() {
   const up = socket !== null && socket.readyState === WebSocket.OPEN;
   if (up && signalDocked && panelShown("diagnostics")) scopes.start();
@@ -2428,7 +2437,7 @@ async function undockSignal() {
   const events = shellEvents();
   if (events?.emit) {
     try {
-      await events.emit("panel-signal", { action: "undock" });
+      await events.emit("panel-signal", { action: "undock", window: shellWindow() });
       // the shell answers with `signal-window`; a shell older than the panel says nothing
       clearTimeout(signalAnswerTimer);
       signalAnswerTimer = setTimeout(() => {
@@ -2470,7 +2479,7 @@ async function dockSignal() {
   const events = shellEvents();
   if (events?.emit && signalPopup === null) {
     try {
-      await events.emit("panel-signal", { action: "dock" });
+      await events.emit("panel-signal", { action: "dock", window: shellWindow() });
       return; // the shell closes the window and says so
     } catch {
       // fall through: close it from here
@@ -2498,10 +2507,12 @@ function wireSignalCard() {
   if (events?.listen) {
     events
       .listen("signal-window", (event) => {
+        const whose = event.payload?.window;
+        if (whose && whose !== shellWindow()) return;
         clearTimeout(signalAnswerTimer);
         setSignalDocked(event.payload?.open !== true);
       })
-      .then(() => events.emit("panel-signal", { action: "state" }))
+      .then(() => events.emit("panel-signal", { action: "state", window: shellWindow() }))
       .catch(() => {});
     return;
   }
@@ -7543,6 +7554,168 @@ window.addEventListener("resize", () => {
   }, 120);
 });
 
+/* ── radios (ADR-0112 §2.5) ──────────────────────────────────────────
+   Under the desktop app, Setup lists the radios this computer's Aether runs beside the first
+   (this window's when it is "main") and adds one: the shell writes its settings, starts its
+   modem on a port of its own and opens its window. Nothing here outside the app. */
+
+/** The radios as the shell last told them, and the row whose Remove waits for a second press. */
+let radiosSeen = [];
+let radioRemoveArmed = null;
+let radioRemoveTimer = null;
+
+function renderRadios() {
+  const rows = $("radios-rows");
+  rows.replaceChildren();
+  $("radios-pane").hidden = radiosSeen.length === 0;
+  const here = shellWindow();
+  for (const radio of radiosSeen) {
+    const tr = document.createElement("tr");
+    const cell = (text, title) => {
+      const td = document.createElement("td");
+      td.textContent = text;
+      td.title = title;
+      tr.append(td);
+      return td;
+    };
+    cell(radio.name, radio.folder ? `${radio.name}: its settings are in ${radio.folder}` : radio.name);
+    cell(radio.air === "fm" ? "FM (beta)" : "HF", "The air this radio runs");
+    cell(String(radio.port), `Its modem's control address: 127.0.0.1:${radio.port}`);
+    const mine = here === `radio-${radio.id}`;
+    cell(mine ? "this one" : radio.open ? "open" : "closed", "Whether this radio's window is open");
+    const actions = document.createElement("td");
+    actions.title = "Open this radio's window, or remove the radio";
+    const open = document.createElement("button");
+    open.className = "small";
+    open.textContent = "Open";
+    open.title = radio.open
+      ? "Bring this radio's window forward"
+      : "Start this radio's modem and open its window";
+    open.disabled = mine;
+    open.addEventListener("click", () => tellRadios({ action: "open", id: radio.id }));
+    const remove = document.createElement("button");
+    remove.className = "small quiet danger";
+    const armed = radioRemoveArmed === radio.id;
+    remove.textContent = armed ? "Remove: press again" : "Remove";
+    remove.title =
+      "Stop this radio's modem, close its window and take it off the list. Its settings folder is kept: add it again to use it";
+    remove.addEventListener("click", () => {
+      if (radioRemoveArmed !== radio.id) {
+        radioRemoveArmed = radio.id;
+        clearTimeout(radioRemoveTimer);
+        radioRemoveTimer = setTimeout(() => {
+          radioRemoveArmed = null;
+          renderRadios();
+        }, 4000);
+        renderRadios();
+        return;
+      }
+      radioRemoveArmed = null;
+      $("radios-note").textContent = `removing ${radio.name}…`;
+      tellRadios({ action: "remove", id: radio.id });
+    });
+    actions.append(open, " ", remove);
+    tr.append(actions);
+    rows.append(tr);
+  }
+}
+
+function tellRadios(payload) {
+  shellEvents()
+    ?.emit("panel-radios", { ...payload, window: shellWindow() })
+    .catch(() => {});
+}
+
+function fillRadioDialog() {
+  const devices = devicesSeen?.devices ?? [];
+  const fill = (select, entries, placeholder) => {
+    select.replaceChildren();
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = placeholder;
+    select.append(none);
+    for (const entry of entries) {
+      const option = document.createElement("option");
+      option.value = entry.name;
+      option.textContent = entry.label ?? entry.name;
+      select.append(option);
+    }
+  };
+  fill($("radio-in"), devices.filter((d) => d.input), "system default");
+  fill($("radio-out"), devices.filter((d) => d.output), "system default");
+  fill(
+    $("radio-keying"),
+    (devicesSeen?.serial_ports ?? []).map((p) => ({
+      name: p.name,
+      label: p.description ? `${p.name} · ${p.description}` : p.name,
+    })),
+    "none (VOX, or set later)",
+  );
+  showRadioLine();
+}
+
+function showRadioLine() {
+  $("radio-line").disabled = !$("radio-keying").value;
+}
+
+function wireRadios() {
+  const events = shellEvents();
+  if (!events?.listen) return;
+  $("radios-card").hidden = false;
+  events
+    .listen("radios", (event) => {
+      const said = event.payload ?? {};
+      if (Array.isArray(said.radios)) {
+        radiosSeen = said.radios;
+        $("btn-radio-add").disabled = radiosSeen.length >= (said.most ?? 8);
+        renderRadios();
+        return;
+      }
+      if (said.window && said.window !== shellWindow()) return;
+      if (said.refused) {
+        const error = $("radio-dialog-error");
+        error.textContent = said.refused;
+        error.hidden = false;
+        $("radio-dialog-go").disabled = false;
+      } else if (said.added) {
+        $("radio-dialog").close();
+        $("radios-note").textContent = "added: its modem is starting and its window opens";
+      }
+    })
+    .then(() => tellRadios({ action: "list" }))
+    .catch(() => {});
+  $("btn-radio-add").addEventListener("click", () => {
+    fillRadioDialog();
+    $("radio-name").value = "";
+    $("radio-call").value = "";
+    $("radio-air").value = "hf";
+    $("radio-dialog-error").hidden = true;
+    $("radio-dialog-go").disabled = false;
+    $("radio-dialog").showModal();
+    $("radio-name").focus();
+  });
+  $("radio-keying").addEventListener("change", showRadioLine);
+  $("radio-dialog-cancel").addEventListener("click", () => $("radio-dialog").close());
+  $("radio-dialog-go").addEventListener("click", () => {
+    const keying = $("radio-keying").value;
+    $("radio-dialog-error").hidden = true;
+    $("radio-dialog-go").disabled = true;
+    tellRadios({
+      action: "add",
+      radio: {
+        name: $("radio-name").value.trim(),
+        air: $("radio-air").value,
+        callsign: $("radio-call").value.trim().toUpperCase(),
+        input: $("radio-in").value || null,
+        output: $("radio-out").value || null,
+        keying: keying ? "serial" : "none",
+        port: keying || null,
+        line: $("radio-line").value,
+      },
+    });
+  });
+}
+
 function wire() {
   const tabs = [...document.querySelectorAll(".tab")];
   for (const [index, tab] of tabs.entries()) {
@@ -7595,6 +7768,7 @@ function wire() {
   wireDebug();
   wireVarac();
   wireHostapps();
+  wireRadios();
   wireClipping();
   wirePower();
   wireDrive();

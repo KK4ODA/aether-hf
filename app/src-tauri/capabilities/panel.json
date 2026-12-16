@@ -1,15 +1,31 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "panel-window",
-  "description": "The panel, served by the daemon at its control port and shown in the main window, and its signal-analysis card undocked into the signal window: they may size the window they live in (compact view, and its height at the first open so the Status tab's plots end at the window's foot) and keep it on its screen (read the monitor it is on and where it stands, and move it into the monitor's work area), keep the card's window on top, match the title bar to the panel's colours (dark, or light for daylight), open the recordings folder in the file manager (that folder alone: no file in it can be launched) or show a file in its folder, open web and mail links in the default browser and mail program, and talk to the shell through events alone — the About card's update status and check, the card's undocking. No command of the shell is reachable from them.",
+  "description": "The panel, served by a radio's daemon at its control port (8515 for the first radio, 8525 to 8585 for the radios added in Setup) and shown in that radio's window, and its signal-analysis card undocked into the signal window: they may size the window they live in (compact view, and its height at the first open so the Status tab's plots end at the window's foot) and keep it on its screen (read the monitor it is on and where it stands, and move it into the monitor's work area), keep the card's window on top, match the title bar to the panel's colours (dark, or light for daylight), open the recordings folder in the file manager (that folder alone: no file in it can be launched) or show a file in its folder, open web and mail links in the default browser and mail program, and talk to the shell through events alone — the About card's update status and check, the card's undocking, the radios added in Setup. No command of the shell is reachable from them.",
   "windows": [
     "main",
-    "signal"
+    "signal",
+    "radio-*",
+    "signal-*"
   ],
   "remote": {
     "urls": [
       "http://127.0.0.1:8515/*",
-      "http://localhost:8515/*"
+      "http://localhost:8515/*",
+      "http://127.0.0.1:8525/*",
+      "http://localhost:8525/*",
+      "http://127.0.0.1:8535/*",
+      "http://localhost:8535/*",
+      "http://127.0.0.1:8545/*",
+      "http://localhost:8545/*",
+      "http://127.0.0.1:8555/*",
+      "http://localhost:8555/*",
+      "http://127.0.0.1:8565/*",
+      "http://localhost:8565/*",
+      "http://127.0.0.1:8575/*",
+      "http://localhost:8575/*",
+      "http://127.0.0.1:8585/*",
+      "http://localhost:8585/*"
     ]
   },
   "permissions": [
@@ -33,7 +49,9 @@
       "identifier": "opener:allow-open-path",
       "allow": [
         { "path": "$CONFIG/aether-hf/recordings" },
-        { "path": "$HOME/.config/aether-hf/recordings" }
+        { "path": "$HOME/.config/aether-hf/recordings" },
+        { "path": "$CONFIG/aether-hf/radios/*/recordings" },
+        { "path": "$HOME/.config/aether-hf/radios/*/recordings" }
       ]
     },
     "opener:allow-reveal-item-in-dir"

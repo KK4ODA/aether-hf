@@ -162,9 +162,9 @@ struct Args {
     bandwidth: Option<u32>,
     /// How a busy trace's floor answers the radio's gain.
     busy_variant: Option<String>,
-    /// The air the station runs: HF's unless `--air fm` (Aether FM, hidden until M6: ADR-0112
-    /// §4, the author's O8). Not in the usage.
-    fm: bool,
+    /// The air the station runs when `--air` names one; otherwise `[radio] air` says
+    /// (ADR-0112 §2.5).
+    fm: Option<bool>,
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
@@ -207,8 +207,8 @@ fn parse_args() -> Result<Option<Args>, String> {
             }
             "--dry-run" => args.dry_run = true,
             "--air" => match argv.next().as_deref() {
-                Some("fm") => args.fm = true,
-                Some("hf") => args.fm = false,
+                Some("fm") => args.fm = Some(true),
+                Some("hf") => args.fm = Some(false),
                 _ => return Err("--air needs hf or fm".into()),
             },
             "-c" | "--config" => {
@@ -297,6 +297,7 @@ aetherd — the Aether HF station daemon
   -c, --config PATH   the station configuration (required to run)
       --call CALL     call this station once the modem is up
       --dry-run       run the modem against an audio loopback, keying nothing
+      --air hf|fm     run this air whatever [radio] air says
       --replay WAV    run a recording through the receiver and list what it finds
       --expect JSON   the recording's sidecar: mute where the transmitter was keyed,
                       and fail if fewer frames decode than did on the day
@@ -429,7 +430,10 @@ fn run() -> Result<Exit, String> {
         simulated,
         &mut daemon,
     )?;
-    let mut station = station_on_its_air(&config, &daemon.path, simulated, ptt, args.fm);
+    let fm = args
+        .fm
+        .unwrap_or(config.radio.air == aetherd::config::AirKind::Fm);
+    let mut station = station_on_its_air(&config, &daemon.path, simulated, ptt, fm);
     seed_from_heard(&mut station, &daemon.heard);
     if !daemon.simulated {
         // a simulated channel carries audio whether anything is keyed or not
@@ -2811,6 +2815,7 @@ mod tests {
             "--call",
             "--channel",
             "--dry-run",
+            "--air",
             "--list-devices",
             "--list-ports",
             "--example-config",

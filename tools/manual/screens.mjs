@@ -1005,6 +1005,25 @@ function pageWorld(D) {
         return () => listeners.delete(name);
       },
       emit: async (name, payload) => {
+        // the radios added beside this one (ADR-0112 §2.5), as the shell answers them
+        if (name === "panel-radios") {
+          S.radios ??= [{id: "1", name: "IC-9700", air: "fm", port: 8525, open: true,
+            folder: "C:\\Users\\you\\AppData\\Roaming\\aether-hf\\radios\\1\\station.toml"}];
+          const tell = (said) => setTimeout(() => listeners.get("radios")?.({payload: said}), 0);
+          if (payload?.action === "add") {
+            S.radioAsked = payload.radio;
+            if (!payload.radio?.name) {
+              tell({refused: "Give the radio a name.", window: payload.window});
+              return;
+            }
+            const id = String(S.radios.length + 1);
+            S.radios.push({id, name: payload.radio.name, air: payload.radio.air,
+              port: 8515 + 10 * (S.radios.length + 1), open: true});
+            tell({added: id, window: payload.window});
+          }
+          tell({radios: S.radios, most: 8, first_port: 8525});
+          return;
+        }
         if (name === "panel-update" && payload?.action === "view") {
           setTimeout(() => listeners.get("update")?.({payload: {
             phase: "up-to-date", checked: true, current: D.version, channel: "beta"}}), 0);
@@ -1307,6 +1326,16 @@ const SCENES = {
     `for (const s of document.querySelectorAll(".steps > .step")) s.hidden = s.dataset.step !== "5"`,
     `document.querySelectorAll("#hostapps-rows input[type=checkbox]")[1].click()`],
           clip: ["#hostapps-dialog"]},
+  // Setup's Radios (ADR-0112 §2.5): the first radio's window, an FM radio added, and the
+  // window Add radio opens, filled in for a second FM radio
+  radios: {timeline: "idle", height: 900, after: [tab("setup"),
+    `for (const s of document.querySelectorAll(".steps > .step")) s.hidden = true`,
+    `document.querySelector(".stepper")?.setAttribute("hidden", "")`,
+    `document.getElementById("btn-radio-add").click()`,
+    `document.getElementById("radio-name").value = "TM-D710"`,
+    `document.getElementById("radio-air").value = "fm"`,
+    `document.getElementById("radio-call").value = "KK4ODA-3"`],
+           clip: ["#radios-card", "#radio-dialog"]},
 };
 
 // the ended banner comes down by itself 15 s after a session ends: the shot is of the panel

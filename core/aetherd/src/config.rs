@@ -187,6 +187,31 @@ impl RigModeSetting {
     }
 }
 
+/// Which air a station runs (`[radio] air`, ADR-0112): Aether HF's OFDM and tone waveforms
+/// through a sideband radio, or Aether FM's through an FM radio's audio. One daemon runs one
+/// air; a station with an HF radio and an FM radio runs a daemon for each. Read at start: a
+/// change takes effect when the modem restarts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AirKind {
+    /// The HF air, the default.
+    #[default]
+    Hf,
+    /// The FM air (ADR-0112 to ADR-0125).
+    Fm,
+}
+
+impl AirKind {
+    /// The configuration's word for it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Hf => "hf",
+            Self::Fm => "fm",
+        }
+    }
+}
+
 /// How the FM air puts AX.25 frames from a KISS program on the air (`[kiss] packet_format`,
 /// ADR-0125 stage P-b). The FM air's receiver hears all three, so the choice matters only to
 /// the other station's TNC. The HF air sends no packet and ignores it.
@@ -342,6 +367,9 @@ impl Default for AudioSection {
 #[serde(deny_unknown_fields)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct RadioSection {
+    /// The air this station runs: `hf`, the default, or `fm`. See [`AirKind`].
+    #[serde(default)]
+    pub air: AirKind,
     /// Longest a single transmission may last, in seconds.
     #[serde(default = "default_max_key")]
     pub max_key_s: f64,
@@ -490,6 +518,7 @@ impl RadioSection {
 impl Default for RadioSection {
     fn default() -> Self {
         Self {
+            air: AirKind::Hf,
             max_key_s: default_max_key(),
             wait_for_clear: default_true(),
             busy_threshold_db: default_busy_threshold(),
@@ -1041,7 +1070,7 @@ pub struct Config {
 /// step that changes nothing) so that version starts from the copy kept before the file was
 /// brought forward, and the shell's restore puts that copy back (beta.57), rather than the
 /// station refusing to start.
-pub const SCHEMA_VERSION: u32 = 18;
+pub const SCHEMA_VERSION: u32 = 19;
 
 /// The version a file is when it does not say: the first one shipped.
 pub(crate) const fn first_schema() -> u32 {
@@ -1071,6 +1100,7 @@ pub const MIGRATIONS: &[Migration] = &[
     scanning_program,
     rig_mode,
     packet_format,
+    radio_air,
 ];
 
 /// Schema 1 → 2, the tone floor (ADR-0013): `radio.max_mode` numbers the rungs of the air's
@@ -1249,6 +1279,11 @@ fn rig_mode(_table: &mut toml::Table) {}
 /// `kiss.packet_format` is a new key whose default, FX.25, every TNC reads, and the step is for
 /// going back (`<name>.bak-v17`).
 fn packet_format(_table: &mut toml::Table) {}
+
+/// Schema 18 → 19, the radio's air (ADR-0112 §2.5): nothing moves — `radio.air` is a new key
+/// whose default, `hf`, is what every station before it ran, and the step is for going back
+/// (`<name>.bak-v18`).
+fn radio_air(_table: &mut toml::Table) {}
 
 /// Whether a callsign is one the FCC assigns: a prefix of one or two letters (K, N, W, or
 /// AA–AL), a digit, and one to three letters; an SSID or a `/` indicator after it is ignored.
@@ -1960,7 +1995,7 @@ pub const EXAMPLE: &str = r#"# Aether HF station configuration.
 # station on the default sound card, which is a good way to listen before transmitting.
 
 # The shape of this file. Leave it: a newer aetherd uses it to bring the file forward.
-schema_version = 18
+schema_version = 19
 
 # Up to nine characters of letters, digits, - and /: an SSID (KK4ODA-1) or a suffix
 # (KK4ODA/P) is part of it. A host program that names its own callsign is answered to too.
@@ -2006,6 +2041,10 @@ kind = "rigctld"                      # Hamlib's rig control daemon
 address = "127.0.0.1:4532"
 
 [radio]
+# The air this modem runs: "hf" for a sideband radio, or "fm" for an FM radio's audio (a beta).
+# One modem runs one air; a station with both radios runs a modem for each, which the Aether
+# application does when a radio is added in Setup. Read at start.
+air = "hf"
 # The longest a single transmission may last. If this fires the key is released and stays
 # released until the software asks again from a clean state.
 max_key_s = 30.0

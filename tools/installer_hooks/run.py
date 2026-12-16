@@ -256,7 +256,8 @@ def hook_scenarios(bench: Bench) -> None:
         "asked with POST /v1/shutdown on 127.0.0.1:8515",
         "--request POST" in curl
         and '--data "{}"' in curl
-        and "http://127.0.0.1:8515/v1/shutdown" in curl,
+        and "http://127.0.0.1:8515/v1/shutdown" in curl
+        and "http://127.0.0.1:[8525-8585:10]/v1/shutdown" in curl,
     )
     bench.check("never closed by force", bench.asked_to_close() == 0)
     bench.check(
