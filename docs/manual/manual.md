@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.61.0 |
+| **Version** | 1.62.0 |
 | **Updated** | 2026-12-16 |
 | **Describes** | Aether 0.3.0-beta.3 |
 | **Licence** | CC BY 4.0 |
@@ -1439,6 +1439,7 @@ Programs reach Aether through ports on the same computer. Each kind has its own.
 | 8515 | Aether's control port | Aether's own window, RadioPost, RadioPost Gateway |
 | 8300 and 8301 | The external programs port, VARA-compatible (Setup step 5, *External programs*) | Winlink Express, Pat, VarAC, RMS Trimode |
 | 8100 | The KISS port, off until you turn it on (Setup step 5, *KISS programs*) | APRS and packet programs, VarAC's broadcasts and relay notifications |
+| 8525, 8535, … | The control port of each radio added with **+ Add a radio**; its external programs and KISS ports are 8310 and 8110 for the first, and up by ten for each after ([Radios](#radios)) | RadioPost or RadioPost Gateway on that radio, such as an FM radio beside the HF one |
 
 Leave the numbers as they are unless another program needs one. Never give the external programs port
 8515 or 8514: Aether then refuses to start.
@@ -1688,7 +1689,7 @@ Aether is the modem. Each is set up in its own window, and each has its own manu
 | Your account, your mail, whom to call | RadioPost | [RadioPost's manual](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#35-radiopost-and-aether-hf) |
 | Sound card, keying, drive level | Aether | [Step 2](#step-2-radio-interface) and [Keying and drive level](#keying-and-drive-level) |
 | Your licence class, control and the band rules | Aether | [Step 1](#step-1-callsign-and-rules) |
-| Bandwidth (500 or 2300 Hz) | Aether | [Step 4](#step-4-modem-settings) |
+| Bandwidth (500 or 2300 Hz on HF; none to set on FM) | Aether | [Step 4](#step-4-modem-settings) |
 | The frequency | Aether | [Radio dial](#radio-dial) |
 | Recording a session's audio | Aether | [Recording the radio's audio](#recording-the-radios-audio) |
 | Sending your logs to the project | Aether | [Sending files](#sending-files) |
@@ -1708,6 +1709,11 @@ Aether is the modem. Each is set up in its own window, and each has its own manu
 - **A gateway** runs RadioPost Gateway beside Aether, set to *Automatic* control. It can share the
   radio with RMS Trimode ([Several programs on one station](#25-several-programs-on-one-station)).
 - **RadioPost's logs** travel in the zips Aether sends ([Sending files](#sending-files)).
+- **A second radio.** RadioPost reaches a radio added with **+ Add a radio** on that radio's own
+  control port: `ws://127.0.0.1:8525/v1` for the first one added ([Radios](#radios)). A
+  RadioPost Gateway with an HF and an FM radio keeps the HF one in its **Modem** and puts the FM
+  one in **More modems**, with an Aether FM channel of 12.5 kHz. RadioPost's own **Getting
+  started** finds Aether on 8515 and on the radios' ports by itself.
 
 **RadioPost on another computer.** Aether runs on the computer wired to the radio. RadioPost can
 run on another computer on your own network, such as one in the house while the radio, its
@@ -2071,7 +2077,7 @@ them off in Setup step 5.
 | The dial | Session tab › Radio dial, or **Dial is at** |
 | Signal, spectrum, waterfall | Diagnostics, or **Undock** (in Compact and Mini, the button after **Tune**) |
 | Sending logs and recordings | Log tab › **Send files…** |
-| Control port | 8515 (this window, RadioPost) |
+| Control port | 8515 (this window, RadioPost); 8525, 8535, … for each radio added |
 | External programs port | 8300 and 8301 (Winlink Express, Pat, VarAC, RMS Trimode) |
 | KISS port | 8100, when on (APRS, packet, VarAC's broadcasts) |
 | Settings and logs | `%APPDATA%\aether-hf\` on Windows, `~/.config/aether-hf/` on Linux and macOS |
@@ -2223,3 +2229,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.59.0 | 2026-12-16 | [Radios](#radios): **+ Add a radio** sits beside step 2's title, and the radios added are listed under **Other radios** at the foot of step 2, in place of a Radios box of their own. |
 | 1.60.0 | 2026-12-16 | [Step 2. Radio interface](#step-2-radio-interface): **Air** makes the first radio HF or FM, so a station with only an FM radio sets that up directly; choosing FM sets the rules to None and hides **Bandwidth** and **Radio mode**. The main window's title names its air ([Radios](#radios)). |
 | 1.61.0 | 2026-12-16 | The program is now called **Aether**: [Installing Aether](#4-installing-aether) says what an update from Aether HF keeps (its settings, and on Windows its folder) and what changes (the shortcuts' names). The first radio's window is titled *Aether — HF* or *Aether — FM* ([Radios](#radios)). [Aether FM in beta](#26-aether-fm-in-beta): chapter 26 says the FM air is in beta from 0.3.0-beta.1, with the three radios tried and the measured simplex speed; it had said Aether FM was in no release. |
+| 1.62.0 | 2026-12-16 | [The programs and their ports](#20-the-programs-and-their-ports) lists the control ports of the radios added (8525, 8535, …). [RadioPost](#23-radiopost): a radio added is reached on its own port, and a gateway with an HF and an FM radio puts the FM one in **More modems** with a 12.5 kHz channel. |
