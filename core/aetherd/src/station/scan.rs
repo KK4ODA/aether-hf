@@ -2706,7 +2706,7 @@ mod tests {
                 .filter(|e| e.starts_with("dial:the radio was moved"))
                 .count()
         };
-        let events = station.take_events();
+        let mut events = station.take_events();
         assert_eq!(said(&events), 1, "{events:?}");
         assert!(
             events.iter().any(|e| e.contains(
@@ -2714,6 +2714,21 @@ mod tests {
                  at the radio"
             )),
             "{events:?}"
+        );
+        // and put back before the second try keys (2026-12-16)
+        run_alone(&mut station, 30.0, |s| s.transmitting);
+        assert!(station.transmitting, "the second try went out");
+        assert_eq!(
+            rig.lock().expect("rig").dial,
+            3_590_000,
+            "on the call's dial"
+        );
+        events.extend(station.take_events());
+        assert!(
+            events.iter().any(|e| e.contains(
+                "dial:the radio put back on 3.5900 MHz from 7.1013 MHz for the contact with KK4XYZ"
+            )),
+            "said: {events:?}"
         );
         // said once a contact: a second move is not said again
         rig.lock().expect("rig").dial = 3_586_000;
@@ -2731,6 +2746,82 @@ mod tests {
         assert!(
             station.dial_moved_status().is_null(),
             "cleared by the next call"
+        );
+    }
+
+    /// A call whose radio is moved to 7.1013 MHz after its first try, and refuses its dial:
+    /// run until the station says it holds the second try.
+    fn call_held_off_its_dial(station: &mut Station<ScanRadio>, rig: &Arc<Mutex<Rig>>) -> f64 {
+        use crate::station::tests::run_alone;
+        rig.lock().expect("rig").dial = 3_590_000;
+        run_alone(station, 2.0, |_| false);
+        station.connect("KK4XYZ").expect("idle");
+        run_alone(station, 20.0, |s| {
+            s.released_at.is_finite() && !s.transmitting
+        });
+        let first = station.released_at;
+        {
+            let mut rig = rig.lock().expect("rig");
+            rig.dial = 7_101_300;
+            rig.refuses.push(3_590_000);
+        }
+        let mut said = false;
+        for _ in 0..40 {
+            run_alone(station, 1.0, |s| s.transmitting);
+            said |= station
+                .take_events()
+                .iter()
+                .any(|e| e.starts_with("dial:the contact with KK4XYZ is on 3.5900 MHz"));
+            if said || station.transmitting {
+                break;
+            }
+        }
+        assert!(said, "the hold said");
+        assert!(!station.transmitting, "nothing keyed off the call's dial");
+        assert_eq!(station.released_at, first, "no second try went");
+        first
+    }
+
+    #[test]
+    fn a_call_waits_while_the_radio_will_not_go_back_to_its_dial() {
+        // the radio refuses the call's dial once moved: nothing of the call goes elsewhere, and
+        // it goes on once the radio is back (the author's decision, 2026-12-16)
+        use crate::station::tests::run_alone;
+        let (mut station, rig) = scanning_station();
+        call_held_off_its_dial(&mut station, &rig);
+        assert_eq!(station.state(), State::Connecting, "still calling");
+        // back at the knob: the call goes on there
+        {
+            let mut rig = rig.lock().expect("rig");
+            rig.refuses.clear();
+            rig.dial = 3_590_000;
+        }
+        run_alone(&mut station, 30.0, |s| s.transmitting);
+        assert!(station.transmitting, "the call went on");
+        assert_eq!(rig.lock().expect("rig").dial, 3_590_000);
+    }
+
+    #[test]
+    fn what_a_contact_held_off_its_dial_is_dropped_when_it_ends() {
+        use crate::station::tests::run_alone;
+        let (mut station, rig) = scanning_station();
+        let first = call_held_off_its_dial(&mut station, &rig);
+        let mut dropped = false;
+        for _ in 0..300 {
+            run_alone(&mut station, 1.0, |s| s.state() == State::Idle);
+            dropped |= station
+                .take_events()
+                .iter()
+                .any(|e| e.starts_with("dial:the contact ended with its transmission held"));
+            if dropped {
+                break;
+            }
+        }
+        assert_eq!(station.state(), State::Idle, "the call ended");
+        assert!(dropped, "said");
+        assert_eq!(
+            station.released_at, first,
+            "nothing of the call keyed on 7.1013 MHz"
         );
     }
 
@@ -2768,9 +2859,10 @@ mod tests {
         use crate::station::tests::run_alone;
         let (mut station, rig) = scanning_station();
         unanswered_call(&mut station, &rig, 3_590_000, Some(7_101_300));
+        // the second try went back on the call's dial, so every try went on one (2026-12-16)
         assert_eq!(
             station.identifier.dials.setup,
-            [3_590_000, 7_101_300],
+            [3_590_000],
             "the dials the tries went on"
         );
         rig.lock().expect("rig").dial = 14_107_000;
@@ -2784,23 +2876,17 @@ mod tests {
                 keyed_on.push(watched.lock().expect("rig").dial);
             }
             was_keyed = s.transmitting;
-            s.stats.cw_ids >= 2 && watched.lock().expect("rig").dial == 14_107_000
+            s.stats.cw_ids >= 1 && watched.lock().expect("rig").dial == 14_107_000
         });
-        assert_eq!(
-            keyed_on,
-            [3_590_000, 7_101_300],
-            "each identifier on its dial"
-        );
+        assert_eq!(keyed_on, [3_590_000], "the identifier on the call's dial");
         assert_eq!(
             rig.lock().expect("rig").set,
-            [3_590_000, 7_101_300, 14_107_000],
+            [3_590_000, 14_107_000],
             "tuned there, then back"
         );
         let events = station.take_events();
         for line in [
             "identifier:the radio tuned to 3.5900 MHz, where the call went, for the identifier; \
-             back to 14.1070 MHz after",
-            "identifier:the radio tuned to 7.1013 MHz, where the call went, for the identifier; \
              back to 14.1070 MHz after",
             "identifier:the radio back on 14.1070 MHz after the identifier",
         ] {

@@ -6495,6 +6495,14 @@ impl<P: Ptt> Station<P> {
     /// keying path and the transmission may be rendered; without, the transmission is
     /// dropped and the refusal reported.
     fn gate(&mut self, now: f64) -> bool {
+        if self.pending.is_empty() {
+            return false;
+        }
+        // a contact's transmissions go on its dial: the radio is put back there first, or the
+        // transmission waits (dial_watch.rs)
+        if !self.keep_contact_dial(now) {
+            return false;
+        }
         let Some(next) = self.pending.front() else {
             return false;
         };

@@ -8706,7 +8706,7 @@ function applyDialMoved(moved) {
   }
   const mhz = (hz) => `${(hz / 1e6).toFixed(4)} MHz`;
   $("dial-moved-banner-text").textContent =
-    `The radio was moved from ${mhz(moved.from_hz)} to ${mhz(moved.to_hz)} during the ${moved.during} with ${moved.remote}, by another program or at the radio: what Aether sent after went out on ${mhz(moved.to_hz)}.`;
+    `The radio was moved from ${mhz(moved.from_hz)} to ${mhz(moved.to_hz)} during the ${moved.during} with ${moved.remote}, by another program or at the radio. Aether puts it back on ${mhz(moved.from_hz)} before it transmits, and sends nothing while it cannot.`;
   banner.dataset.at = String(moved.at_ms);
   banner.hidden = readStored(DIAL_MOVED_DISMISSED_KEY) === String(moved.at_ms);
 }
