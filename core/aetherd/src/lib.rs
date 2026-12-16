@@ -40,6 +40,7 @@ pub mod ptt;
 pub mod record;
 pub mod regulatory;
 pub mod replay;
+pub mod rpmi;
 pub mod sessions;
 pub mod settings;
 pub mod share;

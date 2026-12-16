@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.64.0 |
+| **Version** | 1.65.0 |
 | **Updated** | 2026-12-16 |
 | **Describes** | Aether 0.3.0-beta.5 |
 | **Licence** | CC BY 4.0 |
@@ -1438,8 +1438,16 @@ Programs reach Aether through ports on the same computer. Each kind has its own.
 |---|---|---|
 | 8515 | Aether's control port | Aether's own window, RadioPost, RadioPost Gateway |
 | 8300 and 8301 | The external programs port, VARA-compatible (Setup step 5, *External programs*) | Winlink Express, Pat, VarAC, RMS Trimode |
+| 8600 | Aether's RPMI port, RadioPost's own language, on this computer only. Each added radio's is its control port plus 85 (8610, 8620, …) | RadioPost and RadioPost Gateway, which find it by themselves |
 | 8100 | The KISS port, off until you turn it on (Setup step 5, *KISS programs*) | APRS and packet programs, VarAC's broadcasts and relay notifications |
 | 8525, 8535, … | The control port of each radio added with **+ Add a radio**; its external programs and KISS ports are 8310 and 8110 for the first, and up by ten for each after ([Radios](#radios)) | RadioPost or RadioPost Gateway on that radio, such as an FM radio beside the HF one |
+
+RadioPost still asks for the control port's address (`ws://127.0.0.1:8515/v1`, or the added
+radio's). When the Aether there has an RPMI port, RadioPost talks to it there directly; an older
+Aether, or one on another computer, it reaches through the control port as before. Aether's log
+says `rpmi: listening on 127.0.0.1:8600` at the start, and a line each time a RadioPost program
+connects or leaves. If another program already holds 8600, the log says so and RadioPost uses the
+control port.
 
 Leave the numbers as they are unless another program needs one. Never give the external programs port
 8515 or 8514: Aether then refuses to start.
@@ -2241,3 +2249,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.62.0 | 2026-12-16 | [The programs and their ports](#20-the-programs-and-their-ports) lists the control ports of the radios added (8525, 8535, …). [RadioPost](#23-radiopost): a radio added is reached on its own port, and a gateway with an HF and an FM radio puts the FM one in **More modems** with a 12.5 kHz channel. |
 | 1.63.0 | 2026-12-16 | The **Radio moved** banner ([Banners](#banners)): a contact keeps its dial. Before each transmission of a call, a probe or a session, Aether puts a radio another program or the knob moved back on the contact's dial, and sends nothing while it will not go; it had only said the move and transmitted on the new dial. KG9NI's linbpq moved the radio between 40, 30 and 20 m for ten minutes of a session on 30 m, and Aether transmitted on 40 m (2026-12-15). |
 | 1.64.0 | 2026-12-16 | [On an FM radio](#on-an-fm-radio): on the FM air the external programs port speaks VARA FM's commands (`CONNECTED` says `NARROW`, `BW` is refused, `VERSION` says *Aether FM*); set the program's channel width to Narrow. [RMS Packet](#rms-packet) says why its *Vara FM* channel still stays off the air. |
+| 1.65.0 | 2026-12-16 | [The ports](#20-the-programs-and-their-ports): Aether's RPMI port, 8600 and the control port plus 85 for each added radio, where RadioPost's programs talk to the modem in their own language (ADR-0153). |
