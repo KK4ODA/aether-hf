@@ -311,6 +311,8 @@ Var AetherOldDir
       StrCpy $AetherOldDir $0
       StrCpy $INSTDIR $0
       SetOutPath $INSTDIR
+      ; Tauri's SetOutPath made the default folder before this hook ran: take it away while empty
+      RMDir "$LOCALAPPDATA\${PRODUCTNAME}"
       DetailPrint "${AETHER_OLD_NAME} is installed in $INSTDIR: ${PRODUCTNAME} takes its place there."
     ${EndIf}
   ${EndIf}
