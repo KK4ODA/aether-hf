@@ -500,7 +500,7 @@ def old_scenario(bench: Bench) -> None:
         "/v",
         "InstallLocation",
         "/d",
-        r"\"C:\t\old\"",
+        '"C:\\t\\old"',
         "/f",
     )
     reg(
@@ -521,6 +521,8 @@ def old_scenario(bench: Bench) -> None:
         (folder / "Aether.lnk").unlink(missing_ok=True)
     shutil.rmtree(local / "Aether", ignore_errors=True)
 
+    said = reg(bench, "query", rf"{uninstall}\Aether HF", "/v", "InstallLocation").stdout
+    print("    the old entry:", " ".join(said.split()))
     (bench.t / "rm.log").unlink(missing_ok=True)
     done = subprocess.run(
         ["wine", str(bench.t / "setup.exe"), "/S", "/UPDATE", "/P"],
@@ -535,6 +537,10 @@ def old_scenario(bench: Bench) -> None:
         and (old / "aetherd.exe").read_bytes()[:2] == b"MZ"
         and (old / "uninstall.exe").exists(),
     )
+    if (local / "Aether").exists():
+        print(
+            "    installed in %LOCALAPPDATA%\\Aether instead:", sorted(os.listdir(local / "Aether"))
+        )
     bench.check("no second copy in %LOCALAPPDATA%\\Aether", not (local / "Aether").exists())
     entry = reg(bench, "query", rf"{uninstall}\Aether", "/v", "InstallLocation")
     bench.check("the entry is Aether's, in the old folder", r"C:\t\old" in entry.stdout)

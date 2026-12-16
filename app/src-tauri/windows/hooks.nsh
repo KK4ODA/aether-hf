@@ -302,6 +302,10 @@ Var AetherOldDir
       StrCpy $0 $0 "" 1
       StrCpy $0 $0 -1
     ${EndIf}
+    ; else the installer's own record of the folder, unquoted
+    ${IfNot} ${FileExists} "$0\${MAINBINARYNAME}.exe"
+      ReadRegStr $0 SHCTX "${AETHER_OLD_MANUKEY}\${AETHER_OLD_NAME}" ""
+    ${EndIf}
     ${If} $0 != ""
     ${AndIf} ${FileExists} "$0\${MAINBINARYNAME}.exe"
       StrCpy $AetherOldDir $0

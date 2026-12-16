@@ -62,7 +62,7 @@ points back here for the modem.
 
 **[Part 5. Aether FM](#part-5-aether-fm)**
 
-- [26. Aether FM: what is coming](#26-aether-fm-what-is-coming)
+- [26. Aether FM in beta](#26-aether-fm-in-beta)
 
 **[Part 6. Help](#part-6-help)**
 
@@ -151,8 +151,8 @@ Three things to know from the start:
 - **Both stations of a contact use the same bandwidth.** Aether has two: **2300 Hz** for Winlink
   and the most data, and **500 Hz** for contacts between two stations and for VarAC. A 2300 Hz
   station answers a 500 Hz call at 500 Hz by itself, and goes back afterwards.
-- **Aether HF works today. Aether FM is being built.** The same application will carry both.
-  [Part 5](#part-5-aether-fm) says what is coming.
+- **Aether HF is stable. Aether FM is in beta** from 0.3.0-beta.1, in the same application.
+  [Part 5](#part-5-aether-fm) says what it does and what is still to come.
 
 ### Slow and sure, or fast
 
@@ -646,7 +646,7 @@ transmitting after three releases shows in the Fault banner, and Aether sends th
   - **USB** sets plain USB.
   - **Check only** changes nothing: set the radio yourself. Choose it if you work phone on the same
     radio while Aether runs and want the radio left where you put it.
-  - On Aether FM's air (a test build) the radio must be in FM: FM, its data FM mode (FM-D, DATA-FM)
+  - On Aether FM's air (beta) the radio must be in FM: FM, its data FM mode (FM-D, DATA-FM)
     or narrow FM. Aether checks it the same way but never changes the mode, whatever this says.
 
   A radio already in USB or its data mode is left alone, whatever this says. The Log says what
@@ -948,7 +948,7 @@ Click the box's heading to open it.
 - **Set drive**: four six-second bursts of Aether's real signal, five seconds apart.
 - **Transmit level**: the slider, in dB below full scale. **Last transmit peak** is the modem's
   own headroom.
-- On Aether FM's air (a test build, not yet released) the slider is **Max drive**: the most Aether
+- On Aether FM's air (beta) the slider is **Max drive**: the most Aether
   may send at. The two stations set the level under it from a ladder of test tones at the start of
   each contact, then keep it steady. **Running at** shows that level. When the other station would
   hear yours best above Max drive, an amber line says what it asks for. **Use this level** sets the
@@ -1758,7 +1758,7 @@ change.
   connect again by itself (RMS Packet).
 - Keep the address at `127.0.0.1` unless the program runs on another computer of yours on a network
   you trust: anyone who can reach the port can make your station transmit.
-- On Aether FM's air (a test build, not yet released), a frame from a KISS program goes as 1200 Bd
+- On Aether FM's air (beta), a frame from a KISS program goes as 1200 Bd
   packet, and **Packet format** appears under the rung. **FX.25** (the default) wraps each frame in
   error-correcting blocks that a TNC without FX.25 still reads as plain AX.25. **HDLC** is plain
   AX.25. **IL2P** is heard only by a TNC that knows IL2P. A change takes effect with the next frame.
@@ -1808,13 +1808,23 @@ an answer to a probe opens no session.
 
 # Part 5. Aether FM
 
-## 26. Aether FM: what is coming
+## 26. Aether FM in beta
 
-> **Note.** Aether FM is not in any release yet. This chapter says what is planned, so you know what
-> to expect. It will grow into a full part of this manual as each piece is built and tested.
+> **Note.** Aether FM is in beta from 0.3.0-beta.1. It has been on the air with three radios only:
+> a Kenwood TM-D710, a Yaesu FTM-6000 and an Icom IC-9700. Other radios, handhelds, and
+> interfaces keyed by VOX have not been tried. Tell the project how yours does
+> ([Reporting a problem](#29-reporting-a-problem)).
 
 Aether FM brings the same modem to VHF and UHF FM radios, inside the same application. Its first job
 is to carry RadioPost's email over FM, simplex and through repeaters.
+
+To run it, set step 2's **Air** to **FM**, or add the FM radio beside an HF one with **+ Add a
+radio** ([Radios](#radios)). Both stations of a contact need Aether 0.3.0-beta.1 or later: earlier
+test builds of the FM air do not connect to it.
+
+On the air, 2026-12-15, 145.530 MHz simplex over about 11 km, an IC-9700 at 5 W to an FTM-6000:
+a 50 kB file that does not compress crossed in two RadioPost sessions at 3.68 and 3.77 kbit/s,
+the two stations setting their own levels. This is one path on one evening, not a promise.
 
 ![Aether FM as planned: simplex between two FM radios through the voice path or a 9600 data port; the far station measuring your level and telling you; through a repeater, off by default; and packet radio](fig/fm.svg)
 
@@ -1831,15 +1841,15 @@ What has been decided:
 - **The same link as HF.** Granted slots, so the two stations never key at once, and the same way of
   choosing a speed.
 - **The callsign in the digital signal.** FM stations identify inside the data, with no Morse.
-- **Repeaters off by default.** A repeater profile is there for the stations that need it, with the
-  repeater owner's leave.
+- **Repeaters off by default.** A repeater profile will be there for the stations that need it,
+  with the repeater owner's leave. It is not built yet: the beta is for simplex.
 - **Packet radio too.** 1200 baud AFSK, 9600 baud G3RUH, FX.25, IL2P and AX.25 connected mode, for
-  APRS, BBSs, nodes and Winlink's packet gateways.
+  APRS, BBSs, nodes and Winlink's packet gateways. On the air so far: 1200 baud HDLC and FX.25
+  from a KISS program to an RMS Packet gateway.
 - **The same programs.** RadioPost on the control port, programs written for VARA FM on the external
   port, and KISS.
 
-How fast it will be is not promised yet: figures go in this manual when they have been measured.
-The plan, step by step, is Phase 10 of the project's [roadmap](../ROADMAP.md).
+More figures go in this manual as they are measured. The plan, step by step, is Phase 10 of the project's [roadmap](../ROADMAP.md).
 
 ---
 
@@ -2212,4 +2222,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.58.0 | 2026-12-16 | [Radios](#radios): one Aether runs several radios, HF and FM at once, each with its own modem, settings and window; Setup's **Radios** box adds, opens and removes them, and the shortcut opens every radio's window (ADR-0112 §2.5). |
 | 1.59.0 | 2026-12-16 | [Radios](#radios): **+ Add a radio** sits beside step 2's title, and the radios added are listed under **Other radios** at the foot of step 2, in place of a Radios box of their own. |
 | 1.60.0 | 2026-12-16 | [Step 2. Radio interface](#step-2-radio-interface): **Air** makes the first radio HF or FM, so a station with only an FM radio sets that up directly; choosing FM sets the rules to None and hides **Bandwidth** and **Radio mode**. The main window's title names its air ([Radios](#radios)). |
-| 1.61.0 | 2026-12-16 | The program is now called **Aether**: [Installing Aether](#4-installing-aether) says what an update from Aether HF keeps (its settings, and on Windows its folder) and what changes (the shortcuts' names). The first radio's window is titled *Aether — HF* or *Aether — FM* ([Radios](#radios)). |
+| 1.61.0 | 2026-12-16 | The program is now called **Aether**: [Installing Aether](#4-installing-aether) says what an update from Aether HF keeps (its settings, and on Windows its folder) and what changes (the shortcuts' names). The first radio's window is titled *Aether — HF* or *Aether — FM* ([Radios](#radios)). [Aether FM in beta](#26-aether-fm-in-beta): chapter 26 says the FM air is in beta from 0.3.0-beta.1, with the three radios tried and the measured simplex speed; it had said Aether FM was in no release. |
