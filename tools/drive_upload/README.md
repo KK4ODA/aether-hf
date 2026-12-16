@@ -82,6 +82,41 @@ Without the key the script refuses both requests; with it, it reaches only the f
 uploads folder. **revokeReadKey** turns reading back off; **makeReadKey** again replaces the key
 (the old one stops working at once).
 
+## Moving reviewed uploads to Dropbox
+
+Uploads run about 350 MB a day, so the folder would fill a Drive. The daily session review reads
+each day's uploads the next morning, then renames the marker file in the folder,
+`reviewed-through <yyyyMMdd-HHmmss>Z.txt`, to the UTC time it has covered.
+[`Archive-AetherUploads.ps1`](Archive-AetherUploads.ps1), run on the owner's PC, does the rest:
+
+1. It copies every upload stamped before the marker's time into
+   `<drive>:\Users\Facundo\Dropbox (Personal)\Ham Radio\Software\Aether\Recordings\<yyyy-MM>\`,
+   whatever the drive letter, and checks each copy by SHA-256.
+2. With `-Delete`, it deletes each checked original from Drive. Drive only moves it to the trash,
+   which still counts against the storage for 30 days.
+3. It asks this script which uploads are in the trash, keeps those with a copy in Dropbox, and
+   shows a **Yes**/**No** window before deleting them for good (`purge`).
+
+It needs Google Drive for desktop (My Drive on a drive letter), Dropbox and, for step 3, the
+purge key: run **makePurgeKey** in the editor, deploy a new version, and put the key from the log
+in `purge-key.txt` beside the script. A file the script does not recognise (no stamp, not a zip,
+the subfolders) is left alone. Every run appends to `archive-log.txt` in the Recordings folder.
+
+The first time, run it without `-Delete` and look at the copies:
+
+```
+powershell -ExecutionPolicy Bypass -File Archive-AetherUploads.ps1
+```
+
+Then make it daily, after the 7:17 review, from a PowerShell window in the script's folder:
+
+```
+schtasks /Create /TN "Aether uploads to Dropbox" /SC DAILY /ST 09:00 /TR "powershell -ExecutionPolicy Bypass -File \"$PWD\Archive-AetherUploads.ps1\" -Delete"
+```
+
+The task runs only while you are signed in, which Drive for desktop and the **Yes**/**No** window
+need. A session that needs an archived upload again reads it from Dropbox.
+
 ## Watching and stopping it
 
 * **today** (pick it, then Run) logs the day's uploads and bytes against the limits.
