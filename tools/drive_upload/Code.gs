@@ -23,6 +23,12 @@
  * two requests refuse; with it they reach only the files in the uploads folder. The key goes
  * into the Claude environment as AETHER_UPLOAD_READ_KEY (tools/fetch_uploads.py reads it);
  * revokeReadKey turns reading back off.
+ *
+ * Emptying the trash (`purge`): the archive script on the owner's PC (Archive-AetherUploads.ps1)
+ * moves reviewed uploads to Dropbox and deletes them from Drive, which only trashes them. Asked
+ * with the purge key (makePurgeKey), `purge` lists the uploads in the trash (`dry`), or deletes
+ * for good the ones it is given by id, once the owner has confirmed them on the PC. It touches
+ * nothing outside the uploads folder and nothing that is not in the trash.
  */
 
 /** Your callsign: the panel tells the sender the files went to you. */
@@ -70,6 +76,13 @@ function makeReadKey() {
 function revokeReadKey() {
   PROPS.deleteProperty('READ_KEY');
   Logger.log('Reading back is off.');
+}
+
+/** A new purge key for Archive-AetherUploads.ps1 (the old one stops working). Copy it from the log. */
+function makePurgeKey() {
+  const key = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  PROPS.setProperty('PURGE_KEY', key);
+  Logger.log('Purge key (put it in purge-key.txt beside Archive-AetherUploads.ps1): ' + key);
 }
 
 /** A code for each station in STATIONS, each good for UPLOADS_PER_CODE uploads. */
@@ -130,6 +143,7 @@ function doPost(e) {
     if (asked.action === 'finish') return json(finish(asked));
     if (asked.action === 'list') return json(readable(asked) || list(asked));
     if (asked.action === 'read') return json(readable(asked) || read(asked));
+    if (asked.action === 'purge') return json(keyed(asked, 'PURGE_KEY', 'Emptying the trash needs the purge key.') || purge(asked));
     return json({ok: false, error: 'The upload script does not know that request.'});
   } catch (err) {
     return json({ok: false, error: 'The upload script failed: ' + err.message});
@@ -241,9 +255,14 @@ const READ_PIECE = 8 * 1024 * 1024;
 
 /** null when the request carries the read key; the refusal otherwise. */
 function readable(asked) {
-  const key = PROPS.getProperty('READ_KEY');
+  return keyed(asked, 'READ_KEY', 'Reading back needs the read key.');
+}
+
+/** null when the request carries the key kept under `prop`; the refusal otherwise. */
+function keyed(asked, prop, why) {
+  const key = PROPS.getProperty(prop);
   const given = String(asked.key || '');
-  const refused = {ok: false, error: 'Reading back needs the read key.'};
+  const refused = {ok: false, error: why};
   if (!key || given.length !== key.length) return refused;
   let differ = 0;
   for (let i = 0; i < key.length; i++) differ |= key.charCodeAt(i) ^ given.charCodeAt(i);
@@ -292,6 +311,34 @@ function read(asked) {
   let bytes = response.getContent();
   if (code === 200) bytes = bytes.slice(offset, last + 1); // a server that ignored the range
   return {ok: true, size: size, offset: offset, data: Utilities.base64Encode(bytes)};
+}
+
+/**
+ * The uploads in the trash. With `dry` it lists them (id, name, size); otherwise it deletes for
+ * good those of `ids` that are still uploads in the trash, and lists what it deleted.
+ */
+function purge(asked) {
+  const folderId = PROPS.getProperty('FOLDER_ID');
+  const found = DriveApp.searchFiles("'" + folderId + "' in parents and trashed = true");
+  const inTrash = {};
+  while (found.hasNext()) {
+    const f = found.next();
+    if (f.isTrashed()) inTrash[f.getId()] = {id: f.getId(), name: f.getName(), size: f.getSize()};
+  }
+  if (asked.dry) return {ok: true, files: Object.keys(inTrash).map((id) => inTrash[id])};
+  const done = [];
+  const failed = [];
+  (Array.isArray(asked.ids) ? asked.ids : []).forEach((id) => {
+    const f = inTrash[String(id)];
+    if (!f) return;
+    const response = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id, {
+      method: 'delete',
+      headers: {'Authorization': 'Bearer ' + ScriptApp.getOAuthToken()},
+      muteHttpExceptions: true,
+    });
+    (response.getResponseCode() === 204 ? done : failed).push(f);
+  });
+  return {ok: true, files: done, failed: failed};
 }
 
 // ── helpers ───────────────────────────────────────────────────────────
