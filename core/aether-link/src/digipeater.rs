@@ -627,12 +627,14 @@ mod tests {
 
     #[test]
     fn a_relay_is_never_relayed_again() {
-        assert!(hear(&call(), 0.0, true).is_empty());
+        let actions = hear(&call(), 0.0, true);
+        assert!(actions.is_empty(), "{actions:?}");
     }
 
     #[test]
     fn a_frame_naming_the_digipeater_from_another_try_opens_nothing() {
         // the connect request it would go with was not this try's: nothing to relay it with
-        assert!(hear(&call(), 1.0, false).is_empty());
+        let actions = hear(&call(), 1.0, false);
+        assert!(actions.is_empty(), "{actions:?}");
     }
 }
