@@ -184,7 +184,7 @@ control frame's `0x10` bit (§2.6), which the port adds with FM protocol 3.
 | Bulk, 40 kB at 22 dB, median of 3 | 53 to 57 s | 115 to 124 s | ratio 0.469, D3 needs 0.40 |
 | Bulk, 40 kB at 12 dB, median of 3 | 122 to 143 s | 272 to 292 s | ratio 0.471 |
 | Chat line from A (caller), 18 dB, median | 5.32 s | 7.25 s | D3 asked 4.5 s |
-| Chat line from B (called), 18 dB, median | 1.4 s | 8.57 s | |
+| Chat line from B (called), 18 dB, median | 1.4 s | 5.3 s (8.57 s before §7.3) | |
 
 No radiated overlap in any run. Every relayed session in the tests delivers both ways and ends
 idle, with field stations' timing (keying lead up to 0.35 s, decode latency with a tail, 0.15 s
@@ -200,9 +200,23 @@ early lost the session's data in 3 of 4.
 D3's chat half cannot pass as written. It came from §4's estimate, which assumed the master keys
 a line as soon as it is typed. It does not: a master with nothing to send leaves the slave an open
 window and waits it out, so a direct line from the caller already takes 5.3 s median in the model.
-The relayed line from A, 7.25 s, is 1.36 times direct. The relayed line from B, 8.57 s against
-1.4 s, is the open window's whole cycle, now twice as long. Changing the criterion is the author's
+The relayed line from A, 7.25 s, is 1.36 times direct. The relayed line from B took 8.57 s against
+1.4 s until §7.3's change, and takes 5.3 s with it. Changing the criterion is the author's
 call (§6 was set before any run).
+
+### 7.3 A relayed keepalive grants one frame
+
+A master that has heard nothing from its slave for `keepalive_s` grants it an answer in place of an
+open window (ADR-0069). Direct, that answer has no room: a line typed meanwhile goes as a request
+for room, and the next exchange carries it. Relayed, that next exchange costs a whole relayed
+exchange more, about 5.4 s, and it decided most of the slow lines from B. In a relayed session the
+idle answer now grants one data frame. A slave with nothing to say still sends its header alone,
+so an idle relayed link keys no longer. Direct sessions are unchanged. Lines from B: median 8.57
+to 5.3 s; bulk unchanged (0.469 and 0.471).
+
+What remains of B's 5.3 s is the relay itself (B's transmission, C's gap and C's relay, about 3.4 s
+for a short line) and lines typed too late in an open window to fit with their relay, which go as
+a request for room.
 
 Not yet built in the model: the three-station formal check, C missing a whole header on purpose,
 and D5's third station.

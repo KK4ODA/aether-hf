@@ -2957,6 +2957,10 @@ class GrantedEngine:
         idle = not self._has_work() and not self._disc_requested
         if idle and self.now - self._heard_at < self.cfg.keepalive_s:
             return 0, True, min(self.cfg.window_doublings, self._idle_windows)
+        if idle and self._relayed:
+            # a relayed answer is a whole relayed exchange late (ADR-0152 §7.3): room for one
+            # frame lets a line typed meanwhile go in it, not only the request for room
+            return min(1, fit), False, 0
         return 0, False, 0
 
     def _elide(self, n: int, open_window: bool, wanted: bool) -> bool:
