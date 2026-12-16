@@ -733,6 +733,21 @@ fn start_servers(
         None
     };
 
+    // RPMI beside the control API, on loopback at its port + 85 (ADR-0153). A port held by
+    // another program is no reason to stop: RadioPost then translates through the control API,
+    // as it did before
+    if config.control.enabled
+        && let Some(address) = aetherd::rpmi::port_for(&config.control.bind)
+    {
+        match aetherd::rpmi::RpmiServer::start(address, handle.clone()) {
+            Ok(server) => daemon.rpmi = Some(server),
+            Err(error) => {
+                daemon.log.record(Level::Warn, "rpmi", &error, "Idle");
+                daemon.rpmi_error = Some(error);
+            }
+        }
+    }
+
     let host = if config.host.enabled {
         let server = HostServer::start(&config.host_config(), handle, daemon.host_flags.clone())
             .map_err(|e| e.to_string())?;
@@ -788,6 +803,20 @@ fn log_host_notes(
                 json!({ "name": "host", "detail": note.text, "level": "warn", "state": state }),
             ));
         }
+    }
+}
+
+/// What the RPMI port saw of its hosts (ADR-0153): a host connecting and leaving, and why.
+fn log_rpmi_notes(station: &Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
+    let Some(server) = &daemon.rpmi else { return };
+    let notes = server.take_notes();
+    if notes.is_empty() {
+        return;
+    }
+    let state = format!("{:?}", station.state());
+    for note in notes {
+        let level = if note.warn { Level::Warn } else { Level::Info };
+        daemon.log.record(level, "rpmi", &note.text, &state);
     }
 }
 
@@ -1503,6 +1532,7 @@ fn serve(
         answer_commands(station, control, daemon, stopping, restarting);
         sync_kiss(station, daemon);
         log_host_notes(station, control, daemon);
+        log_rpmi_notes(station, daemon);
         // what the host program attached says about answering calls; one that has gone takes
         // its bandwidth with it (ADR-0026)
         station.set_host(host_presence(daemon));

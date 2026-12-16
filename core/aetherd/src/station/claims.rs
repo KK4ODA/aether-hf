@@ -171,7 +171,9 @@ impl Claim {
     fn deaf_because(&self) -> String {
         match self.connection.kind {
             ConnectionKind::Host => "the host program has not said LISTEN ON".to_owned(),
-            ConnectionKind::Control => format!("{} is not listening", self.app),
+            ConnectionKind::Control | ConnectionKind::Rpmi => {
+                format!("{} is not listening", self.app)
+            }
         }
     }
 
@@ -477,6 +479,7 @@ impl<P: Ptt> Station<P> {
                     match connection.kind {
                         ConnectionKind::Host => "the host program",
                         ConnectionKind::Control => "a program",
+                        ConnectionKind::Rpmi => "a RadioPost program",
                     }
                     .to_owned()
                 });

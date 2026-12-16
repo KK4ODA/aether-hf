@@ -1,0 +1,705 @@
+{
+  "radiopost_vectors": "RPMI lines: read, or answered with an error",
+  "format": 1,
+  "specs": {
+    "RP-4": "§2, §4, §7"
+  },
+  "made_by": "tools/vectors/make.py",
+  "rule": "An adapter that has said `hello` to a host with the callsign KK4ODA, and has no links, reads each `line` (one line of JSON Lines, without its LF) and answers with `answers`, which may be none: a request without `id` gets no `ok` (RP-4 §2). A line that is not I-JSON (RFC 7493) is answered as one that is not JSON. Messages compare as JSON values, a `data` member as its bytes; `text` need not match. A case with `unless` is answered so by an adapter whose caps lack that cap; one whose caps have it answers the request itself (RP-4 §4.4).",
+  "lines": [
+    {
+      "what": "a string id, an unknown member",
+      "line": "{ \"op\" : \"status\", \"id\" : \"s1\", \"colour\" : \"blue\" }",
+      "answers": [
+        {
+          "op": "status",
+          "id": "s1",
+          "listening": false,
+          "callsigns": [
+            "KK4ODA"
+          ],
+          "busy": false,
+          "links": []
+        }
+      ]
+    },
+    {
+      "what": "not JSON",
+      "line": "hello",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "not JSON"
+        }
+      ]
+    },
+    {
+      "what": "not a JSON object",
+      "line": "[\"op\", \"status\"]",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "not a JSON object"
+        }
+      ]
+    },
+    {
+      "what": "no op",
+      "line": "{\"id\": 4}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 4,
+          "code": "malformed",
+          "text": "no `op`"
+        }
+      ]
+    },
+    {
+      "what": "an op that is not a string",
+      "line": "{\"op\": 5, \"id\": 5}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 5,
+          "code": "malformed",
+          "text": "no `op`"
+        }
+      ]
+    },
+    {
+      "what": "an id that is neither a string nor an integer",
+      "line": "{\"op\": \"status\", \"id\": 1.5}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "`id` is neither a string nor an integer"
+        }
+      ]
+    },
+    {
+      "what": "an id that is a boolean",
+      "line": "{\"op\": \"status\", \"id\": true}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "`id` is neither a string nor an integer"
+        }
+      ]
+    },
+    {
+      "what": "base64url, not standard base64",
+      "line": "{\"op\": \"send\", \"id\": 8, \"link\": \"c1\", \"data\": \"-_8=\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 8,
+          "code": "malformed",
+          "text": "`data` is not standard base64 with padding"
+        }
+      ]
+    },
+    {
+      "what": "base64 without its padding",
+      "line": "{\"op\": \"send\", \"id\": 9, \"link\": \"c1\", \"data\": \"AQ\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 9,
+          "code": "malformed",
+          "text": "`data` is not standard base64 with padding"
+        }
+      ]
+    },
+    {
+      "what": "an op this adapter does not know",
+      "line": "{\"op\": \"rig\", \"id\": 10}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 10,
+          "code": "unsupported",
+          "text": "no op rig"
+        }
+      ]
+    },
+    {
+      "what": "good base64, but no such link",
+      "line": "{\"op\": \"send\", \"id\": 11, \"link\": \"c1\", \"data\": \"AQ==\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 11,
+          "code": "not-connected",
+          "text": "no such link of this host's"
+        }
+      ]
+    },
+    {
+      "what": "a request without a member it needs",
+      "line": "{\"op\": \"callsigns\", \"id\": 12}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 12,
+          "code": "malformed",
+          "text": "no `callsigns`"
+        }
+      ]
+    },
+    {
+      "what": "a member of the wrong type",
+      "line": "{\"op\": \"listen\", \"id\": 13, \"on\": \"yes\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 13,
+          "code": "malformed",
+          "text": "`on` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a connect without an id",
+      "line": "{\"op\": \"connect\", \"remote\": \"N1CALL-10\"}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "no `id`"
+        }
+      ]
+    },
+    {
+      "what": "a bandwidth that is a string",
+      "line": "{\"op\": \"connect\", \"id\": 15, \"remote\": \"N1CALL-10\", \"bandwidth\": \"2300\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 15,
+          "code": "malformed",
+          "text": "`bandwidth` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a version that is not two integers",
+      "line": "{\"op\": \"hello\", \"id\": 16, \"version\": 1, \"app\": \"x\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 16,
+          "code": "malformed",
+          "text": "`version` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a link that is not a string",
+      "line": "{\"op\": \"send\", \"id\": 17, \"link\": 1, \"data\": \"AQ==\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 17,
+          "code": "malformed",
+          "text": "`link` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a ref that is neither a string nor an integer",
+      "line": "{\"op\": \"send\", \"id\": 18, \"link\": \"c1\", \"data\": \"AQ==\", \"ref\": 1.5}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 18,
+          "code": "malformed",
+          "text": "`ref` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a member the request does not take, of any type",
+      "line": "{\"op\": \"status\", \"id\": 19, \"link\": 5}",
+      "answers": [
+        {
+          "op": "status",
+          "id": 19,
+          "listening": false,
+          "callsigns": [
+            "KK4ODA"
+          ],
+          "busy": false,
+          "links": []
+        }
+      ]
+    },
+    {
+      "what": "hello without its version",
+      "line": "{\"op\": \"hello\", \"id\": 20, \"app\": \"x\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 20,
+          "code": "malformed",
+          "text": "no `version`"
+        }
+      ]
+    },
+    {
+      "what": "hello without its app",
+      "line": "{\"op\": \"hello\", \"id\": 21, \"version\": [1, 1]}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 21,
+          "code": "malformed",
+          "text": "no `app`"
+        }
+      ]
+    },
+    {
+      "what": "an app that is not a string",
+      "line": "{\"op\": \"hello\", \"id\": 22, \"version\": [1, 1], \"app\": 5}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 22,
+          "code": "malformed",
+          "text": "`app` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a version with a string in it",
+      "line": "{\"op\": \"hello\", \"id\": 23, \"version\": [1, \"1\"], \"app\": \"x\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 23,
+          "code": "malformed",
+          "text": "`version` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a callsign that is not a string",
+      "line": "{\"op\": \"callsigns\", \"id\": 24, \"callsigns\": [\"KK4ODA\", 1]}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 24,
+          "code": "malformed",
+          "text": "`callsigns` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "listen without on",
+      "line": "{\"op\": \"listen\", \"id\": 25}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 25,
+          "code": "malformed",
+          "text": "no `on`"
+        }
+      ]
+    },
+    {
+      "what": "connect without remote",
+      "line": "{\"op\": \"connect\", \"id\": 26}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 26,
+          "code": "malformed",
+          "text": "no `remote`"
+        }
+      ]
+    },
+    {
+      "what": "a remote that is not a string",
+      "line": "{\"op\": \"connect\", \"id\": 27, \"remote\": 7}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 27,
+          "code": "malformed",
+          "text": "`remote` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "an as that is a list",
+      "line": "{\"op\": \"connect\", \"id\": 28, \"remote\": \"N1CALL-10\", \"as\": [\"KK4ODA\"]}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 28,
+          "code": "malformed",
+          "text": "`as` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "send without link",
+      "line": "{\"op\": \"send\", \"id\": 29, \"data\": \"AQ==\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 29,
+          "code": "malformed",
+          "text": "no `link`"
+        }
+      ]
+    },
+    {
+      "what": "send without data",
+      "line": "{\"op\": \"send\", \"id\": 30, \"link\": \"c1\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 30,
+          "code": "malformed",
+          "text": "no `data`"
+        }
+      ]
+    },
+    {
+      "what": "data that is not a string",
+      "line": "{\"op\": \"send\", \"id\": 31, \"link\": \"c1\", \"data\": 5}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 31,
+          "code": "malformed",
+          "text": "`data` is not standard base64 with padding"
+        }
+      ]
+    },
+    {
+      "what": "disconnect without link",
+      "line": "{\"op\": \"disconnect\", \"id\": 32}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 32,
+          "code": "malformed",
+          "text": "no `link`"
+        }
+      ]
+    },
+    {
+      "what": "a link that is null",
+      "line": "{\"op\": \"disconnect\", \"id\": 33, \"link\": null}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 33,
+          "code": "malformed",
+          "text": "`link` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "an abort's link that is true",
+      "line": "{\"op\": \"abort\", \"id\": 34, \"link\": true}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 34,
+          "code": "malformed",
+          "text": "`link` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "broadcast without data",
+      "line": "{\"op\": \"broadcast\", \"id\": 35}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 35,
+          "code": "malformed",
+          "text": "no `data`"
+        }
+      ]
+    },
+    {
+      "what": "a broadcast's ref that is an object",
+      "line": "{\"op\": \"broadcast\", \"id\": 36, \"data\": \"AQ==\", \"ref\": {}}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 36,
+          "code": "malformed",
+          "text": "`ref` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a tone without its seconds",
+      "line": "{\"op\": \"tone\", \"id\": 37}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 37,
+          "code": "malformed",
+          "text": "no `seconds`"
+        }
+      ]
+    },
+    {
+      "what": "a tone longer than ten seconds",
+      "line": "{\"op\": \"tone\", \"id\": 38, \"seconds\": 11}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 38,
+          "code": "malformed",
+          "text": "`seconds` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "an id of 1.0, written with a fraction",
+      "line": "{\"op\": \"status\", \"id\": 1.0}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "`id` is neither a string nor an integer"
+        }
+      ]
+    },
+    {
+      "what": "an id of 1e2, written with an exponent",
+      "line": "{\"op\": \"status\", \"id\": 1e2}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "`id` is neither a string nor an integer"
+        }
+      ]
+    },
+    {
+      "what": "an id of 2^53, past an integer's range",
+      "line": "{\"op\": \"status\", \"id\": 9007199254740992}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "`id` is neither a string nor an integer"
+        }
+      ]
+    },
+    {
+      "what": "an id of -(2^53-1), the least integer",
+      "line": "{\"op\": \"status\", \"id\": -9007199254740991}",
+      "answers": [
+        {
+          "op": "status",
+          "id": -9007199254740991,
+          "listening": false,
+          "callsigns": [
+            "KK4ODA"
+          ],
+          "busy": false,
+          "links": []
+        }
+      ]
+    },
+    {
+      "what": "a lone surrogate in an unknown member",
+      "line": "{\"op\": \"status\", \"id\": 40, \"note\": \"\\ud800\"}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "not I-JSON"
+        }
+      ]
+    },
+    {
+      "what": "NaN in an unknown member",
+      "line": "{\"op\": \"status\", \"id\": 41, \"note\": NaN}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "not I-JSON"
+        }
+      ]
+    },
+    {
+      "what": "a member named twice",
+      "line": "{\"op\": \"status\", \"id\": 42, \"op\": \"dial\"}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "malformed",
+          "text": "not I-JSON"
+        }
+      ]
+    },
+    {
+      "what": "a bandwidth past an integer's range",
+      "line": "{\"op\": \"connect\", \"id\": 43, \"remote\": \"N1CALL-10\", \"bandwidth\": 9007199254740992}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 43,
+          "code": "malformed",
+          "text": "`bandwidth` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a status without an id",
+      "line": "{\"op\": \"status\"}",
+      "answers": [
+        {
+          "op": "status",
+          "listening": false,
+          "callsigns": [
+            "KK4ODA"
+          ],
+          "busy": false,
+          "links": []
+        }
+      ]
+    },
+    {
+      "what": "a listen without an id: no ok",
+      "line": "{\"op\": \"listen\", \"on\": false}",
+      "answers": []
+    },
+    {
+      "what": "an unknown op without an id: its error has none",
+      "line": "{\"op\": \"rig\"}",
+      "answers": [
+        {
+          "op": "error",
+          "code": "unsupported",
+          "text": "no op rig"
+        }
+      ]
+    },
+    {
+      "what": "base64 whose pad bits are not zero: its bytes are read",
+      "line": "{\"op\": \"send\", \"id\": 44, \"link\": \"c1\", \"data\": \"QR==\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 44,
+          "code": "not-connected",
+          "text": "no such link of this host's"
+        }
+      ]
+    },
+    {
+      "what": "a beacon waiting longer than 600 s",
+      "line": "{\"op\": \"beacon\", \"id\": 45, \"within_s\": 601}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 45,
+          "code": "malformed",
+          "text": "`within_s` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a beacon's as that is not a string",
+      "line": "{\"op\": \"beacon\", \"id\": 46, \"as\": 7}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 46,
+          "code": "malformed",
+          "text": "`as` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a position without its precision",
+      "line": "{\"op\": \"beacon\", \"id\": 47, \"position\": {\"lat\": 33.7, \"lon\": -84.3}}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 47,
+          "code": "malformed",
+          "text": "`position` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a longitude past 180",
+      "line": "{\"op\": \"beacon\", \"id\": 48, \"position\": {\"lat\": 33.7, \"lon\": 181, \"precision\": \"exact\"}}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 48,
+          "code": "malformed",
+          "text": "`position` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a precision it does not know",
+      "line": "{\"op\": \"beacon\", \"id\": 49, \"position\": {\"lat\": 33.7, \"lon\": -84.3, \"precision\": \"grid8\"}}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 49,
+          "code": "malformed",
+          "text": "`position` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a beacon's modem_position that is not a boolean",
+      "line": "{\"op\": \"beacon\", \"id\": 52, \"modem_position\": \"no\"}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 52,
+          "code": "malformed",
+          "text": "`modem_position` is not of its type"
+        }
+      ]
+    },
+    {
+      "what": "a good beacon on a modem without beacons",
+      "line": "{\"op\": \"beacon\", \"id\": 50}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 50,
+          "code": "unsupported",
+          "text": "this modem sends no beacons"
+        }
+      ],
+      "unless": "beacon"
+    },
+    {
+      "what": "stations on a modem that keeps none",
+      "line": "{\"op\": \"stations\", \"id\": 51}",
+      "answers": [
+        {
+          "op": "error",
+          "id": 51,
+          "code": "unsupported",
+          "text": "this modem keeps no stations heard"
+        }
+      ],
+      "unless": "heard"
+    }
+  ]
+}

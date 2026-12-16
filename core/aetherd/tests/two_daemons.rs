@@ -1042,3 +1042,128 @@ fn two_daemons_run_a_test_session_over_the_simulated_channel() {
     drop(a);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A `RadioPost` program on a daemon's own RPMI port (ADR-0153): JSON lines over TCP, as RP-4
+/// §2 has them.
+struct RpmiHost {
+    stream: TcpStream,
+    held: Vec<u8>,
+}
+
+impl RpmiHost {
+    fn open(address: &str) -> Self {
+        let stream = TcpStream::connect(address).expect("the RPMI port");
+        stream
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .expect("timeout");
+        Self {
+            stream,
+            held: Vec::new(),
+        }
+    }
+
+    fn say(&mut self, line: &Value) {
+        let mut text = line.to_string();
+        text.push('\n');
+        self.stream
+            .write_all(text.as_bytes())
+            .expect("a line written");
+    }
+
+    /// Lines until one whose `op` is `op` (and, given, whose `id` is `id`): that one.
+    fn wait_for(&mut self, op: &str, id: Option<i64>, within: Duration) -> Value {
+        let deadline = Instant::now() + within;
+        loop {
+            while let Some(end) = self.held.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = self.held.drain(..=end).collect();
+                let message: Value = serde_json::from_slice(&line).expect("a JSON line");
+                if message["op"] == op && id.is_none_or(|id| message["id"] == id) {
+                    return message;
+                }
+            }
+            assert!(Instant::now() < deadline, "no {op} within {within:?}");
+            let mut buffer = [0u8; 4096];
+            match self.stream.read(&mut buffer) {
+                Ok(0) => panic!("the RPMI port closed the connection"),
+                Ok(n) => self.held.extend_from_slice(&buffer[..n]),
+                Err(_) => {}
+            }
+        }
+    }
+
+    /// `hello` and `callsigns`, as every `RadioPost` program opens: the `hello` answer.
+    fn opened(&mut self, app: &str, callsign: &str) -> Value {
+        self.say(&json!({"op": "hello", "id": 1, "version": [1, 1], "app": app}));
+        let hello = self.wait_for("hello", Some(1), Duration::from_secs(5));
+        self.say(&json!({"op": "callsigns", "id": 2, "callsigns": [callsign]}));
+        let ok = self.wait_for("ok", Some(2), Duration::from_secs(5));
+        assert_eq!(ok["op"], "ok");
+        hello
+    }
+}
+
+#[test]
+fn a_radiopost_program_carries_a_session_over_the_modems_own_rpmi_port() {
+    let dir = std::env::temp_dir().join(format!("aether-rpmi-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let mut a = Daemon::start(&dir, "a", "W4ODA", "listen = \"127.0.0.1:0\"");
+    let channel = a.sim_address();
+    let mut b = Daemon::start(&dir, "b", "KK4XYZ", &format!("connect = \"{channel}\""));
+    // a control port of 0 gives an RPMI port of the system's choice, which the log names
+    let at_a = a.logged("its RPMI port", "rpmi: listening on ", " (");
+    let at_b = b.logged("its RPMI port", "rpmi: listening on ", " (");
+    assert_eq!(a.status()["rpmi"]["address"], at_a.as_str());
+
+    // the gateway's program answers as N1CALL-10; the client's calls it as KK4XYZ-7
+    let mut gateway = RpmiHost::open(&at_a);
+    let hello = gateway.opened("RadioPost gateway test", "N1CALL-10");
+    assert!(
+        hello["modem"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("Aether HF")),
+        "{hello}"
+    );
+    assert_eq!(hello["caps"]["shared"], true, "{hello}");
+    gateway.say(&json!({"op": "listen", "id": 3, "on": true}));
+    gateway.wait_for("ok", Some(3), Duration::from_secs(5));
+    let mut client = RpmiHost::open(&at_b);
+    client.opened("RadioPost client test", "KK4XYZ-7");
+    assert_eq!(a.status()["rpmi"]["hosts"], 1);
+    let claims = a.status()["claims"].clone();
+    assert!(
+        claims.to_string().contains("\"rpmi\""),
+        "the program's claim is an RPMI connection's: {claims}"
+    );
+
+    client.say(&json!({"op": "connect", "id": 4, "remote": "N1CALL-10"}));
+    let up = client.wait_for("connected", Some(4), Duration::from_secs(90));
+    let link = up["link"].as_str().expect("a link").to_owned();
+    let incoming = gateway.wait_for("connected", None, Duration::from_secs(30));
+    assert_eq!(incoming["remote"], "KK4XYZ-7", "{incoming}");
+
+    let message = b"HELLO over RPMI, spoken by the modem itself";
+    let data = aetherd::control::methods::to_base64(message);
+    client.say(&json!({"op": "send", "id": 5, "link": link, "data": data, "ref": 9}));
+    client.wait_for("ok", Some(5), Duration::from_secs(5));
+    let mut got = Vec::new();
+    while got.len() < message.len() {
+        let received = gateway.wait_for("received", None, Duration::from_secs(60));
+        got.extend(
+            aetherd::control::methods::from_base64(received["data"].as_str().expect("data"))
+                .expect("base64"),
+        );
+    }
+    assert_eq!(got, message);
+    let delivered = client.wait_for("delivered", None, Duration::from_secs(60));
+    assert_eq!(delivered["ref"], 9, "{delivered}");
+
+    client.say(&json!({"op": "disconnect", "id": 6, "link": link}));
+    client.wait_for("disconnected", None, Duration::from_secs(90));
+    gateway.wait_for("disconnected", None, Duration::from_secs(90));
+    drop(client);
+    drop(gateway);
+    drop(b);
+    drop(a);
+    let _ = std::fs::remove_dir_all(&dir);
+}

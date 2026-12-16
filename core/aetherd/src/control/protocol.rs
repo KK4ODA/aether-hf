@@ -75,6 +75,9 @@ pub enum ConnectionKind {
     /// A program on the VARA-compatible host interface, one connection for each program
     /// that attaches.
     Host,
+    /// A `RadioPost` program on the modem's own RPMI port (ADR-0153), one connection for each
+    /// host that connects. It holds callsigns as a control-API program does.
+    Rpmi,
 }
 
 impl ConnectionKind {
@@ -84,6 +87,7 @@ impl ConnectionKind {
         match self {
             Self::Control => "control",
             Self::Host => "host",
+            Self::Rpmi => "rpmi",
         }
     }
 }

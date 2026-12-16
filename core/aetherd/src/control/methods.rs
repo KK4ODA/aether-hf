@@ -205,6 +205,10 @@ pub struct DaemonState {
     /// When a port that would not open is tried again — whatever held it (VARA, a soundmodem
     /// on 8100) may have gone, and saving the same settings again changes nothing.
     pub kiss_retry_at: Option<std::time::Instant>,
+    /// The RPMI port `RadioPost` programs reach the modem on (ADR-0153), when it listens.
+    pub rpmi: Option<crate::rpmi::RpmiServer>,
+    /// Why the RPMI port is not listening when it should be.
+    pub rpmi_error: Option<String>,
     /// A handle on the control API, for the servers the daemon starts while it runs.
     pub control_handle: Option<crate::control::ControlHandle>,
     /// The profiles beside the configuration, and which one is active.
@@ -301,6 +305,8 @@ impl DaemonState {
             kiss_error: None,
             kiss_tried: None,
             kiss_retry_at: None,
+            rpmi: None,
+            rpmi_error: None,
             control_handle: None,
             profiles: crate::profile::Store::open(Some(&path)),
             varac: crate::varac::Setup::open(Some(path.with_file_name(crate::varac::STATE_FILE))),
@@ -631,6 +637,17 @@ fn daemon_status<P: Ptt>(station: &mut Station<P>, daemon: Option<&DaemonState>)
     result["host"]["steps_channels"] = station.channels_stepped_json();
     result["host"]["scans"] = json!(station.config().program_scans);
     result["kiss"] = kiss_status(daemon);
+    // where a RadioPost program reaches this modem in its own words, RPMI (ADR-0153): RadioPost
+    // reads it here and connects there, rather than translating through this API
+    result["rpmi"] = daemon.map_or_else(
+        || json!({ "listening": false, "address": null, "hosts": 0, "error": null }),
+        |d| match &d.rpmi {
+            Some(server) => server.json(),
+            None => json!({
+                "listening": false, "address": null, "hosts": 0, "error": d.rpmi_error,
+            }),
+        },
+    );
     // how this air sends a program's frames as packet: FM's word, null on HF (ADR-0125)
     result["kiss"]["packet_format"] = json!(
         station
