@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.66.0 |
+| **Version** | 1.67.0 |
 | **Updated** | 2026-12-16 |
 | **Describes** | Aether 0.3.0-beta.6 |
 | **Licence** | CC BY 4.0 |
@@ -2277,3 +2277,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.64.0 | 2026-12-16 | [On an FM radio](#on-an-fm-radio): on the FM air the external programs port speaks VARA FM's commands (`CONNECTED` says `NARROW`, `BW` is refused, `VERSION` says *Aether FM*); set the program's channel width to Narrow. [RMS Packet](#rms-packet) says why its *Vara FM* channel still stays off the air. |
 | 1.65.0 | 2026-12-16 | [The ports](#20-the-programs-and-their-ports): Aether's RPMI port, 8600 and the control port plus 85 for each added radio, where RadioPost's programs talk to the modem in their own language (ADR-0153). |
 | 1.66.0 | 2026-12-16 | [A digipeater](#a-digipeater): an FM station relays sessions called through it (Setup step 5's **Digipeater**), and an external program's call with *Via* goes through one digipeater on an FM radio; it had been refused. |
+| 1.67.0 | 2026-12-16 | The window shown while Aether starts says **Aether** and *Open HF and FM communications*; it had said Aether HF and *Open HF communications*. |

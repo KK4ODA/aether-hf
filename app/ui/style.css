@@ -1,4 +1,4 @@
-/* Aether HF — the station panel.
+/* Aether: the station panel.
  *
  * The panel is the front panel of a radio instrument, not a web dashboard. It is graphite,
  * like the cabinet of a transceiver and the bench it sits on, and dark by design: it is
@@ -4242,16 +4242,11 @@ footer.bar > span {
   margin-bottom: 28px;
 }
 
-/* the header's brand, large: Aether in the mark's colour, HF lighter and grey */
+/* the program's name, large, in the mark's colour */
 .splash-name {
   margin: 0;
   font: 600 clamp(30px, 4.4vw, 44px) / 1.1 var(--display);
   color: #dde0e3;
-}
-
-.splash-hf {
-  font-weight: 400;
-  color: #969da4;
 }
 
 .splash-tagline {

@@ -9,6 +9,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Aether HF listens to your radio through its sound card, which macOS counts as a microphone.</string>
+  <string>Aether listens to your radio through its sound card, which macOS counts as a microphone.</string>
 </dict>
 </plist>
