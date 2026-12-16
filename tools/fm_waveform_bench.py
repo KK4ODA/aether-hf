@@ -52,10 +52,10 @@ def numerology(family: str, link: str) -> object:
     if family.startswith("A"):
         a = {"voice": wf.SCFDE_VOICE, "narrow": wf.SCFDE_NARROW, "flat": wf.SCFDE_FLAT}[kind]
         # §4.4's variants: "A-n256" a 256-symbol block, "A-g16" a 16-symbol guard, "A-r2400"
-        # 2 400 Bd
+        # 2 400 Bd, "-c1740" a centre of 1 740 Hz (12-experimental-waveforms.md §2)
         for part in family.split("-")[1:]:
-            field_name = {"n": "n", "g": "guard", "r": "rate"}[part[0]]
-            value = float(part[1:]) if part[0] == "r" else int(part[1:])
+            field_name = {"n": "n", "g": "guard", "r": "rate", "c": "centre_hz"}[part[0]]
+            value = float(part[1:]) if part[0] in "rc" else int(part[1:])
             a = replace(a, **{field_name: value})
         return a
     if family == "B":
@@ -114,7 +114,7 @@ def codeword_seconds(family: str, params: object) -> float:
 def rungs_of(family: str, modulation: str) -> list[cd.Rung]:
     if family == "C":
         return [cd.Rung("fsk4", r) for r in FSK_RATES]
-    return [r for r in cd.CANDIDATE_RUNGS if r.modulation == modulation]
+    return [r for r in cd.CANDIDATE_RUNGS + cd.EXPERIMENTAL_RUNGS if r.modulation == modulation]
 
 
 def payload_bits(family: str, rung: cd.Rung, params: object) -> int:
@@ -296,10 +296,9 @@ OFFSETS = (-3.0, -1.5, 0.0, 1.5, 3.0)
 
 
 def _scan_task(
-    args: tuple[str, str, float, str, float, float | None, float],
+    args: tuple[str, str, float, str, float, float | None, float, str],
 ) -> list[dict[str, object]]:
-    family, link, cnr, fading, doppler, k_db, ppm = args
-    mod = "fsk4" if family == "C" else "qpsk"
+    family, link, cnr, fading, doppler, k_db, ppm, mod = args
     return [
         run(
             Point(
@@ -423,14 +422,28 @@ def grid(
     ppm: float = 0.0,
     modulations: tuple[str, ...] = MODULATIONS,
     cnrs: tuple[float, ...] = CNRS,
+    scan_each: bool = False,
 ) -> None:
     """Drive scans, then block errors: each (family, link, modulation) from the top CNR down
-    until nothing decodes at any drive."""
-    scans = [
-        (f, lk, c, fading, doppler, k_db, ppm) for f in families for lk in links for c in SCAN_CNRS
-    ]
+    until nothing decodes at any drive. The drive is QPSK's best (FSK4's for C), or with
+    `scan_each` each modulation's own."""
+
+    def scanned(f: str, m: str) -> str:
+        if f == "C":
+            return "fsk4"
+        return m if scan_each else "qpsk"
+
+    scans = list(
+        dict.fromkeys(
+            (f, lk, c, fading, doppler, k_db, ppm, scanned(f, m))
+            for f in families
+            for lk in links
+            for m in modulations
+            for c in SCAN_CNRS
+        )
+    )
     scan_out = out.with_name(out.stem + "-drive.csv")
-    best: dict[tuple[str, str], dict[float, float]] = {}
+    best: dict[tuple[str, str, str], dict[float, float]] = {}
     with ProcessPoolExecutor(workers) as ex:
         allrows: list[dict[str, object]] = []
         for rows in ex.map(_scan_task, scans):
@@ -438,10 +451,15 @@ def grid(
         _write(scan_out, allrows)
         for f in families:
             for lk in links:
-                best[(f, lk)] = best_drives(
-                    [r for r in allrows if r["family"] == f and r["link"] == lk]
-                )
-                print(f, lk, best[(f, lk)], flush=True)
+                for sm in sorted({scanned(f, m) for m in modulations}):
+                    best[(f, lk, sm)] = best_drives(
+                        [
+                            r
+                            for r in allrows
+                            if r["family"] == f and r["link"] == lk and r["modulation"] == sm
+                        ]
+                    )
+                    print(f, lk, sm, best[(f, lk, sm)], flush=True)
         tasks = []
         for f in families:
             for lk in links:
@@ -451,7 +469,7 @@ def grid(
                             f,
                             lk,
                             m,
-                            best[(f, lk)],
+                            best[(f, lk, scanned(f, m))],
                             codewords,
                             fading,
                             doppler,
@@ -505,6 +523,9 @@ def main() -> None:
     g.add_argument("--k-db", type=float, default=None)
     g.add_argument("--ppm", type=float, default=0.0)
     g.add_argument("--modulation", nargs="+", default=list(MODULATIONS))
+    g.add_argument(
+        "--scan-each", action="store_true", help="scan the drive with each modulation, not QPSK"
+    )
     a = ap.parse_args()
     if a.cmd == "grid":
         grid(
@@ -518,6 +539,7 @@ def main() -> None:
             a.k_db,
             a.ppm,
             tuple(a.modulation),
+            scan_each=a.scan_each,
         )
         return
     if a.cmd == "point":

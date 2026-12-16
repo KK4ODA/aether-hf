@@ -32,6 +32,23 @@ ComplexArray = NDArray[np.complex128]
 MODULATIONS = ("pi2bpsk", "qpsk", "qam16", "qam64", "qam256")
 BITS = {"pi2bpsk": 1, "qpsk": 2, "qam16": 4, "qam64": 6, "qam256": 8}
 
+EXPERIMENTAL_MODULATIONS = ("psk8", "apsk16", "apsk32", "apsk64")
+"""Bench candidates for an experimental ladder (``docs/research/aether-fm/
+12-experimental-waveforms.md``): none is on :data:`LADDER`."""
+BITS.update({"psk8": 3, "apsk16": 4, "apsk32": 5, "apsk64": 6})
+
+APSK_RINGS: dict[str, tuple[tuple[int, float], ...]] = {
+    "apsk16": ((4, 1.0), (12, 2.85)),
+    "apsk32": ((4, 1.0), (12, 2.84), (16, 5.27)),
+    "apsk64": ((4, 1.0), (12, 2.4), (20, 4.3), (28, 7.0)),
+}
+"""Points and radius of each ring, inner first: DVB-S2's 16- and 32-APSK and DVB-S2X's
+4+12+20+28 64-APSK, with the ratios NewModem V5's frame specification states for every code
+rate of an order."""
+
+APSK_LABEL_SNR_DB = {"apsk16": 11.0, "apsk32": 14.0, "apsk64": 17.0}
+"""The operating point the labels are optimised at (Es/N0, near the 3/4 rung's need)."""
+
 
 def _bits_of(index: NDArray[np.integer], m: int) -> BitArray:
     shifts = np.arange(m - 1, -1, -1)
@@ -59,7 +76,88 @@ def _points(name: str) -> ComplexArray:
         i = s[:, 0] * (8.0 - s[:, 2] * (4.0 - s[:, 4] * (2.0 - s[:, 6])))
         q = s[:, 1] * (8.0 - s[:, 3] * (4.0 - s[:, 5] * (2.0 - s[:, 7])))
         return np.asarray((i + 1j * q) / math.sqrt(170.0), dtype=np.complex128)
+    return _experimental_points(name)
+
+
+def _experimental_points(name: str) -> ComplexArray:
+    """8-PSK (Gray) and the DVB-S2 APSK rings: the experimental ladder's bench only."""
+    if name == "psk8":
+        g = np.arange(8) ^ (np.arange(8) >> 1)  # Gray: position k holds label g[k]
+        out = np.empty(8, dtype=np.complex128)
+        out[g] = np.exp(1j * (math.pi / 8 + 2 * math.pi * np.arange(8) / 8))
+        return out
+    if name in APSK_RINGS:
+        return _apsk_points(name)
     raise ValueError(f"unknown modulation {name}")
+
+
+def _apsk_geometry(name: str) -> ComplexArray:
+    """The points in quadrant order: each ring's points a quadrant, symmetric about the
+    quadrant's diagonal, at unit mean power."""
+    pts = []
+    for n, r in APSK_RINGS[name]:
+        q = n // 4
+        for k in range(n):
+            pts.append(r * np.exp(1j * (math.pi / (2 * q) * (k + 0.5))))
+    x = np.asarray(pts, dtype=np.complex128)
+    return np.asarray(x / math.sqrt(float(np.mean(np.abs(x) ** 2))), dtype=np.complex128)
+
+
+def _quadrant(z: ComplexArray) -> NDArray[np.int64]:
+    a = np.mod(np.angle(z), 2 * math.pi)
+    return np.asarray(np.floor(a / (math.pi / 2)).astype(np.int64) % 4)
+
+
+def _bicm_cost(x: ComplexArray, labels: NDArray[np.int64], m: int, n0: float) -> float:
+    """The binary switching algorithm's cost: for each bit, the pairwise error terms between
+    points whose labels differ in it (a bound on the BICM bit error)."""
+    d2 = np.abs(x[:, None] - x[None, :]) ** 2
+    w = np.exp(-d2 / (4 * n0))
+    diff = labels[:, None] ^ labels[None, :]
+    cost = 0.0
+    for i in range(m):
+        cost += float(w[((diff >> i) & 1) == 1].sum())
+    return cost
+
+
+@cache
+def _apsk_points(name: str) -> ComplexArray:
+    """APSK points indexed by label. The label's first two bits name the quadrant (Gray, as the
+    QAMs do); the others, inside the quadrant, are chosen by pairwise swaps that lower
+    :func:`_bicm_cost` at :data:`APSK_LABEL_SNR_DB`, from a fixed start (deterministic)."""
+    m = BITS[name]
+    x = _apsk_geometry(name)
+    quad = _quadrant(x)
+    gray = np.array([0, 1, 3, 2])
+    labels = np.empty(len(x), dtype=np.int64)
+    inner = m - 2
+    for q in range(4):
+        idx = np.flatnonzero(quad == q)
+        idx = idx[
+            np.argsort(np.abs(x[idx]) * 100 + np.angle(x[idx] * np.exp(-1j * q * math.pi / 2)))
+        ]
+        sub = np.arange(len(idx)) ^ (np.arange(len(idx)) >> 1)
+        labels[idx] = (gray[q] << inner) | sub
+    n0 = 10 ** (-APSK_LABEL_SNR_DB[name] / 10)
+    best = _bicm_cost(x, labels, m, n0)
+    improved = True
+    while improved:
+        improved = False
+        for q in range(4):
+            idx = np.flatnonzero(quad == q)
+            for a in range(len(idx)):
+                for b in range(a + 1, len(idx)):
+                    i, j = idx[a], idx[b]
+                    labels[i], labels[j] = labels[j], labels[i]
+                    c = _bicm_cost(x, labels, m, n0)
+                    if c < best - 1e-12:
+                        best = c
+                        improved = True
+                    else:
+                        labels[i], labels[j] = labels[j], labels[i]
+    out = np.empty(len(x), dtype=np.complex128)
+    out[labels] = x
+    return out
 
 
 TRACK_WINDOW = 8
@@ -177,6 +275,18 @@ CANDIDATE_RUNGS: tuple[Rung, ...] = tuple(
     for r in rates
 )
 """Every rung the waveform bench measures; ADR-0116 §4.4's rules pick the ladder from them."""
+
+EXPERIMENTAL_RUNGS: tuple[Rung, ...] = tuple(
+    Rung(m, Fraction(r))
+    for m, rates in (
+        ("psk8", ("2/3", "3/4", "5/6")),
+        ("apsk16", ("2/3", "3/4", "5/6")),
+        ("apsk32", ("3/4", "5/6")),
+        ("apsk64", ("3/4", "5/6")),
+    )
+    for r in rates
+)
+"""The experimental candidates' rungs (``12-experimental-waveforms.md`` §2)."""
 
 
 class Codeword:
