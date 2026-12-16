@@ -10,6 +10,12 @@ name: Release
 # scheduled nightly runs only when the default branch has moved since the last one. A push
 # to a branch whose commit message says `[dry-run]` does the same, which is how a change to
 # this pipeline is tried before it is trusted with a tag.
+#
+# Run by hand with `tag` set (`vX.Y.Z` or `vX.Y.Z-beta.N`), it makes the tag on the commit it
+# runs on and builds and publishes that release as a pushed tag would: the release a session
+# cannot push a tag for (GitHub refuses it a tag push), and the author's way when away from a
+# computer that can push (2026-12-16). The tree must say that version, CI must have passed on
+# the commit, and the tag must be new. A tag made with the run's own token starts no second run.
 
 on:
   push:
@@ -23,6 +29,10 @@ on:
         description: "Publish the result to the rolling nightly prerelease"
         type: boolean
         default: false
+      tag:
+        description: "Release this commit as vX.Y.Z or vX.Y.Z-beta.N: the tag is made here (empty: a dry run or a nightly)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -102,10 +112,30 @@ jobs:
       - name: Decide what this run is
         id: plan
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            tag="$GITHUB_REF_NAME"
+          asked="${ASKED_TAG:-}"
+          if [[ "$GITHUB_REF" != refs/tags/v* && -n "$asked" ]]; then
+            # a release asked for by hand: this commit, CI passed on it, a tag not yet made
+            [[ "$asked" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] \
+              || { echo "::error::tag $asked is not vX.Y.Z or vX.Y.Z-beta.N"; exit 1; }
+            if git ls-remote --exit-code --tags origin "refs/tags/$asked" >/dev/null; then
+              echo "::error::tag $asked exists already"; exit 1
+            fi
+            python tools/release.py check --tag "$asked"
+            ci="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+              --status success --limit 1 --json databaseId --jq 'length')"
+            [[ "$ci" == "1" ]] \
+              || { echo "::error::CI has not passed on ${GITHUB_SHA::7}: no release from it"; exit 1; }
+            git tag "$asked" "$GITHUB_SHA"
+            git push origin "refs/tags/$asked"
+            echo "made tag $asked on ${GITHUB_SHA::7}"
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* || -n "$asked" ]]; then
+            if [[ -n "$asked" ]]; then tag="$asked"; else tag="$GITHUB_REF_NAME"; fi
             # the tree must say what the tag says, or the binaries lie about themselves
             python tools/release.py check --tag "$tag"
             version="${tag#v}"

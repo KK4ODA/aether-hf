@@ -201,7 +201,14 @@ other stations on the air (W4TGA, ND1J, KE4QCM from 2026-09-23) are what drives 
   **Cutting a release:** `python tools/release.py bump X.Y.Z[-beta.N]` (rewrites every
   version site including `uv.lock` — the gate job runs `uv sync --locked`, and beta.1
   failed on exactly that), commit, tag `vX.Y.Z`, push `master` and the tag, watch the
-  Release workflow. Notes cover the commits since the previous tag. A `-beta.N` tag is a
+  Release workflow. **From a session** (GitHub refuses it a tag push): push the bump to
+  `master`, wait for CI to pass on that commit, then start the Release workflow on `master`
+  with input `tag` = `vX.Y.Z[-beta.N]` (`gh api -X POST
+  repos/KK4ODA/aether-hf/actions/workflows/release.yml/dispatches -f ref=master -f
+  inputs[tag]=v…`); its `plan` job checks the tree's version and CI, makes the tag on that
+  commit and publishes as a pushed tag would. The author's standing permission (2026-12-16):
+  a session may start it for a release once CI is green, without asking first.
+  Notes cover the commits since the previous tag. A `-beta.N` tag is a
   GitHub pre-release and also refreshes the rolling `channel-beta` release, whose
   `latest.json` is what a `[update] channel = "beta"` installation reads — never delete
   it. Stable uses GitHub's own *latest* release, which excludes pre-releases. The updater's
