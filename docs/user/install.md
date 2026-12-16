@@ -185,10 +185,10 @@ The application looks for a newer version when it starts and asks before install
 Which releases it offers is a setting — **Setup → Updates**: *stable releases only*, *betas
 too*, or *nightlies too*. Unset, it follows the installation: a beta follows the betas and a
 stable release the stable releases. (Beta 56 moved a beta installation still set to stable
-to *betas too*: every release so far has been a beta, and the panel had written *stable*
+to *betas too*: every release until then had been a beta, and the panel had written *stable*
 into nearly every configuration whether or not anybody chose it. Choosing stable again is
-kept; the updates window then says there is no stable release yet.) A stable installation
-is never offered a beta or a nightly. *Help > Check for updates…*, or *Check for Updates* on
+kept.) The first stable release is 0.2.0. A beta installation is offered a stable release
+newer than its beta; a stable installation is never offered a beta or a nightly. *Help > Check for updates…*, or *Check for Updates* on
 the panel's Help / About tab, asks now, on whatever the setting says at that moment.
 
 **Update required.** Two stations connect only when they run the same *link protocol*,
