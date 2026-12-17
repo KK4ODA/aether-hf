@@ -463,3 +463,19 @@ fn a_frame_that_is_not_ax25_is_refused_on_the_fm_air() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn an_fm_station_reports_its_level_and_floor_for_the_channel_chart() {
+    // The panel's channel chart draws a reading only when both the level and the floor are
+    // there; FM's squelch keeps a floor but the metrics once read only HF's busy detector's, so
+    // an FM radio's window said "no audio measured yet" all session.
+    let mut pair = Pair::new(0.06, 0.003);
+    pair.run(3.0, |_, _| false);
+    let metrics = aetherd::control::methods::metrics(&pair.a);
+    let level = metrics["level_db"].as_f64().expect("a level");
+    let floor = metrics["noise_floor_db"].as_f64().expect("a floor");
+    assert!(
+        floor.is_finite() && floor <= level + 1e-9,
+        "level {level}, floor {floor}"
+    );
+}

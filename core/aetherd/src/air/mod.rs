@@ -182,6 +182,12 @@ pub trait ChannelSense {
     fn reason(&self) -> Option<BusyReason>;
     /// The level heard, dB.
     fn level_db(&self) -> f64;
+    /// The floor it judges the level against, dB, when it keeps one. HF's busy detector reports
+    /// its own through [`Air::busy_detector`]; an air without that detector (FM's squelch) says
+    /// it here, so the panel's channel chart has a floor to draw against.
+    fn floor_db(&self) -> Option<f64> {
+        None
+    }
     /// A frame acquired at `detect_confidence` marks the channel busy.
     fn mark_frame(&mut self, now: f64, detect_confidence: f64);
     /// A frame's span, `from` to `until`: a frame's, not the noise's. A sense that learns no

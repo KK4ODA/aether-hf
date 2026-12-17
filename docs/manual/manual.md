@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.67.0 |
-| **Updated** | 2026-12-16 |
+| **Version** | 1.68.0 |
+| **Updated** | 2026-12-17 |
 | **Describes** | Aether 0.3.0-beta.7 |
 | **Licence** | CC BY 4.0 |
 
@@ -1036,7 +1036,8 @@ the air should carry ([Reporting a problem](#29-reporting-a-problem)).
 - **Channel and activity**: the received level, a bar every half second, with the busy periods
   shaded along the top. A bar that reaches the dotted line, the busy threshold, marked the channel
   busy. Your own transmissions are short red ticks along the bottom (the receiver is muted while
-  you transmit). The dashed line is the busy detector's noise floor.
+  you transmit). The dashed line is the busy detector's noise floor; on Aether FM's air it is the
+  floor the squelch reading learns from the receive audio.
   - **Axes**, at the right of the chart's title, sets the time span (30 s to 10 min) and the level
     scale (**Auto**, or **Top** and **Bottom** in dBFS). **Reset** goes back to 2 minutes and
     Auto.
@@ -2278,3 +2279,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.65.0 | 2026-12-16 | [The ports](#20-the-programs-and-their-ports): Aether's RPMI port, 8600 and the control port plus 85 for each added radio, where RadioPost's programs talk to the modem in their own language (ADR-0153). |
 | 1.66.0 | 2026-12-16 | [A digipeater](#a-digipeater): an FM station relays sessions called through it (Setup step 5's **Digipeater**), and an external program's call with *Via* goes through one digipeater on an FM radio; it had been refused. |
 | 1.67.0 | 2026-12-16 | The window shown while Aether starts says **Aether** and *Open HF and FM communications*; it had said Aether HF and *Open HF communications*. |
+| 1.68.0 | 2026-12-17 | [The Status tab](#9-the-status-tab)'s **Channel and activity** chart draws on Aether FM's air, against the floor the squelch reading learns; an FM radio's chart had said *no audio measured yet* all the time. |

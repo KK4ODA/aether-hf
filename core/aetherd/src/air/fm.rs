@@ -358,6 +358,10 @@ impl ChannelSense for FmSquelch {
         self.level_db
     }
 
+    fn floor_db(&self) -> Option<f64> {
+        self.floor_db.is_finite().then_some(self.floor_db)
+    }
+
     fn mark_frame(&mut self, now: f64, detect_confidence: f64) {
         self.busy_until = self.busy_until.max(now + Self::HANG_S);
         self.reason = Some(BusyReason::Frame { detect_confidence });

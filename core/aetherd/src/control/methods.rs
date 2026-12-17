@@ -2802,7 +2802,12 @@ pub fn metrics<P: Ptt>(station: &Station<P>) -> Value {
     json!({
         "mode": station.engine().current_mode(),
         "queued_bytes": station.queued_bytes(),
-        "noise_floor_db": detector.map_or(Value::Null, |d| level(d.floor_db)),
+        // HF's busy detector's floor, or the floor an air that senses the channel otherwise keeps
+        // (FM's squelch): without one the panel's channel chart has nothing to draw
+        "noise_floor_db": detector
+            .map(|d| d.floor_db)
+            .or_else(|| busy.floor_db())
+            .map_or(Value::Null, level),
         "level_db": level(busy.level_db()),
         // the largest level-over-floor since the last reading: the decision is made forty
         // times a second on a 50 ms quantity, so the excursions that trip the threshold
