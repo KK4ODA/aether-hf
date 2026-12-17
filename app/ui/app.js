@@ -3846,6 +3846,7 @@ async function loadConfig() {
   const operator = liveConfig.operator ?? {};
   $("op-grid").value = operator.grid ?? "";
   $("op-rig").value = operator.rig ?? "";
+  applyAirTitle();
   $("op-power").value = operator.power_w == null ? "" : String(operator.power_w);
   $("op-antenna").value = operator.antenna ?? "";
   select($("dev-in"), liveConfig.audio?.input ?? "");
@@ -6720,17 +6721,21 @@ function airChanged() {
 }
 
 let airTitled = null;
+let airShown = "hf";
 
-/// The main window's title names its air; an added radio's window is titled by the shell.
-function applyAirTitle(air) {
-  if (air === airTitled) return;
-  airTitled = air;
+/// The main window's title names its air and its radio (Setup step 1's **Rig**), as an added
+/// radio's window does ("Aether — HF, FTDX10"); an added radio's window is titled by the shell.
+function applyAirTitle(air = airShown) {
+  airShown = air;
+  const rig = String(liveConfig?.operator?.rig ?? "").trim();
+  const title = `Aether — ${air === "fm" ? "FM" : "HF"}${rig ? `, ${rig}` : ""}`;
+  if (title === airTitled) return;
+  airTitled = title;
   // the header's name says which air this window's modem runs, in every window
   const brand = $("brand-air");
   if (brand) brand.textContent = air === "fm" ? "FM" : "HF";
   // a radio added in Setup has its own title from the shell ("Aether — FM, <name>")
   if (shellWindow() !== "main") return;
-  const title = air === "fm" ? "Aether — FM" : "Aether — HF";
   document.title = title;
   const current = window.__TAURI__?.window?.getCurrentWindow?.();
   current?.setTitle?.(title)?.catch?.(() => {});

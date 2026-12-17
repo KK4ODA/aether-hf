@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.68.0 |
+| **Version** | 1.69.0 |
 | **Updated** | 2026-12-17 |
 | **Describes** | Aether 0.3.0-beta.8 |
 | **Licence** | CC BY 4.0 |
@@ -806,7 +806,7 @@ One Aether runs several radios: an HF radio and an FM radio, or two of either, a
 Each radio has its own modem, its own settings and its own window, titled with its air and name
 (*Aether — FM, IC-9700*). The window you set up first is the first radio's, and it may be either
 air: step 2's **Air** says which ([Step 2. Radio interface](#step-2-radio-interface)), and its
-title follows (*Aether — HF* or *Aether — FM*). The desktop shortcut starts every radio and opens
+title follows with step 1's **Rig** (*Aether — HF, FTDX10*; *Aether — HF* when **Rig** is empty). The desktop shortcut starts every radio and opens
 every window.
 
 ![Setup step 2 with + Add a radio beside its title, an FM radio, the IC-9700, under Other radios, and the Add a radio window filled in for a TM-D710 on FM](screens/radios.png)
@@ -2280,3 +2280,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.66.0 | 2026-12-16 | [A digipeater](#a-digipeater): an FM station relays sessions called through it (Setup step 5's **Digipeater**), and an external program's call with *Via* goes through one digipeater on an FM radio; it had been refused. |
 | 1.67.0 | 2026-12-16 | The window shown while Aether starts says **Aether** and *Open HF and FM communications*; it had said Aether HF and *Open HF communications*. |
 | 1.68.0 | 2026-12-17 | [The Status tab](#9-the-status-tab)'s **Channel and activity** chart draws on Aether FM's air, against the floor the squelch reading learns; an FM radio's chart had said *no audio measured yet* all the time. |
+| 1.69.0 | 2026-12-17 | [Radios](#radios): the first radio's window names its radio from step 1's **Rig** (*Aether — HF, FTDX10*), as an added radio's window does; it had said only *Aether — HF*. |
