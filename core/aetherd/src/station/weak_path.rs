@@ -21,8 +21,9 @@ pub const AFTER_S: f64 = 60.0;
 /// data to be expected to cross, dB: the same margin the learned gaps use (ADR-0054 §6).
 pub const MARGIN_DB: f64 = 3.0;
 
-/// What is said: the other station's last reading of this one, the threshold it is under, and
-/// how long how many bytes have waited.
+/// What is said: the other station's last reading of this one, the level it is under (the
+/// floor's control threshold plus [`MARGIN_DB`], the level the watch judges by), and how long how
+/// many bytes have waited.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Weak {
     pub heard_db: f64,
@@ -76,7 +77,7 @@ impl WeakPath {
         self.said = true;
         Some(Weak {
             heard_db,
-            needs_db: floor_db,
+            needs_db: floor_db + MARGIN_DB,
             waiting_s: now - since,
             bytes,
         })
@@ -101,9 +102,18 @@ mod tests {
             .expect("said");
         assert_eq!(weak.bytes, 52);
         assert!((weak.waiting_s - AFTER_S).abs() < 1e-9);
-        assert!((weak.needs_db - FLOOR).abs() < 1e-9);
+        // the level judged by, not the bare threshold (KG9NI at -18 dB on 2026-12-17 had been told
+        // he was under -19.5)
+        assert!((weak.needs_db - (FLOOR + MARGIN_DB)).abs() < 1e-9);
         // once a session
         assert_eq!(watch.look(200.0, 52, 0, Some(-21.0), FLOOR), None);
+        // a reading over the threshold but inside the margin is said, and is under what is named
+        let mut watch = WeakPath::default();
+        watch.look(0.0, 52, 0, Some(FLOOR + 1.5), FLOOR);
+        let weak = watch
+            .look(AFTER_S, 52, 0, Some(FLOOR + 1.5), FLOOR)
+            .expect("said");
+        assert!(weak.heard_db < weak.needs_db);
         watch.reset();
         watch.look(300.0, 10, 0, Some(-21.0), FLOOR);
         assert!(

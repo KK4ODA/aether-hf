@@ -606,6 +606,11 @@ impl Policy {
             format!("Aether is setting the radio to {side}.")
         } else if sideband.is_none() {
             "Set the radio to FM (its data FM mode where it has one).".to_owned()
+        } else if crate::ptt::is_fm_name(mode) {
+            format!(
+                "Set the radio to {side} or its data mode. To work FM with this radio, choose FM \
+                 under Air in Setup step 2."
+            )
         } else {
             format!(
                 "Set the radio to {side} or its data mode, or let Aether do it (Setup, Radio mode)."

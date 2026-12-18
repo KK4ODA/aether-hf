@@ -73,9 +73,12 @@ impl<P: Ptt> Station<P> {
     }
 
     /// The mode the station sets the radio to when it finds it off the sideband; `None` when
-    /// it changes nothing (`check`), and on the FM air, whose mode the operator sets.
+    /// it changes nothing (`check`), on the FM air, whose mode the operator sets, and while the
+    /// HF air's radio reads an FM mode: an FM radio on the HF air is more likely a radio whose
+    /// Air was left at HF than one back from an FM phone contact, and setting it to USB-D on
+    /// 2 m would hide that (WC4Y's IC-7100 in FM-D, 2026-12-17).
     fn mode_wanted(&self) -> Option<ModeWant> {
-        if self.fm_air() {
+        if self.fm_air() || self.rig_mode.last.as_ref().is_some_and(|(_, m)| m.is_fm()) {
             return None;
         }
         let sideband = self.sideband();
@@ -210,6 +213,13 @@ impl<P: Ptt> Station<P> {
                     format!("off {} fm", mode.name),
                     format!("{off}: Aether FM will not transmit until it is set to FM"),
                 ),
+                _ if mode.is_fm() => (
+                    format!("off {} fm on hf", mode.name),
+                    format!(
+                        "{off}: Aether will not transmit until it is set to {side} or its data \
+                         mode. To work FM with this radio, choose FM under Air in Setup step 2"
+                    ),
+                ),
                 (RigModeSetting::Check, _) => (
                     format!("off {} check", mode.name),
                     format!(
@@ -255,6 +265,9 @@ impl<P: Ptt> Station<P> {
         serde_json::json!({
             "mode": mode.name,
             "data": mode.data,
+            // an FM mode on the HF air: the radio's air may be the one set wrong (WC4Y's IC-7100
+            // in FM-D, 2026-12-17)
+            "fm": mode.is_fm(),
             "carries": carries,
             // what the air needs: the declared sideband on HF, `fm` on the FM air
             "sideband": if self.fm_air() { "fm".to_owned() } else { self.sideband().name().to_owned() },
@@ -408,6 +421,27 @@ mod tests {
             events.iter().any(|e| e
                 == "radio:the radio is in USB, which does not send the modem's audio on FM: \
                     Aether FM will not transmit until it is set to FM"),
+            "{events:?}"
+        );
+    }
+
+    /// WC4Y's IC-7100 in FM-D on a radio whose Air was HF (2026-12-17): told to set it to USB,
+    /// where he meant to work FM. An FM mode on the HF air is left alone, and the station says
+    /// where the FM air is chosen.
+    #[test]
+    fn an_fm_radio_on_the_hf_air_is_not_changed_and_is_told_where_fm_is() {
+        let mut station = station_with(ModeRadio::in_mode("FM-D", true), RigModeSetting::Data);
+        listen(&mut station, 6.0);
+        assert_eq!(station.ptt.inner().mode, "FM-D");
+        assert_eq!(changes_asked(&station), 0);
+        assert!(station.off_sideband().is_some());
+        let status = station.rig_mode_status();
+        assert_eq!(status["fm"], true);
+        assert_eq!(status["fixing"], false);
+        let events = station.take_events();
+        assert!(
+            events.iter().any(|e| e.starts_with("radio:")
+                && e.ends_with("To work FM with this radio, choose FM under Air in Setup step 2")),
             "{events:?}"
         );
     }

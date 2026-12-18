@@ -4697,7 +4697,8 @@ impl<P: Ptt> Station<P> {
                     let first = part
                         .filter(|(_, end)| (0.0..=0.25).contains(&(span.0 - end)))
                         .map(|(text, _)| text);
-                    report.from = Some(first.unwrap_or_default() + &ident.text);
+                    let sent = first.unwrap_or_default() + &ident.text;
+                    report.from = Some(self.identifier_sender(&sent));
                 }
             }
             return;
@@ -5950,8 +5951,8 @@ impl<P: Ptt> Station<P> {
             "advice",
             &format!(
                 "{remote} hears this station at {:.0} dB, under the {:.1} dB the slowest rung \
-                 needs: {} bytes have waited {:.0} s with nothing acknowledged, and may take \
-                 minutes more or not cross",
+                 needs to carry data: {} bytes have waited {:.0} s with nothing acknowledged, \
+                 and may take minutes more or not cross",
                 weak.heard_db, weak.needs_db, weak.bytes, weak.waiting_s
             ),
         );
@@ -12699,6 +12700,28 @@ mod tests {
             station.mismatch().and_then(|m| m.called.as_deref()),
             Some("KK4ODA-1")
         );
+    }
+
+    #[test]
+    fn a_peers_closing_identifier_is_the_peers_not_another_station() {
+        // K4NWX, 2026-12-17: KK4ODA-1's identifier at the close of the 17:56Z session named
+        // KK4ODA, which went into the stations heard; the next call to KK4ODA-1, unanswered,
+        // was told to call KK4ODA, not on the air
+        let mut station = idle_station();
+        station.engine.remote_call = "KK4ODA-1".to_owned();
+        let now = station.now();
+        station.note_sender("KK4ODA-1", now - 4.0, -16.0);
+        assert_eq!(station.identifier_sender("KK4ODA"), "KK4ODA-1");
+        station.note_sender(&station.identifier_sender("KK4ODA"), now, -16.0);
+        station.suggest_kin("KK4ODA-1", now + 60.0);
+        assert!(station.mismatch().is_none());
+        // another callsign, or the peer's base long after it was last heard, stays as sent
+        assert_eq!(station.identifier_sender("W4TGA"), "W4TGA");
+        let mut station = idle_station();
+        station.engine.remote_call = "KK4ODA-1".to_owned();
+        let now = station.now();
+        station.note_sender("KK4ODA-1", now - bandwidth::IDENT_PEER_S - 1.0, -16.0);
+        assert_eq!(station.identifier_sender("KK4ODA"), "KK4ODA");
     }
 
     #[test]

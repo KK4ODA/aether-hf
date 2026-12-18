@@ -217,6 +217,18 @@ pub struct SMeter {
     pub scale: &'static str,
 }
 
+/// Whether a radio's mode name is one of its FM modes (see [`RigMode::is_fm`]): FM, FM-N, FM-D,
+/// DATA-FM, PKTFM; not broadcast FM (WFM) and not a digital voice mode (C4FM, DFM).
+#[must_use]
+pub fn is_fm_name(name: &str) -> bool {
+    let word: String = name
+        .to_ascii_uppercase()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    word.contains("FM") && !word.contains("WFM") && !word.contains("C4FM") && word != "DFM"
+}
+
 /// A radio's operating mode, by its own name, and what that means for the modem's audio.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RigMode {
@@ -241,13 +253,7 @@ impl RigMode {
     /// FM-D, DATA-FM, PKTFM. Not broadcast FM (WFM) and not a digital voice mode (C4FM, DFM).
     #[must_use]
     pub fn is_fm(&self) -> bool {
-        let word: String = self
-            .name
-            .to_ascii_uppercase()
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .collect();
-        word.contains("FM") && !word.contains("WFM") && !word.contains("C4FM") && word != "DFM"
+        is_fm_name(&self.name)
     }
 
     /// Whether it is the mode `want` names: its sideband, and data or plain where the radio
