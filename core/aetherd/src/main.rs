@@ -1030,19 +1030,10 @@ fn describe(
             .map_or_else(String::new, |data| {
                 format!("{{\"data\": <{} base64 chars>}}", data.len())
             })
-    } else if request.method == "chat.send" {
-        // a message's words are the operator's traffic too: who it is to, and how long
-        let to = request
-            .params
-            .get("to")
-            .and_then(|t| t.as_str())
-            .unwrap_or("");
-        let length = request
-            .params
-            .get("text")
-            .and_then(|t| t.as_str())
-            .map_or(0, str::len);
-        format!("{{\"to\": {to:?}, \"text\": <{length} bytes>}}")
+    } else if request.method.starts_with("chat.") || request.method == "datagram.send" {
+        // a message's words, a file's name and bytes, a form's values are the operator's
+        // traffic too: who it is to and what it does are kept, the rest only by its length
+        traffic_left_out(&request.params)
     } else {
         request.params.to_string()
     };
@@ -1053,6 +1044,45 @@ fn describe(
             request.method, error.message, error.code
         ),
     }
+}
+
+/// A chat request's parameters with the operator's traffic left out: the keys that say who and
+/// what (callsigns, ids, states, choices) kept, every other string by its length, every
+/// list or object by its count.
+fn traffic_left_out(params: &serde_json::Value) -> String {
+    const SAID: [&str; 12] = [
+        "to",
+        "callsign",
+        "id",
+        "dir",
+        "state",
+        "status",
+        "via",
+        "precedence",
+        "ack",
+        "kind",
+        "suspend",
+        "on",
+    ];
+    let Some(map) = params.as_object() else {
+        return params.to_string();
+    };
+    let mut out = serde_json::Map::new();
+    for (key, value) in map {
+        let shown =
+            if SAID.contains(&key.as_str()) && !matches!(value, serde_json::Value::Object(_)) {
+                value.clone()
+            } else {
+                match value {
+                    serde_json::Value::String(s) => format!("<{} bytes>", s.len()).into(),
+                    serde_json::Value::Array(a) => format!("<{} items>", a.len()).into(),
+                    serde_json::Value::Object(o) => format!("<{} entries>", o.len()).into(),
+                    other => other.clone(),
+                }
+            };
+        out.insert(key.clone(), shown);
+    }
+    serde_json::Value::Object(out).to_string()
 }
 
 /// The modem's state, as the log records it.
