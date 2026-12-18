@@ -87,7 +87,7 @@ SignaLink, a DRA or URI board) once, when you pick it; the fields are what the m
 changing one by hand shows *Manual*. Only CAT, `rigctld`
 and FLRig also read the dial, which the rules are judged at; with any other keying you say
 where the dial is on the Session tab, and again after every change of frequency. An **Icom
-with USB audio** (IC-7300, IC-7610, IC-9700, IC-705) needs nothing but its USB cable: choose
+with USB audio** (IC-7300, IC-7610, IC-9700, IC-705, IC-7100) needs nothing but its USB cable: choose
 the rig's COM port, *CAT command* and *Icom CI-V*, and in the rig's menu (*MENU › SET ›
 Connectors › CI-V*) set *CI-V USB Port* to *Unlink from [REMOTE]* and *CI-V USB Baud Rate* to
 the rate in Aether (19200 unless you already use another, such as 38400); the CI-V address is the rig's (IC-7300 94, IC-7610 98, IC-9700

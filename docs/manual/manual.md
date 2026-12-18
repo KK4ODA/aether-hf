@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.79.0 |
+| **Version** | 1.80.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.11 |
 | **Licence** | CC BY 4.0 |
@@ -582,6 +582,9 @@ refuse, but you remain the control operator.
   mode**; put the radio in FM or its data FM mode yourself. On an Icom use FM-D: in plain FM an
   Icom transmits the input its DATA OFF MOD menu names, often the microphone, and the Log says
   so when it finds an Icom in plain FM.
+  WC4Y's IC-7100 worked on FM with these menus: DATA MOD **USB**, DATA OFF MOD **MIC,ACC**,
+  USB AF output level and USB MOD level at 50 %, CI-V baud rate 19200, address 88h, CI-V
+  transceive **ON**, the radio in FM-D at 25 W.
 - **Preset**: picking a known interface (an Icom IC-7300, IC-7610, IC-705, IC-7100 or IC-9700 on
   its USB audio, a Yaesu, a Digirig, a SignaLink, a DRA or URI board) fills in the fields below,
   once. Each Icom fills in its own CI-V address. It is not a setting itself: the fields are
@@ -2436,3 +2439,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.77.0 | 2026-12-18 | [The chat window](#the-chat-window): **Incident…** names the incident, the tactical call and an exercise (a striped bar reading EXERCISE), and exports the log as CSV or text. |
 | 1.78.0 | 2026-12-18 | [The chat window](#the-chat-window): **On the air now** sends a message outside a session, confirmed by a receipt or carried to the next session; **All stations** holds broadcasts; **Roll call…** calls the roll and shows each station answered or **Missing**. |
 | 1.79.0 | 2026-12-18 | [The chat window](#the-chat-window): **File…** offers a file (a picture made smaller first if wished); **Accept**, **Refuse**, **Save**, **Show**; a dropped session goes on where it stopped; **Take files from** in **Incident…**. |
+| 1.80.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): the IC-7100's menus for FM, as WC4Y set them (DATA MOD USB, DATA OFF MOD MIC,ACC, USB levels 50 %, CI-V 19200 at 88h with transceive on, FM-D at 25 W). |
