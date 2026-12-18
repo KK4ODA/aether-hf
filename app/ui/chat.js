@@ -252,6 +252,7 @@ async function open(callsign) {
   $("chat-text").disabled = false;
   $("btn-chat-send").disabled = false;
   $("btn-chat-form").disabled = false;
+  $("btn-chat-file").disabled = isAll(call);
   const to = isAll(call) ? "every station" : call;
   $("chat-text").placeholder = `Message to ${to}`;
   $("chat-text").setAttribute("aria-label", `Message to ${to}`);
@@ -411,6 +412,14 @@ function messageElement(m) {
     tag.title = "A check-in: the answer to a roll call, in its slot";
     head.append(tag);
     text.textContent = m.text ? `Checks in: ${m.text}` : "Checks in";
+  } else if (m.kind === "file" && m.file) {
+    box.classList.add("file");
+    const tag = document.createElement("span");
+    tag.textContent = "file";
+    tag.title = "A file: its name, size and type went first; its bytes go once the other station accepts it";
+    head.append(tag);
+    text.textContent = `${m.file.name} · ${sizeWords(m.file.size)}`;
+    text.title = `${m.file.media}, SHA-256 ${m.file.sha256}`;
   } else {
     text.textContent = m.text;
   }
@@ -429,6 +438,10 @@ function messageElement(m) {
     print.title = "Print this form as its paper form, or as text when it has no paper layout";
     print.addEventListener("click", () => printForm(m));
     box.append(print);
+  }
+  if (m.kind === "file" && m.file) {
+    box.append(...fileRow(m));
+    return box;
   }
   if (m.dir === "out") {
     const [words, kind] = stateWords(m);
@@ -461,6 +474,212 @@ function messageElement(m) {
   }
   return box;
 }
+
+// ── files (ADR-0159) ────────────────────────────────────────────────
+function sizeWords(bytes) {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} kB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+// Pictures the window shows: never SVG, which can carry script.
+const SHOWN = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
+function button(label, title, onClick, cls = "small ghost") {
+  const b = document.createElement("button");
+  b.className = cls;
+  b.textContent = label;
+  b.title = title;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function fileLine(words, kind) {
+  const line = document.createElement("div");
+  line.className = `chat-msg-state ${kind}`;
+  line.textContent = words;
+  return line;
+}
+
+// What a file's message shows: its state, how much has crossed, and what the operator may do.
+function fileRow(m) {
+  const f = m.file;
+  const part = `${sizeWords(f.done ?? 0)} of ${sizeWords(f.size)}`;
+  const out = [];
+  if (m.dir === "out") {
+    const words = {
+      offered: m.state === "queued" ? "Offered when a session is up" : `Offered, waiting for ${m.callsign} to accept`,
+      accepted: `Sending: ${part}`,
+      complete: "Came whole",
+      refused: "Refused",
+      cancelled: "Cancelled",
+      corrupt: "Did not come whole",
+    }[f.state] ?? f.state;
+    const kind = { complete: "ok", refused: "bad", cancelled: "bad", corrupt: "bad" }[f.state] ?? "wait";
+    out.push(fileLine(words, kind));
+    if (f.state === "offered" || f.state === "accepted") {
+      out.push(button("Cancel", "Take the file back: what has not gone stays here", () => fileAct("chat.file.cancel", m)));
+    }
+    return out;
+  }
+  const words = {
+    offered: `${m.callsign} offers a file`,
+    accepted: f.done ? `Receiving: ${part}` : "Accepted: it comes in the next session",
+    complete: "Came whole: its SHA-256 matches",
+    refused: "Refused",
+    cancelled: `${m.callsign} cancelled it`,
+    corrupt: "Its bytes did not match twice: given up",
+  }[f.state] ?? f.state;
+  const kind = { complete: "ok", refused: "bad", cancelled: "bad", corrupt: "bad" }[f.state] ?? "wait";
+  out.push(fileLine(words, kind));
+  if (f.state === "offered") {
+    out.push(button("Accept", "Take the file: it comes in a session with this station, and goes on after a dropped session from where it stopped", () => fileAct("chat.file.accept", m)));
+  }
+  if (f.state === "offered" || f.state === "accepted") {
+    out.push(button("Refuse", "Say no to the file; the other station is told", () => fileAct("chat.file.refuse", m)));
+  }
+  if (f.state === "complete") {
+    out.push(button("Save", "Save a copy where you choose. The file is never opened or run here", () => saveFile(m)));
+    if (SHOWN.includes(f.media)) {
+      out.push(button("Show", "Show the picture in this window", (event) => showFile(m, event.currentTarget)));
+    }
+  }
+  return out;
+}
+
+async function fileAct(method, m) {
+  try {
+    const answer = await call(method, { callsign: m.callsign, id: m.id });
+    if (answer.message) onChat(answer.message);
+  } catch (error) {
+    say(error.message);
+  }
+}
+
+function blobOf(answer) {
+  const raw = atob(answer.data);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+  return new Blob([bytes], { type: "application/octet-stream" });
+}
+
+async function saveFile(m) {
+  try {
+    const answer = await call("chat.file.get", { callsign: m.callsign, id: m.id, dir: m.dir });
+    const url = URL.createObjectURL(blobOf(answer));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = answer.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    if (answer.path) say(`Also kept in ${answer.path}`);
+  } catch (error) {
+    say(error.message);
+  }
+}
+
+async function showFile(m, at) {
+  try {
+    const answer = await call("chat.file.get", { callsign: m.callsign, id: m.id, dir: m.dir });
+    if (!SHOWN.includes(answer.media)) return;
+    const raw = blobOf(answer);
+    const img = document.createElement("img");
+    img.className = "chat-picture";
+    img.alt = answer.name;
+    img.src = URL.createObjectURL(new Blob([raw], { type: answer.media }));
+    at.replaceWith(img);
+  } catch (error) {
+    say(error.message);
+  }
+}
+
+let picked = null;
+
+async function scaled(file, side) {
+  if (!side || !SHOWN.includes(file.type) || file.type === "image/gif") return file;
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+  if (scale >= 1) return file;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+  const name = file.name.replace(/\.[^.]*$/, "") + ".jpg";
+  return new File([blob], name, { type: "image/jpeg" });
+}
+
+function airWords(bytes) {
+  const bps = status?.state === "connected" ? status?.metrics?.throughput_bps : 0;
+  const minutes = (rate) => Math.max(1, Math.round((bytes * 8) / rate / 60));
+  if (bps > 0) return `about ${minutes(bps)} min at this session's ${Math.round(bps)} bit/s`;
+  return `about ${minutes(1000)} min at 1000 bit/s (a good 2300 Hz path), ${minutes(100)} min at 100 bit/s (a weak 500 Hz path)`;
+}
+
+async function renderPicked() {
+  const original = $("file-pick").files?.[0] ?? null;
+  $("file-size-row").hidden = !original || !SHOWN.includes(original.type) || original.type === "image/gif";
+  if (!original) {
+    picked = null;
+    $("file-info").textContent = "";
+    $("btn-file-send").disabled = true;
+    return;
+  }
+  try {
+    picked = await scaled(original, Number($("file-scale").value));
+  } catch {
+    picked = original;
+  }
+  const max = chatStatus?.file_max ?? 1048576;
+  const over = picked.size > max;
+  $("file-info").textContent = over
+    ? `${sizeWords(picked.size)}: over the ${sizeWords(max)} a file may be`
+    : `${picked.name} · ${sizeWords(picked.size)}: ${airWords(picked.size)}`;
+  $("btn-file-send").disabled = over || picked.size === 0;
+}
+$("file-pick").addEventListener("change", renderPicked);
+$("file-scale").addEventListener("change", renderPicked);
+
+function openFile() {
+  if (!current || isAll(current)) return;
+  $("file-dialog-title").textContent = `File to ${current}`;
+  $("file-said").textContent = "";
+  $("file-pick").value = "";
+  renderPicked();
+  $("file-dialog").returnValue = "";
+  $("file-dialog").showModal();
+}
+$("btn-chat-file").addEventListener("click", openFile);
+
+function base64Of(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(text);
+}
+
+$("file-form").addEventListener("submit", async (event) => {
+  if (event.submitter?.value !== "send") return;
+  event.preventDefault();
+  if (!picked || !current) return;
+  $("btn-file-send").disabled = true;
+  try {
+    const answer = await call("chat.file.send", {
+      to: current,
+      name: picked.name,
+      media: picked.type,
+      data: base64Of(await picked.arrayBuffer()),
+      precedence: $("chat-prec").value,
+    });
+    if (answer.message) onChat(answer.message);
+    $("file-dialog").close("sent");
+  } catch (error) {
+    $("file-said").textContent = error.message;
+    $("btn-file-send").disabled = false;
+  }
+});
 
 // A roll call's stations: who answered, at what SNR and with what words, and who is missing
 // once every slot has passed.
@@ -1157,6 +1376,7 @@ function openIncident() {
   $("export-scope").value = incident.name ? "incident" : "all";
   $("export-scope").options[0].disabled = !incident.name;
   $("export-said").textContent = "";
+  $("files-from-in").value = (chatStatus?.accept_files_from ?? []).join(" ");
   $("incident-dialog").returnValue = "";
   $("incident-dialog").showModal();
 }
@@ -1171,6 +1391,12 @@ async function saveIncident() {
     exercise: $("incident-exercise").checked,
   });
   chatStatus = { ...(chatStatus ?? {}), incident: answer.incident };
+  const from = $("files-from-in")
+    .value.split(/[\s,;]+/)
+    .map(normalise)
+    .filter(Boolean);
+  const files = await call("chat.files", { accept_from: from });
+  chatStatus = { ...(chatStatus ?? {}), accept_files_from: files.accept_from ?? [] };
   renderStatus();
 }
 

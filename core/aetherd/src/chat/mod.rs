@@ -5,11 +5,15 @@
 
 pub mod datagram;
 pub mod export;
+pub mod files;
 pub mod forms;
 pub mod journal;
 pub mod service;
+pub mod transfer;
 
-pub use journal::{Dir, Heard, Journal, Message, MessageKind, MessageState, Via};
+pub use journal::{
+    Dir, FileInfo, FileState, Heard, Journal, Message, MessageKind, MessageState, Via,
+};
 pub use service::{Chat, Out, Room};
 
 use crate::{
@@ -132,6 +136,59 @@ impl Chat {
         hand(station, self.pace(outs));
         Ok(message)
     }
+
+    /// The operator offers `to` a file (ADR-0159): queued, its offer sent now when the session
+    /// is with `to`.
+    ///
+    /// # Errors
+    /// As [`Chat::send_file`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn offer_file<P: Ptt>(
+        &mut self,
+        station: &mut Station<P>,
+        to: &str,
+        name: &str,
+        media: &str,
+        bytes: &[u8],
+        precedence: u8,
+        now_ms: u64,
+    ) -> Result<Message, &'static str> {
+        let (message, outs) = self.send_file(to, name, media, bytes, precedence, now_ms)?;
+        hand(station, self.pace(outs));
+        Ok(message)
+    }
+
+    /// The operator accepts, refuses or cancels a file; what it hands the link goes now.
+    ///
+    /// # Errors
+    /// As [`Chat::accept_file`], [`Chat::refuse_file`] and [`Chat::cancel_file`].
+    pub fn file_act<P: Ptt>(
+        &mut self,
+        station: &mut Station<P>,
+        act: FileAct,
+        callsign: &str,
+        id: u32,
+        now_ms: u64,
+    ) -> Result<Message, &'static str> {
+        let (message, outs) = match act {
+            FileAct::Accept => self.accept_file(callsign, id, now_ms)?,
+            FileAct::Refuse => self.refuse_file(callsign, id, now_ms)?,
+            FileAct::Cancel => self.cancel_file(callsign, id, now_ms)?,
+        };
+        hand(station, self.pace(outs));
+        Ok(message)
+    }
+}
+
+/// What the operator does with a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileAct {
+    /// Take the file offered.
+    Accept,
+    /// Say no to the file offered, or stop it coming.
+    Refuse,
+    /// Take back a file this station offered.
+    Cancel,
 }
 
 impl Chat {

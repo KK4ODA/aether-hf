@@ -91,6 +91,66 @@ pub enum MessageKind {
     /// A check-in (kind 11): the answer to a roll call names it in `refers`.
     #[serde(rename = "checkin")]
     CheckIn,
+    /// A file offered (kind 5), and what became of its bytes in `file` (ADR-0159).
+    File,
+}
+
+/// Where a file stands (ADR-0159). The message's own state says where its offer stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileState {
+    /// Offered; the receiver has not said it wants it.
+    Offered,
+    /// The receiver wants it: its bytes go, or wait for the next session.
+    Accepted,
+    /// It came whole and its SHA-256 matched.
+    Complete,
+    /// The receiver said no.
+    Refused,
+    /// The sender took it back.
+    Cancelled,
+    /// It came whole twice and its SHA-256 matched neither time: it is not kept.
+    Corrupt,
+}
+
+/// A file's part of a message (ADR-0159): what was offered and what became of its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileInfo {
+    /// Its name as the sender gave it. Never used as a path.
+    pub name: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// Its SHA-256, in hex.
+    pub sha256: String,
+    /// Its media type, as the sender said it.
+    pub media: String,
+    /// Where it stands.
+    pub state: FileState,
+    /// Bytes handed to the link (sent) or held (received). Not written on each piece: a
+    /// received file's length on disk says it again after a restart.
+    #[serde(default)]
+    pub done: u64,
+    /// Where its bytes are kept, under `chat/files/`: the sender's copy, or the file received
+    /// once whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The sender's store (a file received): a want names the offer by its counter there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store: Option<u32>,
+    /// A want waits to go: the receiver's acceptance, or its word that the file came whole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub want_due: bool,
+    /// A file's end waits to go: 1 cancelled (the sender's), 2 refused (the receiver's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_due: Option<u8>,
+    /// Times it came whole with a SHA-256 that did not match.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mismatches: u8,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if takes a reference
+const fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 /// A roll call's stations and what each answered (ADR-0158).
@@ -186,6 +246,9 @@ pub struct Message {
     /// A roll call's stations and their answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roll: Option<Roll>,
+    /// A file offered: what it is and what became of its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileInfo>,
 }
 
 /// The conversation broadcasts are kept in, sent and received: every station's.
@@ -235,6 +298,8 @@ pub enum Written {
     },
     /// A roll call.
     RollCall(Roll),
+    /// A file offered.
+    File(FileInfo),
 }
 
 /// What this station holds of the other station's store.
@@ -291,7 +356,7 @@ impl Peer {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Line {
-    Message(Message),
+    Message(Box<Message>),
     Peer(Peer),
 }
 
@@ -346,6 +411,8 @@ struct StoreFile {
     suspended: bool,
     #[serde(default)]
     incident: Incident,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    accept_files_from: Vec<String>,
 }
 
 /// How a received message came: its counter, precedence and ack request when it came as a
@@ -372,6 +439,8 @@ pub struct Heard {
     pub from: Option<(String, u32)>,
     /// A roll call's stations.
     pub roll: Option<Roll>,
+    /// A file offered.
+    pub file: Option<FileInfo>,
 }
 
 impl Heard {
@@ -389,6 +458,7 @@ impl Heard {
             form: None,
             from: None,
             roll: None,
+            file: None,
         }
     }
 }
@@ -400,6 +470,7 @@ pub struct Journal {
     store: u32,
     suspended: bool,
     incident: Incident,
+    accept_files_from: Vec<String>,
     conversations: BTreeMap<String, Conversation>,
     /// Why the last write failed, if one did.
     fault: Option<String>,
@@ -456,6 +527,7 @@ impl Journal {
             store,
             suspended: false,
             incident: Incident::default(),
+            accept_files_from: Vec::new(),
             conversations: BTreeMap::new(),
             fault: None,
             store_saved: false,
@@ -476,6 +548,7 @@ impl Journal {
                 journal.store = file.store;
                 journal.suspended = file.suspended;
                 journal.incident = file.incident;
+                journal.accept_files_from = file.accept_files_from;
                 journal.store_saved = true;
             }
             None => journal.store = draw_store(),
@@ -509,9 +582,9 @@ impl Journal {
                         message.state = MessageState::Queued;
                     }
                     if let Some(kept) = conversation.message_mut(message.dir, message.id) {
-                        *kept = message;
+                        *kept = *message;
                     } else {
-                        conversation.messages.push(message);
+                        conversation.messages.push(*message);
                     }
                 }
                 Ok(Line::Peer(peer)) => conversation.peer = peer,
@@ -555,6 +628,19 @@ impl Journal {
     /// Change the incident. Kept across restarts.
     pub fn set_incident(&mut self, incident: Incident) {
         self.incident = incident;
+        self.save_store();
+    }
+
+    /// The stations whose files are taken without asking (ADR-0159): none unless the operator
+    /// names them.
+    #[must_use]
+    pub fn accept_files_from(&self) -> &[String] {
+        &self.accept_files_from
+    }
+
+    /// Name the stations whose files are taken without asking. Kept across restarts.
+    pub fn set_accept_files_from(&mut self, stations: Vec<String>) {
+        self.accept_files_from = stations;
         self.save_store();
     }
 
@@ -606,6 +692,7 @@ impl Journal {
     ) -> Message {
         let mut roll = None;
         let mut checkin = None;
+        let mut file = None;
         let (kind, of, form) = match what {
             Written::Words => (MessageKind::Text, None, None),
             Written::Ack { refers, code } => (MessageKind::Ack, Some((refers, code)), None),
@@ -617,6 +704,10 @@ impl Journal {
             Written::RollCall(stations) => {
                 roll = Some(stations);
                 (MessageKind::RollCall, None, None)
+            }
+            Written::File(info) => {
+                file = Some(info);
+                (MessageKind::File, None, None)
             }
         };
         let conversation = self.conversations.entry(callsign.to_owned()).or_default();
@@ -644,9 +735,10 @@ impl Journal {
             from: None,
             store: None,
             roll,
+            file,
         };
         conversation.messages.push(message.clone());
-        self.append(callsign, &Line::Message(message.clone()));
+        self.append(callsign, &Line::Message(Box::new(message.clone())));
         message
     }
 
@@ -663,6 +755,7 @@ impl Journal {
             form,
             from,
             roll,
+            file,
         } = heard;
         let conversation = self.conversations.entry(callsign.to_owned()).or_default();
         let id = conversation.next_id(Dir::In);
@@ -689,9 +782,10 @@ impl Journal {
             from: from.as_ref().map(|(call, _)| call.clone()),
             store: from.map(|(_, store)| store),
             roll,
+            file,
         };
         conversation.messages.push(message.clone());
-        self.append(callsign, &Line::Message(message.clone()));
+        self.append(callsign, &Line::Message(Box::new(message.clone())));
         message
     }
 
@@ -706,7 +800,7 @@ impl Journal {
         }
         message.roll = Some(roll);
         let changed = message.clone();
-        self.append(callsign, &Line::Message(changed.clone()));
+        self.append(callsign, &Line::Message(Box::new(changed.clone())));
         Some(changed)
     }
 
@@ -735,7 +829,29 @@ impl Journal {
         message.reason = reason;
         message.state_ms = now_ms;
         let changed = message.clone();
-        self.append(callsign, &Line::Message(changed.clone()));
+        self.append(callsign, &Line::Message(Box::new(changed.clone())));
+        Some(changed)
+    }
+
+    /// A file's part of message `id` going `dir`, changed. Written to the journal only when
+    /// `keep` (a change of state, not a piece's progress). The changed message.
+    pub fn set_file(
+        &mut self,
+        callsign: &str,
+        dir: Dir,
+        id: u32,
+        file: FileInfo,
+        keep: bool,
+    ) -> Option<Message> {
+        let message = self.conversations.get_mut(callsign)?.message_mut(dir, id)?;
+        if message.file.as_ref() == Some(&file) {
+            return None;
+        }
+        message.file = Some(file);
+        let changed = message.clone();
+        if keep {
+            self.append(callsign, &Line::Message(Box::new(changed.clone())));
+        }
         Some(changed)
     }
 
@@ -747,7 +863,7 @@ impl Journal {
             .message_mut(Dir::In, id)?;
         message.answered = Some(code);
         let changed = message.clone();
-        self.append(callsign, &Line::Message(changed.clone()));
+        self.append(callsign, &Line::Message(Box::new(changed.clone())));
         Some(changed)
     }
 
@@ -781,6 +897,7 @@ impl Journal {
             store: self.store,
             suspended: self.suspended,
             incident: self.incident.clone(),
+            accept_files_from: self.accept_files_from.clone(),
         })
         .unwrap_or_default();
         let result =
@@ -817,7 +934,7 @@ impl Journal {
         };
         let mut text = String::new();
         for message in &conversation.messages {
-            if let Ok(line) = serde_json::to_string(&Line::Message(message.clone())) {
+            if let Ok(line) = serde_json::to_string(&Line::Message(Box::new(message.clone()))) {
                 let _ = writeln!(text, "{line}");
             }
         }
@@ -868,6 +985,7 @@ mod tests {
                     form: None,
                     from: None,
                     roll: None,
+                    file: None,
                 },
                 12,
             );

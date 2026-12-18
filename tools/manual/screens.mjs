@@ -1162,7 +1162,8 @@ function pageWorld(D) {
         return D.hostapps;
       case "chat.status":
         return {offered: true, suspended: chatSuspended, store: 1, session: null, records: false,
-                path: null, fault: null, incident: chatIncident};
+                path: null, fault: null, incident: chatIncident,
+                accept_files_from: chatFilesFrom, file_max: 1048576};
       case "chat.conversations":
         return {conversations: (D.chat ?? []).map((c) => {
           const last = c.messages[c.messages.length - 1];
@@ -1251,6 +1252,39 @@ function pageWorld(D) {
         return {message: {callsign: "ALL", id: chatId, counter: chatId, precedence: 0,
                           ack: false, state_ms: nowMs(), ...message, at_ms: nowMs()}};
       }
+      case "chat.files":
+        if (Array.isArray(params.accept_from)) chatFilesFrom = params.accept_from;
+        return {accept_from: chatFilesFrom};
+      case "chat.file.send": {
+        // a file offered (ADR-0159): its bytes go once the other station accepts it
+        chatId += 1;
+        const size = Math.floor(String(params.data ?? "").length * 3 / 4);
+        return {message: {callsign: params.to, dir: "out", id: chatId, counter: chatId,
+                          kind: "file", text: params.name, at_ms: nowMs(), state: "sending",
+                          state_ms: nowMs(), via: "records", precedence: 0, ack: false,
+                          file: {name: params.name, size, media: params.media || "application/octet-stream",
+                                 sha256: "0".repeat(64), state: "offered", done: 0}}};
+      }
+      case "chat.file.accept":
+      case "chat.file.refuse":
+      case "chat.file.cancel": {
+        const c = (D.chat ?? []).find((x) => x.callsign === params.callsign);
+        const m = c?.messages[params.id - 1];
+        if (!m?.file) return {};
+        m.file.state = {"chat.file.accept": "accepted", "chat.file.refuse": "refused",
+                        "chat.file.cancel": "cancelled"}[method];
+        return {message: {callsign: params.callsign, id: params.id, counter: params.id,
+                          precedence: 0, ack: false, state_ms: nowMs(), ...m,
+                          at_ms: nowMs() + m.at * 1000}};
+      }
+      case "chat.file.get": {
+        const c = (D.chat ?? []).find((x) => x.callsign === params.callsign);
+        const f = c?.messages[params.id - 1]?.file;
+        // a one-pixel PNG stands in for any picture
+        return {name: f?.name ?? "file", media: f?.media ?? "application/octet-stream",
+                size: f?.size ?? 0, sha256: f?.sha256 ?? "", path: `/home/operator/.config/aether-hf/chat/files/${params.callsign}/${f?.name}`,
+                data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="};
+      }
       case "chat.ack": {
         // a person's acknowledgement: kept as a message of its own, the one it answers marked
         const c = (D.chat ?? []).find((x) => x.callsign === params.callsign);
@@ -1271,6 +1305,7 @@ function pageWorld(D) {
 
   let chatId = 0;
   let chatSuspended = false;
+  let chatFilesFrom = [];
   const chatIncident = {name: "", tactical: "", exercise: false};
   const sockets = [];
   // for panel_check.mjs: the modem stopped, as a daemon that exits: no connection opens

@@ -55,8 +55,8 @@ enum Reading {
 /// The session up, as chat sees it.
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)] // independent facts about one session
-struct Session {
-    remote: String,
+pub(super) struct Session {
+    pub(super) remote: String,
     /// When the session came up: a message the link delivered before then, in an earlier
     /// session, is the only kind sent again before a receipt says what came.
     began_ms: u64,
@@ -79,10 +79,20 @@ struct Session {
     records_sent: bool,
     /// Messages the operator sent in this session: while chat is suspended only these go, a
     /// person's own act, never what waited from before.
-    asked: Vec<u32>,
+    pub(super) asked: Vec<u32>,
     /// Messages wait that the pacing held back: the run loop's passes hand them over as the
     /// link takes what it holds.
-    backlog: bool,
+    pub(super) backlog: bool,
+    /// Files going, by the offer's id: the next byte to hand the link (ADR-0159).
+    pub(super) sending: std::collections::BTreeMap<u32, u64>,
+    /// Files coming whose want went in this session, by the message's id.
+    pub(super) wanted: std::collections::BTreeSet<u32>,
+    /// Files coming that the operator accepted in this session: while chat is suspended only
+    /// these are asked for.
+    pub(super) accepted: Vec<u32>,
+    /// Files of this station's whose end went in this session with no word yet that they came
+    /// whole: the end goes once a session until that word comes.
+    pub(super) ended: std::collections::BTreeSet<u32>,
 }
 
 impl Session {
@@ -103,6 +113,10 @@ impl Session {
             records_sent: false,
             asked: Vec::new(),
             backlog: false,
+            sending: std::collections::BTreeMap::new(),
+            wanted: std::collections::BTreeSet::new(),
+            accepted: Vec::new(),
+            ended: std::collections::BTreeSet::new(),
         }
     }
 }
@@ -182,9 +196,11 @@ pub fn reference_id(reference: &str) -> Option<u32> {
 #[derive(Debug)]
 pub struct Chat {
     journal: Journal,
-    session: Option<Session>,
+    pub(super) session: Option<Session>,
     pub(super) changed: Vec<Message>,
-    room: Room,
+    pub(super) room: Room,
+    /// Files' bytes (ADR-0159).
+    pub(super) files: super::files::Files,
     /// Datagrams waiting for their receipts, and roll calls for their answers.
     pub(super) air: super::datagram::Waiting,
 }
@@ -192,12 +208,18 @@ pub struct Chat {
 impl Chat {
     /// The service over a journal.
     #[must_use]
-    pub const fn new(journal: Journal) -> Self {
+    pub fn new(journal: Journal) -> Self {
+        let files = journal
+            .dir()
+            .map_or_else(super::files::Files::in_memory, |dir| {
+                super::files::Files::at(dir.join(super::files::DIR))
+            });
         Self {
             journal,
             session: None,
             changed: Vec::new(),
             room: Room::UNLIMITED,
+            files,
             air: super::datagram::Waiting::new(),
         }
     }
@@ -585,9 +607,12 @@ impl Chat {
                         self.covered(&remote, up_to, now_ms);
                     }
                 }
-                Some(kind @ (Kind::Text | Kind::Ack | Kind::Form | Kind::CheckIn))
-                    if self.take_message(&remote, record, kind, Via::Records, now_ms) =>
-                {
+                Some(Kind::FileData | Kind::FileEnd) => {
+                    self.file_record(&remote, record, now_ms);
+                }
+                Some(
+                    kind @ (Kind::Text | Kind::Ack | Kind::Form | Kind::CheckIn | Kind::FileOffer),
+                ) if self.take_message(&remote, record, kind, Via::Records, now_ms) => {
                     receipt_asked |= record.ack_asked
                         || Precedence::of(record.precedence) >= Precedence::Priority;
                 }
@@ -631,7 +656,20 @@ impl Chat {
             return false;
         }
         let mut form = None;
+        let mut file = None;
         let (text, heard_kind, code) = match kind {
+            Kind::FileOffer => {
+                // a file comes only in a session: its bytes need one
+                if via != Via::Records {
+                    return false;
+                }
+                let Some(offered) = super::transfer::file_offered(record, peer.store) else {
+                    return false;
+                };
+                let name = offered.name.clone();
+                file = Some(offered);
+                (name, MessageKind::File, None)
+            }
             Kind::Ack => {
                 let Ok((code, comment)) = aether_chat::records::read_ack(record) else {
                     return false;
@@ -680,11 +718,17 @@ impl Chat {
                 form,
                 from: None,
                 roll: None,
+                file,
             },
             now_ms,
         );
+        let id = message.id;
+        let offered = message.kind == MessageKind::File;
         self.changed.push(message);
         self.journal.set_peer(remote, peer);
+        if offered {
+            self.offered(remote, id, now_ms);
+        }
         if let (Some(code), Some(refers)) = (code, record.refers) {
             self.acknowledged(remote, refers, code, &text, now_ms);
         }
@@ -890,6 +934,10 @@ impl Chat {
     }
 
     /// Hand the session what waits for its station.
+    pub(super) fn flush_now(&mut self, now_ms: u64) -> Vec<Out> {
+        self.flush(now_ms)
+    }
+
     fn flush(&mut self, now_ms: u64) -> Vec<Out> {
         let Some(session) = self.session.as_ref() else {
             return Vec::new();
@@ -927,7 +975,8 @@ impl Chat {
             })
             .cloned()
             .collect();
-        if queued.is_empty() && unconfirmed.is_empty() {
+        let file_work = self.file_work(&remote);
+        if queued.is_empty() && unconfirmed.is_empty() && !file_work {
             return Vec::new();
         }
         let mut outs = self.greet();
@@ -984,13 +1033,20 @@ impl Chat {
         if let Some(session) = self.session.as_mut() {
             session.backlog = backlog;
         }
+        if !backlog {
+            outs.extend(self.file_outs(&remote, now_ms));
+        }
         outs
     }
 
     /// Lines of text to a station that does not speak chat.
     fn send_text(&mut self, remote: &str, queued: &[Message], now_ms: u64) -> Vec<Out> {
         let mut outs = Vec::new();
-        for message in queued.iter().filter(|m| m.kind != MessageKind::Ack) {
+        // an acknowledgement and a file need a station that reads records
+        for message in queued
+            .iter()
+            .filter(|m| !matches!(m.kind, MessageKind::Ack | MessageKind::File))
+        {
             // a form goes as its text, a line at a time
             let mut line = if message.kind == MessageKind::Form {
                 message.text.replace('\r', "")
@@ -1031,6 +1087,30 @@ impl Chat {
 /// A message as its record on the air.
 pub(super) fn encode(message: &Message) -> Result<Vec<u8>, aether_chat::records::Error> {
     let record = match message.kind {
+        MessageKind::File => {
+            let file = message
+                .file
+                .as_ref()
+                .ok_or(aether_chat::records::Error::Invalid(
+                    "a file kept without its offer",
+                ))?;
+            let mut sha256 = [0u8; aether_chat::records::SHA256_BYTES];
+            match super::forms::unhex(&file.sha256) {
+                Some(bytes) if bytes.len() == sha256.len() => sha256.copy_from_slice(&bytes),
+                _ => {
+                    return Err(aether_chat::records::Error::Invalid(
+                        "a file kept without its SHA-256",
+                    ));
+                }
+            }
+            aether_chat::records::FileOffer {
+                size: file.size,
+                sha256,
+                media_type: file.media.clone(),
+                name: file.name.clone(),
+            }
+            .record(message.counter)?
+        }
         MessageKind::Ack => aether_chat::records::ack(
             message.counter,
             message.refers.unwrap_or(0),

@@ -92,6 +92,8 @@ def build() -> dict[str, Any]:
         r.file_data(6, 0, data[:100]),
         r.file_data(6, 1 << 30, b"tail"),
         r.file_end(6, r.FileEnd.COMPLETE),
+        r.file_want(6, 4096),
+        r.file_end(6, r.FileEnd.REFUSED),
         r.status(7, r.Status.ON_ASSIGNMENT, "at Shelter 3"),
         r.checkin(8, r.CHECKIN_TRAFFIC | r.CHECKIN_PRIORITY_TRAFFIC, "two messages"),
         r.task(9, r.TaskState.ASSIGNED, "Relay count to EOC"),

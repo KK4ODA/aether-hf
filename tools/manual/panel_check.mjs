@@ -872,6 +872,59 @@ const CHECKS = [
     })()`,
   },
   {
+    scene: "chat files",
+    define: {timeline: "idle", page: "chat.html",
+      chat: [{callsign: "W4ARES", messages: [
+        {dir: "in", text: "shelter2.jpg", at: -600, state: "received", via: "records", kind: "file",
+         file: {name: "shelter2.jpg", size: 41230, media: "image/jpeg", sha256: "a".repeat(64),
+                state: "complete", done: 41230}},
+        {dir: "in", text: "roster.csv", at: -300, state: "received", via: "records", kind: "file",
+         file: {name: "roster.csv", size: 3100, media: "text/csv", sha256: "b".repeat(64),
+                state: "offered", done: 0}},
+        {dir: "in", text: "logo.svg", at: -200, state: "received", via: "records", kind: "file",
+         file: {name: "logo.svg", size: 900, media: "image/svg+xml", sha256: "c".repeat(64),
+                state: "complete", done: 900}},
+        {dir: "out", text: "map.png", at: -100, state: "received", via: "records", kind: "file",
+         file: {name: "map.png", size: 20000, media: "image/png", sha256: "d".repeat(64),
+                state: "accepted", done: 7168}}]}]},
+    what: "files in a conversation: a picture received with Save and Show, an offer with Accept and Refuse, an SVG never shown, a file going with its progress, and File… offering one",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const box = (id) => document.querySelector('.chat-msg[data-id="' + id + '"]');
+      const words = (id) => [...(box(id)?.querySelectorAll("button") ?? [])].map((b) => b.textContent).join("|");
+      if (!box(1)) return ["the files are not shown"];
+      if (words(1) !== "Save|Show") out.push("a picture received offers " + words(1));
+      if (!/40 kB/.test(box(1).textContent)) out.push("the picture's size is not said: " + box(1).textContent);
+      if (words(2) !== "Accept|Refuse") out.push("an offer offers " + words(2));
+      if (words(3) !== "Save") out.push("an SVG offers " + words(3) + "; it is never shown");
+      if (!/Sending: 7.0 kB of 20 kB/.test(box(4).textContent)) out.push("the file going says " + box(4).textContent);
+      if (words(4) !== "Cancel") out.push("a file going offers " + words(4));
+      for (const b of document.querySelectorAll(".chat-msg button")) if (!b.title) out.push(b.textContent + " has no tooltip");
+      [...box(1).querySelectorAll("button")].find((b) => b.textContent === "Show").click();
+      await sleep(600);
+      if (!box(1).querySelector("img.chat-picture")) out.push("Show did not show the picture");
+      [...box(2).querySelectorAll("button")].find((b) => b.textContent === "Accept").click();
+      await sleep(600);
+      if (!/Accepted/.test(box(2).textContent)) out.push("the offer accepted says " + box(2).textContent);
+      $("btn-chat-file").click();
+      if (!$("file-dialog").open) return [...out, "File… did not open its dialog"];
+      if (!$("btn-file-send").disabled) out.push("Offer file is ready with no file picked");
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(5000)], "notes.bin", {type: "application/octet-stream"}));
+      $("file-pick").files = dt.files;
+      $("file-pick").dispatchEvent(new Event("change"));
+      await sleep(400);
+      if (!/notes.bin · 4.9 kB/.test($("file-info").textContent)) out.push("the dialog says " + $("file-info").textContent);
+      if (!$("file-size-row").hidden) out.push("Picture is offered for a file that is no picture");
+      $("btn-file-send").click();
+      await sleep(600);
+      if ($("file-dialog").open) out.push("the dialog stayed open: " + $("file-said").textContent);
+      if (!/notes.bin/.test($("chat-msgs").textContent)) out.push("the file offered is not shown");
+      return out;
+    })()`,
+  },
+  {
     scene: "chat acknowledgement",
     define: {timeline: "idle", page: "chat.html",
       chat: [{callsign: "W4ARES", unread: 1, messages: [

@@ -77,6 +77,7 @@
             <label class="check" for="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand"><input type="checkbox" id="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand" /> Ask for acknowledgement</label>
             <span class="sub" id="chat-said" role="status" title="What the modem answered"></span>
             <span class="chat-sp"></span>
+            <button id="btn-chat-file" title="Offer this station a file: it goes in a session once the other station accepts it, and goes on after a dropped session from where it stopped" disabled>File…</button>
             <button id="btn-chat-form" title="Fill in a form (ICS-213 and RadioPost's others) and send it at the precedence chosen" disabled>Form…</button>
             <button class="primary" id="btn-chat-send" title="Send the message (Enter)" disabled>Send</button>
           </div>
@@ -121,6 +122,28 @@
         </div>
       </form>
     </dialog>
+    <dialog id="file-dialog" aria-labelledby="file-dialog-title">
+      <form method="dialog" class="quick-form" id="file-form">
+        <h2 id="file-dialog-title">File</h2>
+        <input type="file" id="file-pick" aria-label="The file" title="The file to offer, 1 MiB at most. The other station sees its name, size and type and decides whether to take it" />
+        <div class="chat-crow" id="file-size-row" hidden>
+          <label for="file-scale" title="A picture made smaller before it goes: a photo of 1024 px is a few tens of kilobytes, against megabytes for the original">Picture</label>
+          <select id="file-scale" class="narrow" title="The picture's longest side. Original sends the file as it is">
+            <option value="0">Original</option>
+            <option value="1024">1024 px</option>
+            <option value="640" selected>640 px</option>
+            <option value="320">320 px</option>
+          </select>
+        </div>
+        <p class="sub" id="file-info" role="status" title="What would go on the air"></p>
+        <div class="chat-crow">
+          <span class="sub" id="file-said" role="status" title="What the modem answered"></span>
+          <span class="chat-sp"></span>
+          <button value="cancel" formnovalidate title="Close without offering">Cancel</button>
+          <button value="send" class="primary" id="btn-file-send" title="Offer the file to the station of this conversation, at the precedence chosen" disabled>Offer file</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="incident-dialog" class="incident-dialog" aria-labelledby="incident-dialog-title">
       <form method="dialog" class="quick-form" id="incident-form">
         <h2 id="incident-dialog-title">Incident and log</h2>
@@ -131,6 +154,8 @@
           <span class="chat-sp"></span>
           <button value="save" class="primary" id="btn-incident-save" title="Keep these for every message from now on">Save</button>
         </div>
+        <h3 class="incident-sub">Files</h3>
+        <label class="incident-row" for="files-from-in">Take files from <input id="files-from-in" class="mono" autocapitalize="characters" spellcheck="false" title="Callsigns whose files are taken without asking, separated by spaces or commas. Files from any other station wait for you to accept them. A file is never opened or run" /></label>
         <h3 class="incident-sub">Export the log</h3>
         <div class="chat-crow">
           <select id="export-scope" aria-label="What to export" title="Export only this incident's messages, or every message the journal holds">

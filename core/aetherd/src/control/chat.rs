@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::{
-    chat::{Dir, Message, datagram, forms, journal},
+    chat::{Dir, FileAct, Message, datagram, forms, journal, transfer},
     control::{
         methods::DaemonState,
         protocol::{ApiError, Request, Response},
@@ -47,6 +47,11 @@ pub fn is_mutating(method: &str) -> bool {
             | "chat.incident"
             | "chat.export"
             | "chat.rollcall"
+            | "chat.file.send"
+            | "chat.file.accept"
+            | "chat.file.refuse"
+            | "chat.file.cancel"
+            | "chat.files"
     )
 }
 
@@ -104,6 +109,12 @@ pub fn dispatch<P: Ptt>(
         "chat.incident" => incident(daemon, params),
         "chat.export" => export(station, daemon, params, now),
         "chat.rollcall" => rollcall(station, daemon, params, now),
+        "chat.file.send" => file_send(station, daemon, params, now),
+        "chat.file.accept" => file_act(station, daemon, params, FileAct::Accept, now),
+        "chat.file.refuse" => file_act(station, daemon, params, FileAct::Refuse, now),
+        "chat.file.cancel" => file_act(station, daemon, params, FileAct::Cancel, now),
+        "chat.file.get" => file_get(daemon, params),
+        "chat.files" => files(daemon, params),
         other => Err(ApiError::new(
             "unknown_method",
             format!("This version does not have a method called {other:?}."),
@@ -160,6 +171,8 @@ fn status<P: Ptt>(station: &Station<P>, daemon: &DaemonState) -> Value {
         "path": journal.dir().map(|p| p.display().to_string()),
         "incident": journal.incident(),
         "fault": journal.fault(),
+        "accept_files_from": journal.accept_files_from(),
+        "file_max": transfer::FILE_MAX,
     })
 }
 
@@ -221,17 +234,7 @@ fn send<P: Ptt>(
     now: u64,
 ) -> Result<Value, ApiError> {
     let to = callsign_of(params, "to")?;
-    let precedence = match params.get("precedence").and_then(Value::as_str) {
-        None | Some("routine" | "R") => 0,
-        Some("welfare" | "W") => 1,
-        Some("priority" | "P") => 2,
-        Some("emergency" | "E") => 3,
-        Some(other) => {
-            return Err(bad(format!(
-                "precedence is routine, welfare, priority or emergency, not {other:?}"
-            )));
-        }
-    };
+    let precedence = precedence_of(params)?;
     // a person's acknowledgement is asked by default for priority and emergency (D5)
     let ack = params
         .get("ack")
@@ -543,4 +546,125 @@ fn export<P: Ptt>(
         "bytes": body.len(),
         "messages": export::count(daemon.chat.journal(), &filter),
     }))
+}
+
+fn precedence_of(params: &Value) -> Result<u8, ApiError> {
+    match params.get("precedence").and_then(Value::as_str) {
+        None | Some("routine" | "R") => Ok(0),
+        Some("welfare" | "W") => Ok(1),
+        Some("priority" | "P") => Ok(2),
+        Some("emergency" | "E") => Ok(3),
+        Some(other) => Err(bad(format!(
+            "precedence is routine, welfare, priority or emergency, not {other:?}"
+        ))),
+    }
+}
+
+fn id_of(params: &Value) -> Result<u32, ApiError> {
+    params
+        .get("id")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| bad("id is the file's message number"))
+}
+
+/// The operator offers a station a file (ADR-0159). Neither its name nor its bytes reach the
+/// log.
+fn file_send<P: Ptt>(
+    station: &mut Station<P>,
+    daemon: &mut DaemonState,
+    params: &Value,
+    now: u64,
+) -> Result<Value, ApiError> {
+    let to = callsign_of(params, "to")?;
+    let precedence = precedence_of(params)?;
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("name is the file's name"))?;
+    let media = params.get("media").and_then(Value::as_str).unwrap_or("");
+    let data = params
+        .get("data")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("data is the file's bytes in base64"))?;
+    let bytes =
+        crate::control::methods::from_base64(data).ok_or_else(|| bad("data is not base64"))?;
+    let message = daemon
+        .chat
+        .offer_file(station, &to, name, media, &bytes, precedence, now)
+        .map_err(bad)?;
+    Ok(json!({ "message": message }))
+}
+
+fn file_act<P: Ptt>(
+    station: &mut Station<P>,
+    daemon: &mut DaemonState,
+    params: &Value,
+    act: FileAct,
+    now: u64,
+) -> Result<Value, ApiError> {
+    let callsign = callsign_of(params, "callsign")?;
+    let id = id_of(params)?;
+    let message = daemon
+        .chat
+        .file_act(station, act, &callsign, id, now)
+        .map_err(|why| ApiError::new("not_now", why, false))?;
+    Ok(json!({ "message": message }))
+}
+
+/// A file's bytes, for the operator to save. They are never opened or run here.
+fn file_get(daemon: &DaemonState, params: &Value) -> Result<Value, ApiError> {
+    let callsign = callsign_of(params, "callsign")?;
+    let id = id_of(params)?;
+    let dir = match params.get("dir").and_then(Value::as_str) {
+        None | Some("in") => Dir::In,
+        Some("out") => Dir::Out,
+        Some(other) => return Err(bad(format!("dir is in or out, not {other:?}"))),
+    };
+    let (file, bytes) = daemon
+        .chat
+        .file_bytes(&callsign, dir, id)
+        .map_err(|why| ApiError::new("not_here", why, false))?;
+    let path = file
+        .path
+        .as_deref()
+        .and_then(|key| daemon.chat.file_path(key))
+        .map(|p| p.display().to_string());
+    Ok(json!({
+        "name": file.name,
+        "media": file.media,
+        "size": file.size,
+        "sha256": file.sha256,
+        "path": path,
+        "data": crate::control::methods::to_base64(&bytes),
+    }))
+}
+
+/// The stations whose files are taken without asking: read, or set with `accept_from`.
+fn files(daemon: &mut DaemonState, params: &Value) -> Result<Value, ApiError> {
+    if let Some(list) = params.get("accept_from") {
+        let list = list
+            .as_array()
+            .ok_or_else(|| bad("accept_from is a list of callsigns"))?;
+        let mut calls = Vec::new();
+        for call in list {
+            let call = call
+                .as_str()
+                .ok_or_else(|| bad("accept_from is a list of callsigns"))?;
+            let call = journal::normalise(call).map_err(bad)?;
+            if call == journal::ALL {
+                return Err(bad(
+                    "files are taken without asking only from named stations",
+                ));
+            }
+            if !calls.contains(&call) {
+                calls.push(call);
+            }
+        }
+        if calls.len() > 50 {
+            return Err(bad("at most 50 stations"));
+        }
+        daemon.chat.set_accept_files_from(calls);
+    }
+    Ok(json!({ "accept_from": daemon.chat.journal().accept_files_from() }))
 }

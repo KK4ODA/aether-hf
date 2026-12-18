@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.78.0 |
+| **Version** | 1.79.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.11 |
 | **Licence** | CC BY 4.0 |
@@ -1108,6 +1108,28 @@ call as its words. The roll call shows a table: each station, when its check-in 
 SNR and the words, and **Missing** for a station whose slot passed in silence. Other stations
 keep their own chat off the air until every slot has passed. A missing station is not called
 again by itself. The window keeps the last list of stations for the next roll call.
+
+**File…** beside **Form…** offers the station a file, 1 MiB at most. Choose it; a picture
+can go at its own size or smaller (**1024**, **640** or **320** pixels on its longer side, as a
+JPEG), and the dialog says how long the file would take at 100 bit/s and at 1000 bit/s. A 3 MB
+photograph from a phone is about 60 kB at 640 pixels: minutes on HF rather than hours. **Offer
+file** puts the offer in the conversation; nothing of the file goes until the other station's
+operator presses **Accept**. Its bytes then go in the sessions with that station, between the
+messages, so an emergency message waits at most one piece of the file. A session that drops
+leaves the file where it was: the next session goes on from there, not from the start. The
+offer shows *Sending: 7.0 kB of 20 kB*, then *Came whole* once the other station's chat has
+checked the whole file against the fingerprint (SHA-256) it was offered with; **Cancel** takes it
+back.
+
+A file offered to you shows its name, size and type, with **Accept** and **Refuse**. Once it is
+whole and checked, **Save** writes it where you choose (it is also kept in the chat folder's
+`files` folder under the station's callsign), and a picture has **Show**, which shows it in the
+conversation. Nothing received is opened or run: a program sent to you stays a file until you
+choose to do something with it. A file that came twice with the wrong fingerprint is not kept,
+and says *Its bytes did not match twice: given up*. **Incident…** has **Take files from**: the callsigns whose files are accepted
+without asking (an EOC's, for instance), never all stations; a file over 1 MiB is always asked.
+While chat transmissions are suspended, only the files you offer, accept or refuse in the session
+go.
 
 Quick messages are short lines sent with one click or **Ctrl+1** to **Ctrl+9**; **Edit…** changes
 them (they are kept in the window). **Alt+Up** and **Alt+Down** move between conversations,
@@ -2413,3 +2435,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.76.0 | 2026-12-18 | [The chat window](#the-chat-window): **Form…** sends one of RadioPost's forms (the ICS-213 first), shown as text and printed as its paper form. |
 | 1.77.0 | 2026-12-18 | [The chat window](#the-chat-window): **Incident…** names the incident, the tactical call and an exercise (a striped bar reading EXERCISE), and exports the log as CSV or text. |
 | 1.78.0 | 2026-12-18 | [The chat window](#the-chat-window): **On the air now** sends a message outside a session, confirmed by a receipt or carried to the next session; **All stations** holds broadcasts; **Roll call…** calls the roll and shows each station answered or **Missing**. |
+| 1.79.0 | 2026-12-18 | [The chat window](#the-chat-window): **File…** offers a file (a picture made smaller first if wished); **Accept**, **Refuse**, **Save**, **Show**; a dropped session goes on where it stopped; **Take files from** in **Incident…**. |

@@ -7,7 +7,7 @@ the reference. Where this text and the vectors disagree, the reference is wrong.
 
 Decisions behind it: ADR-0154 (the records), ADR-0155 (the capability bits), ADR-0156 (datagram
 frame type 3), ADR-0157 (the service in the daemon), ADR-0158 (chat outside a session and the
-roll call). Companion documents: `air-interface.md`,
+roll call), ADR-0159 (files in a session). Companion documents: `air-interface.md`,
 `control-api.md`.
 
 Nothing in this protocol is encrypted, compressed or encoded to hide its meaning. Every byte on
@@ -131,6 +131,12 @@ treats it as complete only when its SHA-256 matches.
 
 A file's end with code 2 (refused) is sent by the receiver and carries the counter of the offer
 it refuses, in the sender's store. Codes 0 and 1 are sent by the sender.
+
+A **want** is file data (kind 6) with no bytes, sent by the receiver under the offer's counter in
+the sender's store. Its offset is where the receiver wants the bytes from. A want at offset 0
+accepts the offer; a want at a later offset resumes it after a session ended; a want at the
+file's size says the file came whole and its SHA-256 matched. A sender never sends file data
+without bytes.
 
 ### 4.3 Codes
 
@@ -263,6 +269,28 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 10. A message of a kind the receiver does not show still takes its counter, so the receipts after
     it are not held at a gap.
 
+### 7.1 Files in a session
+
+1. An offer is a message: it takes a counter, goes in precedence order and is resent until a
+   receipt covers it. Nothing of the file goes until the receiver's want arrives.
+2. A receiver sends a want only when its operator accepts the offer or the sender is on its list
+   of stations whose files it takes. An offer over 1 MiB is not taken automatically.
+3. The sender answers a want with file data from the offset asked, each record at most 512 bytes
+   of the file, paced as messages are (rule 5): a message of higher precedence written while a
+   file goes is sent between two of its records. After the last byte it sends a file's end with
+   code 0.
+4. The receiver keeps what it holds of a file across sessions. In each later session it sends a
+   want at the offset it holds, and the sender goes on from there.
+5. When the receiver holds the file's size, it checks the SHA-256. On a match it sends a want at
+   the size and keeps the file. On a mismatch it sends a want at 0 once; on a second mismatch it
+   drops what it holds and sends a file's end with code 2.
+6. A sender that sent a file's end with code 0 in an earlier session and has heard no want at the
+   size since sends the end again, once in each session.
+7. A file's end with code 1 from the sender, or with code 2 from the receiver, ends the transfer
+   for good. The receiver drops what it holds of a cancelled file.
+8. While a station's chat is suspended, file records go only for files its operator offered,
+   accepted or refused in the session under way.
+
 ## 8. Change log
 
 | Version | Date | Change |
@@ -273,3 +301,4 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 | 1 (draft) | 2026-12-18 | §7 rule 5 precedence order, gaps held, one transmission's worth handed at a time; rule 9 acknowledgements; rule 10 kinds not shown |
 | 1 (draft) | 2026-12-18 | §4.4 the form's body: values, subject and time written in one CBOR map |
 | 1 (draft) | 2026-12-18 | Kind 13 roll call (§4.5); a receipt in a datagram names its message; §5.1 rules outside a session (ADR-0158) |
+| 1 (draft) | 2026-12-18 | §4.2 the want (file data with no bytes); §7.1 files in a session: pieces, resume, the SHA-256 check and one retry, the end said again (ADR-0159) |

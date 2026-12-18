@@ -32,6 +32,8 @@ serialport = { version = "4", default-features = false }
 # CM108-class interfaces key through a HID output report; the pure-Rust backends on
 # Linux and Windows keep the daemon free of libudev, as serialport is kept above
 hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev", "windows-native"] }
+# a chat file's SHA-256 (ADR-0159); already in the tree through radiopost
+sha2 = "0.11"
 toml = "1.1.6"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }

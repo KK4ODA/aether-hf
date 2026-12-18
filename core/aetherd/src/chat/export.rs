@@ -62,6 +62,7 @@ const fn kind(message: &Message) -> &'static str {
         MessageKind::Form => "form",
         MessageKind::RollCall => "roll call",
         MessageKind::CheckIn => "check-in",
+        MessageKind::File => "file",
     }
 }
 

@@ -500,6 +500,14 @@ def read_file_data(record: Record) -> tuple[int, bytes]:
     return offset, record.payload[pos:]
 
 
+def file_want(offer: int, held: int) -> Record:
+    """The receiver's word that it wants offer ``offer``'s file from byte ``held``: file data
+    with no bytes, carrying the offer's counter in the sender's store (chat-protocol.md
+    §4.2). It accepts the offer, asks for the rest after a session dropped, and with ``held``
+    equal to the size says the file came whole and its SHA-256 matched."""
+    return file_data(offer, held, b"")
+
+
 class FileEnd(enum.IntEnum):
     COMPLETE = 0
     CANCELLED = 1

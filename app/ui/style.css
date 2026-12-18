@@ -5485,6 +5485,18 @@ table.form-rows select {
   width: 100%;
 }
 
+.chat-msg.file .chat-msg-text {
+  font-family: var(--mono);
+}
+
+.chat-picture {
+  display: block;
+  max-width: min(100%, 480px);
+  max-height: 360px;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+}
+
 .chat-msg.form .chat-msg-text {
   font-family: var(--mono);
 }

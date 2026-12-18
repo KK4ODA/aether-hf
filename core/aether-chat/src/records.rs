@@ -853,6 +853,17 @@ pub fn read_file_data(record: &Record) -> Result<(u64, Vec<u8>), Error> {
     Ok((offset, record.payload[used..].to_vec()))
 }
 
+/// The receiver's word that it wants offer `offer`'s file from byte `held`: file data with no
+/// bytes, carrying the offer's counter in the sender's store (`docs/spec/chat-protocol.md`
+/// §4.2). It accepts the offer, asks for the rest after a session dropped, and with `held`
+/// equal to the size says the file came whole and its SHA-256 matched.
+///
+/// # Errors
+/// If `held` is past its limit.
+pub fn file_want(offer: u32, held: u64) -> Result<Record, Error> {
+    file_data(offer, held, &[])
+}
+
 /// The end of offer `offer`'s file.
 #[must_use]
 pub fn file_end(offer: u32, why: FileEnd) -> Record {

@@ -128,6 +128,11 @@ def test_a_file_offer_and_its_data():
     piece = r.file_data(4, 128, data[:32])
     assert r.read_file_data(piece) == (128, data[:32])
     assert r.read_file_end(r.file_end(4, r.FileEnd.COMPLETE)) == r.FileEnd.COMPLETE
+    # the receiver's want is file data with no bytes, under the sender's counter
+    want = r.file_want(4, len(data))
+    assert want.kind == r.Kind.FILE_DATA and want.counter == 4
+    assert r.read_file_data(want) == (len(data), b"")
+    assert want.encode() == bytes([0x60, 4, 1, len(data)])
 
 
 def test_a_chat_datagram_names_whom_it_is_for():

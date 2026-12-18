@@ -800,6 +800,7 @@ impl Chat {
                             .collect(),
                         over: false,
                     }),
+                    file: None,
                 },
                 now_ms,
             );
