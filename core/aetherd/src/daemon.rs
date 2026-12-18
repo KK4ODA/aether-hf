@@ -125,7 +125,6 @@ const REPLY_GRACE: Duration = Duration::from_secs(2);
 const RESTART_EXIT_CODE: u8 = 75;
 
 /// `aetherd`'s main: the arguments, then the run, and its exit status.
-#[must_use]
 pub fn main() -> std::process::ExitCode {
     match run() {
         Ok(Exit::Done) => std::process::ExitCode::SUCCESS,
