@@ -7,9 +7,10 @@
 //! bytes in, records out. Nothing here hides what a record says: text is UTF-8, numbers are
 //! plain, every encoding is published.
 
+pub mod coding;
 pub mod records;
 
 pub use records::{
-    AckKind, ChatDatagram, Error, FileEnd, FileOffer, Greeting, Kind, Precedence, Record, Status,
-    StreamReader, TaskState,
+    AckKind, ChatDatagram, Error, FileEnd, FileOffer, Greeting, Kind, Precedence, Record, Seal,
+    Status, StreamReader, TaskState,
 };

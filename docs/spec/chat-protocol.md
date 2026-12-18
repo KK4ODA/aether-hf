@@ -7,7 +7,7 @@ the reference. Where this text and the vectors disagree, the reference is wrong.
 
 Decisions behind it: ADR-0154 (the records), ADR-0155 (the capability bits), ADR-0156 (datagram
 frame type 3), ADR-0157 (the service in the daemon), ADR-0158 (chat outside a session and the
-roll call), ADR-0159 (files in a session). Companion documents: `air-interface.md`,
+roll call), ADR-0159 (files in a session), ADR-0160 (files to every station). Companion documents: `air-interface.md`,
 `control-api.md`.
 
 Nothing in this protocol is encrypted, compressed or encoded to hide its meaning. Every byte on
@@ -58,7 +58,7 @@ header (1) | counter (varint) | length (varint) | payload (length bytes)
 
 **Counter.** A message (kinds 1, 3, 4, 5, 10, 11, 12) has a counter of 1 or more, counting up
 within the sender's store from 1 for each station it writes to: each conversation counts on its
-own, so a receiver sees the counters of what was written to it with none missing. A greeting and a receipt have counter 0. File data and a file's end
+own, so a receiver sees the counters of what was written to it with none missing. A greeting, a receipt, a seal, a repair and a piece have counter 0. File data and a file's end
 carry the counter of the offer they belong to, which is 1 or more.
 
 **Reading.** A reader takes the header, the counter, the length, then waits until the whole
@@ -70,7 +70,7 @@ bit 3.
 for the rest of the session and shows what follows as text (ADR-0154 §2.6). It never searches
 for the next record.
 
-**Unknown kinds.** Kinds 13 to 15 are reserved. A reader steps over a record whose kind it does
+**Unknown kinds.** Kind 15 is reserved. A reader steps over a record whose kind it does
 not know, by its length, and goes on.
 
 Example: the text "Hi" as message 1, routine, nothing asked:
@@ -91,12 +91,13 @@ Example: the text "Hi" as message 1, routine, nothing asked:
 | 5 | File offer | message | §4.2 |
 | 6 | File data | the offer's | offset (varint), then the bytes |
 | 7 | File end | the offer's | one byte: 0 complete, 1 cancelled, 2 refused |
-| 8 | Seal | | reserved (broadcast files) |
-| 9 | Repair | | reserved (broadcast files) |
+| 8 | Seal | 0 | §4.6 |
+| 9 | Repair | 0 | §4.6 |
 | 10 | Status | message | status code (1 byte), then UTF-8 words |
 | 11 | Check-in | message | flags (1 byte: 0x01 traffic, 0x02 priority traffic), then UTF-8 words |
 | 12 | Task | message | task state (1 byte), then UTF-8 words |
 | 13 | Roll call | message | §4.5 |
+| 14 | Piece | 0 | §4.6 |
 
 ### 4.1 Greeting
 
@@ -181,6 +182,25 @@ counter is the roll call's counter; its words are at most 16 bytes, so the slot 
 control sizes the slot from the air one check-in takes at the datagram rung, plus 1.5 s for the
 keying's lead and tail, the receiver's deafness after its release, and clocks a few tenths apart.
 
+### 4.6 Files to every station
+
+```text
+seal:   file id (4) | pieces (varint, 2) | piece size (varint, 2) | sent (varint, 5) | window (varint, 2)
+repair: file id (4) | needs (varint, 2)
+piece:  file id (4) | index (varint, 5) | bytes
+```
+
+The file id is the first 4 bytes of the file's SHA-256. A seal states 1 to 256 pieces of 1 to
+4096 bytes and a window of 1 to 3000 tenths of a second. A repair asks for 1 to 256 pieces. A
+piece holds 1 to 4096 bytes.
+
+A file of `size` bytes is cut into `k = ceil(size / P)` pieces of `P` bytes, the last padded with
+zeros. Piece `i < k` is own piece `i`. Piece `i >= k` is the sum over GF(256) (polynomial 0x11d)
+of the `k` own pieces, own piece `j` multiplied by coefficient `c_j`. The coefficients come from
+SplitMix64 with state `i`: each draw gives 8 bytes, taken least significant first; a zero byte is
+skipped. A receiver that holds `k` pieces with independent coefficient rows solves for the own
+pieces and takes the first `size` bytes.
+
 ## 5. Datagram body (frame type 3)
 
 A chat datagram is a datagram (ADR-0019) whose frame type is 3. Its frame, after the datagram's
@@ -218,8 +238,9 @@ the RPMI port never pass a type-3 datagram on.
 7. Receipts and check-ins are the station's own automatic transmissions: none goes while chat
    transmissions are suspended or the station is under automatic control. A message the operator
    sends goes whatever the switch says.
-8. Every datagram waits for a clear channel, as any datagram does (ADR-0019), except a check-in,
-   which keys in its slot.
+8. Every datagram waits for a clear channel, as any datagram does (ADR-0019), and while a frame
+   the receiver announced is arriving, except a check-in, which keys in its slot.
+9. A file to every station goes as §7.2 says.
 
 ## 6. Capability bits
 
@@ -291,6 +312,26 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 8. While a station's chat is suspended, file records go only for files its operator offered,
    accepted or refused in the session under way.
 
+### 7.2 Files to every station
+
+1. The sender sends, each in a datagram to every station, the offer (kind 5, of its broadcast
+   series), `k + ceil(k/10)` pieces, then a seal with the offer again. A piece's datagram fits
+   two fragments at the datagram rung, which sets `P`; a file is at most 256 pieces.
+2. A listener keeps every piece of the file it hears, from any station.
+3. A listener short of pieces at a seal sends a repair with the number it needs, at a random
+   moment in the first 70 % of the seal's window, unless it heard a repair asking as many or more
+   since the seal. One that heard pieces and no seal for 60 s sends one repair. A listener sends
+   at most 4 repairs a file.
+4. After the window and 12 s more, the sender sends `n + ceil(n/4) + 1` new pieces (`n` the
+   largest need heard) and a seal. A file goes in at most 4 rounds.
+5. A listener that holds the file checks its SHA-256 against the offer and keeps it. It is never
+   opened or run.
+6. A station that holds the whole file and hears a repair that no seal or piece answers within
+   the window, 12 s and 30 s more, sends up to 12 pieces with indexes from 2^16 upward and a seal
+   stating 0 pieces sent.
+7. Rounds after the first, repairs and fills are the station's own automatic transmissions: none
+   goes while chat is suspended, and repairs and fills not under automatic control.
+
 ## 8. Change log
 
 | Version | Date | Change |
@@ -302,3 +343,4 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 | 1 (draft) | 2026-12-18 | §4.4 the form's body: values, subject and time written in one CBOR map |
 | 1 (draft) | 2026-12-18 | Kind 13 roll call (§4.5); a receipt in a datagram names its message; §5.1 rules outside a session (ADR-0158) |
 | 1 (draft) | 2026-12-18 | §4.2 the want (file data with no bytes); §7.1 files in a session: pieces, resume, the SHA-256 check and one retry, the end said again (ADR-0159) |
+| 1 (draft) | 2026-12-18 | Kinds 8 seal, 9 repair and 14 piece (§4.6); §7.2 files to every station; §5.1 rule 8 datagrams wait for a frame arriving (ADR-0160) |

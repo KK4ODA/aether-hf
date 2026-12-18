@@ -203,6 +203,8 @@ pub struct Chat {
     pub(super) files: super::files::Files,
     /// Datagrams waiting for their receipts, and roll calls for their answers.
     pub(super) air: super::datagram::Waiting,
+    /// Files to every station on the air (ADR-0160).
+    pub(super) casts: super::broadcast::Casts,
 }
 
 impl Chat {
@@ -221,6 +223,7 @@ impl Chat {
             room: Room::UNLIMITED,
             files,
             air: super::datagram::Waiting::new(),
+            casts: super::broadcast::Casts::new(),
         }
     }
 

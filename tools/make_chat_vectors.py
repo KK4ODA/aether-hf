@@ -18,6 +18,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 
+from aether_model.chat import coding as c
 from aether_model.chat import records as r
 
 
@@ -97,7 +98,7 @@ def build() -> dict[str, Any]:
         r.status(7, r.Status.ON_ASSIGNMENT, "at Shelter 3"),
         r.checkin(8, r.CHECKIN_TRAFFIC | r.CHECKIN_PRIORITY_TRAFFIC, "two messages"),
         r.task(9, r.TaskState.ASSIGNED, "Relay count to EOC"),
-        r.Record(14, 77, b"a later kind"),
+        r.Record(15, 77, b"a later kind"),
         r.RollCall(("EOC", "KK4ODA-1", "W4TGA", "ND1J"), slot_ds=80, gap_ds=15).record(
             10, precedence=r.Precedence.PRIORITY
         ),
@@ -312,7 +313,10 @@ def build() -> dict[str, Any]:
     ]:
         bad_datagrams.append({"bytes": list(raw), "error": outcome(r.ChatDatagram.decode, raw)})
 
+    broadcast = build_broadcast()
+
     return {
+        "broadcast": broadcast,
         "version": r.VERSION,
         "frame_type": r.FRAME_TYPE,
         "limits": {
@@ -332,6 +336,65 @@ def build() -> dict[str, Any]:
         "typed": typed,
         "datagrams": datagrams,
         "bad_datagrams": bad_datagrams,
+    }
+
+
+def build_broadcast() -> dict[str, Any]:
+    """Broadcast files (ADR-0160): the field, coefficient rows, pieces, a decode from a mixed
+    set of pieces, and the seal, repair and piece records."""
+    data = bytes((i * 37 + 11) % 256 for i in range(301))
+    size = 40
+    own = c.pieces_of(data, size)
+    k = len(own)
+    indexes = [0, 3, k - 1, k, k + 1, 1000, 70_000, (1 << 32) - 1]
+    pieces = [{"index": i, "bytes": list(c.make_piece(own, i))} for i in indexes]
+    rows = [
+        {"index": i, "k": kk, "row": c.coefficients(i, kk)}
+        for i, kk in [(0, 1), (5, 8), (8, 8), (9, 20), (300, 256), ((1 << 32) - 1, 3)]
+    ]
+    order = [k + 1, 2, 1000, 70_000, 2, k, 5, 6, 0, 4, (1 << 32) - 1, 1, 3, 7]
+    decoder = c.Decoder(k, size)
+    steps = []
+    for i in order:
+        new = decoder.add(i, c.make_piece(own, i))
+        steps.append({"index": i, "new": new, "needs": decoder.needs})
+        if decoder.needs == 0:
+            break
+    fid = r.file_id(hashlib.sha256(data).digest())
+    records = [
+        r.Seal(file=fid, pieces=k, piece=size, sent=k + 2, window_ds=200).record(),
+        r.repair(fid, 3),
+        r.piece(fid, 70_000, c.make_piece(own, 70_000)),
+    ]
+    bad = []
+    for raw in [
+        r.Record(r.Kind.SEAL, 0, fid + b"\x08\x28\x0a").encode(),
+        r.Record(r.Kind.SEAL, 0, fid + b"\x00\x28\x0a\x14").encode(),
+        r.Record(r.Kind.REPAIR, 0, fid + b"\x00").encode(),
+        r.Record(r.Kind.REPAIR, 0, b"\x01\x02").encode(),
+        r.Record(r.Kind.PIECE, 0, fid + b"\x05").encode(),
+    ]:
+        record = r.read_all(raw)[0]
+        reader = {r.Kind.SEAL: r.Seal.read, r.Kind.REPAIR: r.read_repair}.get(
+            r.Kind(record.kind), r.read_piece
+        )
+        try:
+            reader(record)
+            verdict = "ok"
+        except r.Malformed:
+            verdict = "malformed"
+        bad.append({"bytes": list(raw), "error": verdict})
+    return {
+        "exp": [c.mul(2, x) for x in range(256)],
+        "inverse": [0] + [c.inverse(x) for x in range(1, 256)],
+        "rows": rows,
+        "file": list(data),
+        "piece": size,
+        "pieces": pieces,
+        "decode": {"steps": steps, "file": list(decoder.file(len(data)))},
+        "records": [list(x.encode()) for x in records],
+        "seal": {"file": list(fid), "pieces": k, "piece": size, "sent": k + 2, "window_ds": 200},
+        "bad": bad,
     }
 
 

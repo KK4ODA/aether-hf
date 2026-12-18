@@ -15451,6 +15451,34 @@ mod tests {
     }
 
     #[test]
+    fn a_datagram_that_waits_for_clear_waits_for_a_frame_arriving() {
+        let mut station = lone_station(crate::regulatory::Settings::unchecked());
+        run_alone(&mut station, 6.0, |_| false);
+        // a frame announced: on the air whatever the busy detector says (03-step4-gate.md)
+        let now = station.now();
+        station.rx_until = now + 10.0;
+        station
+            .send_datagram(DatagramRequest {
+                wait_for_clear: true,
+                ..datagram(vec![3; 20], Some("r3"))
+            })
+            .expect("queued");
+        run_alone(&mut station, 8.0, |_| false);
+        assert_eq!(
+            station.stats.transmissions, 0,
+            "held while the frame arrives"
+        );
+        run_alone(&mut station, 60.0, |s| {
+            s.datagram_status()["sent"] == 1 && !s.transmitting()
+        });
+        assert_eq!(
+            station.datagram_status()["sent"],
+            1,
+            "sent once it has passed"
+        );
+    }
+
+    #[test]
     fn a_kiss_frame_waits_while_a_session_is_up() {
         let mut station = lone_station(crate::regulatory::Settings::unchecked());
         station.connect("KK4XYZ").expect("idle");

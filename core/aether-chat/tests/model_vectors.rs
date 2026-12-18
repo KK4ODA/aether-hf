@@ -305,3 +305,121 @@ fn chat_datagrams() {
         assert_eq!(error_name(&got), case["error"], "{raw:?}");
     }
 }
+
+#[test]
+fn broadcast_files_code_and_decode_as_the_model() {
+    use aether_chat::coding::{self, Decoder};
+    let v = vectors();
+    let b = &v["broadcast"];
+    for (x, want) in b["exp"].as_array().expect("exp").iter().enumerate() {
+        assert_eq!(
+            u64::from(coding::mul(2, x as u8)),
+            want.as_u64().expect("byte")
+        );
+    }
+    for (x, want) in b["inverse"]
+        .as_array()
+        .expect("inverse")
+        .iter()
+        .enumerate()
+        .skip(1)
+    {
+        assert_eq!(
+            u64::from(coding::inverse(x as u8).expect("inverse")),
+            want.as_u64().expect("byte")
+        );
+    }
+    for case in b["rows"].as_array().expect("rows") {
+        let index = case["index"].as_u64().expect("index") as u32;
+        let k = case["k"].as_u64().expect("k") as usize;
+        assert_eq!(
+            coding::coefficients(index, k),
+            bytes(&case["row"]),
+            "row {index} of {k}"
+        );
+    }
+    let data = bytes(&b["file"]);
+    let size = b["piece"].as_u64().expect("piece") as usize;
+    let own = coding::pieces_of(&data, size).expect("pieces");
+    for case in b["pieces"].as_array().expect("pieces") {
+        let index = case["index"].as_u64().expect("index") as u32;
+        assert_eq!(
+            coding::make_piece(&own, index),
+            bytes(&case["bytes"]),
+            "piece {index}"
+        );
+    }
+    let mut decoder = Decoder::new(own.len(), size).expect("decoder");
+    for step in b["decode"]["steps"].as_array().expect("steps") {
+        let index = step["index"].as_u64().expect("index") as u32;
+        let new = decoder.add(index, &coding::make_piece(&own, index));
+        assert_eq!(new, step["new"].as_bool().expect("new"), "step {index}");
+        assert_eq!(
+            decoder.needs() as u64,
+            step["needs"].as_u64().expect("needs")
+        );
+    }
+    assert_eq!(
+        decoder.file(data.len()).expect("whole"),
+        bytes(&b["decode"]["file"])
+    );
+}
+
+#[test]
+fn broadcast_records_read_as_the_model() {
+    use aether_chat::coding;
+    use aether_chat::records::{Seal, read_piece, read_repair, repair};
+    let v = vectors();
+    let b = &v["broadcast"];
+    let data = bytes(&b["file"]);
+    let size = b["piece"].as_u64().expect("piece") as usize;
+    let own = coding::pieces_of(&data, size).expect("pieces");
+    let s = &b["seal"];
+    let mut fid = [0u8; 4];
+    fid.copy_from_slice(&bytes(&s["file"]));
+    let mut hash = [0u8; 32];
+    hash[..4].copy_from_slice(&fid);
+    assert_eq!(records::file_id(&hash), fid);
+    let seal = Seal {
+        file: fid,
+        pieces: s["pieces"].as_u64().expect("pieces") as u16,
+        piece: s["piece"].as_u64().expect("piece") as u16,
+        sent: s["sent"].as_u64().expect("sent"),
+        window_ds: s["window_ds"].as_u64().expect("window") as u16,
+    };
+    let raw = b["records"].as_array().expect("records");
+    assert_eq!(
+        seal.record().expect("seal").encode().expect("encodes"),
+        bytes(&raw[0])
+    );
+    assert_eq!(Seal::read(&one(&bytes(&raw[0]))).expect("reads"), seal);
+    assert_eq!(
+        repair(fid, 3).expect("repair").encode().expect("encodes"),
+        bytes(&raw[1])
+    );
+    assert_eq!(read_repair(&one(&bytes(&raw[1]))).expect("reads"), (fid, 3));
+    let p = coding::make_piece(&own, 70_000);
+    assert_eq!(
+        records::piece(fid, 70_000, &p)
+            .expect("piece")
+            .encode()
+            .expect("encodes"),
+        bytes(&raw[2])
+    );
+    let third = one(&bytes(&raw[2]));
+    assert_eq!(
+        read_piece(&third).expect("reads"),
+        (fid, 70_000, p.as_slice())
+    );
+
+    for case in b["bad"].as_array().expect("bad") {
+        let rec = one(&bytes(&case["bytes"]));
+        let got = match records::Kind::of(rec.kind) {
+            Some(records::Kind::Seal) => Seal::read(&rec).map(|_| ()),
+            Some(records::Kind::Repair) => read_repair(&rec).map(|_| ()),
+            _ => read_piece(&rec).map(|_| ()),
+        };
+        let name = got.as_ref().map_or_else(error_name, |()| "ok");
+        assert_eq!(name, case["error"], "{:?}", bytes(&case["bytes"]));
+    }
+}

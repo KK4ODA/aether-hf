@@ -204,7 +204,7 @@ impl Chat {
     }
 
     /// The time the timers run on: the station's clock when given, else `now_ms`.
-    fn timer_ms(&self, now_ms: u64) -> u64 {
+    pub(super) fn timer_ms(&self, now_ms: u64) -> u64 {
         self.air.clock_ms.unwrap_or(now_ms)
     }
 
@@ -713,9 +713,20 @@ impl Chat {
         let mut outs = Vec::new();
         for record in &datagram.records {
             let kind = record.known_kind();
+            if matches!(kind, Some(Kind::Seal | Kind::Repair | Kind::Piece)) {
+                self.heard_cast_record(record, now_ms);
+                continue;
+            }
             if !matches!(
                 kind,
-                Some(Kind::Text | Kind::Form | Kind::RollCall | Kind::Status | Kind::Task)
+                Some(
+                    Kind::Text
+                        | Kind::Form
+                        | Kind::RollCall
+                        | Kind::Status
+                        | Kind::Task
+                        | Kind::FileOffer
+                )
             ) || record.counter == 0
             {
                 continue;
@@ -737,40 +748,16 @@ impl Chat {
             if let Some(call) = &roll {
                 self.heard_roll(call, heard.end_s);
             }
-            let (text, message_kind, form) = match kind {
-                Some(Kind::RollCall) => {
-                    let Some(call) = &roll else { continue };
-                    (
-                        format!("Roll call: {}", call.stations.join(", ")),
-                        MessageKind::RollCall,
-                        None,
-                    )
-                }
-                Some(Kind::Form) => {
-                    let Ok((fingerprint, body)) = aether_chat::records::read_form(record) else {
-                        continue;
-                    };
-                    let text = super::forms::text(&fingerprint, &body).map_or_else(
-                        || format!("Form {}", super::forms::hex(&fingerprint)),
-                        |shown| shown.text,
-                    );
-                    (
-                        text,
-                        MessageKind::Form,
-                        Some(super::forms::hex(&record.payload)),
-                    )
-                }
-                Some(Kind::Status | Kind::Task) => {
-                    let Ok((_, words)) = aether_chat::records::read_coded(record) else {
-                        continue;
-                    };
-                    (words, MessageKind::Text, None)
-                }
-                _ => (
-                    aether_chat::records::read_text(record),
-                    MessageKind::Text,
-                    None,
-                ),
+            let file = (kind == Some(Kind::FileOffer))
+                .then(|| super::transfer::file_offered(record, Some(datagram.store)))
+                .flatten();
+            if kind == Some(Kind::FileOffer) && file.is_none() {
+                continue;
+            }
+            let Some((text, message_kind, form)) =
+                broadcast_words(record, roll.as_ref(), file.as_ref())
+            else {
+                continue;
             };
             let message = self.journal_mut().add_in(
                 ALL,
@@ -800,10 +787,13 @@ impl Chat {
                             .collect(),
                         over: false,
                     }),
-                    file: None,
+                    file,
                 },
                 now_ms,
             );
+            if message.kind == MessageKind::File {
+                self.cast_offered(&message, now_ms);
+            }
             self.changed.push(message);
             if let Some(call) = &roll {
                 outs.extend(self.answer_roll(source, record, call, heard, station, now_ms));
@@ -863,6 +853,43 @@ impl Chat {
             }),
         }))
     }
+}
+
+/// What a broadcast record shows in [`ALL`]: its words, its kind and a form's payload.
+fn broadcast_words(
+    record: &Record,
+    roll: Option<&RollCall>,
+    file: Option<&super::journal::FileInfo>,
+) -> Option<(String, MessageKind, Option<String>)> {
+    Some(match record.known_kind() {
+        Some(Kind::FileOffer) => (file?.name.clone(), MessageKind::File, None),
+        Some(Kind::RollCall) => (
+            format!("Roll call: {}", roll?.stations.join(", ")),
+            MessageKind::RollCall,
+            None,
+        ),
+        Some(Kind::Form) => {
+            let (fingerprint, body) = aether_chat::records::read_form(record).ok()?;
+            let text = super::forms::text(&fingerprint, &body).map_or_else(
+                || format!("Form {}", super::forms::hex(&fingerprint)),
+                |shown| shown.text,
+            );
+            (
+                text,
+                MessageKind::Form,
+                Some(super::forms::hex(&record.payload)),
+            )
+        }
+        Some(Kind::Status | Kind::Task) => {
+            let (_, words) = aether_chat::records::read_coded(record).ok()?;
+            (words, MessageKind::Text, None)
+        }
+        _ => (
+            aether_chat::records::read_text(record),
+            MessageKind::Text,
+            None,
+        ),
+    })
 }
 
 #[cfg(test)]

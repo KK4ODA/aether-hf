@@ -63,7 +63,7 @@ def test_counters_follow_the_kind():
 
 
 def test_an_unknown_kind_is_stepped_over():
-    unknown = r.Record(14, 9, b"later")
+    unknown = r.Record(15, 9, b"later")
     data = unknown.encode() + r.text(10, "after").encode()
     first, second = r.read_all(data)
     assert not first.known and first.payload == b"later"

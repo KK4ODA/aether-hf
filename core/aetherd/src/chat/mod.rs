@@ -3,6 +3,7 @@
 //! `docs/spec/chat-protocol.md` in the station's own sessions, and what joins it to the station
 //! each pass of the run loop.
 
+pub mod broadcast;
 pub mod datagram;
 pub mod export;
 pub mod files;
@@ -153,7 +154,12 @@ impl Chat {
         precedence: u8,
         now_ms: u64,
     ) -> Result<Message, &'static str> {
-        let (message, outs) = self.send_file(to, name, media, bytes, precedence, now_ms)?;
+        let (message, outs) = if to == journal::ALL {
+            let piece = broadcast_piece(station).ok_or("a piece does not fit a datagram")?;
+            self.send_broadcast_file(name, media, bytes, precedence, piece, now_ms)?
+        } else {
+            self.send_file(to, name, media, bytes, precedence, now_ms)?
+        };
         hand(station, self.pace(outs));
         Ok(message)
     }
@@ -206,6 +212,10 @@ impl Chat {
         self.set_clock(station.now());
         let mut outs = Vec::new();
         reports.retain(|report| {
+            if broadcast::reference_of(&report.reference).is_some() {
+                outs.extend(self.broadcast_report(&report.reference, report.sent, now_ms));
+                return false;
+            }
             if datagram::reference_of(&report.reference).is_none() {
                 return true;
             }
@@ -217,21 +227,21 @@ impl Chat {
             );
             false
         });
+        let mut callsigns: Vec<String> = station
+            .callsigns()
+            .iter()
+            .filter_map(|c| journal::normalise(c).ok())
+            .collect();
+        if let Ok(own) = journal::normalise(&station.station_callsign())
+            && !callsigns.contains(&own)
+        {
+            callsigns.push(own);
+        }
+        let me = datagram::Station {
+            callsigns,
+            may_answer: station.offers_chat() && !station.under_automatic_control(),
+        };
         if station.offers_chat() {
-            let mut callsigns: Vec<String> = station
-                .callsigns()
-                .iter()
-                .filter_map(|c| journal::normalise(c).ok())
-                .collect();
-            if let Ok(own) = journal::normalise(&station.station_callsign())
-                && !callsigns.contains(&own)
-            {
-                callsigns.push(own);
-            }
-            let me = datagram::Station {
-                callsigns,
-                may_answer: !station.under_automatic_control(),
-            };
             for one in heard
                 .iter()
                 .filter(|h| h.frame_type == aether_link::datagram::CHAT_FRAME_TYPE)
@@ -246,6 +256,7 @@ impl Chat {
             }
         }
         outs.extend(self.tick_datagrams(now_ms));
+        outs.extend(self.tick_broadcast(&me, now_ms));
         hand(station, self.pace(outs));
         // what fails at once comes back through the report path next pass
     }
@@ -290,6 +301,17 @@ impl Chat {
         hand(station, self.pace(outs));
         Ok(message)
     }
+}
+
+/// The largest piece of a file to every station whose datagram fits two fragments at the
+/// station's datagram rung (ADR-0160).
+fn broadcast_piece<P: Ptt>(station: &Station<P>) -> Option<usize> {
+    let one = station.datagram_air_s(1, None)?;
+    (16..=1024).rev().find(|&piece| {
+        station
+            .datagram_air_s(broadcast::piece_frame_len(piece), None)
+            .is_some_and(|air| air <= 2.0 * one + 1e-6)
+    })
 }
 
 /// Hand the station what chat has for it. Session bytes go only while the session is up:

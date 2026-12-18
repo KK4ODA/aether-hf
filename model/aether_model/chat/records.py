@@ -16,7 +16,7 @@ an encoding that ends in a zero byte after a continuation is refused, so every v
 encoding and the two implementations agree byte for byte.
 
 A receiver steps over a record whose kind it does not know by its length, so a later version
-may add kinds (14 and 15 are reserved for that) without breaking an earlier one.
+may add kinds (15 is reserved for that) without breaking an earlier one.
 """
 
 from __future__ import annotations
@@ -65,15 +65,18 @@ class Kind(enum.IntEnum):
     FILE_DATA = 6
     FILE_END = 7
     SEAL = 8
-    """Reserved for broadcast files (step 5)."""
+    """A broadcast file's round is over: what was sent, and the window to ask for more in
+    (ADR-0160)."""
     REPAIR = 9
-    """Reserved for broadcast files (step 5)."""
+    """A listener's count of the pieces of a broadcast file it still needs (ADR-0160)."""
     STATUS = 10
     CHECKIN = 11
     TASK = 12
     ROLL_CALL = 13
     """Net control's roll call: the stations to answer, in order, and each one's slot
     (ADR-0158)."""
+    PIECE = 14
+    """One coded piece of a broadcast file (ADR-0160)."""
 
 
 class Precedence(enum.IntEnum):
@@ -100,8 +103,9 @@ MESSAGE_KINDS = frozenset(
 """Kinds that are messages: each has a counter of its own, at least 1, and is acknowledged by a
 receipt and kept until it is."""
 
-UNNUMBERED_KINDS = frozenset({Kind.GREETING, Kind.RECEIPT})
-"""Kinds whose counter is always 0."""
+UNNUMBERED_KINDS = frozenset({Kind.GREETING, Kind.RECEIPT, Kind.SEAL, Kind.REPAIR, Kind.PIECE})
+"""Kinds whose counter is always 0. A broadcast file's seal, repair and pieces name the file by
+its id instead, so a station that did not offer it can fill it."""
 
 OFFER_KINDS = frozenset({Kind.FILE_DATA, Kind.FILE_END})
 """Kinds that carry the counter of the file offer they belong to."""
@@ -636,6 +640,112 @@ class RollCall:
             return None
         index = self.stations.index(call)
         return (self.gap_ds + index * self.slot_ds) * ROLL_STEP_S
+
+
+# ── broadcast files (ADR-0160) ───────────────────────────────────────
+
+FILE_ID_BYTES = 4
+"""A broadcast file is named by the first four bytes of its SHA-256."""
+
+MAX_PIECE = 4096
+"""The largest piece a seal may state."""
+
+MAX_INDEX = (1 << 32) - 1
+"""The largest index a piece may have."""
+
+
+def file_id(sha256: bytes) -> bytes:
+    """The id the seal, repair and pieces of a broadcast file name it by."""
+    if len(sha256) != SHA256_BYTES:
+        raise ValueError("a SHA-256 is 32 bytes")
+    return sha256[:FILE_ID_BYTES]
+
+
+def _id_of(record: Record, kind: Kind) -> tuple[bytes, int]:
+    if record.kind != kind:
+        raise ValueError(f"not a {kind.name.lower()} record")
+    if len(record.payload) < FILE_ID_BYTES:
+        raise Malformed(f"a {kind.name.lower()} shorter than its file id")
+    return record.payload[:FILE_ID_BYTES], FILE_ID_BYTES
+
+
+@dataclass(frozen=True)
+class Seal:
+    """The end of a round of a broadcast file: the file is ``pieces`` pieces of ``piece``
+    bytes, pieces 0 to ``sent - 1`` of its sender's have gone (repair pieces of a filler are
+    counted apart), and a listener that still needs some says how many within ``window_ds``
+    tenths of a second of the seal's end."""
+
+    file: bytes
+    pieces: int
+    piece: int
+    sent: int
+    window_ds: int
+
+    def record(self) -> Record:
+        if len(self.file) != FILE_ID_BYTES:
+            raise ValueError("a file id is 4 bytes")
+        if not 1 <= self.pieces <= 256 or not 1 <= self.piece <= MAX_PIECE:
+            raise ValueError("a seal states 1 to 256 pieces of 1 to 4096 bytes")
+        if not 0 <= self.sent <= MAX_INDEX + 1 or not 1 <= self.window_ds <= 3000:
+            raise ValueError("a seal's count or window is out of range")
+        payload = (
+            self.file
+            + encode_varint(self.pieces, 2)
+            + encode_varint(self.piece, 2)
+            + encode_varint(self.sent, OFFSET_BYTES)
+            + encode_varint(self.window_ds, 2)
+        )
+        return Record(Kind.SEAL, 0, payload)
+
+    @classmethod
+    def read(cls, record: Record) -> Seal:
+        file, pos = _id_of(record, Kind.SEAL)
+        p = record.payload
+        pieces, pos = _varint_whole(p, pos, 2)
+        piece, pos = _varint_whole(p, pos, 2)
+        sent, pos = _varint_whole(p, pos, OFFSET_BYTES)
+        window, pos = _varint_whole(p, pos, 2)
+        if pos != len(p):
+            raise Malformed("a seal with bytes past its window")
+        if not 1 <= pieces <= 256 or not 1 <= piece <= MAX_PIECE or not 1 <= window <= 3000:
+            raise Malformed("a seal's pieces, piece size or window out of range")
+        if sent > MAX_INDEX + 1:
+            raise Malformed("a seal's count out of range")
+        return cls(file=file, pieces=pieces, piece=piece, sent=sent, window_ds=window)
+
+
+def repair(file: bytes, needs: int) -> Record:
+    """A listener still needs ``needs`` pieces of the file."""
+    if len(file) != FILE_ID_BYTES or not 1 <= needs <= 256:
+        raise ValueError("a repair names a 4-byte file and asks for 1 to 256 pieces")
+    return Record(Kind.REPAIR, 0, file + encode_varint(needs, 2))
+
+
+def read_repair(record: Record) -> tuple[bytes, int]:
+    file, pos = _id_of(record, Kind.REPAIR)
+    needs, pos = _varint_whole(record.payload, pos, 2)
+    if pos != len(record.payload) or not 1 <= needs <= 256:
+        raise Malformed("a repair asks for 1 to 256 pieces and says nothing more")
+    return file, needs
+
+
+def piece(file: bytes, index: int, data: bytes) -> Record:
+    """Piece ``index`` of the file."""
+    if len(file) != FILE_ID_BYTES or not 0 <= index <= MAX_INDEX:
+        raise ValueError("a piece names a 4-byte file and an index of 32 bits")
+    if not 1 <= len(data) <= MAX_PIECE:
+        raise ValueError("a piece holds 1 to 4096 bytes")
+    return Record(Kind.PIECE, 0, file + encode_varint(index, OFFSET_BYTES) + data)
+
+
+def read_piece(record: Record) -> tuple[bytes, int, bytes]:
+    file, pos = _id_of(record, Kind.PIECE)
+    index, pos = _varint_whole(record.payload, pos, OFFSET_BYTES)
+    data = record.payload[pos:]
+    if index > MAX_INDEX or not 1 <= len(data) <= MAX_PIECE:
+        raise Malformed("a piece's index past 32 bits, or no bytes")
+    return file, index, data
 
 
 # ── the datagram's body (frame type 3, ADR-0156) ─────────────────────

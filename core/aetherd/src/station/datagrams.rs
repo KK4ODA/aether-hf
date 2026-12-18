@@ -414,7 +414,15 @@ impl<P: Ptt> Station<P> {
             return;
         }
         if !slotted {
-            if front.wait_for_clear && (!self.air.sense().settled() || self.air.sense().busy(now)) {
+            // a frame the receiver announced is on the air whatever the busy detector made of
+            // it: a 0 dB tone frame on a fading path lifts the passband 3 dB at most, and its
+            // fades let the detector's hangover run out mid-frame. The roll call's gate keyed a
+            // receipt 5.5 s into net control's next datagram that way (03-step4-gate.md)
+            if front.wait_for_clear
+                && (!self.air.sense().settled()
+                    || self.air.sense().busy(now)
+                    || now < self.rx_until)
+            {
                 return;
             }
             if now < self.datagrams.next_try_s {

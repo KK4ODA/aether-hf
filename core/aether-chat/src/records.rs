@@ -82,9 +82,9 @@ pub enum Kind {
     FileData = 6,
     /// The end of an offered file.
     FileEnd = 7,
-    /// Reserved for broadcast files.
+    /// The end of a round of a broadcast file (ADR-0160).
     Seal = 8,
-    /// Reserved for broadcast files.
+    /// A listener's count of the pieces of a broadcast file it still needs (ADR-0160).
     Repair = 9,
     /// A station's status.
     Status = 10,
@@ -94,6 +94,8 @@ pub enum Kind {
     Task = 12,
     /// Net control's roll call: the stations to answer, in order, and their slots (ADR-0158).
     RollCall = 13,
+    /// A coded piece of a broadcast file (ADR-0160).
+    Piece = 14,
 }
 
 impl Kind {
@@ -115,6 +117,7 @@ impl Kind {
             11 => Self::CheckIn,
             12 => Self::Task,
             13 => Self::RollCall,
+            14 => Self::Piece,
             _ => return None,
         })
     }
@@ -137,7 +140,10 @@ impl Kind {
     }
 
     const fn unnumbered(self) -> bool {
-        matches!(self, Self::Greeting | Self::Receipt)
+        matches!(
+            self,
+            Self::Greeting | Self::Receipt | Self::Seal | Self::Repair | Self::Piece
+        )
     }
 
     const fn of_an_offer(self) -> bool {
@@ -409,9 +415,9 @@ fn check_counter(kind: u8, counter: u32) -> Result<(), Error> {
         return Err(Error::Malformed("a counter past its limit"));
     }
     match Kind::of(kind) {
-        Some(k) if k.unnumbered() && counter != 0 => {
-            Err(Error::Malformed("a greeting's or receipt's counter is 0"))
-        }
+        Some(k) if k.unnumbered() && counter != 0 => Err(Error::Malformed(
+            "a greeting's, receipt's or broadcast file record's counter is 0",
+        )),
         Some(k) if (k.is_message() || k.of_an_offer()) && counter == 0 => Err(Error::Malformed(
             "a message's or file's counter is at least 1",
         )),
@@ -1015,6 +1021,168 @@ impl RollCall {
                 * ROLL_STEP_S,
         )
     }
+}
+
+// ── broadcast files (ADR-0160) ─────────────────────────────────────────────
+
+/// A broadcast file is named by the first four bytes of its SHA-256.
+pub const FILE_ID_BYTES: usize = 4;
+/// The largest piece a seal may state.
+pub const MAX_PIECE: usize = 4096;
+/// The largest index a piece may have.
+pub const MAX_INDEX: u64 = (1 << 32) - 1;
+/// The longest window a seal may give, in tenths of a second.
+pub const MAX_WINDOW_DS: u64 = 3000;
+/// The most pieces a seal may state.
+pub const MAX_SEAL_PIECES: u64 = 256;
+
+/// The id the seal, repair and pieces of a broadcast file name it by.
+#[must_use]
+pub fn file_id(sha256: &[u8; SHA256_BYTES]) -> [u8; FILE_ID_BYTES] {
+    let mut id = [0u8; FILE_ID_BYTES];
+    id.copy_from_slice(&sha256[..FILE_ID_BYTES]);
+    id
+}
+
+fn id_of(record: &Record, kind: Kind, what: &'static str) -> Result<[u8; FILE_ID_BYTES], Error> {
+    if record.kind != kind as u8 {
+        return Err(Error::Invalid(what));
+    }
+    if record.payload.len() < FILE_ID_BYTES {
+        return Err(Error::Malformed(
+            "a broadcast file record shorter than its file id",
+        ));
+    }
+    let mut id = [0u8; FILE_ID_BYTES];
+    id.copy_from_slice(&record.payload[..FILE_ID_BYTES]);
+    Ok(id)
+}
+
+/// The end of a round of a broadcast file: the file is `pieces` pieces of `piece` bytes, its
+/// sender's pieces 0 to `sent - 1` have gone, and a listener that still needs some says how many
+/// within `window_ds` tenths of a second of the seal's end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Seal {
+    /// The file's id.
+    pub file: [u8; FILE_ID_BYTES],
+    /// Pieces the file is cut into, 1 to 256.
+    pub pieces: u16,
+    /// Bytes a piece, 1 to 4096.
+    pub piece: u16,
+    /// The sender's pieces sent so far.
+    pub sent: u64,
+    /// The window for repairs, tenths of a second, 1 to 3000.
+    pub window_ds: u16,
+}
+
+impl Seal {
+    /// The seal as a record.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] for a value out of range.
+    pub fn record(&self) -> Result<Record, Error> {
+        if !(1..=MAX_SEAL_PIECES).contains(&u64::from(self.pieces))
+            || !(1..=MAX_PIECE as u64).contains(&u64::from(self.piece))
+            || self.sent > MAX_INDEX + 1
+            || !(1..=MAX_WINDOW_DS).contains(&u64::from(self.window_ds))
+        {
+            return Err(Error::Invalid("a seal's value out of range"));
+        }
+        let mut payload = self.file.to_vec();
+        payload.extend(encode_varint(u64::from(self.pieces), 2)?);
+        payload.extend(encode_varint(u64::from(self.piece), 2)?);
+        payload.extend(encode_varint(self.sent, OFFSET_BYTES)?);
+        payload.extend(encode_varint(u64::from(self.window_ds), 2)?);
+        Ok(Record::new(Kind::Seal, 0, payload))
+    }
+
+    /// The seal a record carries.
+    ///
+    /// # Errors
+    /// [`Error::Malformed`] for a seal that breaks the format, [`Error::Invalid`] for another kind.
+    pub fn read(record: &Record) -> Result<Self, Error> {
+        let file = id_of(record, Kind::Seal, "not a seal")?;
+        let p = &record.payload;
+        let (pieces, pos) = varint_whole(p, FILE_ID_BYTES, 2)?;
+        let (piece, pos) = varint_whole(p, pos, 2)?;
+        let (sent, pos) = varint_whole(p, pos, OFFSET_BYTES)?;
+        let (window, pos) = varint_whole(p, pos, 2)?;
+        if pos != p.len() {
+            return Err(Error::Malformed("a seal with bytes past its window"));
+        }
+        if !(1..=MAX_SEAL_PIECES).contains(&pieces)
+            || !(1..=MAX_PIECE as u64).contains(&piece)
+            || !(1..=MAX_WINDOW_DS).contains(&window)
+            || sent > MAX_INDEX + 1
+        {
+            return Err(Error::Malformed("a seal's value out of range"));
+        }
+        Ok(Self {
+            file,
+            pieces: pieces as u16,
+            piece: piece as u16,
+            sent,
+            window_ds: window as u16,
+        })
+    }
+}
+
+/// A listener still needs `needs` pieces of the file.
+///
+/// # Errors
+/// [`Error::Invalid`] when `needs` is not 1 to 256.
+pub fn repair(file: [u8; FILE_ID_BYTES], needs: u16) -> Result<Record, Error> {
+    if !(1..=MAX_SEAL_PIECES).contains(&u64::from(needs)) {
+        return Err(Error::Invalid("a repair asks for 1 to 256 pieces"));
+    }
+    let mut payload = file.to_vec();
+    payload.extend(encode_varint(u64::from(needs), 2)?);
+    Ok(Record::new(Kind::Repair, 0, payload))
+}
+
+/// The file and the count a repair names.
+///
+/// # Errors
+/// [`Error::Malformed`] for a repair that breaks the format, [`Error::Invalid`] for another kind.
+pub fn read_repair(record: &Record) -> Result<([u8; FILE_ID_BYTES], u16), Error> {
+    let file = id_of(record, Kind::Repair, "not a repair")?;
+    let (needs, pos) = varint_whole(&record.payload, FILE_ID_BYTES, 2)?;
+    if pos != record.payload.len() || !(1..=MAX_SEAL_PIECES).contains(&needs) {
+        return Err(Error::Malformed(
+            "a repair asks for 1 to 256 pieces and says nothing more",
+        ));
+    }
+    Ok((file, needs as u16))
+}
+
+/// Piece `index` of the file.
+///
+/// # Errors
+/// [`Error::Invalid`] for a piece of no bytes or more than 4096.
+pub fn piece(file: [u8; FILE_ID_BYTES], index: u32, data: &[u8]) -> Result<Record, Error> {
+    if data.is_empty() || data.len() > MAX_PIECE {
+        return Err(Error::Invalid("a piece holds 1 to 4096 bytes"));
+    }
+    let mut payload = file.to_vec();
+    payload.extend(encode_varint(u64::from(index), OFFSET_BYTES)?);
+    payload.extend(data);
+    Ok(Record::new(Kind::Piece, 0, payload))
+}
+
+/// The file, index and bytes a piece carries.
+///
+/// # Errors
+/// [`Error::Malformed`] for a piece that breaks the format, [`Error::Invalid`] for another kind.
+pub fn read_piece(record: &Record) -> Result<([u8; FILE_ID_BYTES], u32, &[u8]), Error> {
+    let file = id_of(record, Kind::Piece, "not a piece")?;
+    let (index, pos) = varint_whole(&record.payload, FILE_ID_BYTES, OFFSET_BYTES)?;
+    let data = &record.payload[pos..];
+    if index > MAX_INDEX || data.is_empty() || data.len() > MAX_PIECE {
+        return Err(Error::Malformed(
+            "a piece's index past 32 bits, or no bytes",
+        ));
+    }
+    Ok((file, index as u32, data))
 }
 
 // ── the datagram's body (frame type 3, ADR-0156) ─────────────────────────

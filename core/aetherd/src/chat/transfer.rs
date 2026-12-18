@@ -42,7 +42,7 @@ fn partial_key(remote: &str, store: Option<u32>, counter: u32) -> String {
 }
 
 /// Where the sender's copy is kept.
-fn out_key(remote: &str, id: u32) -> String {
+pub(super) fn out_key(remote: &str, id: u32) -> String {
     format!("out/{}-{id}", callsign_part(remote))
 }
 
@@ -64,6 +64,34 @@ pub(super) fn file_offered(record: &Record, store: Option<u32>) -> Option<FileIn
     })
 }
 
+/// A file's name and media type as kept: trimmed, the media type defaulted.
+///
+/// # Errors
+/// When the file is empty, or its name or media type does not fit.
+pub(super) fn checked_file(
+    name: &str,
+    media: &str,
+    bytes: &[u8],
+) -> Result<(String, String), &'static str> {
+    if bytes.is_empty() {
+        return Err("the file is empty");
+    }
+    let name = name.trim();
+    if name.is_empty() || name.len() > 200 {
+        return Err("a file's name is 1 to 200 bytes");
+    }
+    let media = media.trim();
+    let media = if media.is_empty() {
+        "application/octet-stream"
+    } else {
+        media
+    };
+    if !media.is_ascii() || media.len() > 100 {
+        return Err("a media type is ASCII, at most 100 characters");
+    }
+    Ok((name.to_owned(), media.to_owned()))
+}
+
 fn encoded(record: Result<Record, records::Error>) -> Option<Vec<u8>> {
     record.and_then(|r| r.encode()).ok()
 }
@@ -72,8 +100,8 @@ impl Chat {
     /// The operator offers `to` a file. Queued as a message; its bytes go once `to` wants them.
     ///
     /// # Errors
-    /// When the file is empty or too large, its name empty, or it is for every station (a
-    /// broadcast file is not built yet).
+    /// When the file is empty or too large, its name empty, or it is for every station (that
+    /// goes as coded pieces: [`Chat::send_broadcast_file`]).
     pub fn send_file(
         &mut self,
         to: &str,
@@ -86,30 +114,15 @@ impl Chat {
         if to == super::journal::ALL {
             return Err("a file goes to one station, in a session");
         }
-        if bytes.is_empty() {
-            return Err("the file is empty");
-        }
         if bytes.len() > FILE_MAX {
             return Err("a file is at most 1 MiB: at 500 Hz that is most of a day on the air");
         }
-        let name = name.trim();
-        if name.is_empty() || name.len() > 200 {
-            return Err("a file's name is 1 to 200 bytes");
-        }
-        let media = media.trim();
-        let media = if media.is_empty() {
-            "application/octet-stream"
-        } else {
-            media
-        };
-        if !media.is_ascii() || media.len() > 100 {
-            return Err("a media type is ASCII, at most 100 characters");
-        }
+        let (name, media) = checked_file(name, media, bytes)?;
         let file = FileInfo {
-            name: name.to_owned(),
+            name: name.clone(),
             size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
             sha256: hex(&sha256_of(bytes)),
-            media: media.to_owned(),
+            media,
             state: FileState::Offered,
             done: 0,
             path: None,
@@ -120,7 +133,7 @@ impl Chat {
         };
         let message = self.journal_mut().add_out_kind(
             to,
-            name,
+            &name,
             precedence,
             false,
             Written::File(file.clone()),
