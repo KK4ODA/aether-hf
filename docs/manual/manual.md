@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.82.0 |
+| **Version** | 1.84.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.13 |
 | **Licence** | CC BY 4.0 |
@@ -1139,6 +1139,36 @@ and says *Its bytes did not match twice: given up*. **Incident…** has **Take f
 without asking (an EOC's, for instance), never all stations; a file over 1 MiB is always asked.
 While chat transmissions are suspended, only the files you offer, accept or refuse in the session
 go.
+
+In **ALL**, **File…** sends a file to every station that hears you, about 10 kB at most at
+rung 1. Nobody accepts it first, and no session is needed. The file goes as numbered pieces, one
+datagram each (about 11 s apiece at rung 1), with a tenth more pieces than the file needs, then a
+*seal* that ends the round. Any set of pieces as many as the file's count makes the file again,
+whichever pieces they are, so a station that missed some needs only more pieces, not the ones it
+lost. A station short of pieces at the seal asks for the count it needs, once within 30 s, and
+stays quiet if another station has asked for as many. You then send that many new pieces and a
+quarter more, at most three times. A station that already holds the file may fill a request you
+do not answer. The message shows *Sending to every station: round 1, 30 pieces*, then *On the
+air to every station; not confirmed*: a file to all is never confirmed station by station. A
+listener's message shows *Catching: 18 of 30 pieces* until the file is whole and checked against
+its SHA-256, then **Save** as for any file. The requests and fills are chat's own transmissions:
+**Suspend** stops them, and they never go under automatic control.
+
+**Net control** above the conversations shows the net as a table, one row a station: its
+tactical call, when it was last heard and at what SNR, its last status or check-in, the last task
+between you, its acknowledgement of your last bulletin, and its answer to your last roll call.
+The table is built from what this station received; nothing in it goes on the air. **Net list…**
+names the stations of the net in the order you work them; they are listed first, *Expected* until
+they report, and **Call roll** calls the roll of that list. **Bulletin…** opens **ALL** to write
+one: what you write there to every station is a bulletin. **Task…** gives one station a task
+with a line of words; the station's window shows **Accept**, **Done** and **Unable** under it,
+and **Cancel** in your table takes it back. **Export log** writes the log as CSV. Click a
+callsign to open its conversation.
+
+**Status…** sets this station's status (**Available**, **Busy**, **On assignment**, **Away**,
+**Needs assistance**, **Closing**) with a line of words, and sends it at once to every station
+(**ALL**) or to the station you type. A message received in **ALL** has **Acknowledge…**: the
+answer goes at once to its sender, who sees it in the Bulletin column.
 
 Quick messages are short lines sent with one click or **Ctrl+1** to **Ctrl+9**; **Edit…** changes
 them (they are kept in the window). **Alt+Up** and **Alt+Down** move between conversations,
@@ -2456,3 +2486,5 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.80.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): the IC-7100's menus for FM, as WC4Y set them (DATA MOD USB, DATA OFF MOD MIC,ACC, USB levels 50 %, CI-V 19200 at 88h with transceive on, FM-D at 25 W). |
 | 1.81.0 | 2026-12-18 | [The header](#the-header): the programs' chip says which callsign each program *answers*, and *KK4ODA-1 not answered* in amber whenever your own callsign is not answered. [Several programs on one station](#25-several-programs-on-one-station): a calling station takes no other call; a session nobody owns can be ended by any program or the panel. |
 | 1.82.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): a Yaesu that reads its dial in eight digits (FT-950, FT-2000, FTDX3000, FTDX5000) is tuned in eight; Aether had sent nine, which such a radio refuses, so the dial list and a program's band changes did not move it (K4NWX's FTDX3000). |
+| 1.83.0 | 2026-12-18 | [The chat window](#the-chat-window): **File…** in **ALL** sends a file to every station as coded pieces, repaired by request; *Catching* on a listener's message. |
+| 1.84.0 | 2026-12-18 | [The chat window](#the-chat-window): **Net control**, the table of the net; **Net list…**, **Call roll**, **Bulletin…**, **Task…**; **Status…**; **Acknowledge…** on a message to every station. |

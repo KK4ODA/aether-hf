@@ -63,6 +63,8 @@ const fn kind(message: &Message) -> &'static str {
         MessageKind::RollCall => "roll call",
         MessageKind::CheckIn => "check-in",
         MessageKind::File => "file",
+        MessageKind::Status => "status",
+        MessageKind::Task => "task",
     }
 }
 
@@ -230,6 +232,7 @@ mod tests {
     fn journal() -> Journal {
         let mut j = Journal::in_memory(7);
         j.set_incident(Incident {
+            net: Vec::new(),
             name: "Ice storm".into(),
             tactical: "EOC".into(),
             exercise: true,

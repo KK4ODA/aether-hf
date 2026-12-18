@@ -939,6 +939,7 @@ function world(scene) {
     },
     page: scene.page ?? "index.html",
     chat: scene.chat ?? null,
+    chatNet: scene.chatNet ?? null,
     peer: PEER,
     seed: 4242,
   };
@@ -1251,6 +1252,19 @@ function pageWorld(D) {
         all.messages.push(message);
         return {message: {callsign: "ALL", id: chatId, counter: chatId, precedence: 0,
                           ack: false, state_ms: nowMs(), ...message, at_ms: nowMs()}};
+      }
+      case "chat.net":
+        // the net table (ADR-0162): built by the modem from its journal and the stations heard
+        return {net: D.chatNet ?? {name: null, tactical: null, bulletin: null, stations: []}};
+      case "chat.task": {
+        // a task given or its state changed: kept as a message in the conversation with `to`
+        chatId += 1;
+        const state = {assigned: 1, accepted: 2, done: 3, cancelled: 4, unable: 5}[params.state ?? "assigned"];
+        const row = D.chatNet?.stations.find((r) => r.callsign === params.to);
+        if (row) row.task = {id: params.id ?? chatId, words: params.words || row.task?.words || "", state, at_ms: nowMs()};
+        return {message: {callsign: params.to, dir: "out", id: chatId, counter: chatId, kind: "task",
+                          code: state, text: params.words ?? "", at_ms: nowMs(), state: "sending",
+                          state_ms: nowMs(), via: params.via ?? "datagram", precedence: 0, ack: false}};
       }
       case "chat.files":
         if (Array.isArray(params.accept_from)) chatFilesFrom = params.accept_from;

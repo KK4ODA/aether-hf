@@ -38,6 +38,12 @@ pub const MAX_TO: usize = 10;
 pub const CHECKIN_TRAFFIC: u8 = 0x01;
 /// A check-in's flag: some of its traffic is priority or emergency.
 pub const CHECKIN_PRIORITY_TRAFFIC: u8 = 0x02;
+/// An acknowledgement's flag (ADR-0162): the message it refers to is one of the receiver's
+/// broadcasts, named by its counter there, not a message to the sender.
+pub const ACK_OF_BROADCAST: u8 = 0x80;
+/// A task record's flag (ADR-0162): the task it refers to is one the sender assigned, named by
+/// the sender's counter; without it, the task is one the receiver assigned.
+pub const TASK_BY_SENDER: u8 = 0x80;
 
 /// Why bytes could not be read or a record could not be written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -735,6 +741,14 @@ pub fn ack(counter: u32, refers: u32, kind: AckKind, comment: &str) -> Record {
     Record::new(Kind::Ack, counter, payload).referring_to(refers)
 }
 
+/// An acknowledgement of the receiver's broadcast with counter `refers` there (ADR-0162).
+#[must_use]
+pub fn ack_of_broadcast(counter: u32, refers: u32, kind: AckKind, comment: &str) -> Record {
+    let mut payload = vec![kind as u8 | ACK_OF_BROADCAST];
+    payload.extend(comment.as_bytes());
+    Record::new(Kind::Ack, counter, payload).referring_to(refers)
+}
+
 /// An acknowledgement's kind (as it came: one this version does not name is kept) and comment.
 ///
 /// # Errors
@@ -909,6 +923,20 @@ pub fn checkin(counter: u32, flags: u8, remark: &str) -> Record {
 #[must_use]
 pub fn task(counter: u32, state: TaskState, words: &str) -> Record {
     coded(Kind::Task, counter, state as u8, words)
+}
+
+/// A task's new state, referring to the task it changes (ADR-0162): one the sender assigned
+/// (`by_sender`) or one the receiver did.
+#[must_use]
+pub fn task_update(
+    counter: u32,
+    refers: u32,
+    state: TaskState,
+    by_sender: bool,
+    words: &str,
+) -> Record {
+    let code = state as u8 | if by_sender { TASK_BY_SENDER } else { 0 };
+    coded(Kind::Task, counter, code, words).referring_to(refers)
 }
 
 /// A status's, check-in's or task's leading byte and its words.

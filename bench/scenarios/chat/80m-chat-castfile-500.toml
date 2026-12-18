@@ -1,0 +1,49 @@
+name = "80m-chat-castfile-500"
+description = """Aether Chat's step 5b gate (ADR-0160 §5): net control sends a 1,500-byte file to
+every station on 80 m at 500 Hz, Moderate fading. Its five listeners hear it at +9, +6, +3, -3 and
+-8 dB, and a 40 s outage a minute into the first round takes the same pieces from all of them,
+so the seal finds every listener short. Every listener must end with the file whole,
+and the air keyed for repair (the sender's later rounds and the listeners' repairs) must stay
+under 30 % of the first round's."""
+tags = ["80m", "chat", "datagram"]
+bandwidth = 500
+seconds = 2400
+seed = 515
+
+[stations.a]
+callsign = "W4ODA"
+[stations.b]
+callsign = "KK4ODA"
+[stations.c]
+callsign = "ND1J"
+[stations.d]
+callsign = "WC4Y"
+[stations.e]
+callsign = "KE4QCM"
+[stations.f]
+callsign = "KQ4SAX"
+
+[path]
+profile = "moderate"
+snr_db = 6.0
+cfo_hz = 2.0
+
+[path.b_to_f]
+snr_db = 9.0
+[path.b_to_c]
+snr_db = 3.0
+[path.b_to_d]
+snr_db = -3.0
+[path.b_to_e]
+snr_db = -8.0
+
+[script]
+steps = [
+  "wait 6",
+  "chat-castfile b 1500", "wait 60", "outage 40", "cast-wait 2000",
+]
+
+[expect]
+cast_whole = true
+max_cast_repair_share = 0.30
+max_collisions = 0

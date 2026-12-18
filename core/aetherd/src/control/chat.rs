@@ -52,6 +52,7 @@ pub fn is_mutating(method: &str) -> bool {
             | "chat.file.refuse"
             | "chat.file.cancel"
             | "chat.files"
+            | "chat.task"
     )
 }
 
@@ -115,6 +116,8 @@ pub fn dispatch<P: Ptt>(
         "chat.file.cancel" => file_act(station, daemon, params, FileAct::Cancel, now),
         "chat.file.get" => file_get(daemon, params),
         "chat.files" => files(daemon, params),
+        "chat.net" => Ok(net(daemon)),
+        "chat.task" => task(station, daemon, params, now),
         other => Err(ApiError::new(
             "unknown_method",
             format!("This version does not have a method called {other:?}."),
@@ -173,6 +176,12 @@ fn status<P: Ptt>(station: &Station<P>, daemon: &DaemonState) -> Value {
         "fault": journal.fault(),
         "accept_files_from": journal.accept_files_from(),
         "file_max": transfer::FILE_MAX,
+        "cast_piece": crate::chat::broadcast_piece(station),
+        "cast_max": crate::chat::broadcast_piece(station).map(crate::chat::broadcast::file_most),
+        "cast_piece_air_s": crate::chat::broadcast_piece(station)
+            .and_then(|p| station.datagram_air_s(crate::chat::broadcast::piece_frame_len(p), None)),
+        "casting": daemon.chat.casts_status(),
+        "catching": daemon.chat.catches_status(),
     })
 }
 
@@ -240,6 +249,23 @@ fn send<P: Ptt>(
         .get("ack")
         .and_then(Value::as_bool)
         .unwrap_or(precedence >= 2);
+    if let Some(code) = params.get("status") {
+        let code = code_named(&STATUS_NAMES, Some(code), "status")?;
+        let words = coded_words(params, "text")?;
+        let message = daemon
+            .chat
+            .write_kind(
+                station,
+                &to,
+                &words,
+                precedence,
+                journal::Written::Status { code },
+                by_datagram(params)?,
+                now,
+            )
+            .map_err(bad)?;
+        return Ok(json!({ "message": message }));
+    }
     if let Some(form) = params.get("form") {
         let template = form
             .get("template")
@@ -492,8 +518,176 @@ fn incident(daemon: &mut DaemonState, params: &Value) -> Result<Value, ApiError>
             .as_bool()
             .ok_or_else(|| bad("exercise is true or false"))?;
     }
+    if let Some(list) = params.get("net") {
+        let list = match list {
+            Value::Null => Vec::new(),
+            Value::Array(items) => items
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .ok_or_else(|| bad("net is a list of callsigns"))
+                        .and_then(|c| journal::normalise(c).map_err(bad))
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            _ => return Err(bad("net is a list of callsigns, or null to clear it")),
+        };
+        if list.len() > NET_MAX {
+            return Err(bad(format!("a net list names at most {NET_MAX} stations")));
+        }
+        if list.iter().any(|c| c == journal::ALL) {
+            return Err(bad("a net list names stations, not ALL"));
+        }
+        let mut seen = Vec::new();
+        for call in list {
+            if !seen.contains(&call) {
+                seen.push(call);
+            }
+        }
+        incident.net = seen;
+    }
     daemon.chat.journal_mut().set_incident(incident.clone());
     Ok(json!({ "incident": incident }))
+}
+
+/// The most stations a net list names: as many as one roll call can.
+pub const NET_MAX: usize = aether_chat::records::MAX_ROLL;
+
+/// The net control table (ADR-0162): built from the journal and the stations heard, with
+/// nothing on the air.
+fn net(daemon: &DaemonState) -> Value {
+    let heard = |call: &str| {
+        daemon
+            .heard
+            .stations()
+            .iter()
+            .find(|s| s.callsign.eq_ignore_ascii_case(call))
+            .map(|s| crate::chat::net::Heard {
+                last_ms: s.last_heard_ms,
+                snr_db: s.snr_db,
+            })
+    };
+    let table = crate::chat::net::table(daemon.chat.journal(), &heard);
+    json!({ "net": table })
+}
+
+/// The status codes by name (chat-protocol.md §4.3).
+const STATUS_NAMES: [&str; 6] = [
+    "available",
+    "busy",
+    "on_assignment",
+    "away",
+    "needs_assistance",
+    "closing",
+];
+
+/// The task states by name (chat-protocol.md §4.3).
+const TASK_NAMES: [&str; 5] = ["assigned", "accepted", "done", "cancelled", "unable"];
+
+fn code_named(names: &[&str], value: Option<&Value>, what: &str) -> Result<u8, ApiError> {
+    let name = value
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad(format!("{what} is one of {}", names.join(", "))))?;
+    names
+        .iter()
+        .position(|n| *n == name)
+        .and_then(|i| u8::try_from(i + 1).ok())
+        .ok_or_else(|| {
+            bad(format!(
+                "{what} is one of {}, not {name:?}",
+                names.join(", ")
+            ))
+        })
+}
+
+/// The words of a status or a task: one line, short enough for a datagram.
+fn coded_words(params: &Value, key: &str) -> Result<String, ApiError> {
+    let words = params.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    if words.len() > DATAGRAM_TEXT_MAX || words.chars().any(char::is_control) {
+        return Err(bad(format!(
+            "{key} is one line of at most {DATAGRAM_TEXT_MAX} bytes"
+        )));
+    }
+    Ok(words.to_owned())
+}
+
+/// Whether a status or task goes as a datagram: `via` says, a session by default.
+fn by_datagram(params: &Value) -> Result<bool, ApiError> {
+    match params.get("via").and_then(Value::as_str) {
+        None | Some("session") => Ok(false),
+        Some("datagram") => Ok(true),
+        Some(other) => Err(bad(format!("via is session or datagram, not {other:?}"))),
+    }
+}
+
+/// A task (ADR-0162): a new one assigned to a station (`words`), or a change to one named by
+/// its message (`dir`, `id`) in the station's conversation.
+fn task<P: Ptt>(
+    station: &mut Station<P>,
+    daemon: &mut DaemonState,
+    params: &Value,
+    now: u64,
+) -> Result<Value, ApiError> {
+    let to = callsign_of(params, "to")?;
+    if to == journal::ALL {
+        return Err(bad(
+            "a task is one station's: it does not go to every station",
+        ));
+    }
+    let state = code_named(
+        &TASK_NAMES,
+        params.get("state").or(Some(&json!("assigned"))),
+        "state",
+    )?;
+    let words = coded_words(params, "words")?;
+    let datagram = by_datagram(params)?;
+    let precedence = precedence_of(params)?;
+    let (refers, assigner) = match params.get("id").and_then(Value::as_u64) {
+        None => {
+            if state != 1 {
+                return Err(bad("a new task is assigned; a change names the task by id"));
+            }
+            if words.is_empty() {
+                return Err(bad("a task has words"));
+            }
+            (None, true)
+        }
+        Some(id) => {
+            let id = u32::try_from(id).map_err(|_| bad("id is the task's number"))?;
+            let dir = match params.get("dir").and_then(Value::as_str) {
+                None | Some("in") => Dir::In,
+                Some("out") => Dir::Out,
+                Some(other) => return Err(bad(format!("dir is in or out, not {other:?}"))),
+            };
+            let of = daemon
+                .chat
+                .journal()
+                .conversation(&to)
+                .and_then(|c| c.message(dir, id))
+                .filter(|m| m.kind == crate::chat::MessageKind::Task && m.refers.is_none())
+                .ok_or_else(|| ApiError::new("no_message", "there is no such task", false))?;
+            if state == 1 {
+                return Err(bad("a task already assigned changes to another state"));
+            }
+            (Some(of.counter), dir == Dir::Out)
+        }
+    };
+    let message = daemon
+        .chat
+        .write_kind(
+            station,
+            &to,
+            &words,
+            precedence,
+            journal::Written::Task {
+                state,
+                refers,
+                assigner,
+            },
+            datagram,
+            now,
+        )
+        .map_err(bad)?;
+    Ok(json!({ "message": message }))
 }
 
 fn export<P: Ptt>(

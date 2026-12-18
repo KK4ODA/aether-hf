@@ -426,8 +426,22 @@ class AckKind(enum.IntEnum):
     UNABLE = 4
 
 
-def ack(counter: int, refers: int, kind: AckKind, comment: str = "", **kwargs: object) -> Record:
-    payload = bytes([kind]) + comment.encode("utf-8")
+ACK_OF_BROADCAST = 0x80
+"""An acknowledgement's flag (ADR-0162): the message it refers to is one of the receiver's
+broadcasts, named by its counter there, not a message to the sender."""
+
+
+def ack(
+    counter: int,
+    refers: int,
+    kind: AckKind,
+    comment: str = "",
+    *,
+    of_broadcast: bool = False,
+    **kwargs: object,
+) -> Record:
+    code = kind | (ACK_OF_BROADCAST if of_broadcast else 0)
+    payload = bytes([code]) + comment.encode("utf-8")
     return Record(Kind.ACK, counter, payload, refers=refers, **kwargs)  # type: ignore[arg-type]
 
 
@@ -572,8 +586,21 @@ class TaskState(enum.IntEnum):
     UNABLE = 5
 
 
-def task(counter: int, state: TaskState, words: str, **kwargs: object) -> Record:
-    payload = bytes([state]) + words.encode("utf-8")
+TASK_BY_SENDER = 0x80
+"""A task record's flag (ADR-0162): the task it refers to is one the sender assigned, named by
+the sender's counter; without it, the task is one the receiver assigned."""
+
+
+def task(
+    counter: int,
+    state: TaskState,
+    words: str,
+    *,
+    by_sender: bool = False,
+    **kwargs: object,
+) -> Record:
+    code = state | (TASK_BY_SENDER if by_sender else 0)
+    payload = bytes([code]) + words.encode("utf-8")
     return Record(Kind.TASK, counter, payload, **kwargs)  # type: ignore[arg-type]
 
 

@@ -98,6 +98,9 @@ def build() -> dict[str, Any]:
         r.status(7, r.Status.ON_ASSIGNMENT, "at Shelter 3"),
         r.checkin(8, r.CHECKIN_TRAFFIC | r.CHECKIN_PRIORITY_TRAFFIC, "two messages"),
         r.task(9, r.TaskState.ASSIGNED, "Relay count to EOC"),
+        r.task(11, r.TaskState.DONE, "count passed", refers=9),
+        r.task(12, r.TaskState.CANCELLED, "", refers=9, by_sender=True),
+        r.ack(13, 4, r.AckKind.UNDERSTOOD, "copied", of_broadcast=True),
         r.Record(15, 77, b"a later kind"),
         r.RollCall(("EOC", "KK4ODA-1", "W4TGA", "ND1J"), slot_ds=80, gap_ds=15).record(
             10, precedence=r.Precedence.PRIORITY
@@ -324,6 +327,10 @@ def build() -> dict[str, Any]:
             "max_length": r.MAX_LENGTH,
             "max_offset": r.MAX_OFFSET,
             "max_to": r.MAX_TO,
+        },
+        "flags": {
+            "ack_of_broadcast": r.ACK_OF_BROADCAST,
+            "task_by_sender": r.TASK_BY_SENDER,
         },
         "varints": varints,
         "bad_varints": bad_varints,

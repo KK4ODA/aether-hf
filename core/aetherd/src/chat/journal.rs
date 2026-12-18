@@ -93,6 +93,13 @@ pub enum MessageKind {
     CheckIn,
     /// A file offered (kind 5), and what became of its bytes in `file` (ADR-0159).
     File,
+    /// A station's status (kind 10): the code in `code` (1 available … 6 closing), the words
+    /// in `text` (ADR-0162).
+    Status,
+    /// A task (kind 12): its state in `code` (1 assigned … 5 unable), its words in `text`; a
+    /// change to a task names it in `refers`, and `assigner` says whose counter that is
+    /// (ADR-0162).
+    Task,
 }
 
 /// Where a file stands (ADR-0159). The message's own state says where its offer stands.
@@ -184,6 +191,7 @@ pub struct RollEntry {
 }
 
 /// One message, as the journal keeps it and the API shows it.
+#[allow(clippy::struct_excessive_bools)] // each flag is a field of the record or the API
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
     /// The other station.
@@ -249,6 +257,15 @@ pub struct Message {
     /// A file offered: what it is and what became of its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<FileInfo>,
+    /// An acknowledgement of a broadcast (ADR-0162): `refers` names the broadcast by its
+    /// counter in [`ALL`] (an outgoing one's: the other station's broadcast; an incoming
+    /// one's: this station's).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub of_broadcast: bool,
+    /// A task record whose sender assigned the task (ADR-0162): a new task, or the assigner's
+    /// change to it (its `refers` then is the sender's own counter).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub assigner: bool,
 }
 
 /// The conversation broadcasts are kept in, sent and received: every station's.
@@ -267,6 +284,10 @@ pub struct Incident {
     /// An exercise: everything is marked EXERCISE on screen, in the greeting and in the log.
     #[serde(default)]
     pub exercise: bool,
+    /// The net's stations, in their roll call order (ADR-0162): the rows of the net control
+    /// table. Empty for no net list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub net: Vec<String>,
 }
 
 impl Incident {
@@ -288,6 +309,22 @@ pub enum Written {
         refers: u32,
         /// 1 received, 2 understood, 3 will do, 4 unable.
         code: u8,
+        /// The message answered is the other station's broadcast (ADR-0162).
+        of_broadcast: bool,
+    },
+    /// This station's status, its code 1 available … 6 closing (ADR-0162).
+    Status {
+        /// The status code.
+        code: u8,
+    },
+    /// A task: a new one (`refers` none), or a change to one (ADR-0162).
+    Task {
+        /// 1 assigned, 2 accepted, 3 done, 4 cancelled, 5 unable.
+        state: u8,
+        /// The task changed, by its counter.
+        refers: Option<u32>,
+        /// This station assigned the task: a new task, or the assigner's change to it.
+        assigner: bool,
     },
     /// A form: its record payload in hex.
     Form(String),
@@ -441,6 +478,9 @@ pub struct Heard {
     pub roll: Option<Roll>,
     /// A file offered.
     pub file: Option<FileInfo>,
+    /// The record's leading byte had its top bit (ADR-0162): an acknowledgement of a broadcast,
+    /// or a task's change by its assigner.
+    pub flagged: bool,
 }
 
 impl Heard {
@@ -459,6 +499,7 @@ impl Heard {
             from: None,
             roll: None,
             file: None,
+            flagged: false,
         }
     }
 }
@@ -693,9 +734,33 @@ impl Journal {
         let mut roll = None;
         let mut checkin = None;
         let mut file = None;
+        let mut of_broadcast = false;
+        let mut assigner = false;
+        let mut coded = None;
         let (kind, of, form) = match what {
             Written::Words => (MessageKind::Text, None, None),
-            Written::Ack { refers, code } => (MessageKind::Ack, Some((refers, code)), None),
+            Written::Ack {
+                refers,
+                code,
+                of_broadcast: broadcast,
+            } => {
+                of_broadcast = broadcast;
+                (MessageKind::Ack, Some((refers, code)), None)
+            }
+            Written::Status { code } => {
+                coded = Some(code);
+                (MessageKind::Status, None, None)
+            }
+            Written::Task {
+                state,
+                refers,
+                assigner: by,
+            } => {
+                coded = Some(state);
+                checkin = refers;
+                assigner = by;
+                (MessageKind::Task, None, None)
+            }
             Written::Form(payload) => (MessageKind::Form, None, Some(payload)),
             Written::CheckIn { refers } => {
                 checkin = Some(refers);
@@ -727,7 +792,7 @@ impl Journal {
             reason: None,
             kind,
             refers: of.map(|(counter, _)| counter).or(checkin),
-            code: of.map(|(_, code)| code),
+            code: of.map(|(_, code)| code).or(coded),
             answered: None,
             form,
             incident: self.incident.name(),
@@ -736,6 +801,8 @@ impl Journal {
             store: None,
             roll,
             file,
+            of_broadcast,
+            assigner,
         };
         conversation.messages.push(message.clone());
         self.append(callsign, &Line::Message(Box::new(message.clone())));
@@ -756,7 +823,10 @@ impl Journal {
             from,
             roll,
             file,
+            flagged,
         } = heard;
+        let of_broadcast = flagged && kind == MessageKind::Ack;
+        let assigner = kind == MessageKind::Task && (flagged || refers.is_none());
         let conversation = self.conversations.entry(callsign.to_owned()).or_default();
         let id = conversation.next_id(Dir::In);
         let message = Message {
@@ -783,6 +853,8 @@ impl Journal {
             store: from.map(|(_, store)| store),
             roll,
             file,
+            of_broadcast,
+            assigner,
         };
         conversation.messages.push(message.clone());
         self.append(callsign, &Line::Message(Box::new(message.clone())));
@@ -986,6 +1058,7 @@ mod tests {
                     from: None,
                     roll: None,
                     file: None,
+                    flagged: false,
                 },
                 12,
             );

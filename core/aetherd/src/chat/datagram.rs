@@ -262,18 +262,32 @@ impl Chat {
         answer_s: u32,
         now_ms: u64,
     ) -> Result<(Message, Vec<Out>), &'static str> {
+        self.send_datagram_kind(to, text, precedence, ack, answer_s, Written::Words, now_ms)
+    }
+
+    /// A message of any kind written as a datagram: as [`Chat::send_datagram`] (ADR-0162's
+    /// status, tasks and acknowledgements of a broadcast go this way too).
+    ///
+    /// # Errors
+    /// As [`Chat::send_datagram`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_datagram_kind(
+        &mut self,
+        to: &str,
+        text: &str,
+        precedence: u8,
+        ack: bool,
+        answer_s: u32,
+        what: Written,
+        now_ms: u64,
+    ) -> Result<(Message, Vec<Out>), &'static str> {
         if to != ALL && to.len() > aether_chat::records::MAX_TO {
             return Err("a datagram is addressed to at most 10 characters");
         }
         let broadcast = to == ALL;
-        let message = self.journal_mut().add_out_kind(
-            to,
-            text,
-            precedence,
-            ack && !broadcast,
-            Written::Words,
-            now_ms,
-        );
+        let message =
+            self.journal_mut()
+                .add_out_kind(to, text, precedence, ack && !broadcast, what, now_ms);
         self.changed.push(message.clone());
         if !broadcast {
             self.air.directed.push(Directed {
@@ -594,7 +608,14 @@ impl Chat {
                     self.take_message(source, record, Kind::CheckIn, Via::Datagram, now_ms);
                     self.checked_in(source, record, heard.snr_db, now_ms);
                 }
-                Some(kind @ (Kind::Text | Kind::Ack | Kind::Form | Kind::CheckIn)) => {
+                Some(
+                    kind @ (Kind::Text
+                    | Kind::Ack
+                    | Kind::Form
+                    | Kind::CheckIn
+                    | Kind::Status
+                    | Kind::Task),
+                ) => {
                     self.take_message(source, record, kind, Via::Datagram, now_ms);
                     answer = Some(record.counter);
                 }
@@ -754,7 +775,7 @@ impl Chat {
             if kind == Some(Kind::FileOffer) && file.is_none() {
                 continue;
             }
-            let Some((text, message_kind, form)) =
+            let Some((text, message_kind, form, code)) =
                 broadcast_words(record, roll.as_ref(), file.as_ref())
             else {
                 continue;
@@ -769,7 +790,7 @@ impl Chat {
                     via: Via::Datagram,
                     kind: message_kind,
                     refers: record.refers,
-                    code: None,
+                    code,
                     form,
                     from: Some((source.to_owned(), datagram.store)),
                     roll: roll.as_ref().map(|call| Roll {
@@ -788,6 +809,7 @@ impl Chat {
                         over: false,
                     }),
                     file,
+                    flagged: false,
                 },
                 now_ms,
             );
@@ -860,12 +882,13 @@ fn broadcast_words(
     record: &Record,
     roll: Option<&RollCall>,
     file: Option<&super::journal::FileInfo>,
-) -> Option<(String, MessageKind, Option<String>)> {
+) -> Option<(String, MessageKind, Option<String>, Option<u8>)> {
     Some(match record.known_kind() {
-        Some(Kind::FileOffer) => (file?.name.clone(), MessageKind::File, None),
+        Some(Kind::FileOffer) => (file?.name.clone(), MessageKind::File, None, None),
         Some(Kind::RollCall) => (
             format!("Roll call: {}", roll?.stations.join(", ")),
             MessageKind::RollCall,
+            None,
             None,
         ),
         Some(Kind::Form) => {
@@ -878,15 +901,22 @@ fn broadcast_words(
                 text,
                 MessageKind::Form,
                 Some(super::forms::hex(&record.payload)),
+                None,
             )
         }
-        Some(Kind::Status | Kind::Task) => {
+        Some(Kind::Status) => {
+            let (code, words) = aether_chat::records::read_coded(record).ok()?;
+            (words, MessageKind::Status, None, Some(code))
+        }
+        Some(Kind::Task) => {
+            // a task is one station's: to every station it shows as its words
             let (_, words) = aether_chat::records::read_coded(record).ok()?;
-            (words, MessageKind::Text, None)
+            (words, MessageKind::Text, None, None)
         }
         _ => (
             aether_chat::records::read_text(record),
             MessageKind::Text,
+            None,
             None,
         ),
     })
@@ -935,6 +965,134 @@ mod tests {
             .and_then(|c| c.message(Dir::Out, id))
             .map(|m| m.state)
             .expect("the message")
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn a_bulletin_its_acknowledgement_a_status_and_a_task_fill_the_net_table() {
+        use crate::chat::journal::{Incident, Written};
+        let mut net = chat(1);
+        let mut b = chat(2);
+        net.journal_mut().set_incident(Incident {
+            net: vec!["KK4ODA".into()],
+            ..Incident::default()
+        });
+        // the bulletin, to every station
+        let (_, outs) = net
+            .send_datagram(ALL, "Bulletin 3: roads closed", 0, false, 60, 1_000)
+            .expect("queued");
+        let sent = datagrams(outs);
+        b.heard_datagram(&heard(NET, &sent[0], 5.0), &station("KK4ODA"), 2_000);
+        let bulletin = b.journal().conversation(ALL).expect("kept").messages[0].clone();
+        // KK4ODA acknowledges it: the acknowledgement names it among the sender's broadcasts
+        let (_, outs) = b
+            .send_datagram_kind(
+                NET,
+                "copied",
+                0,
+                false,
+                60,
+                Written::Ack {
+                    refers: bulletin.counter,
+                    code: 2,
+                    of_broadcast: true,
+                },
+                3_000,
+            )
+            .expect("queued");
+        let back = datagrams(outs);
+        net.heard_datagram(&heard("KK4ODA", &back[0], 9.0), &station(NET), 4_000);
+        // its status, to every station
+        let (_, outs) = b
+            .send_datagram_kind(
+                ALL,
+                "at Shelter 3",
+                0,
+                false,
+                60,
+                Written::Status { code: 3 },
+                5_000,
+            )
+            .expect("queued");
+        net.heard_datagram(
+            &heard("KK4ODA", &datagrams(outs)[0], 12.0),
+            &station(NET),
+            6_000,
+        );
+        // net control assigns a task; KK4ODA accepts it
+        let (task, outs) = net
+            .send_datagram_kind(
+                "KK4ODA",
+                "Relay counts to EOC",
+                0,
+                false,
+                60,
+                Written::Task {
+                    state: 1,
+                    refers: None,
+                    assigner: true,
+                },
+                7_000,
+            )
+            .expect("queued");
+        b.heard_datagram(
+            &heard(NET, &datagrams(outs)[0], 15.0),
+            &station("KK4ODA"),
+            8_000,
+        );
+        let got = b
+            .journal()
+            .conversation(NET)
+            .expect("kept")
+            .messages
+            .clone();
+        let assigned = got
+            .iter()
+            .find(|m| m.kind == MessageKind::Task)
+            .expect("the task");
+        assert!(assigned.assigner && assigned.refers.is_none());
+        let (_, outs) = b
+            .send_datagram_kind(
+                NET,
+                "on it",
+                0,
+                false,
+                60,
+                Written::Task {
+                    state: 2,
+                    refers: Some(assigned.counter),
+                    assigner: false,
+                },
+                9_000,
+            )
+            .expect("queued");
+        net.heard_datagram(
+            &heard("KK4ODA", &datagrams(outs)[0], 18.0),
+            &station(NET),
+            10_000,
+        );
+
+        let table = super::super::net::table(net.journal(), &|_| None);
+        assert_eq!(table.stations.len(), 1);
+        let row = &table.stations[0];
+        assert_eq!(row.callsign, "KK4ODA");
+        assert_eq!(row.bulletin, Some(2), "understood");
+        let status = row.status.as_ref().expect("a status");
+        assert_eq!(
+            (status.code, status.words.as_str()),
+            (Some(3), "at Shelter 3")
+        );
+        let row_task = row.task.as_ref().expect("a task");
+        assert_eq!((row_task.id, row_task.state), (task.id, 2));
+        // the acknowledgement did not mark the station's own messages acknowledged
+        assert!(
+            net.journal()
+                .conversation("KK4ODA")
+                .expect("kept")
+                .messages
+                .iter()
+                .all(|m| m.dir == Dir::In || m.state != MessageState::Acknowledged)
+        );
     }
 
     #[test]

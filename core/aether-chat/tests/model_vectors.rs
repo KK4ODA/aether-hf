@@ -58,6 +58,35 @@ fn limits_and_constants_are_the_models() {
     assert_eq!(v["limits"]["max_length"], MAX_LENGTH as u64);
     assert_eq!(v["limits"]["max_offset"], MAX_OFFSET);
     assert_eq!(v["limits"]["max_to"], MAX_TO as u64);
+    assert_eq!(
+        v["flags"]["ack_of_broadcast"],
+        u64::from(records::ACK_OF_BROADCAST)
+    );
+    assert_eq!(
+        v["flags"]["task_by_sender"],
+        u64::from(records::TASK_BY_SENDER)
+    );
+}
+
+#[test]
+fn flagged_records_are_the_models() {
+    use aether_chat::records::{AckKind, TaskState};
+    let v = vectors();
+    let made = [
+        records::task_update(11, 9, TaskState::Done, false, "count passed"),
+        records::task_update(12, 9, TaskState::Cancelled, true, ""),
+        records::ack_of_broadcast(13, 4, AckKind::Understood, "copied"),
+    ];
+    for record in made {
+        let want = v["records"]
+            .as_array()
+            .expect("records")
+            .iter()
+            .map(|case| bytes(&case["bytes"]))
+            .find(|b| one(b).counter == record.counter)
+            .expect("the model's record with that counter");
+        assert_eq!(record.encode().expect("encodes"), want);
+    }
 }
 
 #[test]

@@ -43,6 +43,7 @@ import base64
 import contextlib
 import csv
 import functools
+import hashlib
 import json
 import os
 import random
@@ -304,6 +305,18 @@ class Run:
     # step 4: datagrams to one station (who, to callsign, text) and the state each ended in
     datagrams: list[tuple[str, str, str]] = field(default_factory=list)
     datagram_states: dict[str, str] = field(default_factory=dict)
+    # step 5b: a file to every station (sender key, file name, SHA-256, air time written), the
+    # air time the sender's first seal opened its window, who caught it whole, and when all did
+    cast: tuple[str, str, str, float] | None = None
+    cast_sealed_at: float | None = None
+    cast_got: list[str] | None = None
+    cast_done_at: float | None = None
+    # step 6 (ADR-0162): the bulletins written (sender key, text), the tasks assigned (assigner
+    # key, assignee key, words), and what each `net-check` found wrong
+    bulletins: list[tuple[str, str]] = field(default_factory=list)
+    tasks: list[tuple[str, str, str]] = field(default_factory=list)
+    net_faults: list[str] | None = None
+    net_checks: int = 0
     pin: int | None = None
     """A rung every station's own data is pinned at (``--pin``; a station's ``pin_rung`` in the
     scenario overrides it): the rate controller's review runs each scenario at each fixed rung,
@@ -1574,7 +1587,7 @@ def step(run: Run, text: str) -> bool:
         incident = (
             (call(st.control, "chat.status", {}).get("result") or {}).get("incident") or {}
         ).get("name") or ""
-        journal = []
+        journal = chat_history(st, "ALL")
         for other in run.stations.values():
             if other is not st:
                 journal += chat_history(st, other.callsign)
@@ -1619,6 +1632,185 @@ def step(run: Run, text: str) -> bool:
             f"roll call {len(answered)} of {len(named)} in {run.air_s() - at:.1f} s"
         )
         return ok
+    if word == "chat-net-list":
+        # `chat-net-list a b c d`: a's net list, in that order (ADR-0162)
+        who, *named = arg.split()
+        callsigns = [run.stations[k].callsign for k in named]
+        got = call(run.stations[who].control, "chat.incident", {"net": callsigns})
+        if not got.get("ok"):
+            run.notes.append(f"chat.incident net refused: {got.get('error')}")
+            return False
+        return True
+    if word == "chat-bulletin":
+        # `chat-bulletin a`: a writes a bulletin to every station, on the air at once
+        who = arg.split()[0]
+        text = f"Bulletin {len(run.bulletins) + 1}: roads north of the river closed"
+        got = call(
+            run.stations[who].control, "chat.send", {"to": "ALL", "text": text, "via": "datagram"}
+        )
+        if not got.get("ok"):
+            run.notes.append(f"chat.send bulletin refused: {got.get('error')}")
+            return False
+        run.bulletins.append((who, text))
+        return True
+    if word == "chat-ack-bulletin":
+        # `chat-ack-bulletin c`: c acknowledges the last bulletin it holds, as understood; a
+        # station that did not hear it is noted and skips
+        who = arg.split()[0]
+        if not run.bulletins:
+            run.notes.append("chat-ack-bulletin with no bulletin before it")
+            return False
+        sender_key, text = run.bulletins[-1]
+        sender = run.stations[sender_key].callsign
+        held = [
+            m
+            for m in chat_history(run.stations[who], "ALL")
+            if m.get("dir") == "in" and m.get("from") == sender and m.get("text") == text
+        ]
+        if not held:
+            run.transfers.append(f"{who} did not hear bulletin {len(run.bulletins)}")
+            return True
+        got = call(
+            run.stations[who].control,
+            "chat.ack",
+            {"callsign": "ALL", "id": held[-1]["id"], "code": "understood", "comment": ""},
+        )
+        if not got.get("ok"):
+            run.notes.append(f"chat.ack of a bulletin refused: {got.get('error')}")
+            return False
+        return True
+    if word == "chat-status":
+        # `chat-status c on_assignment`: c tells every station its status
+        who, code = arg.split()
+        got = call(
+            run.stations[who].control,
+            "chat.send",
+            {
+                "to": "ALL",
+                "status": code,
+                "text": f"{who} at grid point {len(run.bulletins)}",
+                "via": "datagram",
+            },
+        )
+        if not got.get("ok"):
+            run.notes.append(f"chat.send status refused: {got.get('error')}")
+            return False
+        return True
+    if word == "chat-task":
+        # `chat-task a c`: a gives c a task, on the air at once
+        who, to = arg.split()
+        words = f"Task {len(run.tasks) + 1}: count cots at shelter {to}"
+        got = call(
+            run.stations[who].control,
+            "chat.task",
+            {"to": run.stations[to].callsign, "words": words, "via": "datagram"},
+        )
+        if not got.get("ok"):
+            run.notes.append(f"chat.task refused: {got.get('error')}")
+            return False
+        run.tasks.append((who, to, words))
+        return True
+    if word == "chat-task-reply":
+        # `chat-task-reply c accepted`: c answers the last task it was given and holds
+        who, state = arg.split()
+        mine = [t for t in run.tasks if t[1] == who]
+        if not mine:
+            run.notes.append(f"chat-task-reply: {who} was given no task")
+            return False
+        assigner, _, words = mine[-1]
+        callsign = run.stations[assigner].callsign
+        held = [
+            m
+            for m in chat_history(run.stations[who], callsign)
+            if m.get("dir") == "in" and m.get("kind") == "task" and m.get("text") == words
+        ]
+        if not held:
+            run.transfers.append(f"{who} did not hear task {words.split(':')[0]}")
+            return True
+        got = call(
+            run.stations[who].control,
+            "chat.task",
+            {
+                "to": callsign,
+                "id": held[-1]["id"],
+                "dir": "in",
+                "state": state,
+                "words": "",
+                "via": "datagram",
+            },
+        )
+        if not got.get("ok"):
+            run.notes.append(f"chat.task reply refused: {got.get('error')}")
+            return False
+        return True
+    if word == "net-check":
+        # `net-check a`: a's net table (`chat.net`) against the one worked out here from a's
+        # own history: the latest status, the task's state, the bulletin's acknowledgement
+        who = arg.split()[0]
+        st = run.stations[who]
+        faults = run.net_faults if run.net_faults is not None else []
+        table = (call(st.control, "chat.net", {}).get("result") or {}).get("net") or {}
+        rows = {r["callsign"]: r for r in table.get("stations", [])}
+        everyone = chat_history(st, "ALL")
+        bulletins = [
+            m
+            for m in everyone
+            if m.get("dir") == "out" and m.get("kind") in ("text", "form", "file")
+        ]
+        bulletin = max(bulletins, key=lambda m: m["id"]) if bulletins else None
+        for other in run.stations.values():
+            if other is st:
+                continue
+            call_ = other.callsign
+            mine = chat_history(st, call_)
+            said = [
+                m
+                for m in mine + [m for m in everyone if m.get("from") == call_]
+                if m.get("dir") == "in" and m.get("kind") in ("status", "checkin")
+            ]
+            want_status = max(said, key=lambda m: m["at_ms"]) if said else None
+            row = rows.get(call_)
+            got_status = (row or {}).get("status")
+            if (want_status is None) != (got_status is None) or (
+                want_status
+                and want_status.get("kind") == "status"
+                and got_status.get("code") != want_status.get("code")
+            ):
+                faults.append(f"{who}: {call_} status {got_status} against {want_status}")
+            tasks = [m for m in mine if m.get("kind") == "task"]
+            if tasks:
+                last = max(tasks, key=lambda m: m["at_ms"])
+                got_task = (row or {}).get("task") or {}
+                if got_task.get("state") != last.get("code"):
+                    faults.append(
+                        f"{who}: {call_} task state {got_task.get('state')} against "
+                        f"{last.get('code')}"
+                    )
+            if bulletin is not None:
+                acks = [
+                    m
+                    for m in mine
+                    if m.get("dir") == "in"
+                    and m.get("kind") == "ack"
+                    and m.get("of_broadcast")
+                    and m.get("refers") == bulletin.get("counter")
+                ]
+                want = max(acks, key=lambda m: m["at_ms"]).get("code") if acks else None
+                if (row or {}).get("bulletin") != want:
+                    faults.append(
+                        f"{who}: {call_} bulletin {(row or {}).get('bulletin')} against {want}"
+                    )
+        run.net_checks += 1
+        run.net_faults = faults
+        # what the table held, so a check that agreed only on empty rows shows as such
+        held = list(rows.values())
+        run.transfers.append(
+            f"net check {run.net_checks}: {len(held)} rows, "
+            f"{sum(1 for r in held if r.get('status'))} with a status, "
+            f"{sum(1 for r in held if r.get('task'))} with a task, "
+            f"{sum(1 for r in held if r.get('bulletin'))} acknowledged the bulletin"
+        )
+        return True
     if word == "chat-datagram":
         # `chat-datagram a b` (or `chat-datagram a N0BODY`, a callsign no station has): a
         # datagram to one station; `datagram-wait S` waits for each to settle
@@ -1635,6 +1827,65 @@ def step(run: Run, text: str) -> bool:
             return False
         run.datagrams.append((who, callsign, text))
         return True
+    if word == "chat-castfile":
+        # `chat-castfile b 3000`: b sends a file of 3000 bytes to every station (ADR-0160);
+        # `cast-wait S` waits until every other station holds it whole
+        who, size = arg.split()
+        data = random.Random(f"{run.scenario.get('seed', 1)}-{who}-cast").randbytes(int(size))
+        name = f"cast-{who}-{size}.bin"
+        got = call(
+            run.stations[who].control,
+            "chat.file.send",
+            {
+                "to": "ALL",
+                "name": name,
+                "media": "application/octet-stream",
+                "data": base64.b64encode(data).decode(),
+            },
+        )
+        if not got.get("ok"):
+            run.notes.append(f"chat.file.send to ALL refused: {got.get('error')}")
+            return False
+        run.cast = (who, name, hashlib.sha256(data).hexdigest(), run.air_s())
+        return True
+    if word == "cast-wait":
+        if run.cast is None:
+            run.notes.append("cast-wait with no chat-castfile before it")
+            return False
+        who, name, sha, at = run.cast
+        sender = run.stations[who]
+
+        def caught() -> list[str]:
+            if run.cast_sealed_at is None:
+                status = call(sender.control, "chat.status", {}).get("result") or {}
+                if any(c.get("window") for c in status.get("casting", [])):
+                    run.cast_sealed_at = run.air_s()
+            out = []
+            for key, st in run.stations.items():
+                if key == who:
+                    continue
+                for m in chat_history(st, "ALL"):
+                    f = m.get("file") or {}
+                    if m.get("dir") == "in" and f.get("sha256") == sha:
+                        if f.get("state") == "complete":
+                            out.append(key)
+                        break
+            return out
+
+        others = len(run.stations) - 1
+        ok = run.wait("cast", lambda: len(caught()) == others, float(arg))
+        run.cast_got = caught()
+        if ok:
+            run.cast_done_at = run.air_s()
+            if run.cast_sealed_at is None:
+                # every listener held the file before a seal's window was seen open: the
+                # first round carried it, and no air went to repair
+                run.cast_sealed_at = run.cast_done_at
+        run.transfers.append(
+            f"file to all: {len(run.cast_got)} of {others} whole"
+            + (f" in {run.cast_done_at - at:.0f} s" if run.cast_done_at else "")
+        )
+        return ok
     if word == "datagram-wait":
 
         def states() -> dict[str, str]:
@@ -1852,6 +2103,25 @@ SESSION_FRAMES = frozenset({"Header", "Answer", "Disc", "DiscAck", "Data"})
 """The frames a session's own transmissions carry: what may not follow its closing identifier."""
 
 
+def cast_repair_share(run: Run, report: dict) -> float | None:
+    """A file to every station (ADR-0160 §5): the air keyed for repair (every station's keying
+    that began after the sender's first seal opened its window, until the last listener held
+    the file) over the air of the first round (the sender's keying from the file's writing to
+    that seal). ``None`` when either end was not seen."""
+    if run.cast is None or run.cast_sealed_at is None or run.cast_done_at is None:
+        return None
+    who, _, _, at = run.cast
+    who = run.stations[who].callsign  # the channel's report names stations by callsign
+    first = repair = 0.0
+    for name, st in report.get("stations", {}).items():
+        for start, end in st.get("keyed", []):
+            if name == who and at <= start < run.cast_sealed_at:
+                first += end - start
+            elif run.cast_sealed_at <= start < run.cast_done_at:
+                repair += end - start
+    return repair / first if first > 0 else None
+
+
 def judge(run: Run, ends: list[str]) -> dict:
     sc = run.scenario
     expect = sc.get("expect", {})
@@ -1914,6 +2184,11 @@ def judge(run: Run, ends: list[str]) -> dict:
         lost = run.chat_verdict if run.chat_verdict is not None else ["chat never judged"]
         invariants += lost
         failures += lost
+    if expect.get("net"):
+        if run.net_checks == 0:
+            failures.append("no net-check ran")
+        elif run.net_faults:
+            failures += run.net_faults[:6]
     if expect.get("export"):
         if run.export_faults is None:
             failures.append("no export made")
@@ -1925,7 +2200,8 @@ def judge(run: Run, ends: list[str]) -> dict:
         if run.urgent is None or run.urgent_at is None or run.urgent_heard is None:
             failures.append("emergency never heard")
         else:
-            who = run.urgent[0]
+            # the channel's report names stations by callsign
+            who = run.stations[run.urgent[0]].callsign
             starts = [
                 iv[0]
                 for iv in report.get("stations", {}).get(who, {}).get("keyed", [])
@@ -1939,6 +2215,20 @@ def judge(run: Run, ends: list[str]) -> dict:
         got = len(run.roll_answered or [])
         if got < int(expect["roll_answered"]):
             failures.append(f"roll call answered by {got}, under {expect['roll_answered']}")
+    if expect.get("cast_whole"):
+        others = len(run.stations) - 1
+        got = len(run.cast_got or [])
+        if got < others:
+            failures.append(f"file to all whole at {got} of {others}")
+    if "max_cast_repair_share" in expect:
+        share = cast_repair_share(run, report)
+        run.transfers.append(
+            "repair air "
+            + ("not measured" if share is None else f"{100 * share:.1f} %")
+            + " of the first round's"
+        )
+        if share is None or share > float(expect["max_cast_repair_share"]):
+            failures.append(f"repair air share {share}")
     if "datagram_states" in expect:
         want = list(expect["datagram_states"])
         got = [run.datagram_states.get(t, "never sent") for _, _, t in run.datagrams]
