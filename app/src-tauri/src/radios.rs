@@ -415,12 +415,21 @@ impl Default for Radios {
 /// The window a label belongs to: an added radio's signal window (`signal-<id>`) belongs to
 /// that radio's window, the first's (`signal`) to `main`.
 pub fn owner_of(label: &str) -> String {
-    if label == crate::signal::WINDOW {
+    if label == crate::signal::WINDOW || label == crate::chat::WINDOW {
         return "main".to_owned();
     }
     label
         .strip_prefix("signal-")
+        .or_else(|| label.strip_prefix("chat-"))
         .map_or_else(|| label.to_owned(), |id| format!("{WINDOW_PREFIX}{id}"))
+}
+
+/// The chat window of the window `owner`: `chat` for the first radio's, `chat-<id>` for an
+/// added radio's.
+pub fn chat_of(owner: &str) -> String {
+    owner
+        .strip_prefix(WINDOW_PREFIX)
+        .map_or_else(|| crate::chat::WINDOW.to_owned(), |id| format!("chat-{id}"))
 }
 
 /// The signal window of the window `owner`.
@@ -604,6 +613,9 @@ pub fn heard(app: &AppHandle, payload: &str) {
                 let label = radio.window();
                 app.state::<Radios>().stop(&label);
                 if let Some(window) = app.get_webview_window(&crate::radios::signal_of(&label)) {
+                    let _ = window.destroy();
+                }
+                if let Some(window) = app.get_webview_window(&crate::radios::chat_of(&label)) {
                     let _ = window.destroy();
                 }
                 if let Some(window) = app.get_webview_window(&label) {
@@ -804,6 +816,10 @@ mod tests {
         assert_eq!(owner_of("main"), "main");
         assert_eq!(signal_of("main"), "signal");
         assert_eq!(signal_of("radio-3"), "signal-3");
+        assert_eq!(owner_of("chat"), "main");
+        assert_eq!(owner_of("chat-3"), "radio-3");
+        assert_eq!(chat_of("main"), "chat");
+        assert_eq!(chat_of("radio-3"), "chat-3");
     }
 
     #[test]

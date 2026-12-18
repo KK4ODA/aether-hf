@@ -1192,6 +1192,92 @@ fn wait_for_chat(daemon: &Daemon, callsign: &str, what: &str, check: impl Fn(&[V
 }
 
 #[test]
+fn suspended_chat_sends_nothing_by_itself_until_lifted_and_stays_suspended_over_a_restart() {
+    // ADR-0157 §2.7: the suspend switch holds every transmission chat makes by itself (the
+    // queue at session up, receipts), is kept across a restart, and lifted lets what waited go
+    let dir = std::env::temp_dir().join(format!("aether-chat-suspend-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for name in ["a", "b"] {
+        std::fs::create_dir_all(dir.join(name)).expect("temp dir");
+    }
+    let a = Daemon::start(&dir.join("a"), "a", "W4ODA", "listen = \"127.0.0.1:0\"");
+    let suspended = a.call("chat.suspend", &json!({"on": true}));
+    assert_eq!(suspended["result"]["suspended"], true, "{suspended}");
+    let queued = a.call(
+        "chat.send",
+        &json!({"to": "KK4XYZ", "text": "Written while suspended."}),
+    );
+    assert_eq!(queued["result"]["message"]["state"], "queued", "{queued}");
+    drop(a);
+    let mut a = Daemon::start(&dir.join("a"), "a", "W4ODA", "listen = \"127.0.0.1:0\"");
+    let status = a.call("chat.status", &json!({}));
+    assert_eq!(
+        status["result"]["suspended"], true,
+        "kept over a restart: {status}"
+    );
+
+    let channel = a.sim_address();
+    let b = Daemon::start(
+        &dir.join("b"),
+        "b",
+        "KK4XYZ",
+        &format!("connect = \"{channel}\""),
+    );
+    let connected = a.call("connect", &json!({"remote": "KK4XYZ"}));
+    assert_eq!(connected["ok"], true, "{connected}");
+    a.wait_for_state(&b, "connected", "the session never came up");
+
+    // b writes; a receives it, but a's queue and a's receipt stay home
+    let hello = b.call(
+        "chat.send",
+        &json!({"to": "W4ODA", "text": "Anyone there?"}),
+    );
+    assert_eq!(hello["ok"], true, "{hello}");
+    wait_for_chat(&a, "KK4XYZ", "a never received b's message", |messages| {
+        messages
+            .iter()
+            .any(|m| m["dir"] == "in" && m["text"] == "Anyone there?")
+    });
+    std::thread::sleep(Duration::from_secs(8));
+    let held = chat_history(&a, "KK4XYZ");
+    assert!(
+        held.iter()
+            .any(|m| m["dir"] == "out" && m["state"] == "queued"),
+        "the queue went while suspended: {held:?}"
+    );
+    let theirs = chat_history(&b, "W4ODA");
+    assert!(
+        theirs
+            .iter()
+            .all(|m| m["dir"] == "out" && m["state"] != "received"),
+        "a receipt went while suspended, or the queue crossed: {theirs:?}"
+    );
+
+    // lifted: the queue goes and the receipt with it
+    let lifted = a.call("chat.suspend", &json!({"on": false}));
+    assert_eq!(lifted["result"]["suspended"], false, "{lifted}");
+    wait_for_chat(
+        &b,
+        "W4ODA",
+        "the queue never crossed once lifted",
+        |messages| {
+            messages
+                .iter()
+                .any(|m| m["dir"] == "in" && m["text"] == "Written while suspended.")
+                && messages
+                    .iter()
+                    .any(|m| m["dir"] == "out" && m["state"] == "received")
+        },
+    );
+    let closed = a.call("disconnect", &json!({}));
+    assert_eq!(closed["ok"], true, "{closed}");
+    a.wait_for_state(&b, "idle", "the session never closed");
+    drop(b);
+    drop(a);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_chat_message_written_before_the_call_crosses_and_is_confirmed() {
     let dir = std::env::temp_dir().join(format!("aether-chat-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.73.0 |
+| **Version** | 1.74.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.11 |
 | **Licence** | CC BY 4.0 |
@@ -1028,6 +1028,31 @@ the program's: Aether Chat stays out of it.
 
 **Copy** copies the text without the times. **Clear** empties the box and takes nothing back from
 the session.
+
+### The chat window
+
+**Undock** in the head of Send opens Aether Chat in a window of its own; the Session tab then
+says the chat is in its window, with **Dock** to bring it back. Closing or docking the window
+never ends a session. The window has three parts:
+
+- **Stations** on the left: **Find** filters the conversations, a callsign typed in the box with
+  **Open** starts a new one, and each conversation shows its last line, **N new** for messages
+  not yet read and **N queued** for messages that wait for a session. Below are the stations
+  heard; a **chat** mark says the station's beacon offers Aether Chat.
+- **The conversation** in the middle: the callsign, whether a session with it is up, how it heard
+  this station, **Call** and **Disconnect**, then the messages, each with its time and its state in
+  words (*Waiting for a session*, *Going out*, *Delivered*, *Received by* the other station's
+  chat, *Not sent* with the reason). A waiting message has **Cancel**. Under them the quick messages, the text box and **Send**.
+- **The status bar** at the foot: the state, the dial, the rate, what is queued, and whether chat
+  sends by itself, with **Suspend chat transmissions**.
+
+**Suspend chat transmissions** stops everything Aether Chat sends by itself: the messages waiting at the start of a
+session and the receipts that confirm what arrived. A message you send yourself still goes.
+The switch is kept over a restart; press **Let chat transmit again** and what waited goes.
+
+Quick messages are short lines sent with one click or **Ctrl+1** to **Ctrl+9**; **Edit…** changes
+them (they are kept in the window). **Alt+Up** and **Alt+Down** move between conversations,
+**Ctrl+Shift+S** turns the suspension on and off, **Enter** sends and **Shift+Enter** starts a new line.
 
 ### Recording the radio's audio
 
@@ -2324,3 +2349,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.71.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): a radio in an FM mode on the HF air is left in it, and the **Radio mode** banner says to choose **FM** under **Air** to work FM (WC4Y's IC-7100 in FM-D had been told to set it to USB); the IC-7100's CI-V address, 88. |
 | 1.72.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): **Preset** lists each Icom with USB audio (IC-7300, IC-7610, IC-705, IC-7100, IC-9700) and fills in its CI-V address; on the FM air an Icom is read as FM or FM-D, and the Log says to use FM-D. WC4Y's IC-7100 joins the FM radios tried. |
 | 1.73.0 | 2026-12-18 | [Send and Received](#send-and-received): messages go through Aether Chat; a message written with no session waits for the next one with that station, **✓✓** marks one the other station's chat has, and a message not confirmed goes again. |
+| 1.74.0 | 2026-12-18 | [The chat window](#the-chat-window): **Undock** opens Aether Chat in its own window (stations, the conversation, quick messages, keys, the status bar), and **Suspend chat transmissions** stops what chat sends by itself. |

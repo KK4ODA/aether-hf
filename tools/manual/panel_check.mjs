@@ -792,6 +792,37 @@ const CHECKS = [
       return out;
     })()`,
   },
+  {
+    scene: "chat window",
+    define: {timeline: "idle", page: "chat.html",
+      chat: [{callsign: "N1CALL", unread: 1, messages: [
+        {dir: "out", text: "Net at 1900?", at: -300, state: "delivered"},
+        {dir: "in", text: "Yes, on 3.590.", at: -240, state: "received"},
+        {dir: "out", text: "73", at: -60, state: "queued"}]}]},
+    what: "the undocked chat: a conversation listed and open, its states in words, Suspend toggling and said in the status bar",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const items = document.querySelectorAll("#conversations [data-call]");
+      if (items.length !== 1) out.push(items.length + " conversations listed, not 1");
+      if ($("chat-with").textContent.trim() !== "N1CALL") out.push("the open conversation is '" + $("chat-with").textContent + "'");
+      const text = $("chat-msgs").textContent;
+      for (const words of ["Net at 1900?", "Yes, on 3.590.", "73"])
+        if (!text.includes(words)) out.push("the conversation does not show '" + words + "'");
+      if (!/waiting/i.test(text)) out.push("the queued message does not say it is waiting");
+      for (const el of document.querySelectorAll("button, input, textarea, select"))
+        if (!el.hidden && !el.title && !el.getAttribute("aria-label") && el.offsetParent)
+          out.push((el.id || el.tagName) + " has no tooltip");
+      const auto = $("st-auto").textContent;
+      $("btn-suspend").click();
+      await sleep(600);
+      if ($("st-auto").textContent === auto) out.push("Suspend did not change the status bar: '" + auto + "'");
+      $("btn-suspend").click();
+      await sleep(600);
+      if ($("st-auto").textContent !== auto) out.push("lifting Suspend left '" + $("st-auto").textContent + "'");
+      return out;
+    })()`,
+  },
 ];
 
 async function main() {

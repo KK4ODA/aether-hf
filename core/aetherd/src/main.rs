@@ -2483,6 +2483,7 @@ fn sighting_of(
         detail,
         bandwidth_hz: frame.bandwidth_hz,
         answering: frame.answering,
+        chat: frame.chat,
         position: frame
             .position
             .as_ref()

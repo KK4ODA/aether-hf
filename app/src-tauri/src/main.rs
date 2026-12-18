@@ -25,6 +25,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod aside;
+mod chat;
 mod close;
 mod logs;
 mod portable;
@@ -260,6 +261,17 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // the chat window going, however it went, docks the chat again
+            if chat::is_chat(window.label()) {
+                if matches!(event, tauri::WindowEvent::Destroyed) {
+                    chat::tell_panel(
+                        window.app_handle(),
+                        &radios::owner_of(window.label()),
+                        false,
+                    );
+                }
+                return;
+            }
             // the undocked card going, however it went, puts it back in the panel
             if signal::is_signal(window.label()) {
                 if matches!(event, tauri::WindowEvent::Destroyed) {
@@ -294,12 +306,16 @@ fn main() {
                 tauri::WindowEvent::Destroyed => {
                     // the card's window goes with the panel's, or the shell would outlive it
                     signal::close(window.app_handle(), "main");
+                    chat::close(window.app_handle(), "main");
                     // and every radio's with it: the main window is the program
                     let app = window.app_handle();
                     let radios = app.state::<radios::Radios>();
                     radios.set_ending();
                     for (label, other) in app.webview_windows() {
-                        if label.starts_with(radios::WINDOW_PREFIX) || signal::is_signal(&label) {
+                        if label.starts_with(radios::WINDOW_PREFIX)
+                            || signal::is_signal(&label)
+                            || chat::is_chat(&label)
+                        {
                             let _ = other.destroy();
                         }
                     }
@@ -382,6 +398,7 @@ fn radio_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         tauri::WindowEvent::Destroyed => {
             let app = window.app_handle().clone();
             signal::close(&app, &label);
+            chat::close(&app, &label);
             std::thread::spawn(move || {
                 app.state::<radios::Radios>().stop(&label);
                 radios::tell_panels(&app);
@@ -423,6 +440,21 @@ fn listen_to_panel(app: &tauri::App) {
             Some("state") => {
                 signal::tell_panel(&handle, &owner, signal::is_open(&handle, &owner));
             }
+            _ => {}
+        }
+    });
+    let handle = app.handle().clone();
+    app.listen_any("panel-chat", move |event| {
+        // the chat's own window: the same asks as the signal card's
+        let owner = radios::owner_of(&window_of(event.payload()));
+        match action_of(event.payload()).as_deref() {
+            Some("undock") => {
+                let handle = handle.clone();
+                let control = handle.state::<radios::Radios>().control_of(&owner);
+                tauri::async_runtime::spawn(async move { chat::open(&handle, &owner, &control) });
+            }
+            Some("dock") => chat::close(&handle, &owner),
+            Some("state") => chat::tell_panel(&handle, &owner, chat::is_open(&handle, &owner)),
             _ => {}
         }
     });

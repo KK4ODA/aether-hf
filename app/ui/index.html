@@ -464,6 +464,7 @@
             <div class="pane-head">
               <h2 class="card-title" id="send-title" title="What you send over the session">Send</h2>
               <div class="head-actions">
+                <button id="btn-chat-undock" class="small ghost" title="Open Aether Chat in a window of its own: every conversation, the stations heard, quick messages and the suspend switch. Sessions go on whatever the window does">Undock</button>
                 <button id="btn-copy-sent" class="small ghost" title="Copy the text sent to the clipboard, without the times">Copy</button>
                 <button id="btn-clear-sent" class="small ghost" title="Clear the text sent from this box; nothing is taken back from the session, and its recording is not touched">Clear</button>
               </div>
@@ -478,6 +479,7 @@
               <button id="btn-send" title="Send the text you typed. With no session it waits for the next session with that station." class="primary">Send</button>
               <label class="check" for="enter-sends" title="Send with the Enter key; Shift+Enter starts a new line. Untick to make Enter start a new line"><input type="checkbox" id="enter-sends" title="Send with the Enter key; Shift+Enter starts a new line. Untick to make Enter start a new line" /> Enter sends</label>
               <span class="sub" id="send-note" title="What happened to the last text sent"></span>
+              <span class="sub" id="chat-away" title="Aether Chat is open in a window of its own; this box still sends" hidden>Chat is open in its own window. <button id="btn-chat-dock" class="small ghost" title="Close the chat window: the chat stays here">Dock</button></span>
             </div>
           </section>
           <section class="pane" id="received-pane" aria-labelledby="received-title" title="What the other station sent">

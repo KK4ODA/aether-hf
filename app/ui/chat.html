@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aether — chat</title>
+    <link rel="icon" href="favicon.png" type="image/png" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="theme.js"></script>
+  </head>
+  <!-- Aether Chat undocked (ADR-0157, the proposal's step 2): the conversations the modem's
+       journal keeps, the stations heard, one conversation large, the composer and a status bar
+       with the suspend switch. Everything lives in the daemon: this window only shows it and
+       asks, so closing or docking it never touches a session. -->
+  <body class="chat-window">
+    <header class="bar">
+      <h1 class="brand">
+        <img class="brand-mark" src="mark.png" alt="" width="20" height="20" />
+        <span class="brand-name">Aether</span>
+      </h1>
+      <span class="bar-title" title="Aether Chat: messages kept by the modem, sent in the station's sessions and confirmed by the other station's chat">Chat</span>
+      <div class="head-right">
+        <span class="lamp" id="lamp-ptt" title="TX: lit while the station transmits" role="img" aria-label="Not transmitting">TX</span>
+        <span class="lamp" id="lamp-rx" title="RX: lit while a burst is arriving" role="img" aria-label="Nothing arriving">RX</span>
+        <span class="lamp" id="lamp-busy" title="Busy: lit while the channel carries a signal" role="img" aria-label="Channel clear">Busy</span>
+        <span class="lamp modem-lamp" id="lamp-link" title="Modem: this window's connection to the modem" role="status" aria-label="Not connected to the modem">Modem</span>
+        <button class="small" id="btn-dock" title="Put the chat back in the panel's Session tab and close this window; the conversations and any session go on">Dock</button>
+      </div>
+    </header>
+    <p class="note warn" id="chat-note" title="Why this window is not showing the modem's chat" role="status" hidden></p>
+    <div class="chat-ws">
+      <aside class="chat-side" aria-label="Conversations and stations heard">
+        <div class="chat-sect">
+          <input id="chat-find" type="search" placeholder="Find" aria-label="Find a station or a message" title="Show only the conversations and stations whose callsign or last message holds these letters" />
+        </div>
+        <div class="chat-sect chat-new">
+          <input id="chat-new-call" class="mono" placeholder="Callsign" aria-label="Callsign for a new conversation" title="Type a callsign and press Enter to open a conversation with that station" autocapitalize="characters" spellcheck="false" />
+          <button class="small" id="btn-chat-new" title="Open a conversation with the callsign typed">Open</button>
+        </div>
+        <h2 class="chat-sect-title" id="conv-title" title="Every station the modem's journal holds messages for or from, the latest first">Conversations</h2>
+        <ul class="chat-list" id="conversations" aria-labelledby="conv-title" role="listbox" tabindex="0" title="Alt+Up and Alt+Down move between conversations"></ul>
+        <h2 class="chat-sect-title" id="heard-title" title="The stations this modem has heard lately: SNR, bandwidth, and whether their last beacon said they speak Aether Chat">Heard</h2>
+        <ul class="chat-list chat-heard" id="chat-heard" aria-labelledby="heard-title"></ul>
+      </aside>
+      <main class="chat-main" aria-label="The conversation">
+        <div class="chat-head">
+          <span class="call chat-head-call" id="chat-with" title="The station this conversation is with">—</span>
+          <span class="lamp" id="chat-link" title="Whether a session with this station is up">Not connected</span>
+          <span class="sub" id="chat-heard-there" title="What the modem last heard of this station"></span>
+          <span class="chat-sp"></span>
+          <button class="small" id="btn-chat-call" title="Call this station; written messages go once the session is up" disabled>Call</button>
+          <button class="small" id="btn-chat-hangup" title="End the session with this station" hidden>Disconnect</button>
+        </div>
+        <div class="chat-msgs" id="chat-msgs" role="log" aria-live="polite" aria-label="Messages" tabindex="0" title="The conversation: each message with its number, the time and what became of it">
+          <p class="sub chat-empty" id="chat-empty">Open a conversation on the left, or type a callsign above.</p>
+        </div>
+        <div class="chat-compose">
+          <div class="chat-quick" id="chat-quick" role="group" aria-label="Quick messages" title="Quick messages: Ctrl+1 to Ctrl+9 send them"></div>
+          <textarea id="chat-text" rows="2" aria-label="Message" placeholder="Message" title="Enter sends, Shift+Enter starts a new line. With no session the message waits for the next session with this station" disabled></textarea>
+          <div class="chat-crow">
+            <label class="check" for="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand"><input type="checkbox" id="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand" /> Ask for acknowledgement</label>
+            <span class="sub" id="chat-said" role="status" title="What the modem answered"></span>
+            <span class="chat-sp"></span>
+            <button class="primary" id="btn-chat-send" title="Send the message (Enter)" disabled>Send</button>
+          </div>
+        </div>
+      </main>
+    </div>
+    <footer class="chat-status" aria-label="Station">
+      <span id="st-state" title="What the station is doing">—</span>
+      <span id="st-dial" title="The radio's dial, the bandwidth the station runs and the rung data goes at">—</span>
+      <span id="st-rate" title="Data delivered in the session, bits a second"></span>
+      <span id="st-queue" title="Messages waiting for a session, over all conversations"></span>
+      <span class="chat-sp"></span>
+      <span id="st-auto" title="Whether chat may transmit by itself: a message written earlier at session up, receipts, greetings">Automatic transmissions: on</span>
+      <button class="small" id="btn-suspend" aria-pressed="false" title="Stop every transmission chat makes by itself (Ctrl+Shift+S): queued messages wait, receipts are not sent. Messages you send by hand still go. Kept across a restart">Suspend chat transmissions</button>
+    </footer>
+    <dialog id="quick-dialog" aria-labelledby="quick-dialog-title">
+      <form method="dialog" class="quick-form">
+        <h2 id="quick-dialog-title">Quick messages</h2>
+        <p class="sub">One a line, nine at most; Ctrl+1 sends the first.</p>
+        <textarea id="quick-edit" rows="9" aria-label="Quick messages, one a line"></textarea>
+        <div class="chat-crow">
+          <button value="reset" id="btn-quick-reset" title="Put back the quick messages Aether starts with">Defaults</button>
+          <span class="chat-sp"></span>
+          <button value="cancel">Cancel</button>
+          <button value="save" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="chat.js"></script>
+  </body>
+</html>

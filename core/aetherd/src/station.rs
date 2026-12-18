@@ -793,6 +793,9 @@ pub struct FrameReport {
     /// A beacon's word on calls to its callsign being answered now (ADR-0140); none for every
     /// other frame and for a beacon that does not say.
     pub answering: Option<bool>,
+    /// Whether a beacon says its station speaks Aether Chat (ADR-0155); none for every other
+    /// frame.
+    pub chat: Option<bool>,
     /// Where a beacon says its station is (ADR-0142).
     pub position: Option<aether_link::BeaconPosition>,
 }
@@ -4768,6 +4771,7 @@ impl<P: Ptt> Station<P> {
                 .filter(|_| self.air.moves_bandwidth())
                 .and_then(|hz| u32::try_from(hz).ok());
             report.answering = beacon.answers;
+            report.chat = Some(beacon.chat);
             report.position = beacon.position;
         }
     }
@@ -4796,6 +4800,7 @@ impl<P: Ptt> Station<P> {
             capture_skip: false,
             echo: frame.echo,
             answering: None,
+            chat: None,
             position: None,
         };
         let span_end = span_start + frame.length_s;

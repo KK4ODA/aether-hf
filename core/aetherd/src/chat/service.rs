@@ -166,7 +166,23 @@ impl Chat {
     /// chat bit. What to hand the link.
     pub fn session_up(&mut self, remote: &str, speaks_chat: bool, now_ms: u64) -> Vec<Out> {
         self.session = Some(Session::new(remote.to_owned(), speaks_chat, now_ms));
+        // a message queued earlier goes without a click: held while chat is suspended
+        if self.journal.suspended() {
+            return Vec::new();
+        }
         self.flush(now_ms)
+    }
+
+    /// Suspend chat's automatic transmissions, or let them go again: lifted, what waited goes
+    /// at once (the queue, then a receipt owed). Kept across a restart by the journal.
+    pub fn suspend(&mut self, on: bool, now_ms: u64) -> Vec<Out> {
+        self.journal.set_suspended(on);
+        if on || self.session.is_none() {
+            return Vec::new();
+        }
+        let mut outs = self.flush(now_ms);
+        outs.extend(self.tick(now_ms));
+        outs
     }
 
     /// The session ended. A message handed to it and not delivered waits for the next.
@@ -425,7 +441,9 @@ impl Chat {
         if answer_greeting && !self.journal.suspended() {
             outs.extend(self.greet());
         }
-        outs.extend(self.flush(now_ms));
+        if !self.journal.suspended() {
+            outs.extend(self.flush(now_ms));
+        }
         if receipt_asked && !self.journal.suspended() {
             outs.extend(self.receipt_due());
         }
@@ -843,6 +861,28 @@ mod tests {
         carry(&mut b, &mut a, &receipt, 14_200);
         assert_eq!(state(&a, B, 2), MessageState::Received);
         assert_eq!(b.tick(30_000), Vec::<Out>::new(), "said once");
+    }
+
+    #[test]
+    fn suspended_chat_sends_nothing_by_itself_and_lifted_sends_what_waited() {
+        let (mut a, mut b) = (chat(1), chat(2));
+        a.send(B, "queued", 0, false, 1);
+        assert_eq!(a.suspend(true, 2), Vec::<Out>::new());
+        // the queue does not go at session up, nor when something arrives
+        assert_eq!(a.session_up(B, true, 3), Vec::<Out>::new());
+        b.session_up(A, true, 3);
+        let (_, outs) = b.send(A, "hello", 0, false, 4);
+        assert_eq!(carry(&mut b, &mut a, &outs, 5), Vec::<Out>::new());
+        assert_eq!(received(&a, B), ["hello"]);
+        // the receipt owed waits too
+        assert_eq!(a.tick(5 + 10 * RECEIPT_QUIET_MS), Vec::<Out>::new());
+        assert_eq!(state(&a, B, 1), MessageState::Queued);
+        // lifted: the queue and the receipt go at once
+        let outs = a.suspend(false, 60_000);
+        assert_eq!(bytes(&outs).1, ["chat:1"]);
+        carry(&mut a, &mut b, &outs, 60_100);
+        assert_eq!(received(&b, A), ["queued"]);
+        assert!(!a.journal().suspended());
     }
 
     #[test]

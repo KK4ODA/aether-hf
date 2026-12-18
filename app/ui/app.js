@@ -2545,6 +2545,124 @@ function wireSignalCard() {
   });
 }
 
+// ── Aether Chat's own window ────────────────────────────────────────
+// The Session tab's chat opens as a window of its own (chat.html), the same way as the signal
+// card: the shell owns the window and says when it opens or goes; in a browser the page is a
+// pop-up that announces itself on a BroadcastChannel. The docked boxes keep working meanwhile:
+// both read and write the modem's one journal.
+let chatPopup = null;
+let chatSeenAt = 0;
+let chatPoll = null;
+let chatChannel = null;
+let chatAnswerTimer = null;
+
+function setChatUndocked(out) {
+  $("chat-away").hidden = !out;
+  $("btn-chat-undock").textContent = out ? "Show" : "Undock";
+  $("btn-chat-undock").title = out
+    ? "Bring the chat window to the front"
+    : "Open Aether Chat in a window of its own: every conversation, the stations heard, quick messages and the suspend switch. Sessions go on whatever the window does";
+}
+
+async function undockChat() {
+  $("send-note").textContent = "";
+  if (chatPopup && !chatPopup.closed) {
+    chatPopup.focus();
+    return;
+  }
+  const events = shellEvents();
+  if (events?.emit) {
+    try {
+      await events.emit("panel-chat", { action: "undock", window: shellWindow() });
+      clearTimeout(chatAnswerTimer);
+      chatAnswerTimer = setTimeout(() => {
+        if ($("chat-away").hidden) {
+          $("send-note").textContent = "This version of the desktop application cannot open the chat window: update it, or open the panel in a browser.";
+        }
+      }, 2500);
+      return;
+    } catch {
+      // not allowed here: a browser window will do
+    }
+  }
+  const with_ = lastRemote ? `?with=${encodeURIComponent(lastRemote)}` : "";
+  const popup = window.open(`chat.html${with_}`, "aether-chat", "popup,width=1100,height=720");
+  if (!popup) {
+    $("send-note").textContent = "The browser blocked the window: allow pop-ups for this page, then undock again.";
+    return;
+  }
+  chatPopup = popup;
+  chatSeenAt = Date.now();
+  setChatUndocked(true);
+  watchChatWindow();
+}
+
+function watchChatWindow() {
+  clearInterval(chatPoll);
+  chatPoll = setInterval(() => {
+    const gone = chatPopup ? chatPopup.closed : Date.now() - chatSeenAt > 5000;
+    if (!gone) return;
+    clearInterval(chatPoll);
+    chatPoll = null;
+    chatPopup = null;
+    setChatUndocked(false);
+  }, 500);
+}
+
+async function dockChat() {
+  const events = shellEvents();
+  if (events?.emit && chatPopup === null) {
+    try {
+      await events.emit("panel-chat", { action: "dock", window: shellWindow() });
+      return;
+    } catch {
+      // close it from here
+    }
+  }
+  if (chatPopup && !chatPopup.closed) chatPopup.close();
+  else chatChannel?.postMessage({ dock: true });
+  chatPopup = null;
+  clearInterval(chatPoll);
+  chatPoll = null;
+  setChatUndocked(false);
+}
+
+function wireChatWindow() {
+  $("btn-chat-undock").addEventListener("click", undockChat);
+  $("btn-chat-dock").addEventListener("click", dockChat);
+  const events = shellEvents();
+  if (events?.listen) {
+    events
+      .listen("chat-window", (event) => {
+        const whose = event.payload?.window;
+        if (whose && whose !== shellWindow()) return;
+        clearTimeout(chatAnswerTimer);
+        setChatUndocked(event.payload?.open === true);
+      })
+      .then(() => events.emit("panel-chat", { action: "state", window: shellWindow() }))
+      .catch(() => {});
+    return;
+  }
+  try {
+    chatChannel = new BroadcastChannel("aether-chat");
+  } catch {
+    return;
+  }
+  chatChannel.addEventListener("message", (event) => {
+    if (event.data?.alive === true) {
+      chatSeenAt = Date.now();
+      if ($("chat-away").hidden) {
+        setChatUndocked(true);
+        watchChatWindow();
+      }
+    } else if (event.data?.alive === false && chatPopup === null) {
+      clearInterval(chatPoll);
+      chatPoll = null;
+      setChatUndocked(false);
+    }
+  });
+}
+
 function renderFrames() {
   $("frames-empty").hidden = framesSeen.length > 0;
   $("frames").parentElement.parentElement.hidden = framesSeen.length === 0;
@@ -8052,6 +8170,7 @@ function wire() {
   $("btn-kiss-disconnect").addEventListener("click", () => kissDisconnect(null));
   $("host-enabled").addEventListener("change", applyHostOwned);
   wireSignalCard();
+  wireChatWindow();
   wireRules();
   wireKeying();
   wireLog();

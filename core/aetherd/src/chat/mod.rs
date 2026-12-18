@@ -62,6 +62,13 @@ impl Chat {
         took
     }
 
+    /// Suspend chat's automatic transmissions, or lift the suspension: lifted, what waited
+    /// is handed to the session at once.
+    pub fn suspend_now<P: Ptt>(&mut self, station: &mut Station<P>, on: bool, now_ms: u64) {
+        let outs = self.suspend(on, now_ms);
+        hand(station, outs);
+    }
+
     /// The operator writes to `to`: queued, and sent now when the session up is with `to`.
     pub fn write<P: Ptt>(
         &mut self,

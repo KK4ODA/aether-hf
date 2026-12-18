@@ -2931,6 +2931,8 @@ pub fn frame_json(frame: &crate::station::FrameReport) -> Value {
         "bandwidth_hz": frame.bandwidth_hz,
         // a beacon's word on calls to it (ADR-0140) and where it says its station is (ADR-0142)
         "answering": frame.answering,
+        // a beacon's word that its station speaks Aether Chat (ADR-0155)
+        "chat": frame.chat,
         "position": frame
             .position
             .as_ref()
@@ -4030,6 +4032,7 @@ mod tests {
             detail: None,
             bandwidth_hz: Some(500),
             answering: None,
+            chat: None,
             position: None,
         });
         let response = dispatch_with(&mut station, Some(&mut daemon), &request("heard.list"));

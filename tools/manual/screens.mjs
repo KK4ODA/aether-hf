@@ -938,6 +938,7 @@ function world(scene) {
       ...(scene.storage ?? {}),
     },
     page: scene.page ?? "index.html",
+    chat: scene.chat ?? null,
     peer: PEER,
     seed: 4242,
   };
@@ -1159,6 +1160,29 @@ function pageWorld(D) {
         return D.varac ?? {};
       case "hostapps.find":
         return D.hostapps;
+      case "chat.status":
+        return {offered: true, suspended: chatSuspended, store: 1, session: null, records: false,
+                path: null, fault: null};
+      case "chat.conversations":
+        return {conversations: (D.chat ?? []).map((c) => {
+          const last = c.messages[c.messages.length - 1];
+          return {callsign: c.callsign, last_ms: last ? nowMs() + last.at * 1000 : null,
+                  last_text: last?.text ?? null, last_dir: last?.dir ?? null,
+                  unread: c.unread ?? 0,
+                  queued: c.messages.filter((m) => m.dir === "out" && m.state === "queued").length};
+        })};
+      case "chat.history": {
+        const c = (D.chat ?? []).find((x) => x.callsign === params.callsign);
+        return {callsign: params.callsign, more: false,
+                messages: (c?.messages ?? []).map((m, i) => ({callsign: params.callsign, id: i + 1,
+                  counter: i + 1, precedence: 0, ack: false, state_ms: nowMs() + m.at * 1000,
+                  ...m, at_ms: nowMs() + m.at * 1000}))};
+      }
+      case "chat.read":
+        return {callsign: params.callsign, read_ms: nowMs()};
+      case "chat.suspend":
+        chatSuspended = params.on === true;
+        return {suspended: chatSuspended};
       case "chat.send":
         // Aether Chat takes the message into its journal and sends it on the session
         chatId += 1;
@@ -1171,6 +1195,7 @@ function pageWorld(D) {
   }
 
   let chatId = 0;
+  let chatSuspended = false;
   const sockets = [];
   // for panel_check.mjs: the modem stopped, as a daemon that exits: no connection opens
   let modemDown = false;

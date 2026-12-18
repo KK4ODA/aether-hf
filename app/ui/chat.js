@@ -1,0 +1,761 @@
+// Aether Chat undocked (chat.html; ADR-0157, the proposal's step 2). The conversations live in
+// the modem's journal: this window shows them and asks the modem over the control API, as the
+// panel does, so closing or docking it never touches a session. The panel knows the window is
+// open: the desktop shell tells it, and a browser's panel hears it on a BroadcastChannel.
+
+const $ = (id) => document.getElementById(id);
+
+const endpoint = () => {
+  if (location.protocol === "http:" || location.protocol === "https:") {
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    return `${scheme}//${location.host}/v1`;
+  }
+  return "ws://127.0.0.1:8515/v1";
+};
+
+const pending = new Map();
+let socket = null;
+let nextId = 1;
+let reconnectDelay = 500;
+
+function call(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      reject(new Error("not connected to the modem"));
+      return;
+    }
+    const id = String(nextId++);
+    pending.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+    setTimeout(() => {
+      if (pending.delete(id)) reject(new Error(`${method} timed out`));
+    }, 10000);
+  });
+}
+
+const connected = () => socket !== null && socket.readyState === WebSocket.OPEN;
+
+// ── what the window holds ───────────────────────────────────────────
+let conversations = [];
+let heard = [];
+let current = null; // the callsign of the conversation shown
+let messages = []; // its messages, oldest first
+let status = null;
+let chatStatus = null;
+
+const CALLSIGN = /^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4}(\/[A-Z0-9]{1,4})?(-[0-9]{1,2}|-[TR])?$/;
+
+function normalise(text) {
+  return String(text ?? "").trim().toUpperCase();
+}
+
+function timeOf(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const today = new Date();
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === today.toDateString()
+    ? hm
+    : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${hm}`;
+}
+
+function formatMHz(hz) {
+  return (hz / 1e6).toFixed(3);
+}
+
+// The words for what became of a message: the delivery state, never a symbol alone.
+function stateWords(message) {
+  const who = message.callsign;
+  const how = message.via === "text" ? ", as a line of text" : "";
+  switch (message.state) {
+    case "queued":
+      return [`Waiting for a session with ${who}`, "wait"];
+    case "sending":
+      return ["Going out", "wait"];
+    case "delivered":
+      return [`Delivered${how}: ${who}'s modem has it`, "wait"];
+    case "received":
+      return [`Received by ${who}'s chat`, "ok"];
+    case "acknowledged":
+      return [`Acknowledged by the operator at ${who}`, "ok"];
+    case "failed":
+      return [`Not sent${message.reason ? `: ${message.reason}` : ""}`, "bad"];
+    default:
+      return [message.state ?? "", ""];
+  }
+}
+
+const PRECEDENCE = ["R", "W", "P", "E"];
+
+// ── the conversations and the stations heard ────────────────────────
+function sessionWith() {
+  if (!status || status.state === "idle") return null;
+  // a program's session is not chat's (ADR-0157 §2.4)
+  if (status.owner) return null;
+  return status.remote ? normalise(status.remote) : null;
+}
+
+function matchesFind(...texts) {
+  const find = normalise($("chat-find").value);
+  if (!find) return true;
+  return texts.some((t) => normalise(t).includes(find));
+}
+
+function renderConversations() {
+  const list = $("conversations");
+  list.replaceChildren();
+  const up = sessionWith();
+  const shown = conversations.filter((c) => matchesFind(c.callsign, c.last_text));
+  // a conversation opened here and not yet written in is listed too
+  if (current && !conversations.some((c) => c.callsign === current) && matchesFind(current)) {
+    shown.unshift({ callsign: current, unread: 0, queued: 0, last_ms: null, last_text: null });
+  }
+  for (const c of shown) {
+    const item = document.createElement("li");
+    item.className = "chat-conv";
+    item.role = "option";
+    item.tabIndex = -1;
+    item.dataset.call = c.callsign;
+    item.setAttribute("aria-selected", String(c.callsign === current));
+    const call = document.createElement("span");
+    call.className = "call";
+    call.textContent = c.callsign;
+    const badges = document.createElement("span");
+    badges.className = "chat-badges";
+    if (c.unread > 0) {
+      const b = document.createElement("span");
+      b.className = "chat-badge";
+      b.textContent = `${c.unread} new`;
+      b.title = `${c.unread} message${c.unread === 1 ? "" : "s"} not yet read`;
+      badges.append(b);
+    }
+    if (c.queued > 0) {
+      const b = document.createElement("span");
+      b.className = "chat-badge queued";
+      b.textContent = `${c.queued} queued`;
+      b.title = `${c.queued} message${c.queued === 1 ? "" : "s"} waiting for a session with ${c.callsign}`;
+      badges.append(b);
+    }
+    const meta = document.createElement("span");
+    meta.className = "chat-meta";
+    meta.textContent =
+      up === c.callsign
+        ? "Connected"
+        : c.last_ms
+          ? `${timeOf(c.last_ms)} · ${c.last_text ?? ""}`
+          : "Nothing written yet";
+    meta.title = meta.textContent;
+    item.append(call, badges, meta);
+    item.addEventListener("click", () => open(c.callsign));
+    list.append(item);
+  }
+  if (shown.length === 0) {
+    const none = document.createElement("li");
+    none.className = "sub chat-none";
+    none.textContent = conversations.length ? "None matches." : "No conversations yet.";
+    list.append(none);
+  }
+}
+
+function renderHeard() {
+  const list = $("chat-heard");
+  list.replaceChildren();
+  const shown = heard.filter((h) => matchesFind(h.callsign)).slice(0, 30);
+  for (const h of shown) {
+    const item = document.createElement("li");
+    item.className = "chat-heard-row";
+    const call = document.createElement("button");
+    call.className = "link call";
+    call.textContent = h.callsign;
+    call.title = `Open a conversation with ${h.callsign}`;
+    call.addEventListener("click", () => open(h.callsign));
+    const about = document.createElement("span");
+    about.className = "sub";
+    const parts = [`${Math.round(h.snr_db)} dB`];
+    if (h.bandwidth_hz) parts.push(`${h.bandwidth_hz}`);
+    if (h.chat === true) parts.push("chat");
+    about.textContent = parts.join(" · ");
+    about.title = `Heard ${timeOf(h.last_heard_ms)} at ${h.snr_db.toFixed(1)} dB${
+      h.bandwidth_hz ? `, running ${h.bandwidth_hz} Hz` : ""
+    }${h.chat === true ? "; its beacon says it speaks Aether Chat" : h.chat === false ? "; its beacon says it does not speak Aether Chat" : ""}`;
+    item.append(call, about);
+    list.append(item);
+  }
+  if (shown.length === 0) {
+    const none = document.createElement("li");
+    none.className = "sub chat-none";
+    none.textContent = "Nobody heard yet.";
+    list.append(none);
+  }
+}
+
+// ── one conversation ────────────────────────────────────────────────
+async function open(callsign) {
+  const call = normalise(callsign);
+  if (!CALLSIGN.test(call)) {
+    say(`${call || "That"} is not a callsign`);
+    return;
+  }
+  current = call;
+  messages = [];
+  try {
+    localStorage.setItem("aether.chat.current", call);
+  } catch {
+    // the window opens on no conversation next time
+  }
+  renderHead();
+  renderMessages();
+  renderConversations();
+  $("chat-text").disabled = false;
+  $("btn-chat-send").disabled = false;
+  $("chat-text").placeholder = `Message to ${call}`;
+  $("chat-text").setAttribute("aria-label", `Message to ${call}`);
+  await loadHistory();
+  $("chat-text").focus();
+}
+
+async function loadHistory() {
+  if (!current || !connected()) return;
+  const asked = current;
+  try {
+    const answer = await call("chat.history", { callsign: asked });
+    if (asked !== current) return;
+    messages = answer.messages ?? [];
+    renderMessages();
+    markRead();
+  } catch (error) {
+    say(error.message);
+  }
+}
+
+function markRead() {
+  if (!current || document.visibilityState !== "visible") return;
+  const entry = conversations.find((c) => c.callsign === current);
+  if (!entry || entry.unread === 0) return;
+  entry.unread = 0;
+  renderConversations();
+  call("chat.read", { callsign: current }).catch(() => {});
+}
+
+function renderHead() {
+  $("chat-with").textContent = current ?? "—";
+  const up = current !== null && sessionWith() === current;
+  const busyElsewhere = status && status.state !== "idle" && !up;
+  const link = $("chat-link");
+  link.classList.toggle("on", up);
+  link.textContent = up
+    ? status.state === "connected"
+      ? "Connected"
+      : status.state === "connecting"
+        ? "Calling"
+        : "Closing"
+    : "Not connected";
+  const seen = heard.find((h) => h.callsign === current);
+  $("chat-heard-there").textContent = seen
+    ? `heard ${timeOf(seen.last_heard_ms)} at ${Math.round(seen.snr_db)} dB${seen.chat === true ? " · speaks chat" : ""}`
+    : "";
+  $("btn-chat-call").hidden = up;
+  $("btn-chat-call").disabled = !current || !connected() || busyElsewhere;
+  $("btn-chat-call").title = busyElsewhere
+    ? "The station is busy with another call or session"
+    : "Call this station; written messages go once the session is up";
+  $("btn-chat-hangup").hidden = !up;
+}
+
+function renderMessages() {
+  const pane = $("chat-msgs");
+  const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 8;
+  pane.replaceChildren();
+  if (!current) {
+    const empty = document.createElement("p");
+    empty.className = "sub chat-empty";
+    empty.textContent = "Open a conversation on the left, or type a callsign above.";
+    pane.append(empty);
+    return;
+  }
+  if (messages.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "sub chat-empty";
+    empty.textContent = `Nothing written with ${current} yet.`;
+    pane.append(empty);
+  }
+  let day = "";
+  for (const m of messages) {
+    const thisDay = new Date(m.at_ms).toDateString();
+    if (thisDay !== day) {
+      day = thisDay;
+      const mark = document.createElement("div");
+      mark.className = "chat-day";
+      mark.textContent =
+        thisDay === new Date().toDateString()
+          ? "Today"
+          : new Date(m.at_ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+      pane.append(mark);
+    }
+    pane.append(messageElement(m));
+  }
+  if (atBottom || messages.length < 3) pane.scrollTop = pane.scrollHeight;
+}
+
+function messageElement(m) {
+  const box = document.createElement("div");
+  box.className = `chat-msg ${m.dir === "out" ? "out" : "in"}`;
+  const precedence = PRECEDENCE[m.precedence ?? 0];
+  if (precedence !== "R") box.dataset.precedence = precedence;
+  box.dataset.id = String(m.id);
+  const head = document.createElement("div");
+  head.className = "chat-msg-head";
+  const who = document.createElement("span");
+  who.className = "call";
+  who.textContent = m.dir === "out" ? "You" : m.callsign;
+  const when = document.createElement("span");
+  when.textContent = timeOf(m.at_ms);
+  when.title = new Date(m.at_ms).toLocaleString();
+  const number = document.createElement("span");
+  number.textContent = `#${m.id}`;
+  number.title = `Message ${m.id} ${m.dir === "out" ? "to" : "from"} ${m.callsign} in this conversation`;
+  head.append(who, when, number);
+  if (precedence !== "R") {
+    const p = document.createElement("span");
+    p.className = `chat-prec ${precedence}`;
+    p.textContent = precedence;
+    p.title = { W: "Welfare", P: "Priority", E: "Emergency" }[precedence];
+    head.append(p);
+  }
+  const text = document.createElement("div");
+  text.className = "chat-msg-text";
+  text.textContent = m.text;
+  box.append(head, text);
+  if (m.dir === "out") {
+    const [words, kind] = stateWords(m);
+    const line = document.createElement("div");
+    line.className = `chat-msg-state ${kind}`;
+    line.textContent = words;
+    if (m.state_ms) line.title = `Since ${new Date(m.state_ms).toLocaleString()}`;
+    box.append(line);
+    if (m.state === "queued") {
+      const cancel = document.createElement("button");
+      cancel.className = "small ghost";
+      cancel.textContent = "Cancel";
+      cancel.title = "Take this message back: it will not go";
+      cancel.addEventListener("click", () => cancelMessage(m));
+      box.append(cancel);
+    }
+  } else if (m.ack) {
+    const line = document.createElement("div");
+    line.className = "chat-msg-state wait";
+    line.textContent = "The sender asks for an acknowledgement";
+    box.append(line);
+  }
+  return box;
+}
+
+async function cancelMessage(m) {
+  try {
+    await call("chat.cancel", { callsign: m.callsign, id: m.id });
+  } catch (error) {
+    say(error.message);
+  }
+}
+
+// A chat event: a message changed or arrived.
+function onChat(message) {
+  const call = normalise(message.callsign);
+  if (call === current) {
+    const at = messages.findIndex((m) => m.dir === message.dir && m.id === message.id);
+    if (at >= 0) messages[at] = message;
+    else messages.push(message);
+    renderMessages();
+    if (message.dir === "in") markRead();
+  }
+  scheduleConversations();
+}
+
+let conversationsTimer = null;
+function scheduleConversations() {
+  clearTimeout(conversationsTimer);
+  conversationsTimer = setTimeout(loadConversations, 250);
+}
+
+async function loadConversations() {
+  if (!connected()) return;
+  try {
+    const answer = await call("chat.conversations");
+    conversations = answer.conversations ?? [];
+    renderConversations();
+    // a window opened with nothing chosen shows the newest conversation
+    if (!current && conversations.length) open(conversations[0].callsign);
+  } catch {
+    // shown again at the next refresh
+  }
+}
+
+async function loadHeard() {
+  if (!connected()) return;
+  try {
+    const answer = await call("heard.list");
+    heard = (answer.stations ?? []).slice().sort((a, b) => b.last_heard_ms - a.last_heard_ms);
+    renderHeard();
+    renderHead();
+  } catch {
+    // shown again at the next refresh
+  }
+}
+
+// ── sending ─────────────────────────────────────────────────────────
+let saidTimer = null;
+function say(text) {
+  clearTimeout(saidTimer);
+  $("chat-said").textContent = text;
+  $("chat-said").title = text;
+  if (text) saidTimer = setTimeout(() => say(""), 8000);
+}
+
+async function send(text) {
+  const words = String(text ?? "").replace(/[\r\n]+$/, "");
+  if (!current || !words.trim()) return false;
+  try {
+    const answer = await call("chat.send", { to: current, text: words, ack: $("chat-ack").checked });
+    if (answer.message) onChat(answer.message);
+    say("");
+    return true;
+  } catch (error) {
+    say(error.message);
+    return false;
+  }
+}
+
+async function sendTyped() {
+  const box = $("chat-text");
+  const text = box.value;
+  if (!text.trim()) return;
+  // taken at once: what is typed while the modem answers starts the next message
+  box.value = "";
+  if (!(await send(text))) box.value = text + box.value;
+}
+
+$("btn-chat-send").addEventListener("click", sendTyped);
+$("chat-text").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    sendTyped();
+  }
+});
+
+// ── quick messages ──────────────────────────────────────────────────
+const QUICK_KEY = "aether.chat.quick";
+const QUICK_DEFAULT = ["QSL", "Stand by", "Say again", "QSY?", "73"];
+
+function quickMessages() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(QUICK_KEY) ?? "null");
+    if (Array.isArray(kept)) return kept.filter((t) => typeof t === "string" && t.trim()).slice(0, 9);
+  } catch {
+    // the defaults
+  }
+  return QUICK_DEFAULT;
+}
+
+function renderQuick() {
+  const row = $("chat-quick");
+  row.replaceChildren();
+  quickMessages().forEach((text, i) => {
+    const button = document.createElement("button");
+    button.className = "small";
+    button.textContent = text;
+    button.title = `Send "${text}" (Ctrl+${i + 1})`;
+    button.addEventListener("click", () => send(text));
+    row.append(button);
+  });
+  const edit = document.createElement("button");
+  edit.className = "small ghost";
+  edit.textContent = "Edit…";
+  edit.title = "Change the quick messages";
+  edit.addEventListener("click", editQuick);
+  row.append(edit);
+}
+
+function editQuick() {
+  const dialog = $("quick-dialog");
+  $("quick-edit").value = quickMessages().join("\n");
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+$("quick-dialog").addEventListener("close", () => {
+  const dialog = $("quick-dialog");
+  try {
+    if (dialog.returnValue === "save") {
+      const lines = $("quick-edit")
+        .value.split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(0, 9);
+      localStorage.setItem(QUICK_KEY, JSON.stringify(lines));
+    } else if (dialog.returnValue === "reset") {
+      localStorage.removeItem(QUICK_KEY);
+    }
+  } catch {
+    // kept for this window only
+  }
+  renderQuick();
+});
+window.addEventListener("storage", (event) => {
+  if (event.key === QUICK_KEY) renderQuick();
+});
+
+// ── calling ─────────────────────────────────────────────────────────
+// The panel's own Connect and Disconnect, the same methods: one connection manager, the
+// modem's.
+$("btn-chat-call").addEventListener("click", async () => {
+  if (!current) return;
+  try {
+    await call("connect", { remote: current });
+    say(`Calling ${current}`);
+  } catch (error) {
+    say(error.message);
+  }
+  refresh();
+});
+$("btn-chat-hangup").addEventListener("click", async () => {
+  try {
+    await call("disconnect");
+  } catch (error) {
+    say(error.message);
+  }
+  refresh();
+});
+
+// ── the status bar and the suspend switch ───────────────────────────
+const STATE_WORDS = {
+  idle: "Idle",
+  connecting: "Calling",
+  connected: "Connected",
+  disconnecting: "Closing",
+};
+
+function renderStatus() {
+  const s = status ?? {};
+  const who = s.remote && s.state !== "idle" ? ` ${s.remote}` : "";
+  $("st-state").textContent = connected() ? `${STATE_WORDS[s.state] ?? s.state ?? "—"}${who}` : "No modem";
+  const dial = [];
+  if (s.frequency_hz) dial.push(`${formatMHz(s.frequency_hz)} MHz`);
+  const hz = s.bandwidth?.bandwidth_hz;
+  if (hz) dial.push(`${hz} Hz`);
+  const rung = s.metrics?.sending_rung;
+  if (s.state === "connected" && Number.isInteger(rung)) dial.push(`rung ${rung}`);
+  $("st-dial").textContent = dial.join(" · ") || "—";
+  const bps = s.metrics?.throughput_bps;
+  $("st-rate").textContent = s.state === "connected" && bps > 0 ? `${Math.round(bps)} bit/s` : "";
+  const queued = conversations.reduce((n, c) => n + (c.queued ?? 0), 0);
+  $("st-queue").textContent = queued ? `Queue ${queued}` : "";
+  const suspended = chatStatus?.suspended === true;
+  const auto = $("st-auto");
+  auto.textContent = suspended ? "Automatic transmissions: suspended" : "Automatic transmissions: on";
+  auto.classList.toggle("warn-text", suspended);
+  const button = $("btn-suspend");
+  button.setAttribute("aria-pressed", String(suspended));
+  button.textContent = suspended ? "Let chat transmit again" : "Suspend chat transmissions";
+  button.disabled = !connected();
+  if (chatStatus?.fault) $("chat-note").textContent = `The chat journal: ${chatStatus.fault}`;
+  $("chat-note").hidden = connected() && !chatStatus?.fault;
+  renderHead();
+}
+
+async function toggleSuspend() {
+  const on = chatStatus?.suspended !== true;
+  try {
+    const answer = await call("chat.suspend", { on });
+    chatStatus = { ...(chatStatus ?? {}), suspended: answer.suspended === true };
+    renderStatus();
+  } catch (error) {
+    say(error.message);
+  }
+}
+$("btn-suspend").addEventListener("click", toggleSuspend);
+
+async function refresh() {
+  if (!connected()) return;
+  try {
+    [status, chatStatus] = await Promise.all([call("status"), call("chat.status")]);
+  } catch {
+    return;
+  }
+  renderStatus();
+}
+
+// ── the lamps ───────────────────────────────────────────────────────
+function setLamp(id, on, label) {
+  const lamp = $(id);
+  lamp.classList.toggle("on", on);
+  if (lamp.getAttribute("aria-label") !== label) lamp.setAttribute("aria-label", label);
+}
+
+function applyMetrics(m) {
+  setLamp("lamp-ptt", m.transmitting === true, m.transmitting ? "Transmitting" : "Not transmitting");
+  setLamp("lamp-rx", m.receiving === true, m.receiving ? "A burst is arriving" : "Nothing arriving");
+  setLamp("lamp-busy", m.channel_busy === true, m.channel_busy ? "Channel busy" : "Channel clear");
+}
+
+function setLink(up) {
+  setLamp("lamp-link", up, up ? "Connected to the modem" : "Not connected to the modem");
+  const note = $("chat-note");
+  if (!up) note.textContent = `No modem at ${endpoint()}. Retrying.`;
+  note.hidden = up;
+  renderStatus();
+}
+
+// ── keyboard ────────────────────────────────────────────────────────
+function moveConversation(step) {
+  const calls = [...$("conversations").querySelectorAll(".chat-conv")].map((e) => e.dataset.call);
+  if (calls.length === 0) return;
+  const at = calls.indexOf(current);
+  const next = calls[Math.max(0, Math.min(calls.length - 1, at < 0 ? 0 : at + step))];
+  if (next && next !== current) open(next);
+}
+
+document.addEventListener("keydown", (event) => {
+  if ($("quick-dialog").open) return;
+  if (event.ctrlKey && !event.altKey && !event.shiftKey && /^[1-9]$/.test(event.key)) {
+    const text = quickMessages()[Number(event.key) - 1];
+    if (text) {
+      event.preventDefault();
+      send(text);
+    }
+  } else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+    event.preventDefault();
+    moveConversation(event.key === "ArrowUp" ? -1 : 1);
+  } else if (event.ctrlKey && event.shiftKey && (event.key === "S" || event.key === "s")) {
+    event.preventDefault();
+    toggleSuspend();
+  }
+});
+$("conversations").addEventListener("keydown", (event) => {
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    event.preventDefault();
+    moveConversation(event.key === "ArrowUp" ? -1 : 1);
+  }
+});
+
+function openTyped() {
+  const call = normalise($("chat-new-call").value);
+  if (!call) return;
+  $("chat-new-call").value = "";
+  open(call);
+}
+$("btn-chat-new").addEventListener("click", openTyped);
+$("chat-new-call").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    openTyped();
+  }
+});
+$("chat-find").addEventListener("input", () => {
+  renderConversations();
+  renderHeard();
+});
+document.addEventListener("visibilitychange", markRead);
+
+// ── the connection ──────────────────────────────────────────────────
+function connect() {
+  socket = new WebSocket(endpoint());
+  socket.addEventListener("open", async () => {
+    reconnectDelay = 500;
+    setLink(true);
+    await Promise.all([loadConversations(), loadHeard(), refresh()]);
+    if (current) loadHistory();
+  });
+  socket.addEventListener("message", (message) => {
+    let frame;
+    try {
+      frame = JSON.parse(message.data);
+    } catch {
+      return;
+    }
+    if (frame.event !== undefined) {
+      const data = frame.data ?? {};
+      if (frame.event === "metrics") applyMetrics(data);
+      else if (frame.event === "chat") onChat(data);
+      else if (frame.event === "state") refresh();
+      else if (frame.event === "heard") loadHeard();
+      return;
+    }
+    const waiting = pending.get(frame.id);
+    if (!waiting) return;
+    pending.delete(frame.id);
+    if (frame.ok) waiting.resolve(frame.result ?? {});
+    else waiting.reject(new Error(frame.error?.message ?? "the modem refused"));
+  });
+  socket.addEventListener("close", () => {
+    setLink(false);
+    applyMetrics({});
+    for (const [id, waiting] of pending) {
+      waiting.reject(new Error("the connection closed"));
+      pending.delete(id);
+    }
+    setTimeout(connect, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 10000);
+  });
+  socket.addEventListener("error", () => socket.close());
+}
+
+// the status and the suspend switch, which no event carries, every two seconds
+setInterval(refresh, 2000);
+
+// ── docking ─────────────────────────────────────────────────────────
+// As the signal window: under the shell, Dock asks the shell to close the window and the shell
+// tells the panel; in a browser this page closes itself and says so on a channel.
+const tauri = window.__TAURI__;
+let channel = null;
+try {
+  channel = new BroadcastChannel("aether-chat");
+} catch {
+  channel = null;
+}
+
+function announce(alive) {
+  try {
+    channel?.postMessage({ alive });
+  } catch {
+    // a closed channel says nothing
+  }
+}
+
+$("btn-dock").addEventListener("click", async () => {
+  if (tauri?.event?.emit) {
+    try {
+      await tauri.event.emit("panel-chat", {
+        action: "dock",
+        window: tauri.window?.getCurrentWindow?.().label ?? "chat",
+      });
+      return;
+    } catch {
+      // an older shell: close the window ourselves below
+    }
+  }
+  announce(false);
+  window.close();
+});
+channel?.addEventListener("message", (event) => {
+  if (event.data?.dock === true) {
+    announce(false);
+    window.close();
+  }
+});
+
+announce(true);
+setInterval(() => announce(true), 2000);
+window.addEventListener("pagehide", () => announce(false));
+
+renderQuick();
+renderConversations();
+renderHeard();
+setLink(false);
+try {
+  const kept = localStorage.getItem("aether.chat.current");
+  const asked = new URLSearchParams(location.search).get("with");
+  if (asked || kept) open(asked || kept);
+} catch {
+  // no conversation open
+}
+connect();

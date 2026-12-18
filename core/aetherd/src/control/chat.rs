@@ -82,7 +82,7 @@ pub fn dispatch<P: Ptt>(
         "chat.send" => send(station, daemon, params, now),
         "chat.cancel" => cancel(daemon, params, now),
         "chat.read" => read(daemon, params, now),
-        "chat.suspend" => suspend(daemon, params),
+        "chat.suspend" => suspend(station, daemon, params, now),
         other => Err(ApiError::new(
             "unknown_method",
             format!("This version does not have a method called {other:?}."),
@@ -250,11 +250,16 @@ fn read(daemon: &mut DaemonState, params: &Value, now: u64) -> Result<Value, Api
     Ok(json!({ "callsign": callsign, "read_ms": now }))
 }
 
-fn suspend(daemon: &mut DaemonState, params: &Value) -> Result<Value, ApiError> {
+fn suspend<P: Ptt>(
+    station: &mut Station<P>,
+    daemon: &mut DaemonState,
+    params: &Value,
+    now: u64,
+) -> Result<Value, ApiError> {
     let on = params
         .get("on")
         .and_then(Value::as_bool)
         .ok_or_else(|| bad("on is true to suspend, false to let chat transmit again"))?;
-    daemon.chat.journal_mut().set_suspended(on);
+    daemon.chat.suspend_now(station, on, now);
     Ok(json!({ "suspended": on }))
 }

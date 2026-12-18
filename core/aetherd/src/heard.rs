@@ -84,6 +84,10 @@ pub struct HeardStation {
     /// (ADR-0140). None until one has, and in a list written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answering: Option<bool>,
+    /// Whether its last beacon said it speaks Aether Chat (ADR-0155). None until a beacon has
+    /// been heard from it, and in a list written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<bool>,
     /// Where its last beacon that said so said it is (ADR-0142).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<HeardPosition>,
@@ -157,6 +161,8 @@ pub struct Sighting {
     pub bandwidth_hz: Option<u32>,
     /// A beacon's word on calls to it being answered now (ADR-0140).
     pub answering: Option<bool>,
+    /// A beacon's word that its station speaks Aether Chat (ADR-0155).
+    pub chat: Option<bool>,
     /// A beacon's position (ADR-0142).
     pub position: Option<HeardPosition>,
 }
@@ -216,6 +222,9 @@ impl HeardList {
             if sighting.answering.is_some() {
                 entry.answering = sighting.answering;
             }
+            if sighting.chat.is_some() {
+                entry.chat = sighting.chat;
+            }
             if sighting.position.is_some() {
                 entry.position.clone_from(&sighting.position);
             }
@@ -248,6 +257,7 @@ impl HeardList {
                 bandwidth_hz: sighting.bandwidth_hz,
                 answer_gap_ms: None,
                 answering: sighting.answering,
+                chat: sighting.chat,
                 position: sighting.position,
             };
             self.stations.push(entry.clone());
@@ -353,6 +363,7 @@ mod tests {
             detail: None,
             bandwidth_hz: Some(500),
             answering: None,
+            chat: None,
             position: None,
         }
     }
@@ -391,6 +402,7 @@ mod tests {
             activity: Activity::Connected,
             bandwidth_hz: None,
             answering: None,
+            chat: None,
             position: None,
             ..sighting("W4TGA", 6_000, 4.0)
         });
@@ -401,6 +413,7 @@ mod tests {
             activity: Activity::Probing,
             bandwidth_hz: Some(2300),
             answering: None,
+            chat: None,
             position: None,
             ..sighting("W4TGA", 7_000, 4.0)
         });

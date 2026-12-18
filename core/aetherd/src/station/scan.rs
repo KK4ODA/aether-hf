@@ -1562,6 +1562,7 @@ mod tests {
             capture_skip: false,
             echo: None,
             answering: None,
+            chat: None,
             position: None,
         }
     }
