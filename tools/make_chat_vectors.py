@@ -311,7 +311,10 @@ def main() -> None:
     )
     args = parser.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(build(), separators=(",", ":"), ensure_ascii=False) + "\n")
+    # UTF-8 whatever the system's code page: the vectors hold ✓ and other text (Windows' cp1252
+    # could not write them)
+    text = json.dumps(build(), separators=(",", ":"), ensure_ascii=False) + "\n"
+    args.out.write_text(text, encoding="utf-8", newline="\n")
     print(f"wrote {args.out}")
 
 
