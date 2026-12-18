@@ -874,6 +874,26 @@ under `bench/baselines/`, as every performance claim is. Since 2026-11-13 step 1
 calibration to the proposal's E.7 (from −15 to +15 dB off, the call connects in 99 % of trials
 at 12 dB CNR or more, and a session started 10 dB off takes at most 1.15 times as long).
 
+### Phase 11 — Aether Chat (proposed 2026-12-18; nothing built until the author approves the design)
+
+The design is [`docs/research/aether-chat/01-proposal.md`](research/aether-chat/01-proposal.md),
+answering the author's brief ([`00-brief.md`](research/aether-chat/00-brief.md)), with mockups
+of the four views in [`mockups.html`](research/aether-chat/mockups.html). Aether Chat is a chat
+service inside the daemon, its conversations and queue kept on disk, shown docked in the Session
+tab and undocked as a workspace window, speaking a small versioned record format (the chat
+protocol) inside the session stream and inside a new datagram type. Its steps, each a beta gated
+on criteria written before its tests run (the proposal's *Build order and gates*):
+
+| Step | What ships |
+|---|---|
+| P11-0 | ADRs (the chat protocol, the capability bit 0x40, datagram type 3, the service in the daemon); `docs/spec/chat-protocol.md`; the record format in the model with vectors |
+| P11-1 | The chat service and journal, the docked view rewired, the plain-text fallback for older stations and VarAC (the P0 gate: no message lost or duplicated across drops and restarts) |
+| P11-2 | The undocked workspace, stations panel, status bar, quick messages, **Suspend chat transmissions** |
+| P11-3 | EmComm: incidents and exercise mode, precedence, forms shared with RadioPost, human acknowledgements, numbering, log export |
+| P11-4 | Broadcasts, directed connectionless messages, ordered roll call |
+| P11-5 | Files: connected transfer with resume and images, then broadcast files with repair |
+| P11-6 | Net control, station status and tasks |
+
 ---
 
 ## 14. Next concrete tasks for Claude Code (in order, from 2026-09-15)

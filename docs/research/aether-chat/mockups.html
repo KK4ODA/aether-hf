@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aether Chat mockups</title>
+<meta name="claude:search" content="Static mockups of Aether Chat, a station-to-station chat and emergency-communications workspace for an amateur radio modem. Four views: the compact chat docked in the Session tab, the undocked workspace in standard mode, the same workspace in EmComm mode with precedence and forms, and a net control view with a roll of stations. Dark graphite instrument styling with a light theme; sample callsigns and messages.">
+<style>
+/* SPDX-License-Identifier: MIT OR Apache-2.0
+   Aether Chat mockups (docs/research/aether-chat/00-proposal.md). Static HTML, made-up data.
+   Tokens copied from app/ui/style.css so the mockups read as Aether's own panel. */
+:root{color-scheme:dark;
+--bg:#16181b;--bg-2:#1b1d21;--surface:#1f2226;--surface-2:#25292e;--surface-3:#2c3036;
+--border:#2d3136;--border-strong:#3d4248;--well:#101214;--text:#dde0e3;--text-2:#969da4;--text-3:#666d74;
+--accent:#dde0e3;--accent-ink:#16181b;--link:#6aa9e9;--tx:#e5544b;--rx:#73cf8a;--busy:#d9a441;--idle:#464c53;
+--mono:"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;--ui:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+:root[data-theme=light]{color-scheme:light;--bg:#f4f5f6;--bg-2:#eceef0;--surface:#ffffff;--surface-2:#f1f3f5;--surface-3:#e5e8eb;
+--border:#cfd4d9;--border-strong:#9aa2aa;--well:#ffffff;--text:#0d0f11;--text-2:#3d444b;--text-3:#5f676f;
+--accent:#0d0f11;--accent-ink:#fff;--link:#0b5fb3;--tx:#b3261e;--rx:#17803a;--busy:#8a5a00;--idle:#9aa2aa}
+@media (prefers-color-scheme:light){:root:not([data-theme]){color-scheme:light;--bg:#f4f5f6;--bg-2:#eceef0;--surface:#fff;--surface-2:#f1f3f5;--surface-3:#e5e8eb;
+--border:#cfd4d9;--border-strong:#9aa2aa;--well:#fff;--text:#0d0f11;--text-2:#3d444b;--text-3:#5f676f;--accent:#0d0f11;--accent-ink:#fff;--link:#0b5fb3;--tx:#b3261e;--rx:#17803a;--busy:#8a5a00;--idle:#9aa2aa}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--text);font:13.5px/1.45 var(--ui);overflow-x:clip}
+h1{font-size:18px;font-weight:600;margin:0}
+h2{font-size:15px;font-weight:600;margin:0 0 4px}
+p{margin:0 0 8px;max-width:70ch;color:var(--text-2)}
+.page{max-width:1320px;margin:0 auto;padding:16px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}
+nav a{color:var(--text);text-decoration:none;padding:6px 12px;border:1px solid var(--border);border-radius:3px;background:var(--surface)}
+nav a[aria-current=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.note{font-size:12px;color:var(--text-3)}
+.view{display:none}.view.on{display:block}
+.mono,.call{font-family:var(--mono)}
+.call{font-weight:600}
+button{font:inherit;font-size:12px;height:28px;padding:0 10px;border-radius:3px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);cursor:pointer}
+button.key{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+input,select,textarea{font:inherit;background:var(--well);color:var(--text);border:1px solid var(--border);border-radius:3px;height:28px;padding:0 8px}
+textarea{height:auto;padding:6px 8px;width:100%;resize:none}
+/* the window frame */
+.win{border:1px solid var(--border-strong);border-radius:5px;background:var(--bg-2);overflow:hidden}
+.title{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--surface-3);font-size:12px;color:var(--text-2)}
+.title b{color:var(--text);font-weight:600}
+.title .sp{flex:1}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:8px 12px;background:var(--well);border-bottom:1px solid var(--border)}
+.strip .big{font-size:18px;font-weight:600}
+.lamp{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-2)}
+.lamp::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--idle)}
+.lamp.tx::before{background:var(--tx)}.lamp.rx::before{background:var(--rx)}.lamp.link::before{background:var(--link)}.lamp.busy::before{background:var(--busy)}
+/* the workspace */
+.ws{display:grid;grid-template-columns:230px minmax(0,1fr) 280px;min-height:560px}
+.ws.notools{grid-template-columns:230px minmax(0,1fr)}
+.side{border-right:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column}
+.tools{border-left:1px solid var(--border);background:var(--surface);padding:10px;display:flex;flex-direction:column;gap:12px}
+.sect{padding:8px 10px;border-bottom:1px solid var(--border)}
+.sect h3{font-size:12px;font-weight:600;color:var(--text-2);margin:0 0 6px}
+.conv{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;padding:6px 10px;border-left:3px solid transparent;cursor:default}
+.conv.sel{background:var(--surface-2);border-left-color:var(--link)}
+.conv .meta{grid-column:2/4;font-size:11.5px;color:var(--text-3)}
+.badge{font-size:11px;padding:0 6px;border-radius:9px;background:var(--surface-3);color:var(--text)}
+.badge.q{border:1px solid var(--busy);background:none;color:var(--busy)}
+.heard{display:grid;grid-template-columns:1fr auto;font-size:12px;padding:3px 10px;color:var(--text-2)}
+.heard .call{color:var(--text);font-weight:400}
+.main{display:flex;flex-direction:column;min-height:0}
+.chead{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--surface)}
+.chead .sp{flex:1}
+.msgs{flex:1;padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
+.day{align-self:center;font-size:11px;color:var(--text-3)}
+.m{max-width:78%;padding:6px 10px;border-radius:5px;background:var(--surface);border:1px solid var(--border)}
+.m.out{align-self:flex-end;background:var(--surface-2)}
+.m .h{display:flex;flex-wrap:wrap;gap:8px;font-size:11.5px;color:var(--text-3);margin-bottom:2px}
+.m .st{font-size:11.5px;color:var(--text-2);margin-top:3px}
+.m .st.ok{color:var(--rx)}.m .st.wait{color:var(--busy)}
+.prec{font-size:11px;font-weight:700;padding:0 5px;border-radius:2px;border:1px solid currentColor}
+.prec.E{color:var(--tx)}.prec.P{color:var(--busy)}.prec.W{color:var(--link)}.prec.R{color:var(--text-2)}
+.m.E{border-left:4px solid var(--tx)}.m.P{border-left:4px solid var(--busy)}
+.form{border:1px solid var(--border-strong);border-radius:3px;margin-top:4px;font-size:12.5px}
+.form div{display:grid;grid-template-columns:110px 1fr;border-top:1px solid var(--border);padding:3px 6px}
+.form div:first-child{border-top:0;background:var(--surface-3);font-weight:600;grid-template-columns:1fr}
+.form span:first-child{color:var(--text-3)}
+.compose{border-top:1px solid var(--border);padding:8px 12px;background:var(--surface);display:flex;flex-direction:column;gap:6px}
+.crow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.crow .sp{flex:1}
+.quick{display:flex;flex-wrap:wrap;gap:4px}
+.quick button{height:24px;font-size:11.5px}
+.status{display:flex;flex-wrap:wrap;gap:14px;padding:5px 12px;font-size:12px;color:var(--text-2);border-top:1px solid var(--border);background:var(--surface-3)}
+.status .sp{flex:1}
+.susp{color:var(--busy)}
+.ex{background:repeating-linear-gradient(135deg,var(--busy) 0 10px,transparent 10px 20px);height:6px}
+.exlabel{padding:3px 12px;font-size:12px;font-weight:600;color:var(--busy);background:var(--surface)}
+.bar{height:6px;background:var(--surface-3);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--link)}
+.toolbox h3{font-size:12px;font-weight:600;color:var(--text-2);margin:0 0 6px}
+.toolbox ul{margin:0;padding-left:18px;font-size:12.5px}
+table.roll{width:100%;border-collapse:collapse;font-size:12.5px}
+table.roll th{text-align:left;font-weight:600;color:var(--text-2);font-size:11.5px;padding:5px 8px;border-bottom:1px solid var(--border-strong);background:var(--surface)}
+table.roll td{padding:5px 8px;border-bottom:1px solid var(--border)}
+.ok{color:var(--rx)}.warn{color:var(--busy)}.bad{color:var(--tx)}
+/* the docked view, inside the Session tab */
+.session{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:12px}
+.pane{border:1px solid var(--border);border-radius:5px;background:var(--surface);display:flex;flex-direction:column;min-height:280px}
+.pane .ph{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-2)}
+.pane .ph b{color:var(--text)}.pane .ph .sp{flex:1}
+.pane .pb{flex:1;padding:8px 10px;font-size:13px;display:flex;flex-direction:column;gap:4px}
+.line{display:grid;grid-template-columns:auto 1fr auto;gap:8px}
+.line .t{color:var(--text-3);font-size:11.5px}
+.callouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin:12px 0}
+.callouts div{border-left:2px solid var(--border-strong);padding:2px 10px;font-size:12.5px;color:var(--text-2)}
+.callouts b{color:var(--text)}
+@media(max-width:980px){.ws{grid-template-columns:200px minmax(0,1fr)}.tools{grid-column:1/-1;border-left:0;border-top:1px solid var(--border)}}
+@media(max-width:680px){.ws,.ws.notools{grid-template-columns:minmax(0,1fr)}.side{border-right:0;border-bottom:1px solid var(--border)}.session{grid-template-columns:minmax(0,1fr)}.m{max-width:100%}}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>Aether Chat: four views</h1>
+<p>Mockups for review, drawn in Aether's own panel style. Static: nothing here talks to a modem. Callsigns, messages and readings are sample data.</p>
+<nav aria-label="Views">
+<a href="#docked">Docked in the Session tab</a>
+<a href="#standard">Undocked, standard</a>
+<a href="#emcomm">Undocked, EmComm</a>
+<a href="#netcontrol">Net control</a>
+</nav>
+
+<!-- 1. Docked -->
+<section class="view" id="docked" aria-label="Docked chat">
+<div class="callouts">
+<div><b>Same place, same size.</b> The two panes stay where the Send and Received panes are today, so nothing moves for a current user.</div>
+<div><b>One conversation.</b> Docked shows the session's station only. Each line has its state in words, not only a mark.</div>
+<div><b>Undock</b> opens the full workspace in its own window. The session carries on; docking back loses nothing.</div>
+</div>
+<div class="win">
+<div class="title"><b>Aether — HF, FTDX10</b><span class="sp"></span>Status · <b>Session</b> · Stations · Setup · Log · Help</div>
+<div class="strip"><span class="big">Connected</span><span class="call">KK4ODA-1 ⇄ ND1J</span><span>7.082 MHz</span><span>500 Hz · rung 6</span><span>SNR 4 dB</span><span class="lamp rx">RX</span><span class="lamp">TX</span><span class="lamp">Busy</span></div>
+<div class="session">
+<div class="pane">
+<div class="ph"><b>Chat with <span class="mono">ND1J</span></b><span class="sp"></span>2 queued · about 40 s<button title="Open the chat workspace in its own window">Undock</button></div>
+<div class="pb">
+<div class="line"><span class="t">14:02</span><span>Good afternoon, signal is fine here</span><span class="ok">received</span></div>
+<div class="line"><span class="t">14:03</span><span>Can you QSY to 7.084 after this?</span><span class="ok">received</span></div>
+<div class="line"><span class="t">14:05</span><span>Sending the net list next</span><span class="warn">sending</span></div>
+<div class="line"><span class="t">14:05</span><span>Then I'll stand by</span><span class="warn">queued</span></div>
+</div>
+<div class="compose"><textarea rows="2" aria-label="Message to ND1J" placeholder="Type, Enter sends"></textarea><div class="crow"><span class="note">Enter sends · Shift+Enter new line</span><span class="sp"></span><button class="key">Send</button></div></div>
+</div>
+<div class="pane">
+<div class="ph"><b>From <span class="mono">ND1J</span></b><span class="sp"></span>last 4 dB · 86 bit/s</div>
+<div class="pb">
+<div class="line"><span class="t">14:02</span><span>KK4ODA de ND1J, you are 5 by 5 into Senoia</span><span></span></div>
+<div class="line"><span class="t">14:04</span><span>Yes, 7.084 works, after the net list</span><span></span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<!-- 2. Standard -->
+<section class="view" id="standard" aria-label="Undocked workspace, standard mode">
+<div class="callouts">
+<div><b>Left:</b> conversations, then stations heard with SNR, bandwidth and whether each answers chat.</div>
+<div><b>Centre:</b> the conversation, large. Each message shows its delivery state in words and its air time.</div>
+<div><b>Right:</b> the tools panel, closed by default in standard mode. The status bar holds the suspend switch.</div>
+</div>
+<div class="win">
+<div class="title"><b>Aether Chat — HF, FTDX10</b><span class="sp"></span><button>Dock</button></div>
+<div class="ws notools">
+<aside class="side">
+<div class="sect"><input aria-label="Find a station or message" placeholder="Find" style="width:100%"></div>
+<div class="sect"><h3>Conversations</h3></div>
+<div class="conv sel"><span class="call">ND1J</span><span></span><span class="badge q">2 queued</span><span class="meta">Connected · 7.082 · 500 Hz</span></div>
+<div class="conv"><span class="call">WC4Y</span><span></span><span class="badge">1 new</span><span class="meta">Last 13:20 · 3.590</span></div>
+<div class="conv"><span class="call">KE4QCM</span><span></span><span></span><span class="meta">Yesterday · nothing queued</span></div>
+<div class="conv"><span>All stations</span><span></span><span></span><span class="meta">Broadcasts on this dial</span></div>
+<div class="sect" style="margin-top:auto"><h3>Heard on 7.082</h3></div>
+<div class="heard"><span class="call">ND1J</span><span>4 dB · 500 · chat</span></div>
+<div class="heard"><span class="call">KQ4SAX</span><span>−6 dB · 2300 · chat</span></div>
+<div class="heard"><span class="call">W4TGA</span><span>−2 dB · 2300</span></div>
+</aside>
+<main class="main">
+<div class="chead"><span class="call" style="font-size:15px">ND1J</span><span class="lamp link">Connected 6 min</span><span class="note">Senoia, EM73 · 4 dB here, 7 dB there</span><span class="sp"></span><button>Ping</button><button>Send file</button><button>Disconnect</button></div>
+<div class="msgs">
+<div class="day">Today</div>
+<div class="m"><div class="h"><span class="call">ND1J</span><span>14:02</span></div>KK4ODA de ND1J, you are 5 by 5 into Senoia</div>
+<div class="m out"><div class="h"><span>14:02</span><span>#41</span></div>Good afternoon, signal is fine here<div class="st ok">Received by ND1J's chat · 6 s on the air</div></div>
+<div class="m out"><div class="h"><span>14:03</span><span>#42</span></div>Can you QSY to 7.084 after this?<div class="st ok">Received by ND1J's chat · 4 s</div></div>
+<div class="m"><div class="h"><span class="call">ND1J</span><span>14:04</span></div>Yes, 7.084 works, after the net list</div>
+<div class="m out"><div class="h"><span>14:05</span><span>#43</span></div>Sending the net list next<div class="st wait">Transmitting · 210 of 512 bytes acknowledged</div><div class="bar" aria-hidden="true"><i style="width:41%"></i></div></div>
+<div class="m out"><div class="h"><span>14:05</span><span>#44</span></div>Then I'll stand by<div class="st wait">Queued · goes after #43 · about 40 s at 86 bit/s</div></div>
+</div>
+<div class="compose">
+<div class="quick" aria-label="Quick messages"><button>QSL</button><button>Stand by</button><button>Say again</button><button>QSY?</button><button>73</button><button>Edit…</button></div>
+<textarea rows="2" aria-label="Message to ND1J" placeholder="Message to ND1J"></textarea>
+<div class="crow"><label class="note"><input type="checkbox" style="height:auto"> Ask for acknowledgement</label><span class="sp"></span><button class="key">Send</button></div>
+</div>
+</main>
+</div>
+<div class="status"><span class="lamp rx">Receiving</span><span>7.082 MHz · 500 Hz · rung 6</span><span>86 bit/s</span><span>Queue 2 · about 40 s</span><span class="sp"></span><span>Automatic transmissions: on</span><button>Suspend chat transmissions</button></div>
+</div>
+</section>
+
+<!-- 3. EmComm -->
+<section class="view" id="emcomm" aria-label="Undocked workspace, EmComm mode">
+<div class="callouts">
+<div><b>Mode bar.</b> The incident and exercise banner are always visible. Exercise is striped and says EXERCISE in words.</div>
+<div><b>Precedence</b> is a letter and a word, never colour alone. Emergency jumps the queue at the next transmission.</div>
+<div><b>Forms</b> travel as values only; the receiver shows and prints the same ICS-213 layout as RadioPost.</div>
+</div>
+<div class="win">
+<div class="title"><b>Aether Chat — HF, FTDX10</b><span class="sp"></span><button>Dock</button></div>
+<div class="ex" aria-hidden="true"></div>
+<div class="exlabel">EXERCISE · DeKalb ARES SET 2026 · incident 26-014 · operational period 2 (12:00–18:00)</div>
+<div class="ws">
+<aside class="side">
+<div class="sect"><h3>Conversations</h3></div>
+<div class="conv sel"><span class="call">EOC</span><span class="note">KO4WX</span><span class="badge q">1 queued</span><span class="meta">Connected · 3.590 · 500 Hz</span></div>
+<div class="conv"><span class="call">SHELTER-2</span><span class="note">KE4QCM</span><span class="badge">E 1</span><span class="meta">Emergency, acknowledged</span></div>
+<div class="conv"><span>Net: DeKalb ARES</span><span></span><span class="badge">5/7</span><span class="meta">Roll call 14:00</span></div>
+<div class="sect"><h3>Stations</h3></div>
+<div class="heard"><span class="call">KO4WX · EOC</span><span class="ok">checked in</span></div>
+<div class="heard"><span class="call">KE4QCM · SHELTER-2</span><span class="ok">checked in</span></div>
+<div class="heard"><span class="call">WC4Y</span><span class="warn">not heard 40 min</span></div>
+</aside>
+<main class="main">
+<div class="chead"><span class="call" style="font-size:15px">EOC</span><span class="note mono">KO4WX</span><span class="lamp link">Connected</span><span class="sp"></span><button>Form…</button><button>Sitrep…</button><button>Send file</button></div>
+<div class="msgs">
+<div class="m P"><div class="h"><span class="prec P">P</span><span>Priority</span><span class="call">EOC</span><span>13:41</span><span>Msg 26-014/EOC/12</span></div>Need shelter count by 14:30 for the county update.<div class="st">You acknowledged: understood, 13:42</div></div>
+<div class="m out"><div class="h"><span class="prec R">R</span><span>Routine</span><span>13:55</span><span>Msg 26-014/KK4ODA-1/31</span></div>
+<div class="form"><div>ICS-213 General message</div><div><span>To</span><span>EOC Logistics</span></div><div><span>From</span><span>Net control</span></div><div><span>Subject</span><span>Shelter counts</span></div><div><span>Message</span><span>Shelter 1: 42 adults, 9 children. Shelter 2: 17 adults. Generator fuel to 22:00.</span></div></div>
+<div class="st ok">Received by EOC's chat · 118 bytes · 18 s on the air · acknowledgement asked</div></div>
+<div class="m out E"><div class="h"><span class="prec E">E</span><span>Emergency</span><span>14:06</span><span>Msg 26-014/KK4ODA-1/32</span></div>Shelter 2 reports medical transport needed, one adult, non-life-threatening fall.<div class="st wait">Queued first · goes at the next transmission · acknowledgement asked</div></div>
+</div>
+<div class="compose">
+<div class="crow"><label>Precedence <select aria-label="Precedence"><option>R Routine</option><option>W Welfare</option><option>P Priority</option><option>E Emergency</option></select></label><label class="note"><input type="checkbox" checked style="height:auto"> Ask for acknowledgement</label><span class="sp"></span><span class="note">Do not send names, medical details or addresses you would not read aloud on the air.</span></div>
+<textarea rows="2" aria-label="Message to EOC"></textarea>
+<div class="crow"><span class="sp"></span><button class="key">Send</button></div>
+</div>
+</main>
+<aside class="tools">
+<div class="toolbox"><h3>Incident</h3><ul><li>26-014 DeKalb ARES SET (exercise)</li><li>Tactical: NET CONTROL as KK4ODA-1</li><li>Period 2, 12:00–18:00</li></ul></div>
+<div class="toolbox"><h3>Waiting for acknowledgement</h3><ul><li>#32 E to EOC, queued</li><li>#31 R to EOC, received, not yet acknowledged</li></ul></div>
+<div class="toolbox"><h3>Forms</h3><ul><li>ICS-213 General message</li><li>ICS-213RR Resource request</li><li>ICS-214 Activity log</li><li>ARRL Radiogram</li></ul></div>
+<div class="toolbox"><h3>Log</h3><ul><li>Export TXT, CSV or report</li><li>214 for this period</li></ul></div>
+</aside>
+</div>
+<div class="status"><span class="lamp rx">Receiving</span><span>3.590 MHz · 500 Hz · rung 3</span><span>Queue 1 (E)</span><span class="sp"></span><span class="susp">Exercise</span><button>Suspend chat transmissions</button></div>
+</div>
+</section>
+
+<!-- 4. Net control -->
+<section class="view" id="netcontrol" aria-label="Net control workspace">
+<div class="callouts">
+<div><b>One roll.</b> Each station's last check-in, status, assignment and what it has acknowledged.</div>
+<div><b>Broadcast with an ordered roll call.</b> Stations answer one after another in their list order, so acknowledgements never collide.</div>
+<div><b>Nothing new on the air</b> for the table itself: it is built from check-ins, beacons and acknowledgements already received.</div>
+</div>
+<div class="win">
+<div class="title"><b>Aether Chat — Net control, DeKalb ARES</b><span class="sp"></span><button>Dock</button></div>
+<div class="ex" aria-hidden="true"></div>
+<div class="exlabel">EXERCISE · incident 26-014 · 3.590 MHz, 500 Hz</div>
+<div class="chead"><b>Net: DeKalb ARES</b><span class="note">7 stations · 5 checked in this period</span><span class="sp"></span><button>Call roll</button><button>Broadcast…</button><button>Export log</button></div>
+<div style="padding:12px;overflow-x:auto">
+<table class="roll">
+<thead><tr><th>Station</th><th>Tactical</th><th>Last heard</th><th>SNR</th><th>Status</th><th>Assignment</th><th>Bulletin 3</th></tr></thead>
+<tbody>
+<tr><td class="call">KO4WX</td><td>EOC</td><td>14:05</td><td>6 dB</td><td class="ok">On station</td><td>County EOC liaison</td><td class="ok">Acknowledged</td></tr>
+<tr><td class="call">KE4QCM</td><td>SHELTER-2</td><td>14:01</td><td>−3 dB</td><td class="ok">On station</td><td>Shelter 2</td><td class="ok">Acknowledged</td></tr>
+<tr><td class="call">ND1J</td><td>RELAY-S</td><td>13:52</td><td>4 dB</td><td class="ok">On station</td><td>Southern relay</td><td class="warn">Received, no answer</td></tr>
+<tr><td class="call">KQ4SAX</td><td>MOBILE-1</td><td>13:40</td><td>−8 dB</td><td class="warn">Moving</td><td>Supply run</td><td class="warn">Waiting</td></tr>
+<tr><td class="call">W4TGA</td><td></td><td>13:22</td><td>1 dB</td><td>Available</td><td></td><td class="ok">Acknowledged</td></tr>
+<tr><td class="call">WC4Y</td><td>SHELTER-1</td><td>13:20</td><td>2 dB</td><td class="bad">Not heard 45 min</td><td>Shelter 1</td><td class="bad">Not heard</td></tr>
+<tr><td class="call">KK4ODA-2</td><td></td><td>none</td><td></td><td>Expected</td><td></td><td></td></tr>
+</tbody></table>
+</div>
+<div class="status"><span class="lamp busy">Roll call: 3 of 7 answered · next KQ4SAX in about 8 s</span><span class="sp"></span><button>Stop roll call</button><button>Suspend chat transmissions</button></div>
+</div>
+</section>
+
+<p class="note" style="margin-top:12px">Sample data throughout. Source: docs/research/aether-chat/mockups.html in the aether-hf repository.</p>
+</div>
+<script>
+{
+  const views=[...document.querySelectorAll('.view')], links=[...document.querySelectorAll('nav a')];
+  const show=()=>{const id=(location.hash||'#docked').slice(1);const v=views.find(x=>x.id===id)?id:'docked';
+    views.forEach(x=>x.classList.toggle('on',x.id===v));links.forEach(a=>a.setAttribute('aria-current',a.hash==='#'+v));};
+  addEventListener('hashchange',show);show();
+  new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true});
+}
+</script>
+</body>
+</html>
