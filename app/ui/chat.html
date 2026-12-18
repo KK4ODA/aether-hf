@@ -58,6 +58,12 @@
           <div class="chat-quick" id="chat-quick" role="group" aria-label="Quick messages" title="Quick messages: Ctrl+1 to Ctrl+9 send them"></div>
           <textarea id="chat-text" rows="2" aria-label="Message" placeholder="Message" title="Enter sends, Shift+Enter starts a new line. With no session the message waits for the next session with this station" disabled></textarea>
           <div class="chat-crow">
+            <select id="chat-prec" class="narrow" aria-label="Precedence" title="The message's precedence: an emergency goes before everything not yet handed to the link, then priority, welfare and routine. Priority and emergency ask for an acknowledgement unless you untick it">
+              <option value="routine">Routine</option>
+              <option value="welfare">Welfare</option>
+              <option value="priority">Priority</option>
+              <option value="emergency">Emergency</option>
+            </select>
             <label class="check" for="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand"><input type="checkbox" id="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand" /> Ask for acknowledgement</label>
             <span class="sub" id="chat-said" role="status" title="What the modem answered"></span>
             <span class="chat-sp"></span>

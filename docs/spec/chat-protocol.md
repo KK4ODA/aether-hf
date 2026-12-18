@@ -187,9 +187,14 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 4. A message is resent in a later session when the other station's greeting does not cover it. A
    receiver that holds a message's store and counter already does not show it again. A message
    the link delivered in the session under way is not sent again in it.
-5. Messages go in counter order. A receiver takes a message's counter as what it holds up to, so
-   a sender with messages the link delivered but no receipt confirmed sends nothing new in a
-   later session until the other station's greeting has said what it holds.
+5. Messages go in precedence order, emergency first, and in counter order within a precedence.
+   A receiver keeps the counters it holds above a gap; its "up to" is the highest counter held
+   with nothing missing below it, and it shows no counter twice. A sender with messages the link
+   delivered but no receipt confirmed sends nothing new in a later session until the other
+   station's greeting has said what it holds. A sender keeps at most one of its transmissions'
+   worth of records handed to the link and not yet sent, so a message of higher precedence
+   written later goes before every record not yet handed over. A record is not cut: one
+   transmission's worth at most goes before it.
 6. A greeting from another store than the one last heard (a journal started afresh) holds
    nothing yet: the receiver's "up to" for that station starts again from 0.
 7. A stream that does not start with a greeting, from a station whose session did not set the
@@ -201,6 +206,12 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
    that asked for an acknowledgement or whose precedence is priority or emergency. For any other
    message it goes alone once 4 s have passed since the message arrived with nothing of the
    station's own to carry it, so the last lines of a conversation are confirmed in their session.
+9. A person's acknowledgement (kind 3) is a message of its own, with its own counter, at the
+   precedence of the message it answers, which it names by that message's counter in its
+   referred counter. It is never asked to be acknowledged, and nothing acknowledges it. A message
+   that came as a line of text cannot be acknowledged.
+10. A message of a kind the receiver does not show still takes its counter, so the receipts after
+    it are not held at a gap.
 
 ## 8. Change log
 
@@ -209,3 +220,4 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 | 1 (draft) | 2026-12-18 | First version: records, kinds 0-12, datagram body, capability bits |
 | 1 (draft) | 2026-12-18 | §3 counters per station written to; §7 messages in counter order, a new store, text lines, a malformed record |
 | 1 (draft) | 2026-12-18 | §7 rules numbered in order; a message delivered in the session is not resent in it (rule 4); a routine message's receipt goes alone after 4 s quiet (rule 8) |
+| 1 (draft) | 2026-12-18 | §7 rule 5 precedence order, gaps held, one transmission's worth handed at a time; rule 9 acknowledgements; rule 10 kinds not shown |

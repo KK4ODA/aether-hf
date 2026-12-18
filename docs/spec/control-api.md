@@ -586,11 +586,17 @@ A message as the API gives it: `callsign` (the other station), `dir` (`out` or `
 number in that conversation and direction, from 1), `counter` (on the air: an outgoing message's
 is its id, an incoming one's the sender's, 0 for a line of text), `text`, `at_ms`, `state`
 (`queued`, waiting for a session; `sending`, on the link; `delivered`, the link has all of it;
-`received`, the other station's chat has it; `acknowledged`, its operator acknowledged it, step
-3; `failed`, with `reason`; an incoming message is `received`), `state_ms`, `precedence` (0
-routine, 1 welfare, 2 priority, 3 emergency), `ack` (an operator's acknowledgement is asked),
-`via` (`records` or `text`, once it went or came) and `reason`. A message delivered as text is
-final at `delivered`: no receipt follows.
+`received`, the other station's chat has it; `acknowledged`, its operator acknowledged it, the
+`reason` then the acknowledgement's word and comment, as `Will do: truck at 1400`; `failed`, with
+`reason`; an incoming message is `received`), `state_ms`, `precedence` (0 routine, 1 welfare, 2
+priority, 3 emergency), `ack` (an operator's acknowledgement is asked), `via` (`records` or
+`text`, once it went or came), `reason`, `kind` (`text`, or `ack` for a person's acknowledgement),
+and on an acknowledgement `refers` (the counter of the message it answers) and `code` (1
+received, 2 understood, 3 will do, 4 unable); a received message this station's operator
+acknowledged carries `answered`, the code given. A message delivered as text is final at
+`delivered`: no receipt follows. Messages go to the link emergency first, then priority, welfare
+and routine, and at most one transmission's worth waits there unsent
+(`docs/spec/chat-protocol.md` §7 rule 5).
 
 | Method | Params | Result |
 | --- | --- | --- |
@@ -598,9 +604,10 @@ final at `delivered`: no receipt follows.
 | `chat.conversations` | — | `conversations`, newest first: `callsign`, `last_ms`, `last_text`, `last_dir`, `unread` (received after the operator last read it), `queued` (outgoing not yet delivered) |
 | `chat.history` | `callsign`, `limit?` (1–500; 500) | `callsign`, `messages` (the last `limit`, oldest first), `more` (older ones are kept) |
 | `chat.send` | `to` (a callsign), `text` (1–4000 bytes; line ends at its end are dropped), `precedence?` (`routine`, `welfare`, `priority`, `emergency` or `R`, `W`, `P`, `E`; routine), `ack?` (an operator's acknowledgement asked; true for priority and emergency, false otherwise) | `message`: queued, or on its way when a session with `to` is up. Refused `bad_params` for an empty or long message, a bad callsign or precedence |
+| `chat.ack` | `callsign`, `id` (a received message's), `code?` (`received`, `understood`, `will_do`, `unable`; received), `comment?` (at most 4000 bytes) | `message`: the acknowledgement, queued as a message of its own at the precedence of the one it answers, which now carries `answered`. Refused `not_acknowledgeable` for no such message, one that came as a line of text, or an acknowledgement |
 | `chat.cancel` | `callsign`, `id` | `message`, now `failed` with reason `cancelled`. Refused `not_cancellable` for a message no longer queued |
 | `chat.read` | `callsign` | `callsign`, `read_ms`: what was received from the station up to now counts as read |
-| `chat.suspend` | `on` | `suspended`. While suspended, chat sends nothing on its own: no greeting in answer, nothing queued for a station when a session with it comes up, no receipt alone. A message the operator writes during a session still goes, and takes with it what waited for that station. The switch is kept in the chat folder, so it holds over a restart; lifted during a session, what waited goes at once |
+| `chat.suspend` | `on` | `suspended`. While suspended, chat sends nothing on its own: no greeting in answer, nothing queued for a station when a session with it comes up, no receipt alone. A message the operator writes or acknowledges during a session still goes; what waited for that station from before stays held. The switch is kept in the chat folder, so it holds over a restart; lifted during a session, what waited goes at once |
 
 ### 4.6 The diagnostic bundle
 

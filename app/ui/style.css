@@ -5273,6 +5273,33 @@ body.chat-window .head-right {
   margin-top: var(--s1);
 }
 
+.chat-msg.ack .chat-msg-text {
+  font-style: italic;
+}
+
+.chat-ack-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  align-items: center;
+}
+
+.chat-ack-parts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  align-items: center;
+}
+
+.chat-ack-parts[hidden] {
+  display: none;
+}
+
+.chat-ack-comment {
+  width: calc(18ch + 20px);
+  margin-top: var(--s1);
+}
+
 .chat-prec {
   font-weight: 700;
   padding: 0 4px;

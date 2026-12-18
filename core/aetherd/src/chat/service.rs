@@ -10,14 +10,16 @@
 //!   own. A greeting's "up to" is a receipt.
 //! - The stream is read as records only when its first two bytes are a greeting's; otherwise as
 //!   lines of text. A station that does not state the chat bit is sent lines of text.
-//! - Records go in counter order, so a receiver takes a message's counter as its "up to"; one it
-//!   holds already is not shown again.
+//! - Records go in precedence order, emergency first, and in counter order within a precedence;
+//!   a receiver keeps the counters it holds above a gap, and shows none twice.
+//! - What is handed the link is paced: at most one transmission's worth waits there unsent, so a
+//!   message of higher precedence written now goes before everything not yet handed over.
 //! - A message sent in a session and not covered by the other's greeting in the next is sent
 //!   again.
 
 use aether_chat::{Greeting, Kind, Precedence, Record, StreamReader};
 
-use super::journal::{Dir, Heard, Journal, Message, MessageState, Peer, Via};
+use super::journal::{Dir, Heard, Journal, Message, MessageKind, MessageState, Peer, Via};
 
 /// A received line longer than this is not text: the session's bytes are left to the panel.
 const LINE_MAX: usize = 4096;
@@ -73,6 +75,12 @@ struct Session {
     text_total: usize,
     raw_used: bool,
     records_sent: bool,
+    /// Messages the operator sent in this session: while chat is suspended only these go, a
+    /// person's own act, never what waited from before.
+    asked: Vec<u32>,
+    /// Messages wait that the pacing held back: the run loop's passes hand them over as the
+    /// link takes what it holds.
+    backlog: bool,
 }
 
 impl Session {
@@ -91,7 +99,60 @@ impl Session {
             text_total: 0,
             raw_used: false,
             records_sent: false,
+            asked: Vec::new(),
+            backlog: false,
         }
+    }
+}
+
+/// How much chat may hand the link now (`docs/spec/chat-protocol.md` §7 rule 5): what the link
+/// holds unsent goes first, so the pacing keeps that to one transmission's worth, and a message
+/// of higher precedence written meanwhile waits behind no more than that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    /// Bytes chat may add to what the link holds unsent.
+    pub left: usize,
+    /// The link holds nothing unsent: one record goes whatever its size.
+    pub link_empty: bool,
+}
+
+impl Room {
+    /// No pacing: the tests', and a station with no link to ask.
+    pub const UNLIMITED: Self = Self {
+        left: usize::MAX,
+        link_empty: true,
+    };
+
+    /// Room in a link that carries `transmission` bytes a transmission and holds `unsent`.
+    #[must_use]
+    pub const fn of(transmission: usize, unsent: usize) -> Self {
+        Self {
+            left: transmission.saturating_sub(unsent),
+            link_empty: unsent == 0,
+        }
+    }
+}
+
+/// The words an acknowledgement's code is shown with.
+#[must_use]
+pub const fn ack_word(code: u8) -> &'static str {
+    match code {
+        1 => "Received",
+        2 => "Understood",
+        3 => "Will do",
+        4 => "Unable",
+        _ => "Acknowledged",
+    }
+}
+
+/// An acknowledgement's kind on the air.
+const fn ack_kind(code: u8) -> aether_chat::records::AckKind {
+    use aether_chat::records::AckKind;
+    match code {
+        2 => AckKind::Understood,
+        3 => AckKind::WillDo,
+        4 => AckKind::Unable,
+        _ => AckKind::Received,
     }
 }
 
@@ -121,6 +182,7 @@ pub struct Chat {
     journal: Journal,
     session: Option<Session>,
     changed: Vec<Message>,
+    room: Room,
 }
 
 impl Chat {
@@ -131,7 +193,13 @@ impl Chat {
             journal,
             session: None,
             changed: Vec::new(),
+            room: Room::UNLIMITED,
         }
+    }
+
+    /// How much may be handed the link now; the run loop sets it each pass.
+    pub const fn set_room(&mut self, room: Room) {
+        self.room = room;
     }
 
     /// The journal.
@@ -244,13 +312,64 @@ impl Chat {
         now_ms: u64,
     ) -> (Message, Vec<Out>) {
         let message = self.journal.add_out(to, text, precedence, ack, now_ms);
-        self.changed.push(message.clone());
-        let outs = if self.session_remote() == Some(to) {
-            self.flush(now_ms)
-        } else {
-            Vec::new()
-        };
+        let outs = self.queued(&message, now_ms);
         (message, outs)
+    }
+
+    /// A message the operator wrote, queued: handed to the session if it is with its station.
+    fn queued(&mut self, message: &Message, now_ms: u64) -> Vec<Out> {
+        self.changed.push(message.clone());
+        if self.session_remote() != Some(message.callsign.as_str()) {
+            return Vec::new();
+        }
+        if let Some(session) = self.session.as_mut() {
+            session.asked.push(message.id);
+        }
+        self.flush(now_ms)
+    }
+
+    /// The operator acknowledges `callsign`'s message `id` with `code` (1 received, 2
+    /// understood, 3 will do, 4 unable) and an optional comment. The acknowledgement is a
+    /// message of its own, at the precedence of the one it answers.
+    ///
+    /// # Errors
+    /// When there is no such message, or it came as plain text, which cannot be answered so.
+    pub fn acknowledge(
+        &mut self,
+        callsign: &str,
+        id: u32,
+        code: u8,
+        comment: &str,
+        now_ms: u64,
+    ) -> Result<(Message, Vec<Out>), &'static str> {
+        if !(1..=4).contains(&code) {
+            return Err("an acknowledgement is 1 received, 2 understood, 3 will do or 4 unable");
+        }
+        let of = self
+            .journal
+            .conversation(callsign)
+            .and_then(|c| c.message(Dir::In, id))
+            .cloned()
+            .ok_or("there is no such message")?;
+        if of.via != Some(Via::Records) || of.counter == 0 {
+            return Err("it came as a line of plain text: that station reads no acknowledgements");
+        }
+        if of.kind == MessageKind::Ack {
+            return Err("an acknowledgement is not acknowledged");
+        }
+        let message = self.journal.add_out_kind(
+            callsign,
+            comment,
+            of.precedence,
+            false,
+            Some((of.counter, code)),
+            now_ms,
+        );
+        if let Some(answered) = self.journal.set_answered(callsign, id, code) {
+            self.changed.push(answered);
+        }
+        let outs = self.queued(&message, now_ms);
+        Ok((message, outs))
     }
 
     /// The operator takes back a message not yet delivered.
@@ -429,11 +548,17 @@ impl Chat {
                         self.covered(&remote, up_to, now_ms);
                     }
                 }
-                Some(Kind::Text) if self.take_text(&remote, record, now_ms) => {
+                Some(kind @ (Kind::Text | Kind::Ack))
+                    if self.take_message(&remote, record, kind, now_ms) =>
+                {
                     receipt_asked |= record.ack_asked
                         || Precedence::of(record.precedence) >= Precedence::Priority;
                 }
-                // the kinds steps 3 to 6 read: stepped over until then
+                // a message of a kind not shown yet still takes its counter, or every receipt
+                // after it would stop at the gap
+                Some(kind) if kind.is_message() => {
+                    self.hold_only(&remote, record.counter, now_ms);
+                }
                 _ => {}
             }
         }
@@ -450,39 +575,94 @@ impl Chat {
         outs
     }
 
-    /// A text record: shown unless held already. Whether it was new.
-    fn take_text(&mut self, remote: &str, record: &Record, now_ms: u64) -> bool {
-        let peer = self
+    /// A message record (words or an acknowledgement): shown unless held already. Whether it
+    /// was new.
+    fn take_message(&mut self, remote: &str, record: &Record, kind: Kind, now_ms: u64) -> bool {
+        let mut peer = self
             .journal
             .conversation(remote)
             .map(|c| c.peer.clone())
             .unwrap_or_default();
-        if record.counter <= peer.up_to {
+        if record.counter == 0 || !peer.hold(record.counter) {
             return false;
         }
+        let (text, heard_kind, code) = if kind == Kind::Ack {
+            let Ok((code, comment)) = aether_chat::records::read_ack(record) else {
+                return false;
+            };
+            (comment, MessageKind::Ack, Some(code))
+        } else {
+            (
+                aether_chat::records::read_text(record),
+                MessageKind::Text,
+                None,
+            )
+        };
         let message = self.journal.add_in(
             remote,
-            &aether_chat::records::read_text(record),
+            &text,
             Heard {
                 counter: record.counter,
                 precedence: record.precedence,
                 ack: record.ack_asked,
                 via: Via::Records,
+                kind: heard_kind,
+                refers: record.refers,
+                code,
             },
             now_ms,
         );
         self.changed.push(message);
-        self.journal.set_peer(
-            remote,
-            Peer {
-                up_to: record.counter,
-                ..peer
-            },
-        );
+        self.journal.set_peer(remote, peer);
+        if let (Some(code), Some(refers)) = (code, record.refers) {
+            self.acknowledged(remote, refers, code, &text, now_ms);
+        }
         if let Some(session) = self.session.as_mut() {
             session.unreceipted_since.get_or_insert(now_ms);
         }
         true
+    }
+
+    /// A message of a kind this version does not show yet: its counter is held, nothing else.
+    fn hold_only(&mut self, remote: &str, counter: u32, now_ms: u64) {
+        let mut peer = self
+            .journal
+            .conversation(remote)
+            .map(|c| c.peer.clone())
+            .unwrap_or_default();
+        if counter == 0 || !peer.hold(counter) {
+            return;
+        }
+        self.journal.set_peer(remote, peer);
+        if let Some(session) = self.session.as_mut() {
+            session.unreceipted_since.get_or_insert(now_ms);
+        }
+    }
+
+    /// A person at `remote` acknowledged this station's message with `counter`.
+    fn acknowledged(&mut self, remote: &str, counter: u32, code: u8, comment: &str, now_ms: u64) {
+        let Some(id) = self.journal.conversation(remote).and_then(|c| {
+            c.messages
+                .iter()
+                .find(|m| m.dir == Dir::Out && m.counter == counter && m.via == Some(Via::Records))
+                .map(|m| m.id)
+        }) else {
+            return;
+        };
+        let word = ack_word(code);
+        let reason = if comment.trim().is_empty() {
+            word.to_owned()
+        } else {
+            format!("{word}: {}", comment.trim())
+        };
+        self.set(
+            remote,
+            id,
+            MessageState::Acknowledged,
+            None,
+            Some(&reason),
+            now_ms,
+        );
     }
 
     /// The other station's greeting named its store: another than the one known means its
@@ -501,6 +681,7 @@ impl Chat {
             Peer {
                 store: Some(store),
                 up_to: 0,
+                above: Vec::new(),
                 read_ms: peer.read_ms,
             },
         );
@@ -583,21 +764,27 @@ impl Chat {
     /// receipt for since (the spec's §7 rule 8). Without it the last lines of a conversation
     /// stay unconfirmed until the next session's greeting.
     pub fn tick(&mut self, now_ms: u64) -> Vec<Out> {
+        let mut refill = Vec::new();
+        if self.session.as_ref().is_some_and(|s| s.backlog)
+            && (self.room.link_empty || self.room.left > 0)
+        {
+            refill = self.flush(now_ms);
+        }
         if self.journal.suspended() {
-            return Vec::new();
+            return refill;
         }
         let due = self.session.as_ref().is_some_and(|s| {
             s.unreceipted_since
                 .is_some_and(|t| now_ms.saturating_sub(t) >= RECEIPT_QUIET_MS)
         });
         if !due {
-            return Vec::new();
+            return refill;
         }
-        let outs = self.receipt_due();
+        refill.extend(self.receipt_due());
         if let Some(session) = self.session.as_mut() {
             session.unreceipted_since = None;
         }
-        outs
+        refill
     }
 
     /// Hand the session what waits for its station.
@@ -655,16 +842,28 @@ impl Chat {
         outs.extend(self.receipt_due());
         let mut going: Vec<Message> = if heard { unconfirmed } else { Vec::new() };
         going.extend(queued);
-        going.sort_by_key(|m| m.counter);
+        // while suspended, only what the operator sent in this session goes
+        if self.journal.suspended() {
+            let asked = self
+                .session
+                .as_ref()
+                .map(|s| s.asked.clone())
+                .unwrap_or_default();
+            going.retain(|m| asked.contains(&m.id));
+        }
+        going.sort_by_key(|m| (std::cmp::Reverse(m.precedence), m.counter));
+        let mut room = self.room;
+        let mut backlog = false;
         for message in going {
-            let mut record = aether_chat::records::text(message.counter, &message.text)
-                .with_precedence(precedence(message.precedence));
-            if message.ack {
-                record = record.asking_ack();
-            }
-            let Ok(bytes) = record.encode() else {
+            let Ok(bytes) = encode(&message) else {
                 continue;
             };
+            if bytes.len() > room.left && !room.link_empty {
+                backlog = true;
+                break;
+            }
+            room.left = room.left.saturating_sub(bytes.len());
+            room.link_empty = false;
             self.set(
                 &remote,
                 message.id,
@@ -675,13 +874,17 @@ impl Chat {
             );
             outs.push(Out::Track(bytes, reference(message.id)));
         }
+        self.room = room;
+        if let Some(session) = self.session.as_mut() {
+            session.backlog = backlog;
+        }
         outs
     }
 
     /// Lines of text to a station that does not speak chat.
     fn send_text(&mut self, remote: &str, queued: &[Message], now_ms: u64) -> Vec<Out> {
         let mut outs = Vec::new();
-        for message in queued {
+        for message in queued.iter().filter(|m| m.kind == MessageKind::Text) {
             let mut line = message.text.replace(['\r', '\n'], " ");
             line.push('\n');
             self.set(
@@ -712,6 +915,24 @@ impl Chat {
         self.changed.push(changed.clone());
         Some(changed)
     }
+}
+
+/// A message as its record on the air.
+fn encode(message: &Message) -> Result<Vec<u8>, aether_chat::records::Error> {
+    let record = match message.kind {
+        MessageKind::Ack => aether_chat::records::ack(
+            message.counter,
+            message.refers.unwrap_or(0),
+            ack_kind(message.code.unwrap_or(1)),
+            &message.text,
+        ),
+        MessageKind::Text => aether_chat::records::text(message.counter, &message.text),
+    };
+    let mut record = record.with_precedence(precedence(message.precedence));
+    if message.ack {
+        record = record.asking_ack();
+    }
+    record.encode()
 }
 
 /// A record's precedence from the journal's number.
@@ -793,6 +1014,183 @@ mod tests {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// The references handed, in order.
+    fn refs(outs: &[Out]) -> Vec<String> {
+        bytes(outs).1
+    }
+
+    #[test]
+    fn an_emergency_written_behind_a_backlog_goes_before_what_is_not_yet_handed() {
+        let mut a = chat(1);
+        // a link whose transmission carries 600 bytes: 5 kB of routine messages wait
+        a.set_room(Room::of(600, 0));
+        let words = "x".repeat(500);
+        for t in 0..10 {
+            a.send(B, &words, 0, false, t);
+        }
+        let outs = a.session_up(B, true, 20);
+        // one transmission's worth goes; the rest waits for room
+        assert_eq!(refs(&outs), ["chat:1"]);
+        // the link holds a whole transmission unsent; then the emergency is written
+        a.set_room(Room::of(600, 600));
+        let (emergency, outs) = a.send(B, "MAYDAY relay", 3, true, 21);
+        assert_eq!(emergency.id, 11);
+        assert!(
+            outs.is_empty(),
+            "no room until the link takes what it holds"
+        );
+        // the link took it: the emergency is the next record handed, before the routine nine
+        a.set_room(Room::of(600, 0));
+        let outs = a.tick(22);
+        assert_eq!(refs(&outs)[0], "chat:11");
+        // and the paced rest follows, oldest first, as room comes
+        let mut order = refs(&outs);
+        for t in 23..40 {
+            a.set_room(Room::of(600, 0));
+            order.extend(refs(&a.tick(t)));
+        }
+        let expected: Vec<String> = [11, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+            .iter()
+            .map(|id| format!("chat:{id}"))
+            .collect();
+        assert_eq!(order, expected);
+    }
+
+    #[test]
+    fn a_receiver_holds_counters_out_of_order_and_shows_none_twice() {
+        let (mut a, mut b) = (chat(1), chat(2));
+        a.set_room(Room::of(20, 0));
+        a.send(B, "routine one", 0, false, 1);
+        a.send(B, "routine two", 0, false, 2);
+        let first = a.session_up(B, true, 3);
+        b.session_up(A, true, 3);
+        carry(&mut a, &mut b, &first, 4);
+        let (_, outs) = a.send(B, "priority", 2, false, 5);
+        assert!(outs.is_empty(), "nothing should go: {}", outs.len());
+        a.set_room(Room::of(20, 0));
+        let outs = a.tick(6);
+        assert_eq!(refs(&outs), ["chat:3"]);
+        carry(&mut a, &mut b, &outs, 7);
+        let peer = b.journal().conversation(A).unwrap().peer.clone();
+        assert_eq!((peer.up_to, peer.above), (1, vec![3]));
+        a.set_room(Room::of(20, 0));
+        let outs = a.tick(8);
+        carry(&mut a, &mut b, &outs, 9);
+        let peer = b.journal().conversation(A).unwrap().peer.clone();
+        assert_eq!((peer.up_to, peer.above), (3, Vec::<u32>::new()));
+        assert_eq!(received(&b, A), ["routine one", "priority", "routine two"]);
+        // the same records again show nothing new
+        let mut again = chat(1);
+        again.send(B, "routine one", 0, false, 1);
+        let outs = again.session_up(B, true, 10);
+        let (data, _) = bytes(&outs);
+        let greeting = aether_chat::records::Greeting::new(1, 0)
+            .record()
+            .unwrap()
+            .encode()
+            .unwrap();
+        // skip again's greeting: b's session already read one
+        b.received(&data[greeting.len()..], 11);
+        assert_eq!(received(&b, A).len(), 3);
+    }
+
+    #[test]
+    fn a_persons_acknowledgement_goes_back_and_marks_the_message() {
+        let (mut a, mut b) = (chat(1), chat(2));
+        let (asked, outs) = a.send(B, "Need water at shelter 2", 2, true, 1);
+        let outs = {
+            let mut all = a.session_up(B, true, 2);
+            all.extend(outs);
+            all
+        };
+        b.session_up(A, true, 2);
+        let answer = carry(&mut a, &mut b, &outs, 3);
+        carry(&mut b, &mut a, &answer, 4);
+        assert_eq!(state(&a, B, asked.id), MessageState::Received);
+        let heard = b
+            .journal()
+            .conversation(A)
+            .unwrap()
+            .message(Dir::In, 1)
+            .cloned()
+            .unwrap();
+        assert!(heard.ack);
+        let (ack, outs) = b
+            .acknowledge(A, heard.id, 3, "truck leaves 1400", 5)
+            .expect("acknowledged");
+        assert_eq!(
+            (ack.kind, ack.refers, ack.code),
+            (MessageKind::Ack, Some(1), Some(3))
+        );
+        assert_eq!(ack.precedence, 2, "at the precedence of what it answers");
+        let shown = b
+            .journal()
+            .conversation(A)
+            .unwrap()
+            .message(Dir::In, 1)
+            .cloned()
+            .unwrap();
+        assert_eq!(shown.answered, Some(3));
+        let (data, _) = bytes(&outs);
+        assert_eq!(data[0] >> 4, Kind::Ack as u8);
+        carry(&mut b, &mut a, &outs, 6);
+        let sent = a
+            .journal()
+            .conversation(B)
+            .unwrap()
+            .message(Dir::Out, asked.id)
+            .cloned()
+            .unwrap();
+        assert_eq!(sent.state, MessageState::Acknowledged);
+        assert_eq!(sent.reason.as_deref(), Some("Will do: truck leaves 1400"));
+        let shown = a
+            .journal()
+            .conversation(B)
+            .unwrap()
+            .message(Dir::In, 1)
+            .cloned()
+            .unwrap();
+        assert_eq!((shown.kind, shown.code), (MessageKind::Ack, Some(3)));
+        // an acknowledgement is not acknowledged, and a line of text cannot be
+        assert!(a.acknowledge(B, 1, 1, "", 7).is_err());
+    }
+
+    #[test]
+    fn a_message_of_a_kind_not_shown_still_takes_its_counter() {
+        let (mut a, mut b) = (chat(1), chat(2));
+        b.session_up(A, true, 1);
+        let greeting = aether_chat::records::Greeting::new(1, 0)
+            .record()
+            .unwrap()
+            .encode()
+            .unwrap();
+        let status = aether_chat::records::status(1, aether_chat::records::Status::Available, "")
+            .encode()
+            .unwrap();
+        let text = aether_chat::records::text(2, "after it").encode().unwrap();
+        let mut data = greeting;
+        data.extend(status);
+        data.extend(text);
+        b.received(&data, 2);
+        assert_eq!(received(&b, A), ["after it"]);
+        assert_eq!(b.journal().conversation(A).unwrap().peer.up_to, 2);
+        let _ = &mut a;
+    }
+
+    #[test]
+    fn suspended_chat_paces_out_only_what_the_operator_sent_in_the_session() {
+        let mut a = chat(1);
+        a.send(B, "waited from before", 0, false, 1);
+        a.suspend(true, 2);
+        let up = a.session_up(B, true, 3);
+        assert!(up.is_empty(), "nothing waits for B: {}", up.len());
+        a.set_room(Room::of(30, 0));
+        let (now, outs) = a.send(B, "typed now while suspended", 0, false, 4);
+        assert_eq!(refs(&outs), [format!("chat:{}", now.id)]);
+        a.set_room(Room::of(30, 0));
+        assert!(refs(&a.tick(5)).is_empty(), "what waited stays held");
     }
 
     #[test]

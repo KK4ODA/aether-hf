@@ -77,7 +77,7 @@ function stateWords(message) {
     case "received":
       return [`Received by ${who}'s chat`, "ok"];
     case "acknowledged":
-      return [`Acknowledged by the operator at ${who}`, "ok"];
+      return [`Acknowledged by the operator at ${who}${message.reason ? `: ${message.reason}` : ""}`, "ok"];
     case "failed":
       return [`Not sent${message.reason ? `: ${message.reason}` : ""}`, "bad"];
     default:
@@ -86,6 +86,25 @@ function stateWords(message) {
 }
 
 const PRECEDENCE = ["R", "W", "P", "E"];
+
+// An acknowledgement's codes, as chat.ack takes them and as they are shown.
+const ACK_CODES = [
+  ["received", "Received", "Say the message arrived"],
+  ["understood", "Understood", "Say the message was read and understood"],
+  ["will_do", "Will do", "Say the request will be carried out"],
+  ["unable", "Unable", "Say the request cannot be carried out"],
+];
+const ACK_WORDS = { 1: "Received", 2: "Understood", 3: "Will do", 4: "Unable" };
+
+// The message of this conversation an acknowledgement refers to: an incoming one refers to
+// this station's message by its counter (an outgoing message's counter is its number); an
+// outgoing one to the other station's counter.
+function referredId(m) {
+  if (m.refers == null) return null;
+  if (m.dir === "in") return m.refers;
+  const of = messages.find((x) => x.dir === "in" && x.counter === m.refers);
+  return of ? of.id : null;
+}
 
 // ── the conversations and the stations heard ────────────────────────
 function sessionWith() {
@@ -324,7 +343,20 @@ function messageElement(m) {
   }
   const text = document.createElement("div");
   text.className = "chat-msg-text";
-  text.textContent = m.text;
+  if (m.kind === "ack") {
+    box.classList.add("ack");
+    const id = referredId(m);
+    const word = ACK_WORDS[m.code] ?? "Acknowledged";
+    text.textContent = m.text ? `${word}: ${m.text}` : word;
+    const of = document.createElement("span");
+    of.textContent = id ? `acknowledges #${id}` : "an acknowledgement";
+    of.title = id
+      ? `A person's acknowledgement of message ${id} ${m.dir === "out" ? "from" : "to"} ${m.callsign}`
+      : "A person's acknowledgement";
+    head.append(of);
+  } else {
+    text.textContent = m.text;
+  }
   box.append(head, text);
   if (m.dir === "out") {
     const [words, kind] = stateWords(m);
@@ -341,13 +373,70 @@ function messageElement(m) {
       cancel.addEventListener("click", () => cancelMessage(m));
       box.append(cancel);
     }
-  } else if (m.ack) {
-    const line = document.createElement("div");
-    line.className = "chat-msg-state wait";
-    line.textContent = "The sender asks for an acknowledgement";
-    box.append(line);
+  } else if (m.kind !== "ack" && m.via === "records") {
+    if (m.answered) {
+      const line = document.createElement("div");
+      line.className = "chat-msg-state ok";
+      line.textContent = `You answered: ${ACK_WORDS[m.answered] ?? "acknowledged"}`;
+      box.append(line);
+    } else if (m.ack) {
+      const line = document.createElement("div");
+      line.className = "chat-msg-state wait";
+      line.textContent = "The sender asks for an acknowledgement";
+      box.append(line);
+    }
+    box.append(ackRow(m));
   }
   return box;
+}
+
+// The buttons that acknowledge a received message, with an optional comment. Shown open on a
+// message that asked for it and not yet answered; behind "Acknowledge" otherwise.
+function ackRow(m) {
+  const row = document.createElement("div");
+  row.className = "chat-ack-row";
+  const open = m.ack && !m.answered;
+  const toggle = document.createElement("button");
+  toggle.className = "small ghost";
+  toggle.textContent = "Acknowledge…";
+  toggle.title = `Answer message ${m.id} with a person's acknowledgement`;
+  const parts = document.createElement("span");
+  parts.className = "chat-ack-parts";
+  parts.hidden = !open;
+  toggle.hidden = open;
+  toggle.addEventListener("click", () => {
+    parts.hidden = false;
+    toggle.hidden = true;
+    comment.focus();
+  });
+  const comment = document.createElement("input");
+  comment.className = "chat-ack-comment";
+  comment.placeholder = "Comment";
+  comment.setAttribute("aria-label", `Comment with the acknowledgement of message ${m.id}`);
+  comment.title = "Words sent with the acknowledgement, if any";
+  parts.append(comment);
+  for (const [code, word, why] of ACK_CODES) {
+    const button = document.createElement("button");
+    button.className = "small";
+    button.textContent = word;
+    button.dataset.code = code;
+    button.title = `${why}: sent to ${m.callsign} as an acknowledgement of message ${m.id}`;
+    button.addEventListener("click", () => acknowledge(m, code, comment.value));
+    parts.append(button);
+  }
+  row.append(toggle, parts);
+  return row;
+}
+
+async function acknowledge(m, code, comment) {
+  try {
+    const answer = await call("chat.ack", { callsign: m.callsign, id: m.id, code, comment: comment.trim() });
+    if (answer.message) onChat(answer.message);
+    await loadHistory();
+    say("");
+  } catch (error) {
+    say(error.message);
+  }
 }
 
 async function cancelMessage(m) {
@@ -415,7 +504,12 @@ async function send(text) {
   const words = String(text ?? "").replace(/[\r\n]+$/, "");
   if (!current || !words.trim()) return false;
   try {
-    const answer = await call("chat.send", { to: current, text: words, ack: $("chat-ack").checked });
+    const answer = await call("chat.send", {
+      to: current,
+      text: words,
+      precedence: $("chat-prec").value,
+      ack: $("chat-ack").checked,
+    });
     if (answer.message) onChat(answer.message);
     say("");
     return true;
@@ -435,6 +529,11 @@ async function sendTyped() {
 }
 
 $("btn-chat-send").addEventListener("click", sendTyped);
+// priority and emergency ask for an acknowledgement by default (D5); the box can be unticked
+$("chat-prec").addEventListener("change", () => {
+  const p = $("chat-prec").value;
+  $("chat-ack").checked = p === "priority" || p === "emergency";
+});
 $("chat-text").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();

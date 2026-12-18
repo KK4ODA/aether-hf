@@ -1188,7 +1188,22 @@ function pageWorld(D) {
         chatId += 1;
         return {message: {callsign: params.to, dir: "out", id: chatId, counter: chatId,
                           text: params.text, at_ms: nowMs(), state: "sending", state_ms: nowMs(),
-                          precedence: 0, ack: false}};
+                          precedence: ["routine", "welfare", "priority", "emergency"]
+                            .indexOf(params.precedence ?? "routine"),
+                          ack: params.ack === true}};
+      case "chat.ack": {
+        // a person's acknowledgement: kept as a message of its own, the one it answers marked
+        const c = (D.chat ?? []).find((x) => x.callsign === params.callsign);
+        const of = c?.messages[params.id - 1];
+        const code = {received: 1, understood: 2, will_do: 3, unable: 4}[params.code ?? "received"];
+        if (of) of.answered = code;
+        chatId += 1;
+        const message = {dir: "out", text: params.comment ?? "", at: 0, state: "sending",
+                         kind: "ack", refers: params.id, code};
+        c?.messages.push(message);
+        return {message: {callsign: params.callsign, id: chatId, counter: chatId, precedence: 0,
+                          ack: false, state_ms: nowMs(), ...message, at_ms: nowMs()}};
+      }
       default:
         return {};
     }

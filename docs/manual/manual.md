@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.74.0 |
+| **Version** | 1.75.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.11 |
 | **Licence** | CC BY 4.0 |
@@ -1042,13 +1042,31 @@ never ends a session. The window has three parts:
 - **The conversation** in the middle: the callsign, whether a session with it is up, how it heard
   this station, **Call** and **Disconnect**, then the messages, each with its time and its state in
   words (*Waiting for a session*, *Going out*, *Delivered*, *Received by* the other station's
-  chat, *Not sent* with the reason). A waiting message has **Cancel**. Under them the quick messages, the text box and **Send**.
+  chat, *Acknowledged by the operator at* the other station with the answer, *Not sent* with
+  the reason). A waiting message has **Cancel**. Under them the quick messages, the text box,
+  the precedence, **Ask for acknowledgement** and **Send**.
 - **The status bar** at the foot: the state, the dial, the rate, what is queued, and whether chat
   sends by itself, with **Suspend chat transmissions**.
 
 **Suspend chat transmissions** stops everything Aether Chat sends by itself: the messages waiting at the start of a
-session and the receipts that confirm what arrived. A message you send yourself still goes.
-The switch is kept over a restart; press **Let chat transmit again** and what waited goes.
+session and the receipts that confirm what arrived. A message you send or acknowledge yourself
+still goes; what waited from before stays. The switch is kept over a restart; press **Let chat
+transmit again** and what waited goes.
+
+The list beside **Ask for acknowledgement** sets a message's precedence: **Routine**,
+**Welfare**, **Priority** or **Emergency**. Aether Chat hands the radio link an emergency first,
+then priority, welfare and routine, and keeps no more than one transmission's worth waiting in
+the link. So an emergency written while a long message queue is going out leaves in the next
+transmission or the one after, ahead of everything not yet sent. A priority or emergency message
+shows a coloured mark and edge, and ticks **Ask for acknowledgement**, which you may untick.
+
+A message that asks for an acknowledgement shows **Received**, **Understood**, **Will do** and
+**Unable**, with a box for a comment; any other message received through Aether Chat has
+**Acknowledge…** to open them. The answer goes back as a message of its own, at the precedence
+of the message it answers, shown as *acknowledges #N*, and the message says *You answered*. At
+the other station the message becomes *Acknowledged by the operator* with your answer and
+comment. A receipt says the other station's chat has a message; an acknowledgement says a
+person read it. A line of text from a station without Aether Chat cannot be acknowledged.
 
 Quick messages are short lines sent with one click or **Ctrl+1** to **Ctrl+9**; **Edit…** changes
 them (they are kept in the window). **Alt+Up** and **Alt+Down** move between conversations,
@@ -2350,3 +2368,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.72.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): **Preset** lists each Icom with USB audio (IC-7300, IC-7610, IC-705, IC-7100, IC-9700) and fills in its CI-V address; on the FM air an Icom is read as FM or FM-D, and the Log says to use FM-D. WC4Y's IC-7100 joins the FM radios tried. |
 | 1.73.0 | 2026-12-18 | [Send and Received](#send-and-received): messages go through Aether Chat; a message written with no session waits for the next one with that station, **✓✓** marks one the other station's chat has, and a message not confirmed goes again. |
 | 1.74.0 | 2026-12-18 | [The chat window](#the-chat-window): **Undock** opens Aether Chat in its own window (stations, the conversation, quick messages, keys, the status bar), and **Suspend chat transmissions** stops what chat sends by itself. |
+| 1.75.0 | 2026-12-18 | [The chat window](#the-chat-window): a message's precedence (emergency goes first, one transmission's worth waits in the link) and a person's acknowledgement (**Received**, **Understood**, **Will do**, **Unable**, with a comment). |

@@ -31,7 +31,7 @@ pub fn handles(method: &str) -> bool {
 pub fn is_mutating(method: &str) -> bool {
     matches!(
         method,
-        "chat.send" | "chat.cancel" | "chat.suspend" | "chat.read"
+        "chat.send" | "chat.ack" | "chat.cancel" | "chat.suspend" | "chat.read"
     )
 }
 
@@ -80,6 +80,7 @@ pub fn dispatch<P: Ptt>(
         "chat.conversations" => Ok(conversations(daemon)),
         "chat.history" => history(daemon, params),
         "chat.send" => send(station, daemon, params, now),
+        "chat.ack" => ack(station, daemon, params, now),
         "chat.cancel" => cancel(daemon, params, now),
         "chat.read" => read(daemon, params, now),
         "chat.suspend" => suspend(station, daemon, params, now),
@@ -227,6 +228,41 @@ fn send<P: Ptt>(
         .and_then(Value::as_bool)
         .unwrap_or(precedence >= 2);
     let message = daemon.chat.write(station, &to, text, precedence, ack, now);
+    Ok(json!({ "message": message }))
+}
+
+fn ack<P: Ptt>(
+    station: &mut Station<P>,
+    daemon: &mut DaemonState,
+    params: &Value,
+    now: u64,
+) -> Result<Value, ApiError> {
+    let callsign = callsign_of(params, "callsign")?;
+    let id = params
+        .get("id")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| bad("id is the number of the message received"))?;
+    let code = match params.get("code").and_then(Value::as_str) {
+        None | Some("received") => 1,
+        Some("understood") => 2,
+        Some("will_do") => 3,
+        Some("unable") => 4,
+        Some(other) => {
+            return Err(bad(format!(
+                "code is received, understood, will_do or unable, not {other:?}"
+            )));
+        }
+    };
+    let comment = params.get("comment").and_then(Value::as_str).unwrap_or("");
+    let comment = comment.trim();
+    if comment.len() > TEXT_MAX {
+        return Err(bad(format!("a comment is at most {TEXT_MAX} bytes")));
+    }
+    let message = daemon
+        .chat
+        .answer(station, &callsign, id, code, comment, now)
+        .map_err(|why| ApiError::new("not_acknowledgeable", why, false))?;
     Ok(json!({ "message": message }))
 }
 

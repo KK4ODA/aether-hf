@@ -7,7 +7,7 @@ pub mod journal;
 pub mod service;
 
 pub use journal::{Dir, Heard, Journal, Message, MessageState, Via};
-pub use service::{Chat, Out};
+pub use service::{Chat, Out, Room};
 
 use crate::{ptt::Ptt, station::Delivery, station::Station};
 use aether_link::State;
@@ -27,6 +27,11 @@ impl Chat {
         now_ms: u64,
     ) -> bool {
         station.sync_chat_offer();
+        let engine = station.engine();
+        self.set_room(Room::of(
+            engine.transmission_bytes(),
+            engine.tx_unsent_bytes(),
+        ));
         for delivery in deliveries {
             if service::reference_id(&delivery.reference).is_some() {
                 self.delivered(&delivery.reference, delivery.delivered, now_ms);
@@ -82,6 +87,27 @@ impl Chat {
         let (message, outs) = self.send(to, text, precedence, ack, now_ms);
         hand(station, outs);
         message
+    }
+}
+
+impl Chat {
+    /// The operator acknowledges `callsign`'s message `id`: queued, and sent now when the
+    /// session up is with `callsign`.
+    ///
+    /// # Errors
+    /// As [`Chat::acknowledge`].
+    pub fn answer<P: Ptt>(
+        &mut self,
+        station: &mut Station<P>,
+        callsign: &str,
+        id: u32,
+        code: u8,
+        comment: &str,
+        now_ms: u64,
+    ) -> Result<Message, &'static str> {
+        let (message, outs) = self.acknowledge(callsign, id, code, comment, now_ms)?;
+        hand(station, outs);
+        Ok(message)
     }
 }
 

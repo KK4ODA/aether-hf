@@ -823,6 +823,42 @@ const CHECKS = [
       return out;
     })()`,
   },
+  {
+    scene: "chat acknowledgement",
+    define: {timeline: "idle", page: "chat.html",
+      chat: [{callsign: "W4ARES", unread: 1, messages: [
+        {dir: "out", text: "Shelter 2 status?", at: -300, state: "received", via: "records"},
+        {dir: "in", text: "Need 40 cots at shelter 2", at: -240, state: "received",
+         via: "records", precedence: 2, ack: true}]}]},
+    what: "a priority message asking for an acknowledgement shows the four answers, Will do sends one, and Emergency ticks the acknowledgement box",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const box = document.querySelector('.chat-msg.in[data-id="2"]');
+      if (!box) return ["the received message is not shown"];
+      const buttons = [...box.querySelectorAll(".chat-ack-parts button")].filter((b) => b.offsetParent);
+      const words = buttons.map((b) => b.textContent);
+      if (words.join("|") !== "Received|Understood|Will do|Unable") out.push("the answers shown are " + words.join(", "));
+      for (const b of buttons) if (!b.title) out.push(b.textContent + " has no tooltip");
+      box.querySelector(".chat-ack-comment").value = "truck at 1400";
+      buttons.find((b) => b.dataset.code === "will_do").click();
+      await sleep(800);
+      const ack = document.querySelector(".chat-msg.ack");
+      if (!ack) out.push("the acknowledgement sent is not shown");
+      else {
+        if (!/acknowledges #2/.test(ack.textContent)) out.push("the acknowledgement does not name #2: " + ack.textContent);
+        if (!/Will do: truck at 1400/.test(ack.textContent)) out.push("the acknowledgement does not say 'Will do: truck at 1400'");
+      }
+      if (!/You answered: Will do/.test($("chat-msgs").textContent)) out.push("the message answered does not say so");
+      $("chat-prec").value = "emergency";
+      $("chat-prec").dispatchEvent(new Event("change"));
+      if (!$("chat-ack").checked) out.push("Emergency did not tick Ask for acknowledgement");
+      $("chat-prec").value = "routine";
+      $("chat-prec").dispatchEvent(new Event("change"));
+      if ($("chat-ack").checked) out.push("Routine left Ask for acknowledgement ticked");
+      return out;
+    })()`,
+  },
 ];
 
 async function main() {

@@ -1362,3 +1362,94 @@ fn a_chat_message_written_before_the_call_crosses_and_is_confirmed() {
     drop(a);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_emergency_overtakes_a_routine_backlog_and_its_acknowledgement_comes_back() {
+    // chat-protocol §7 rules 5 and 9: chat keeps one transmission's worth waiting in the link,
+    // so an emergency written behind 9 kB of routine messages goes before what is not yet
+    // handed over; the receiver keeps the counters' gap; the operator's acknowledgement goes
+    // back and marks the message
+    let dir = std::env::temp_dir().join(format!("aether-chat-emergency-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for name in ["a", "b"] {
+        std::fs::create_dir_all(dir.join(name)).expect("temp dir");
+    }
+    let mut a = Daemon::start(&dir.join("a"), "a", "W4ODA", "listen = \"127.0.0.1:0\"");
+    let routine = "r".repeat(450);
+    for n in 0..20 {
+        let queued = a.call(
+            "chat.send",
+            &json!({"to": "KK4XYZ", "text": format!("{n:02} {routine}")}),
+        );
+        assert_eq!(queued["result"]["message"]["state"], "queued", "{queued}");
+    }
+    let channel = a.sim_address();
+    let b = Daemon::start(
+        &dir.join("b"),
+        "b",
+        "KK4XYZ",
+        &format!("connect = \"{channel}\""),
+    );
+    let connected = a.call("connect", &json!({"remote": "KK4XYZ"}));
+    assert_eq!(connected["ok"], true, "{connected}");
+    a.wait_for_state(&b, "connected", "the session never came up");
+    let emergency = a.call(
+        "chat.send",
+        &json!({"to": "KK4XYZ", "text": "MAYDAY relay", "precedence": "emergency"}),
+    );
+    assert_eq!(emergency["ok"], true, "{emergency}");
+    assert_eq!(
+        emergency["result"]["message"]["ack"], true,
+        "asked by default"
+    );
+
+    wait_for_chat(&b, "W4ODA", "the emergency never arrived", |messages| {
+        messages
+            .iter()
+            .any(|m| m["dir"] == "in" && m["text"] == "MAYDAY relay")
+    });
+    let held = chat_history(&b, "W4ODA");
+    let routine_before = held
+        .iter()
+        .take_while(|m| m["text"] != "MAYDAY relay")
+        .filter(|m| m["dir"] == "in")
+        .count();
+    assert!(
+        routine_before < 20,
+        "the emergency came after every routine message: {routine_before} before it"
+    );
+    let mayday = held
+        .iter()
+        .find(|m| m["text"] == "MAYDAY relay")
+        .expect("held")
+        .clone();
+    assert_eq!(mayday["precedence"], 3);
+    let ack = b.call(
+        "chat.ack",
+        &json!({"callsign": "W4ODA", "id": mayday["id"], "code": "will_do", "comment": "relaying"}),
+    );
+    assert_eq!(ack["ok"], true, "{ack}");
+    wait_for_chat(
+        &a,
+        "KK4XYZ",
+        "the acknowledgement never came back",
+        |messages| {
+            messages.iter().any(|m| {
+                m["dir"] == "out"
+                    && m["text"] == "MAYDAY relay"
+                    && m["state"] == "acknowledged"
+                    && m["reason"] == "Will do: relaying"
+            })
+        },
+    );
+    // every routine message arrives in the end, none twice
+    wait_for_chat(&b, "W4ODA", "the backlog never finished", |messages| {
+        messages.iter().filter(|m| m["dir"] == "in").count() == 21
+    });
+    let closed = a.call("disconnect", &json!({}));
+    assert_eq!(closed["ok"], true, "{closed}");
+    a.wait_for_state(&b, "idle", "the session never closed");
+    drop(b);
+    drop(a);
+    let _ = std::fs::remove_dir_all(&dir);
+}

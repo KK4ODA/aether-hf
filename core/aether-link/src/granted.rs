@@ -1740,6 +1740,22 @@ impl GrantedEngine {
                 .sum::<usize>()
     }
 
+    /// Payload bytes queued and not yet put in any frame (an application paces itself by it:
+    /// what it hands over now goes behind these).
+    #[must_use]
+    pub fn tx_unsent_bytes(&self) -> usize {
+        self.tx_queue.len()
+    }
+
+    /// Payload bytes one of this station's transmissions carries at the rung its data goes at
+    /// now: the frames a transmission holds times each frame's data.
+    #[must_use]
+    pub fn transmission_bytes(&self) -> usize {
+        let mode = self.burst_mode();
+        self.burst_capacity(self.timing.data_frame_s_for(mode))
+            * data_capacity(self.timing.capacity(mode))
+    }
+
     /// Payload bytes the other station does not hold in order yet: the queue and every frame
     /// from the lowest unacknowledged one up.
     #[must_use]

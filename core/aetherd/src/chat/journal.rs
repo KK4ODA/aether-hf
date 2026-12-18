@@ -64,6 +64,18 @@ pub enum Via {
     Text,
 }
 
+/// What a message is (`docs/spec/chat-protocol.md` §4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageKind {
+    /// Words (kind 1), or a line of plain text.
+    #[default]
+    Text,
+    /// A person's acknowledgement of a message (kind 3): `refers`, `code` and the comment in
+    /// `text`.
+    Ack,
+}
+
 /// One message, as the journal keeps it and the API shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
@@ -97,6 +109,18 @@ pub struct Message {
     /// Why it is in its state, when that needs saying.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// What it is.
+    #[serde(default)]
+    pub kind: MessageKind,
+    /// The counter of the other station's message it refers to (an acknowledgement's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refers: Option<u32>,
+    /// An acknowledgement's code: 1 received, 2 understood, 3 will do, 4 unable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<u8>,
+    /// On a message received: the code of the acknowledgement this station's operator gave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<u8>,
 }
 
 /// What this station holds of the other station's store.
@@ -108,9 +132,36 @@ pub struct Peer {
     /// The highest counter of that store held, with nothing missing below it.
     #[serde(default)]
     pub up_to: u32,
+    /// Counters held above `up_to`: a message of higher precedence goes before older ones
+    /// (§7 rule 5), so counters can arrive with a gap below them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub above: Vec<u32>,
     /// Messages received up to this time have been seen by the operator.
     #[serde(default)]
     pub read_ms: u64,
+}
+
+impl Peer {
+    /// Whether the message with `counter` is held already.
+    #[must_use]
+    pub fn holds(&self, counter: u32) -> bool {
+        counter <= self.up_to || self.above.contains(&counter)
+    }
+
+    /// The message with `counter` is now held: `up_to` moves over every counter held without a
+    /// gap. Whether it was new.
+    pub fn hold(&mut self, counter: u32) -> bool {
+        if self.holds(counter) {
+            return false;
+        }
+        self.above.push(counter);
+        self.above.sort_unstable();
+        while self.above.first() == Some(&(self.up_to + 1)) {
+            self.above.remove(0);
+            self.up_to += 1;
+        }
+        true
+    }
 }
 
 /// One line of a conversation's file.
@@ -184,6 +235,12 @@ pub struct Heard {
     pub ack: bool,
     /// Records or plain text.
     pub via: Via,
+    /// What it is.
+    pub kind: MessageKind,
+    /// The message it refers to (an acknowledgement's).
+    pub refers: Option<u32>,
+    /// An acknowledgement's code.
+    pub code: Option<u8>,
 }
 
 impl Heard {
@@ -195,6 +252,9 @@ impl Heard {
             precedence: 0,
             ack: false,
             via: Via::Text,
+            kind: MessageKind::Text,
+            refers: None,
+            code: None,
         }
     }
 }
@@ -382,6 +442,20 @@ impl Journal {
         ack: bool,
         now_ms: u64,
     ) -> Message {
+        self.add_out_kind(callsign, text, precedence, ack, None, now_ms)
+    }
+
+    /// A person's acknowledgement written here: `of` is the other station's message
+    /// (its counter and the code given), queued for `callsign`.
+    pub fn add_out_kind(
+        &mut self,
+        callsign: &str,
+        text: &str,
+        precedence: u8,
+        ack: bool,
+        of: Option<(u32, u8)>,
+        now_ms: u64,
+    ) -> Message {
         let conversation = self.conversations.entry(callsign.to_owned()).or_default();
         let id = conversation.next_id(Dir::Out);
         let message = Message {
@@ -397,6 +471,14 @@ impl Journal {
             ack,
             via: None,
             reason: None,
+            kind: if of.is_some() {
+                MessageKind::Ack
+            } else {
+                MessageKind::Text
+            },
+            refers: of.map(|(counter, _)| counter),
+            code: of.map(|(_, code)| code),
+            answered: None,
         };
         conversation.messages.push(message.clone());
         self.append(callsign, &Line::Message(message.clone()));
@@ -410,6 +492,9 @@ impl Journal {
             precedence,
             ack,
             via,
+            kind,
+            refers,
+            code,
         } = heard;
         let conversation = self.conversations.entry(callsign.to_owned()).or_default();
         let id = conversation.next_id(Dir::In);
@@ -426,6 +511,10 @@ impl Journal {
             ack,
             via: Some(via),
             reason: None,
+            kind,
+            refers,
+            code,
+            answered: None,
         };
         conversation.messages.push(message.clone());
         self.append(callsign, &Line::Message(message.clone()));
@@ -456,6 +545,18 @@ impl Journal {
         message.via = via;
         message.reason = reason;
         message.state_ms = now_ms;
+        let changed = message.clone();
+        self.append(callsign, &Line::Message(changed.clone()));
+        Some(changed)
+    }
+
+    /// The operator acknowledged the received message `id` with `code`. The changed message.
+    pub fn set_answered(&mut self, callsign: &str, id: u32, code: u8) -> Option<Message> {
+        let message = self
+            .conversations
+            .get_mut(callsign)?
+            .message_mut(Dir::In, id)?;
+        message.answered = Some(code);
         let changed = message.clone();
         self.append(callsign, &Line::Message(changed.clone()));
         Some(changed)
@@ -571,6 +672,9 @@ mod tests {
                     precedence: 2,
                     ack: true,
                     via: Via::Records,
+                    kind: MessageKind::Text,
+                    refers: None,
+                    code: None,
                 },
                 12,
             );
@@ -579,6 +683,7 @@ mod tests {
                 Peer {
                     store: Some(9),
                     up_to: 4,
+                    above: vec![6],
                     read_ms: 0,
                 },
             );
@@ -597,6 +702,7 @@ mod tests {
         let heard = conversation.message(Dir::In, 1).expect("received");
         assert_eq!((heard.counter, heard.precedence, heard.ack), (4, 2, true));
         assert_eq!(conversation.peer.up_to, 4);
+        assert_eq!(conversation.peer.above, vec![6]);
         assert_eq!(conversation.unread(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -622,6 +728,19 @@ mod tests {
         assert_eq!(journal.conversation("W1AW").unwrap().messages.len(), 1);
         assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn counters_held_out_of_order_move_up_to_over_the_gap_once_it_fills() {
+        let mut peer = Peer::default();
+        assert!(peer.hold(3));
+        assert!(peer.hold(1));
+        assert_eq!((peer.up_to, peer.above.clone()), (1, vec![3]));
+        assert!(!peer.hold(3));
+        assert!(!peer.hold(1));
+        assert!(peer.hold(2));
+        assert_eq!((peer.up_to, peer.above.clone()), (3, vec![]));
+        assert!(peer.holds(2) && !peer.holds(4));
     }
 
     #[test]
