@@ -138,12 +138,12 @@ def test_a_crowd_of_incomplete_datagrams_is_bounded() -> None:
 
 def test_a_datagram_names_its_sender_and_keeps_the_frame_type() -> None:
     frame = bytes(range(40))
-    for frame_type in (0, 1, 2):
+    for frame_type in (0, 1, 2, 3):
         carried = body("KK4ODA-1", frame_type, frame)
         assert len(carried) == HEADER_BYTES + len(frame)
         assert parse_body(carried) == ("KK4ODA-1", frame_type, frame)
     with pytest.raises(ValueError):
-        body("KK4ODA", 3, frame)
+        body("KK4ODA", 4, frame)
     # nothing after the header, a type this version does not read, no callsign: not a datagram
     assert parse_body(body("KK4ODA", 0, b"")) is None
     assert parse_body(bytes(8) + b"x") is None

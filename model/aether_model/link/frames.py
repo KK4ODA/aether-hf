@@ -329,6 +329,12 @@ CAP_VIA = 0x20
 named in the frame after it (:class:`ViaBody`). The try is the connect request and that frame,
 back to back; the called station answers only the digipeater's relay of it."""
 
+CAP_CHAT = 0x40
+"""Capability bit 6, in a call (ADR-0155): the caller speaks Aether Chat's records (ADR-0154). The
+called station states the same in its acceptance (:attr:`AcceptFrame.chat`); when both do, the
+session's bytes are records, otherwise plain text. A station of an earlier version leaves the bit
+clear and ignores it."""
+
 
 def with_level(caps: int, level: int) -> int:
     """A capability byte with the answer slot's gap level set (bits 3–4)."""
@@ -678,7 +684,7 @@ class AcceptFrame:
     """A call's acceptance: an ANSWER with session field 0 (ADR-0126 §2.1)::
 
         0: kind ANSWER (2) | 0 (3) | 0 (1) | level (2)
-        1: 0 (8)
+        1: 0 (7) | chat (1)
         2: 0 (2) | SNR (6)
         3: bandwidth (2) | version (6)
         4: caller code (7) | compression (1)
@@ -688,7 +694,8 @@ class AcceptFrame:
     ``level``: the gap level the called station needs; ``SNR``: how it read the call;
     ``compression``: the called station offers stream compression (capability bit 0, §7.3: used
     only if both offer it); ``turnaround``: 0–1.5 s in 0.1 s steps; ``identifier``: its closing
-    Morse identifier, 0–7.5 s in 0.5 s steps."""
+    Morse identifier, 0–7.5 s in 0.5 s steps; ``chat``: the called station speaks Aether Chat's
+    records (ADR-0155: byte 1's bit 0, which an acceptance of an earlier version leaves clear)."""
 
     caller: int
     session: int
@@ -699,11 +706,14 @@ class AcceptFrame:
     turnaround_s: float = 0.0
     identifier_s: float = 0.0
     compression: bool = False
+    chat: bool = False
 
     def capabilities(self) -> int:
-        """The called station's capability byte as the acceptance states it: its bandwidth and
-        its compression (no level: an answer carries none)."""
-        return ((self.bandwidth & 0x03) << 1) | int(self.compression)
+        """The called station's capability byte as the acceptance states it: its bandwidth, its
+        compression and Aether Chat (no level: an answer carries none)."""
+        return (
+            ((self.bandwidth & 0x03) << 1) | int(self.compression) | (CAP_CHAT if self.chat else 0)
+        )
 
     def encode(self) -> bytes:
         snr = (
@@ -714,7 +724,7 @@ class AcceptFrame:
         return bytes(
             [
                 (GrantKind.ANSWER.value << 6) | (self.level & 0x03),
-                0,
+                int(self.chat),
                 snr,
                 ((self.bandwidth & 0x03) << 6) | (self.version & 0x3F),
                 ((self.caller & 0x7F) << 1) | int(self.compression),
@@ -738,6 +748,7 @@ class AcceptFrame:
             turnaround_s=(payload[6] >> 4) / 10,
             identifier_s=(payload[6] & 0x0F) / 2,
             compression=bool(payload[4] & 0x01),
+            chat=bool(payload[1] & 0x01),
         )
 
 

@@ -1,0 +1,195 @@
+# Aether Chat protocol — specification v1
+
+Status: **draft**, version 1 of the record format. Implemented in `model/aether_model/chat/`
+(the reference) and `core/aether-chat/` (the port), held together by
+`core/aether-chat/tests/data/chat_vectors.json`, which `tools/make_chat_vectors.py` writes from
+the reference. Where this text and the vectors disagree, the reference is wrong.
+
+Decisions behind it: ADR-0154 (the records), ADR-0155 (the capability bits), ADR-0156 (datagram
+frame type 3), ADR-0157 (the service in the daemon). Companion documents: `air-interface.md`,
+`control-api.md`.
+
+Nothing in this protocol is encrypted, compressed or encoded to hide its meaning. Every byte on
+the air can be read with this document.
+
+---
+
+## 1. Where records travel
+
+Aether Chat's records travel in two places:
+
+- **A session's byte stream**, when both stations set the chat bit in the call and the acceptance
+  (§6). The modem delivers the stream in order and whole; records are laid end to end in it, and
+  the link may cut the stream anywhere, including inside a record.
+- **A datagram of frame type 3** (§5), for messages sent without a session.
+
+## 2. Encodings
+
+**Varint.** Unsigned LEB128: seven bits a byte, least significant group first, the high bit set
+on every byte but the last. An encoding must be minimal: a last byte of zero after a byte with
+the high bit set is malformed. Each varint has a largest size:
+
+| Field | Bytes at most | Largest value |
+| --- | --- | --- |
+| Counter, "up to" | 3 | 2 097 151 |
+| Length | 2 | 16 383 |
+| File size, offset | 5 | 34 359 738 367 |
+
+A varint longer than its largest size is malformed.
+
+**Integers** that are not varints are big-endian. **Text** is UTF-8; a reader shows bytes that
+are not UTF-8 as replacement characters and does not refuse the record. **Callsigns** in a
+datagram's address are ASCII.
+
+## 3. The record
+
+```text
+header (1) | counter (varint) | length (varint) | payload (length bytes)
+```
+
+**Header.** Bits 4 to 7 are the kind (§4). Bits 0 to 3 are flags:
+
+| Bits | Meaning |
+| --- | --- |
+| 0-1 | Precedence: 0 routine, 1 welfare, 2 priority, 3 emergency |
+| 2 | An acknowledgement by a person is asked (0x04) |
+| 3 | The record refers to a message (0x08): the payload starts with that message's counter, a varint of at most 3 bytes, at least 1 |
+
+**Counter.** A message (kinds 1, 3, 4, 5, 10, 11, 12) has a counter of 1 or more, counting up
+within the sender's store. A greeting and a receipt have counter 0. File data and a file's end
+carry the counter of the offer they belong to, which is 1 or more.
+
+**Reading.** A reader takes the header, the counter, the length, then waits until the whole
+payload has come. Only then does it check the counter's rule and, with bit 3, read the referred
+counter. A record that breaks a rule is malformed; so is an acknowledgement (kind 3) without
+bit 3.
+
+**Malformed bytes.** A reader that meets a malformed record stops reading the stream as records
+for the rest of the session and shows what follows as text (ADR-0154 §2.6). It never searches
+for the next record.
+
+**Unknown kinds.** Kinds 13 to 15 are reserved. A reader steps over a record whose kind it does
+not know, by its length, and goes on.
+
+Example: the text "Hi" as message 1, routine, nothing asked:
+
+```text
+10 01 02 48 69
+```
+
+## 4. Kinds
+
+| Kind | Name | Counter | Payload |
+| --- | --- | --- | --- |
+| 0 | Greeting | 0 | §4.1 |
+| 1 | Text | message | UTF-8 text |
+| 2 | Receipt | 0 | "up to", a varint |
+| 3 | Acknowledgement | message, refers | ack kind (1 byte), then a comment in UTF-8 |
+| 4 | Form | message | template fingerprint (8 bytes), then the values |
+| 5 | File offer | message | §4.2 |
+| 6 | File data | the offer's | offset (varint), then the bytes |
+| 7 | File end | the offer's | one byte: 0 complete, 1 cancelled, 2 refused |
+| 8 | Seal | | reserved (broadcast files) |
+| 9 | Repair | | reserved (broadcast files) |
+| 10 | Status | message | status code (1 byte), then UTF-8 words |
+| 11 | Check-in | message | flags (1 byte: 0x01 traffic, 0x02 priority traffic), then UTF-8 words |
+| 12 | Task | message | task state (1 byte), then UTF-8 words |
+
+### 4.1 Greeting
+
+```text
+version (1) | store (4) | up to (varint) | items
+```
+
+- **version** is 1.
+- **store** is the sender's store number, drawn at random once by each station's journal. A
+  message is named by its store and its counter.
+- **up to** is the highest counter of the *other* station's store this station holds with
+  nothing missing below it.
+- **items** are tag (1 byte), length (1 byte), value (that many bytes, UTF-8), to the end of the
+  payload. Tag 1 is the station's tactical call, 2 the incident or net, 3 "this is an exercise"
+  (the value names it, or is empty). A reader steps over a tag it does not know. An item that
+  runs past the payload is malformed.
+
+Example: store 0x12345678, holding nothing of the other station's:
+
+```text
+00 00 06 01 12 34 56 78 00
+```
+
+### 4.2 File offer
+
+```text
+size (varint, 5 bytes at most) | SHA-256 (32) | media type length (1) | media type (ASCII) | name (UTF-8)
+```
+
+The receiver keeps a file as data under a name of its own making, never opens or runs it, and
+treats it as complete only when its SHA-256 matches.
+
+A file's end with code 2 (refused) is sent by the receiver and carries the counter of the offer
+it refuses, in the sender's store. Codes 0 and 1 are sent by the sender.
+
+### 4.3 Codes
+
+| Acknowledgement | Status | Task state |
+| --- | --- | --- |
+| 1 received | 1 available | 1 assigned |
+| 2 understood | 2 busy | 2 accepted |
+| 3 will do | 3 on assignment | 3 done |
+| 4 unable | 4 away | 4 cancelled |
+| | 5 needs assistance | 5 unable |
+| | 6 closing (leaving the net) | |
+
+A reader keeps a code it does not name as the number that came.
+
+### 4.4 Forms
+
+A form is RadioPost's (RP-2 §8, `KK4ODA/RadioPost`): the template's fingerprint is 8 bytes of
+SHA-256 of the template's CBOR, and the values are its CBOR map by field number. The template is
+never sent; both stations hold it.
+
+## 5. Datagram body (frame type 3)
+
+A chat datagram is a datagram (ADR-0019) whose frame type is 3. Its frame, after the datagram's
+own sender callsign and type, is
+
+```text
+to length (1, 0-10) | to (ASCII) | store (4) | records
+```
+
+- **to** is the callsign the datagram is for; empty means every station.
+- **store** is the sender's store number, so a datagram's records need no greeting.
+- **records** are one or more records (§3), none of them a greeting.
+
+A station of an earlier version refuses frame type 3 and drops the datagram. The KISS port and
+the RPMI port never pass a type-3 datagram on.
+
+## 6. Capability bits
+
+| Where | Bit | Meaning |
+| --- | --- | --- |
+| Call (connect body's capability byte) | 0x40 | The caller speaks Aether Chat |
+| Acceptance | byte 1, bit 0 | The called station speaks Aether Chat |
+| Beacon (capability byte) | 0x80 | The station speaks Aether Chat |
+
+A session carries records only when the call and the acceptance both set the bit. A station
+offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
+
+## 7. A session
+
+1. Nothing chat-related goes until a station has something to say. Then it sends its greeting,
+   then its records.
+2. A station that receives a greeting answers with its own greeting before anything else of its
+   own. A greeting's "up to" is a receipt.
+3. A receiver reads the stream as records only when its first two bytes are a greeting's (kind 0,
+   counter 0); otherwise it reads text lines.
+4. A message is resent in a later session when the other station's greeting does not cover it. A
+   receiver that holds a message's store and counter already does not show it again.
+5. A receipt goes with the next record a station sends. It goes alone only for a message that
+   asked for an acknowledgement or whose precedence is priority or emergency.
+
+## 8. Change log
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 1 (draft) | 2026-12-18 | First version: records, kinds 0-12, datagram body, capability bits |

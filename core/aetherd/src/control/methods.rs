@@ -2264,6 +2264,24 @@ fn regulatory_check<P: Ptt>(station: &mut Station<P>, params: &Value) -> Value {
     station.regulatory_check(&query)
 }
 
+/// The frame type a program's datagram names, 0 when it names none. Type 3 carries Aether
+/// Chat's records (ADR-0156): only the chat service sends it.
+fn program_frame_type(params: &Value) -> Result<u8, ApiError> {
+    let frame_type = params
+        .get("frame_type")
+        .and_then(Value::as_u64)
+        .and_then(|t| u8::try_from(t).ok())
+        .unwrap_or(0);
+    if frame_type == aether_link::datagram::CHAT_FRAME_TYPE {
+        return Err(ApiError::new(
+            "bad_params",
+            "Frame type 3 is Aether Chat's; send chat with the chat methods.",
+            false,
+        ));
+    }
+    Ok(frame_type)
+}
+
 /// `datagram.send`: a KISS client's frame, to go out as a datagram outside any session
 /// (ADR-0019). It waits in the station's queue while a session is up; a full queue is a
 /// retryable `queue_full`, which the KISS port turns into TCP backpressure.
@@ -2301,12 +2319,12 @@ fn datagram_send<P: Ptt>(station: &mut Station<P>, params: &Value, id: Option<St
             }
         },
     };
+    let frame_type = match program_frame_type(params) {
+        Ok(frame_type) => frame_type,
+        Err(error) => return Response::failed(id, error),
+    };
     let request = DatagramRequest {
-        frame_type: params
-            .get("frame_type")
-            .and_then(Value::as_u64)
-            .and_then(|t| u8::try_from(t).ok())
-            .unwrap_or(0),
+        frame_type,
         frame,
         reference: params.get("ref").and_then(Value::as_str).map(str::to_owned),
         rung: params
@@ -3294,6 +3312,28 @@ mod tests {
             json!({ "data": to_base64(b"x") }),
         );
         assert!(one.ok, "{:?}", one.error);
+    }
+
+    #[test]
+    fn frame_type_3_is_left_to_aether_chat() {
+        // ADR-0156: chat records go only through the chat service, never a program's frame
+        let mut station = station();
+        let response = call(
+            &mut station,
+            "datagram.send",
+            json!({ "data": to_base64(b"x"), "frame_type": 3 }),
+        );
+        let error = response.error.expect("refused");
+        assert_eq!(error.code, "bad_params");
+        assert!(error.message.contains("Aether Chat"), "{}", error.message);
+        for frame_type in [0, 1, 2] {
+            let response = call(
+                &mut station,
+                "datagram.send",
+                json!({ "data": to_base64(b"x"), "frame_type": frame_type }),
+            );
+            assert!(response.ok, "{frame_type}: {:?}", response.error);
+        }
     }
 
     #[test]

@@ -60,6 +60,7 @@ from enum import Enum
 from typing import TypedDict
 
 from aether_model.link.frames import (
+    CAP_CHAT,
     CAP_COMPRESSION,
     CAP_LEVEL_MASK,
     CAP_VIA,
@@ -2536,6 +2537,7 @@ class GrantedEngine:
             turnaround_s=self.cfg.turnaround_s,
             identifier_s=self._my_ident_s,
             compression=bool(self.cfg.capabilities & CAP_COMPRESSION),
+            chat=bool(self.cfg.capabilities & CAP_CHAT),
         )
         self._transmit(
             [TxFrame(Container.CONTROL, ctl.encode(), floor=answer.floor)],

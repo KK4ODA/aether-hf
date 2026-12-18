@@ -39,6 +39,7 @@ from aether_model.frame.modes import NARROW, WIDE, AirInterface
 from aether_model.link import bpsk_air
 from aether_model.link.fading import FadingPipe
 from aether_model.link.frames import (
+    CAP_CHAT,
     PROTOCOL_VERSION,
     DataKind,
     GrantFrame,
@@ -233,6 +234,8 @@ def digest(e: GrantedEngine) -> dict[str, Any]:
     out["peer_missed"] = e.peer_missed
     if e.relayed:
         out["relayed"] = True  # a session through a digipeater (ADR-0152)
+    if e.peer_capabilities & CAP_CHAT:
+        out["peer_chat"] = True  # the other station speaks Aether Chat (ADR-0155)
     return out
 
 
@@ -555,6 +558,31 @@ def clean_wide() -> list[Recorder]:
     sim = TwoStationSim(a, b, snr_db=12.0, seed=1)
     _exchange(sim, a, b, _message(rng, 3000), _message(rng, 600))
     return [ra, rb]
+
+
+def chat_capability(caller: bool, called: bool, seed: int) -> Callable[[], list[Recorder]]:
+    """The chat capability (ADR-0155): bit 6 of the call's capability byte and bit 0 of the
+    acceptance's byte 1, each station learning the other's from the frame it decoded."""
+
+    def run() -> list[Recorder]:
+        timing = phy_timing(WIDE.params)
+
+        def config(chat: bool) -> GrantConfig:
+            return GrantConfig(
+                capabilities=bandwidth_capabilities(WIDE.params) | (CAP_CHAT if chat else 0),
+                max_mode=WIDE.n_rungs - 1,
+                max_burst_s=26.0,
+            )
+
+        a = GrantedEngine("W4ODA", timing, config(caller), seed=seed)
+        b = GrantedEngine("KK4XYZ", timing, config(called), seed=seed + 1)
+        ra, rb = Recorder(a, seed), Recorder(b, seed + 1)
+        rng = random.Random(seed)
+        sim = TwoStationSim(a, b, snr_db=8.0, seed=seed)
+        _exchange(sim, a, b, _message(rng, 400), _message(rng, 100))
+        return [ra, rb]
+
+    return run
 
 
 def weak_narrow() -> list[Recorder]:
@@ -2020,6 +2048,9 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "fm-relayed": fm_relayed(),
     "fm-relayed-weak-leg": fm_relayed(weak_leg=True, seed=87),
     "fm-relayed-chat": fm_relayed(chat=True, seed=88),
+    # the chat capability (ADR-0155); last, for the same reason
+    "chat-called-only": chat_capability(False, True, 91),
+    "chat-both": chat_capability(True, True, 93),
 }
 
 

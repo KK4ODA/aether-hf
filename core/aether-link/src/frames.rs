@@ -547,6 +547,12 @@ pub const CAP_LEVEL_MASK: u8 = 0x03 << CAP_LEVEL_SHIFT;
 /// back to back; the called station answers only the digipeater's relay of it.
 pub const CAP_VIA: u8 = 0x20;
 
+/// Capability bit 6, in a call (ADR-0155): the caller speaks Aether Chat's records (ADR-0154). The
+/// called station states the same in its acceptance ([`AcceptFrame::chat`]); when both do, the
+/// session's bytes are records, otherwise plain text. A station of an earlier version leaves the
+/// bit clear and ignores it.
+pub const CAP_CHAT: u8 = 0x40;
+
 /// The second frame of a call through a digipeater (ADR-0152 §2.5): a `CONNECT_REQ` whose body
 /// is the caller's callsign and the digipeater's. Fourteen bytes, short of every connect body,
 /// so a station that knows no digipeating reads it as no call.
@@ -1055,7 +1061,7 @@ fn steps_up(seconds: f64, per_second: f64) -> u8 {
 ///
 /// ```text
 /// 0: kind ANSWER (2) | 0 (3) | 0 (1) | level (2)
-/// 1: 0 (8)
+/// 1: 0 (7) | chat (1)
 /// 2: 0 (2) | SNR (6)
 /// 3: bandwidth (2) | version (6)
 /// 4: caller code (7) | compression (1)
@@ -1088,14 +1094,19 @@ pub struct AcceptFrame {
     pub identifier_s: f64,
     /// The called station offers stream compression.
     pub compression: bool,
+    /// The called station speaks Aether Chat's records (ADR-0155): byte 1's bit 0, which an
+    /// acceptance of an earlier version leaves clear.
+    pub chat: bool,
 }
 
 impl AcceptFrame {
-    /// The called station's capability byte as the acceptance states it: its bandwidth and its
-    /// compression (no level: an answer carries none).
+    /// The called station's capability byte as the acceptance states it: its bandwidth, its
+    /// compression and Aether Chat (no level: an answer carries none).
     #[must_use]
     pub fn capabilities(&self) -> u8 {
-        ((self.bandwidth & 0x03) << 1) | u8::from(self.compression)
+        ((self.bandwidth & 0x03) << 1)
+            | u8::from(self.compression)
+            | if self.chat { CAP_CHAT } else { 0 }
     }
 
     /// Serialise into exactly [`CONTROL_BYTES`] bytes.
@@ -1107,7 +1118,7 @@ impl AcceptFrame {
         };
         [
             (GrantKind::Answer.to_bits() << 6) | (self.level & 0x03),
-            0,
+            u8::from(self.chat),
             snr,
             ((self.bandwidth & 0x03) << 6) | (self.version & 0x3F),
             ((self.caller & 0x7F) << 1) | u8::from(self.compression),
@@ -1145,6 +1156,7 @@ impl AcceptFrame {
             turnaround_s: f64::from(payload[6] >> 4) / 10.0,
             identifier_s: f64::from(payload[6] & 0x0F) / 2.0,
             compression: payload[4] & 0x01 != 0,
+            chat: payload[1] & 0x01 != 0,
         })
     }
 }
@@ -1156,6 +1168,9 @@ impl AcceptFrame {
 pub const BEACON_STATES_ANSWERING: u8 = 0x40;
 /// A beacon's capability byte, bit 5, with bit 6 set: calls to its callsign are answered now.
 pub const BEACON_ANSWERS: u8 = 0x20;
+/// A beacon's capability byte, bit 7: its station speaks Aether Chat's records (ADR-0155). A
+/// beacon from before that leaves it clear.
+pub const BEACON_CHAT: u8 = 0x80;
 
 /// The largest value of a position's 24-bit latitude or longitude (ADR-0142).
 const EXACT_STEPS: f64 = 16_777_215.0;
@@ -1194,6 +1209,8 @@ pub struct BeaconBody {
     /// The level ladder ahead of the beacon and the stations its sender heard best where, on
     /// an air whose level is calibrated (ADR-0149).
     pub levels: Option<BeaconLevels>,
+    /// The station speaks Aether Chat's records (ADR-0155).
+    pub chat: bool,
 }
 
 /// A station a beacon names, with the level its sender heard that station's beacon ladder best
@@ -1376,6 +1393,9 @@ impl BeaconBody {
                 caps |= BEACON_ANSWERS;
             }
         }
+        if self.chat {
+            caps |= BEACON_CHAT;
+        }
         out.push(caps);
         match &self.position {
             None => {}
@@ -1438,6 +1458,7 @@ impl BeaconBody {
         let answers = caps
             .filter(|c| c & BEACON_STATES_ANSWERING != 0)
             .map(|c| c & BEACON_ANSWERS != 0);
+        let chat = caps.is_some_and(|c| c & BEACON_CHAT != 0);
         let rest = body.get(CALL_BYTES + 1..).unwrap_or(&[]);
         let position = position_in(rest);
         let levels = position_len(rest)
@@ -1449,6 +1470,7 @@ impl BeaconBody {
             answers,
             position,
             levels,
+            chat,
         })
     }
 }
@@ -1467,6 +1489,7 @@ mod beacon_tests {
             answers,
             position,
             levels: None,
+            chat: false,
         }
     }
 
@@ -1483,6 +1506,21 @@ mod beacon_tests {
                     sndr_db: 31.0 - 4.0 * i as f64,
                 })
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn a_beacon_says_its_station_speaks_chat_in_bit_7() {
+        for answers in [None, Some(false), Some(true)] {
+            let mut b = body(answers, Some(BeaconPosition::Grid4("EM73".into())));
+            b.chat = true;
+            let bytes = b.encode().expect("encodes");
+            assert_eq!(bytes[CALL_BYTES] & super::BEACON_CHAT, super::BEACON_CHAT);
+            assert_eq!(BeaconBody::decode(&bytes).expect("decodes"), b);
+            // the bandwidth and the answering bits read as before
+            b.chat = false;
+            let plain = b.encode().expect("encodes");
+            assert_eq!(bytes[CALL_BYTES] & !super::BEACON_CHAT, plain[CALL_BYTES]);
         }
     }
 

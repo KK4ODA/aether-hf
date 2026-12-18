@@ -50,13 +50,13 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use crate::{
     frames::{
-        AcceptFrame, CAP_COMPRESSION, CAP_LEVEL_MASK, CAP_VIA, CONNECT_BODY_8_BYTES, ConnectBody,
-        DataHeader, DataKind, FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame, MAX_BURST,
-        MAX_FOLLOWS, MISSED_UNKNOWN, PROTOCOL_VERSION, Piece, ProbeBody, REPORT, ViaBody,
-        WIDE_FIELD_MAX, WIDE_MISSED_UNKNOWN, WIDE_WINDOW, WINDOW, bandwidth_code, bandwidth_hz_of,
-        caller_code, data_capacity, data_kind, decode_data, encode_data, ident_callsign,
-        identification_frames, in_window, is_acceptance, is_identification, level_of,
-        pack_callsign, pieces, seq_after, seq_distance, with_level,
+        AcceptFrame, CAP_CHAT, CAP_COMPRESSION, CAP_LEVEL_MASK, CAP_VIA, CONNECT_BODY_8_BYTES,
+        ConnectBody, DataHeader, DataKind, FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame,
+        MAX_BURST, MAX_FOLLOWS, MISSED_UNKNOWN, PROTOCOL_VERSION, Piece, ProbeBody, REPORT,
+        ViaBody, WIDE_FIELD_MAX, WIDE_MISSED_UNKNOWN, WIDE_WINDOW, WINDOW, bandwidth_code,
+        bandwidth_hz_of, caller_code, data_capacity, data_kind, decode_data, encode_data,
+        ident_callsign, identification_frames, in_window, is_acceptance, is_identification,
+        level_of, pack_callsign, pieces, seq_after, seq_distance, with_level,
     },
     phy::{Container, HarqBuffer, PhyTiming, SoftFrame, TxFrame},
     rate::{CONTROL_THRESHOLD_DB, FrameOutcome, RateController, TRY_FRAMES_EVERY},
@@ -3781,6 +3781,7 @@ impl GrantedEngine {
             turnaround_s: self.config.turnaround_s,
             identifier_s: self.my_ident_s,
             compression: self.config.capabilities & CAP_COMPRESSION != 0,
+            chat: self.config.capabilities & CAP_CHAT != 0,
         };
         let frame = TxFrame {
             container: Container::Control,

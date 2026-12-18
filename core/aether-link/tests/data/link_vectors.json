@@ -2136,6 +2136,12 @@
    "frame_type": 2,
    "frame": "03",
    "body": "39b0c130c990000203"
+  },
+  {
+   "source": "WD5EMA",
+   "frame_type": 3,
+   "frame": "03203d5a7794b1ceeb082542",
+   "body": "5c4805341000000303203d5a7794b1ceeb082542"
   }
  ],
  "grant_frames": [
@@ -3592,6 +3598,7 @@
     "turnaround_s": 0.0,
     "identifier_s": 0.0,
     "compression": false,
+    "chat": false,
     "capabilities": 0
    },
    "encoded": "4000200d000100",
@@ -3605,6 +3612,7 @@
     "turnaround_s": 0.0,
     "identifier_s": 0.0,
     "compression": false,
+    "chat": false,
     "capabilities": 0
    }
   },
@@ -3619,9 +3627,10 @@
     "turnaround_s": 0.25,
     "identifier_s": 6.3,
     "compression": true,
-    "capabilities": 3
+    "chat": true,
+    "capabilities": 67
    },
-   "encoded": "43001f4dffff3d",
+   "encoded": "43011f4dffff3d",
    "decoded": {
     "caller": 127,
     "session": 255,
@@ -3632,7 +3641,8 @@
     "turnaround_s": 0.3,
     "identifier_s": 6.5,
     "compression": true,
-    "capabilities": 3
+    "chat": true,
+    "capabilities": 67
    }
   },
   {
@@ -3646,6 +3656,7 @@
     "turnaround_s": 2.0,
     "identifier_s": 9.0,
     "compression": false,
+    "chat": false,
     "capabilities": 4
    },
    "encoded": "4100348dd2c8ff",
@@ -3659,6 +3670,7 @@
     "turnaround_s": 1.5,
     "identifier_s": 7.5,
     "compression": false,
+    "chat": false,
     "capabilities": 4
    }
   },
@@ -3673,6 +3685,7 @@
     "turnaround_s": 0.0,
     "identifier_s": 0.0,
     "compression": false,
+    "chat": false,
     "capabilities": 0
    },
    "encoded": "4000210c0a8500",
@@ -3686,6 +3699,7 @@
     "turnaround_s": 0.0,
     "identifier_s": 0.0,
     "compression": false,
+    "chat": false,
     "capabilities": 0
    }
   },

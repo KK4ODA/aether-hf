@@ -412,6 +412,7 @@ fn accept_frame(doc: &Value) -> AcceptFrame {
         turnaround_s: doc["turnaround_s"].as_f64().expect("turnaround"),
         identifier_s: doc["identifier_s"].as_f64().expect("identifier"),
         compression: doc["compression"].as_bool().expect("compression"),
+        chat: doc["chat"].as_bool().expect("chat"),
     }
 }
 

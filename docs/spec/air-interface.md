@@ -639,7 +639,7 @@ id of zero and this body:
 | Offset | Field |
 |---|---|
 | 0–6 | the station's callsign, packed — or the name a host program gave the beacon when one of the station's callsigns is its base, the part before any `-` (VarAC's `KK4ODA-9` for `KK4ODA`) |
-| 7 | capability byte (§7.3): the bandwidth its sender runs — absent from a beacon of before ADR-0024, which a receiver reads as not said. Bit 6 (`0x40`) set: the beacon says whether calls to its callsign are answered now, and bit 5 (`0x20`) is that answer (ADR-0140). Both clear: it does not say (a beacon of before ADR-0140) |
+| 7 | capability byte (§7.3): the bandwidth its sender runs — absent from a beacon of before ADR-0024, which a receiver reads as not said. Bit 6 (`0x40`) set: the beacon says whether calls to its callsign are answered now, and bit 5 (`0x20`) is that answer (ADR-0140). Both clear: it does not say (a beacon of before ADR-0140). Bit 7 (`0x80`) set: the station speaks Aether Chat (ADR-0155) |
 | 8 | precision of the position that follows (ADR-0142): 1 a 4-character Maidenhead square, 2 a 6-character one, 3 the latitude and longitude. Absent: the beacon says nothing of where its station is. Any other value: a receiver reads the bytes before it and stops |
 | 9–10 | precision 1: the square's indices across and up, one byte each, 0–179, in 2° by 1° squares from 180° W and 90° S (`EM73` is 47, 123) |
 | 9–12 | precision 2: the 6-character square's indices across and up, 0–4319 each, in 5′ by 2.5′ squares from 180° W and 90° S, as one 32-bit big-endian word `x << 13 \| y` (`EM84cl` is 1154, 2987) |
@@ -1016,10 +1016,14 @@ earlier one.
 | 0 | Stream compression: deflate, RFC 1951 |
 | 1–2 | Bandwidth of the waveform this frame was sent in: 0 = 2 300 Hz, 1 = 500 Hz, 2 = 2 750 Hz (reserved), 3 = reserved |
 | 3–4 | In a request (a call, a probe): the gap level of the slot its answer goes in (§7.2, rule 8). An answer carries 0 |
+| 5 | A call relayed through an FM digipeater (ADR-0152) |
+| 6 | Aether Chat: the sender speaks its records (ADR-0155, `chat-protocol.md`) |
+| 7 | Reserved, must be zero |
 
 A call's acceptance (§7.2) carries no capability byte: it states the called station's bandwidth
-and compression in fields of its own, and the caller reads them as bits 0–2.
-| 5–7 | Reserved, must be zero |
+and compression in fields of its own, and the caller reads them as bits 0–2. Bit 0 of its
+byte 1, zero before ADR-0155, says the called station speaks Aether Chat; the caller reads it as
+bit 6.
 
 The bandwidth and level bits are not negotiated: the first state the air the sender runs, the
 second the slot it grants. An OFDM frame's

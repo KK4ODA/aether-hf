@@ -426,6 +426,12 @@ fn check_digest(e: &GrantedEngine, want: &Value, at: &str) {
         want["relayed"].as_bool().unwrap_or(false) == e.relayed(),
         e.relayed().to_string(),
     );
+    let peer_chat = e.peer_capabilities() & aether_link::frames::CAP_CHAT != 0;
+    check(
+        "peer_chat",
+        want["peer_chat"].as_bool().unwrap_or(false) == peer_chat,
+        peer_chat.to_string(),
+    );
     check(
         "role",
         want["role"].as_str() == Some(role_name(e.role())),

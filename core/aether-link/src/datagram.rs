@@ -25,10 +25,15 @@ pub const MAX_FRAGMENTS: usize = 16;
 /// The explicit length a partial DATA frame carries after its header.
 const PARTIAL_LENGTH: usize = 2;
 
-/// The frame types a datagram carries, as a VARA-style KISS client names them in the byte
+/// The frame types a datagram carries. 0–2 as a VARA-style KISS client names them in the byte
 /// after `FEND`: 0 an AX.25 frame, 1 an AX.25 frame with eight-byte address fields
-/// (`VarAC`'s broadcasts), 2 unformatted data.
-pub const FRAME_TYPES: [u8; 3] = [0, 1, 2];
+/// (`VarAC`'s broadcasts), 2 unformatted data. 3 is Aether Chat's records (ADR-0156), which go to
+/// the chat service and never to a KISS client; a station of an earlier version refuses the type
+/// and drops the datagram.
+pub const FRAME_TYPES: [u8; 4] = [0, 1, 2, CHAT_FRAME_TYPE];
+
+/// The frame type of a chat datagram (ADR-0156).
+pub const CHAT_FRAME_TYPE: u8 = 3;
 
 /// What a datagram carries before the client's frame: the sender's callsign and the type.
 pub const HEADER_BYTES: usize = CALL_BYTES + 1;
@@ -373,6 +378,6 @@ mod tests {
         );
         assert_eq!(fragments(&[], 1, 24), Err(DatagramError::Empty));
         assert_eq!(fragments(b"x", 0, 24), Err(DatagramError::BadNumber));
-        assert_eq!(body("W1AW", 3, b"x"), Err(DatagramError::BadType(3)));
+        assert_eq!(body("W1AW", 4, b"x"), Err(DatagramError::BadType(4)));
     }
 }

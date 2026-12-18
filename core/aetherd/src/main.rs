@@ -1928,8 +1928,15 @@ fn publish_datagrams(
             ),
             &state_name(station),
         );
+        // Frame type 3 is Aether Chat's (ADR-0156): it goes out as `chat-datagram`, so the
+        // KISS port, the RPMI bridge and older programs that read `datagram` never see it.
+        let name = if heard.frame_type == aether_link::datagram::CHAT_FRAME_TYPE {
+            "chat-datagram"
+        } else {
+            "datagram"
+        };
         control.publish(&Event::new(
-            "datagram",
+            name,
             json!({
                 "source": heard.source,
                 "frame_type": heard.frame_type,

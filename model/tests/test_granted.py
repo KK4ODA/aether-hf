@@ -25,6 +25,7 @@ import pytest
 from aether_model.frame.modes import NARROW, WIDE, AirInterface
 from aether_model.link import granted as granted_module
 from aether_model.link.frames import (
+    CAP_CHAT,
     CONNECT_BODY_8_BYTES,
     CONNECT_BODY_BYTES,
     PROTOCOL_VERSION,
@@ -2582,3 +2583,24 @@ def test_a_called_station_that_reads_none_of_its_callers_first_transmission_stay
 
     assert first_lost(), "the caller's data arrived in the session"
     assert not first_lost(unheard_caller_exchanges=0.0), "45 s alone cuts it (the check can fail)"
+
+
+@pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
+@pytest.mark.parametrize(("caller", "called"), [(True, True), (True, False), (False, True)])
+def test_each_station_learns_whether_the_other_speaks_chat(
+    air: AirInterface, caller: bool, called: bool
+) -> None:
+    """The chat capability (ADR-0155) rides in the call's capability byte (bit 6) and in the
+    acceptance's byte 1 (bit 0): each station learns it of the other from the frame it decoded,
+    and a station that does not state it is taken not to speak chat."""
+    a, b = _pair(air)
+    if caller:
+        a.cfg.capabilities |= CAP_CHAT
+    if called:
+        b.cfg.capabilities |= CAP_CHAT
+    sim = TwoStationSim(a, b, snr_db=6.0, seed=7)
+    a.connect("KK4XYZ")
+    _step_until(sim, lambda: a.state is State.CONNECTED and b.state is State.CONNECTED, 120.0)
+    assert a.state is State.CONNECTED and b.state is State.CONNECTED
+    assert bool(a.peer_capabilities & CAP_CHAT) is called
+    assert bool(b.peer_capabilities & CAP_CHAT) is caller

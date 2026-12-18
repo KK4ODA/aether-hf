@@ -155,7 +155,12 @@ def datagram_cases() -> list[dict]:  # type: ignore[type-arg]
 def datagram_body_cases() -> list[dict]:  # type: ignore[type-arg]
     """What a datagram carries: the sender's callsign, the KISS frame type and the frame."""
     out = []
-    for source, frame_type, size in (("KK4ODA-1", 0, 20), ("W1AW", 1, 33), ("N0CALL/P", 2, 1)):
+    for source, frame_type, size in (
+        ("KK4ODA-1", 0, 20),
+        ("W1AW", 1, 33),
+        ("N0CALL/P", 2, 1),
+        ("WD5EMA", 3, 12),
+    ):
         frame = bytes((i * 29 + 3) % 256 for i in range(size))
         out.append(
             {
@@ -222,6 +227,7 @@ def accept_frame_doc(f: AcceptFrame) -> dict:  # type: ignore[type-arg]
         "turnaround_s": f.turnaround_s,
         "identifier_s": f.identifier_s,
         "compression": f.compression,
+        "chat": f.chat,
         "capabilities": f.capabilities(),
     }
 
@@ -242,6 +248,7 @@ def accept_frame_cases() -> list[dict]:  # type: ignore[type-arg]
             turnaround_s=0.25,
             identifier_s=6.3,
             compression=True,
+            chat=True,
         ),
         AcceptFrame(
             caller_code("KK4ODA-1"),

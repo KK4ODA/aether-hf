@@ -34,11 +34,16 @@ from aether_model.link.frames import (
 MAX_FRAGMENTS = 16
 """The index and the last index share one byte, four bits each."""
 
-FRAME_TYPES = (0, 1, 2)
-"""The frame types a datagram carries, as a VARA-style KISS client names them in the byte after
-``FEND``: 0 an AX.25 frame, 1 an AX.25 frame whose address fields are eight bytes (seven
-characters and the SSID byte — VarAC's broadcasts), 2 unformatted data. The receiving station
-hands the frame on with the type it came with (ADR-0019)."""
+FRAME_TYPES = (0, 1, 2, 3)
+"""The frame types a datagram carries. 0–2 as a VARA-style KISS client names them in the byte
+after ``FEND``: 0 an AX.25 frame, 1 an AX.25 frame whose address fields are eight bytes (seven
+characters and the SSID byte — VarAC's broadcasts), 2 unformatted data; the receiving station
+hands the frame on with the type it came with (ADR-0019). 3 is Aether Chat's records
+(ADR-0156), which go to the chat service and never to a KISS client; a station of an earlier
+version refuses the type and drops the datagram."""
+
+CHAT_FRAME_TYPE = 3
+"""The frame type of a chat datagram (ADR-0156)."""
 
 HEADER_BYTES = CALL_BYTES + 1
 """What a datagram carries before the client's frame: the sender's callsign and the type."""

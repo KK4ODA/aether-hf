@@ -41,6 +41,7 @@ GENERATORS: list[tuple[str, str]] = [
     ("tools/make_granted_vectors.py", "core/aether-link/tests/data/granted_vectors.json"),
     ("tools/make_fm_vectors.py", "core/aether-phy-fm/tests/data/fm_vectors.json"),
     ("tools/make_packet_vectors.py", "core/aether-packet/tests/data/packet_vectors.json"),
+    ("tools/make_chat_vectors.py", "core/aether-chat/tests/data/chat_vectors.json"),
 ]
 
 

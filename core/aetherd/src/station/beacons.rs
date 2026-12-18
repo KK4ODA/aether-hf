@@ -171,6 +171,7 @@ fn grid_position(grid: &str) -> Option<BeaconPosition> {
         answers: None,
         position: Some(position.clone()),
         levels: None,
+        chat: false,
     }
     .encode()
     .ok()
@@ -347,6 +348,8 @@ impl<P: Ptt> Station<P> {
             // on an air that calibrates its level, the ladder ahead and the stations heard best
             // where (ADR-0149)
             levels: self.air.beacon_levels(),
+            // whether this station speaks Aether Chat (ADR-0155): set by the chat service
+            chat: false,
         };
         let header = DataHeader {
             kind: DataKind::Beacon,
