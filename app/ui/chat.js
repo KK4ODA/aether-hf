@@ -139,6 +139,13 @@ function renderConversations() {
     const call = document.createElement("span");
     call.className = "call";
     call.textContent = c.callsign;
+    if (c.tactical) {
+      const tactical = document.createElement("span");
+      tactical.className = "chat-tactical";
+      tactical.textContent = c.tactical;
+      tactical.title = `${c.callsign}'s tactical call, from its greeting`;
+      call.append(" ", tactical);
+    }
     const badges = document.createElement("span");
     badges.className = "chat-badges";
     if (c.unread > 0) {
@@ -227,6 +234,7 @@ async function open(callsign) {
   renderConversations();
   $("chat-text").disabled = false;
   $("btn-chat-send").disabled = false;
+  $("btn-chat-form").disabled = false;
   $("chat-text").placeholder = `Message to ${call}`;
   $("chat-text").setAttribute("aria-label", `Message to ${call}`);
   await loadHistory();
@@ -270,9 +278,14 @@ function renderHead() {
         : "Closing"
     : "Not connected";
   const seen = heard.find((h) => h.callsign === current);
-  $("chat-heard-there").textContent = seen
-    ? `heard ${timeOf(seen.last_heard_ms)} at ${Math.round(seen.snr_db)} dB${seen.chat === true ? " · speaks chat" : ""}`
-    : "";
+  const peer = conversations.find((c) => c.callsign === current);
+  const about = [];
+  if (peer?.tactical) about.push(peer.tactical);
+  if (peer?.incident) about.push(peer.exercise ? `exercise ${peer.exercise}` : `incident ${peer.incident}`);
+  if (seen) {
+    about.push(`heard ${timeOf(seen.last_heard_ms)} at ${Math.round(seen.snr_db)} dB${seen.chat === true ? " · speaks chat" : ""}`);
+  }
+  $("chat-heard-there").textContent = about.join(" · ");
   $("btn-chat-call").hidden = up;
   $("btn-chat-call").disabled = !current || !connected() || busyElsewhere;
   $("btn-chat-call").title = busyElsewhere
@@ -354,10 +367,25 @@ function messageElement(m) {
       ? `A person's acknowledgement of message ${id} ${m.dir === "out" ? "from" : "to"} ${m.callsign}`
       : "A person's acknowledgement";
     head.append(of);
+  } else if (m.kind === "form") {
+    box.classList.add("form");
+    text.textContent = m.text;
+    const tag = document.createElement("span");
+    tag.textContent = "form";
+    tag.title = "A form: its template is RadioPost's, so only its values went on the air";
+    head.append(tag);
   } else {
     text.textContent = m.text;
   }
   box.append(head, text);
+  if (m.kind === "form") {
+    const print = document.createElement("button");
+    print.className = "small ghost";
+    print.textContent = "Print";
+    print.title = "Print this form as its paper form, or as text when it has no paper layout";
+    print.addEventListener("click", () => printForm(m));
+    box.append(print);
+  }
   if (m.dir === "out") {
     const [words, kind] = stateWords(m);
     const line = document.createElement("div");
@@ -541,6 +569,285 @@ $("chat-text").addEventListener("keydown", (event) => {
   }
 });
 
+// ── forms (step 3b: RadioPost's templates, ADR-0157 D4) ────────────
+let formTemplates = null; // chat.forms, asked once
+
+function formTemplate() {
+  return formTemplates?.find((t) => t.fingerprint === $("form-template").value) ?? null;
+}
+
+async function openForm() {
+  if (!current) return;
+  $("form-said").textContent = "";
+  if (!formTemplates) {
+    try {
+      formTemplates = (await call("chat.forms")).forms ?? [];
+    } catch (error) {
+      say(error.message);
+      return;
+    }
+    const select = $("form-template");
+    select.replaceChildren(
+      ...formTemplates.map((t) => {
+        const option = document.createElement("option");
+        option.value = t.fingerprint;
+        option.textContent = t.name;
+        option.title = t.note ?? t.name;
+        return option;
+      }),
+    );
+    renderFormFields();
+  }
+  $("form-dialog-title").textContent = `Form to ${current}`;
+  $("form-dialog").returnValue = "";
+  $("form-dialog").showModal();
+}
+
+const BOUND_NOTE = {
+  date: "Filled in by the modem: the date the form is written",
+  time: "Filled in by the modem: the time the form is written",
+};
+
+function fieldInput(field, id) {
+  const kind = field.type;
+  let input;
+  if (kind === "text") {
+    input = document.createElement("textarea");
+    input.rows = 4;
+  } else if (kind === "choice") {
+    input = document.createElement("select");
+    input.append(new Option("", ""));
+    for (const c of field.choices ?? []) input.append(new Option(c, c));
+  } else if (kind === "check") {
+    input = document.createElement("input");
+    input.type = "checkbox";
+  } else if (kind === "multi") {
+    input = document.createElement("select");
+    input.multiple = true;
+    input.size = Math.min(6, (field.choices ?? []).length);
+    for (const c of field.choices ?? []) input.append(new Option(c, c));
+  } else {
+    input = document.createElement("input");
+    input.type = { date: "date", time: "time", datetime: "datetime-local" }[kind] ?? "text";
+    if (kind === "number") input.inputMode = "decimal";
+    if (kind === "position") input.placeholder = "EM73 or 33.85, -84.21";
+    if (field.max) input.maxLength = field.max;
+  }
+  if (id) input.id = id;
+  input.dataset.n = String(field.n);
+  input.dataset.kind = kind;
+  return input;
+}
+
+function rowsTable(field) {
+  const table = document.createElement("table");
+  table.className = "form-rows";
+  table.dataset.n = String(field.n);
+  const head = document.createElement("tr");
+  for (const c of field.columns ?? []) {
+    const th = document.createElement("th");
+    th.textContent = c.label;
+    head.append(th);
+  }
+  const body = document.createElement("tbody");
+  const addRow = () => {
+    const tr = document.createElement("tr");
+    for (const c of field.columns ?? []) {
+      const td = document.createElement("td");
+      const input = fieldInput(c);
+      input.setAttribute("aria-label", c.label);
+      td.append(input);
+      tr.append(td);
+    }
+    body.append(tr);
+  };
+  addRow();
+  const thead = document.createElement("thead");
+  thead.append(head);
+  table.append(thead, body);
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "small ghost";
+  add.textContent = "Add row";
+  add.title = `Another row of ${field.label}`;
+  add.addEventListener("click", addRow);
+  const wrap = document.createElement("div");
+  wrap.append(table, add);
+  return wrap;
+}
+
+function renderFormFields() {
+  const box = $("form-fields");
+  box.replaceChildren();
+  const t = formTemplate();
+  if (!t) return;
+  for (const field of t.fields) {
+    if (field.type === "heading") {
+      const h = document.createElement("h3");
+      h.textContent = field.label;
+      box.append(h);
+      continue;
+    }
+    const row = document.createElement("div");
+    row.className = "form-field";
+    const id = `form-f${field.n}`;
+    const label = document.createElement("label");
+    label.htmlFor = id;
+    label.textContent = field.required ? `${field.label} *` : field.label;
+    if (field.unit) label.textContent += ` (${field.unit})`;
+    if (field.bound === "date" || field.bound === "time") {
+      const note = document.createElement("span");
+      note.className = "sub";
+      note.textContent = "filled in when sent";
+      note.title = BOUND_NOTE[field.bound];
+      row.append(label, note);
+    } else if (field.type === "rows") {
+      row.append(label, rowsTable(field));
+    } else {
+      const input = fieldInput(field, id);
+      if (field.bound === "subject") input.dataset.subject = "1";
+      if (field.required) input.required = true;
+      row.append(label, input);
+    }
+    box.append(row);
+  }
+}
+
+function inputValue(input) {
+  const kind = input.dataset.kind;
+  if (kind === "check") return input.checked ? true : null;
+  if (kind === "multi") {
+    const picked = [...input.selectedOptions].map((o) => o.value);
+    return picked.length ? picked : null;
+  }
+  const v = input.value;
+  if (!v.trim()) return null;
+  if (kind === "datetime") return v.replace("T", " ");
+  return v;
+}
+
+function formValues() {
+  const values = {};
+  let subject = "";
+  for (const input of $("form-fields").querySelectorAll(".form-field > [data-n]")) {
+    const v = inputValue(input);
+    if (input.dataset.subject) {
+      subject = v ?? "";
+      continue;
+    }
+    if (v !== null) values[input.dataset.n] = v;
+  }
+  for (const table of $("form-fields").querySelectorAll("table.form-rows")) {
+    const rows = [];
+    for (const tr of table.tBodies[0].rows) {
+      const row = {};
+      for (const input of tr.querySelectorAll("[data-n]")) {
+        const v = inputValue(input);
+        if (v !== null) row[input.dataset.n] = v;
+      }
+      if (Object.keys(row).length) rows.push(row);
+    }
+    if (rows.length) values[table.dataset.n] = rows;
+  }
+  return { values, subject };
+}
+
+async function sendForm() {
+  const { values, subject } = formValues();
+  $("btn-form-send").disabled = true;
+  try {
+    const answer = await call("chat.send", {
+      to: current,
+      form: { template: $("form-template").value, values, subject },
+      precedence: $("chat-prec").value,
+      ack: $("chat-ack").checked,
+    });
+    if (answer.message) onChat(answer.message);
+    $("form-dialog").close("sent");
+    renderFormFields();
+  } catch (error) {
+    $("form-said").textContent = error.message;
+    $("form-said").title = error.message;
+  } finally {
+    $("btn-form-send").disabled = false;
+  }
+}
+
+$("btn-chat-form").addEventListener("click", openForm);
+$("form-template").addEventListener("change", renderFormFields);
+$("form-form").addEventListener("submit", (event) => {
+  if (event.submitter?.value !== "send") return;
+  event.preventDefault();
+  if (!$("form-form").reportValidity()) return;
+  sendForm();
+});
+
+// A form prints as its paper form (RadioPost's layout, each field placed by number), else as its
+// text. The page is printed from a frame of its own, so the chat window's styles stay out of it.
+async function printForm(m) {
+  let page;
+  try {
+    const shown = await call("chat.form", { callsign: m.callsign, dir: m.dir, id: m.id });
+    page = shown.layout ? paper(shown) : null;
+    if (!page) page = textPage(shown.title, m.text);
+  } catch (error) {
+    say(error.message);
+    page = textPage("Form", m.text);
+  }
+  const frame = $("print-frame");
+  frame.hidden = false;
+  frame.onload = () => {
+    frame.onload = null;
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+    setTimeout(() => {
+      frame.hidden = true;
+    }, 1000);
+  };
+  frame.srcdoc = page;
+}
+
+function paper(shown) {
+  const t = document.createElement("template");
+  t.innerHTML = shown.layout;
+  const rows = new Map((shown.rows ?? []).map((r) => [String(r.n), r]));
+  for (const place of t.content.querySelectorAll("[data-field]")) {
+    const r = rows.get(place.dataset.field);
+    if (place.tagName !== "TBODY") {
+      place.textContent = r?.value ?? "";
+      continue;
+    }
+    // a table's rows, then empty lines to the paper form's own number of them (data-rows)
+    const columns = place.closest("table").querySelectorAll("thead th").length;
+    const lines = r?.table?.rows ?? [];
+    const blank = Math.max(0, Number(place.dataset.rows || 0) - lines.length);
+    const tr = (cells) => {
+      const row = document.createElement("tr");
+      for (const c of cells) {
+        const td = document.createElement("td");
+        td.textContent = c;
+        row.append(td);
+      }
+      return row;
+    };
+    place.replaceChildren(
+      ...lines.map(tr),
+      ...Array.from({ length: blank }, () => tr(Array(columns).fill(""))),
+    );
+  }
+  const holder = document.createElement("div");
+  holder.append(t.content);
+  return `<!doctype html><meta charset="utf-8"><title>${escapeHtml(shown.title)}</title><body>${holder.innerHTML}</body>`;
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+function textPage(title, text) {
+  return `<!doctype html><meta charset="utf-8"><title>${escapeHtml(title)}</title><body><pre style="font: 11pt/1.4 monospace; white-space: pre-wrap">${escapeHtml(text)}</pre></body>`;
+}
+
 // ── quick messages ──────────────────────────────────────────────────
 const QUICK_KEY = "aether.chat.quick";
 const QUICK_DEFAULT = ["QSL", "Stand by", "Say again", "QSY?", "73"];
@@ -656,6 +963,8 @@ function renderStatus() {
   button.setAttribute("aria-pressed", String(suspended));
   button.textContent = suspended ? "Let chat transmit again" : "Suspend chat transmissions";
   button.disabled = !connected();
+  renderIncident();
+  $("btn-incident").disabled = !connected();
   if (chatStatus?.fault) $("chat-note").textContent = `The chat journal: ${chatStatus.fault}`;
   $("chat-note").hidden = connected() && !chatStatus?.fault;
   renderHead();
@@ -672,6 +981,71 @@ async function toggleSuspend() {
   }
 }
 $("btn-suspend").addEventListener("click", toggleSuspend);
+
+// ── the incident and the log's export ───────────────────────────────
+function renderIncident() {
+  const incident = chatStatus?.incident ?? {};
+  const name = incident.name ?? "";
+  const tactical = incident.tactical ?? "";
+  const exercise = incident.exercise === true;
+  const bar = $("incident-bar");
+  bar.hidden = !name && !tactical && !exercise;
+  bar.classList.toggle("exercise", exercise);
+  $("incident-tag").hidden = !exercise;
+  $("incident-name").textContent = name ? (exercise ? `Exercise: ${name}` : `Incident: ${name}`) : exercise ? "Exercise" : "";
+  $("incident-tactical").textContent = tactical ? `This station: ${tactical}` : "";
+}
+
+function openIncident() {
+  const incident = chatStatus?.incident ?? {};
+  $("incident-name-in").value = incident.name ?? "";
+  $("incident-tactical-in").value = incident.tactical ?? "";
+  $("incident-exercise").checked = incident.exercise === true;
+  $("export-scope").value = incident.name ? "incident" : "all";
+  $("export-scope").options[0].disabled = !incident.name;
+  $("export-said").textContent = "";
+  $("incident-dialog").returnValue = "";
+  $("incident-dialog").showModal();
+}
+$("btn-incident").addEventListener("click", openIncident);
+
+async function saveIncident() {
+  const name = $("incident-name-in").value.trim();
+  const tactical = $("incident-tactical-in").value.trim();
+  const answer = await call("chat.incident", {
+    name: name || null,
+    tactical: tactical || null,
+    exercise: $("incident-exercise").checked,
+  });
+  chatStatus = { ...(chatStatus ?? {}), incident: answer.incident };
+  renderStatus();
+}
+
+async function exportLog(format) {
+  const incident = chatStatus?.incident ?? {};
+  const params = { format };
+  if ($("export-scope").value === "incident" && incident.name) params.incident = incident.name;
+  const answer = await call("chat.export", params);
+  const said = `${answer.messages} message${answer.messages === 1 ? "" : "s"} written to ${answer.path}`;
+  $("export-said").textContent = said;
+  $("export-said").title = said;
+}
+
+$("incident-form").addEventListener("submit", async (event) => {
+  const what = event.submitter?.value;
+  if (what === "cancel") return;
+  event.preventDefault();
+  try {
+    if (what === "save") {
+      await saveIncident();
+      $("incident-dialog").close("saved");
+    } else if (what === "csv" || what === "text") {
+      await exportLog(what);
+    }
+  } catch (error) {
+    $("export-said").textContent = error.message;
+  }
+});
 
 async function refresh() {
   if (!connected()) return;
@@ -714,7 +1088,7 @@ function moveConversation(step) {
 }
 
 document.addEventListener("keydown", (event) => {
-  if ($("quick-dialog").open) return;
+  if ($("quick-dialog").open || $("form-dialog").open || $("incident-dialog").open) return;
   if (event.ctrlKey && !event.altKey && !event.shiftKey && /^[1-9]$/.test(event.key)) {
     const text = quickMessages()[Number(event.key) - 1];
     if (text) {

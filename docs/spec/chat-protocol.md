@@ -146,8 +146,19 @@ A reader keeps a code it does not name as the number that came.
 ### 4.4 Forms
 
 A form is RadioPost's (RP-2 §8, `KK4ODA/RadioPost`): the template's fingerprint is 8 bytes of
-SHA-256 of the template's CBOR, and the values are its CBOR map by field number. The template is
-never sent; both stations hold it.
+SHA-256 of the template's CBOR. The template is never sent; both stations hold it. After the
+fingerprint comes one deterministic CBOR map (RFC 8949 §4.2.1):
+
+| Key | Value |
+| --- | --- |
+| 1 | the values, a map by field number as RP-2 §8.2 has them; no value for a field bound to the subject, date or time |
+| 2 | the subject, text, when the template binds a field to it (left out when empty) |
+| 3 | when the form was written, Unix seconds, which fills the fields bound to the date and time |
+
+A reader shows the form as RadioPost shows a form in a message whose subject is key 2 and whose
+date is key 3, so the same values read the same text at both programs. A form whose template the
+reader does not hold is shown by field number. A body that is not such a map is shown as the
+fingerprint alone. A station that does not offer chat gets the form's text as a line of text.
 
 ## 5. Datagram body (frame type 3)
 
@@ -221,3 +232,4 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 | 1 (draft) | 2026-12-18 | §3 counters per station written to; §7 messages in counter order, a new store, text lines, a malformed record |
 | 1 (draft) | 2026-12-18 | §7 rules numbered in order; a message delivered in the session is not resent in it (rule 4); a routine message's receipt goes alone after 4 s quiet (rule 8) |
 | 1 (draft) | 2026-12-18 | §7 rule 5 precedence order, gaps held, one transmission's worth handed at a time; rule 9 acknowledgements; rule 10 kinds not shown |
+| 1 (draft) | 2026-12-18 | §4.4 the form's body: values, subject and time written in one CBOR map |

@@ -19,7 +19,7 @@
 
 use aether_chat::{Greeting, Kind, Precedence, Record, StreamReader};
 
-use super::journal::{Dir, Heard, Journal, Message, MessageKind, MessageState, Peer, Via};
+use super::journal::{Dir, Heard, Journal, Message, MessageKind, MessageState, Peer, Via, Written};
 
 /// A received line longer than this is not text: the session's bytes are left to the panel.
 const LINE_MAX: usize = 4096;
@@ -241,6 +241,11 @@ impl Chat {
         self.flush(now_ms)
     }
 
+    /// Change the incident this station works; the next greeting says it.
+    pub fn set_incident(&mut self, incident: super::journal::Incident) {
+        self.journal.set_incident(incident);
+    }
+
     /// Suspend chat's automatic transmissions, or let them go again: lifted, what waited goes
     /// at once (the queue, then a receipt owed). Kept across a restart by the journal.
     pub fn suspend(&mut self, on: bool, now_ms: u64) -> Vec<Out> {
@@ -316,6 +321,29 @@ impl Chat {
         (message, outs)
     }
 
+    /// The operator sends `to` a form filled in (`forms::fill`).
+    pub fn send_form(
+        &mut self,
+        to: &str,
+        filled: &super::forms::Filled,
+        precedence: u8,
+        ack: bool,
+        now_ms: u64,
+    ) -> (Message, Vec<Out>) {
+        let mut payload = filled.fingerprint.to_vec();
+        payload.extend(&filled.body);
+        let message = self.journal.add_out_kind(
+            to,
+            &filled.text,
+            precedence,
+            ack,
+            Written::Form(super::forms::hex(&payload)),
+            now_ms,
+        );
+        let outs = self.queued(&message, now_ms);
+        (message, outs)
+    }
+
     /// A message the operator wrote, queued: handed to the session if it is with its station.
     fn queued(&mut self, message: &Message, now_ms: u64) -> Vec<Out> {
         self.changed.push(message.clone());
@@ -362,7 +390,10 @@ impl Chat {
             comment,
             of.precedence,
             false,
-            Some((of.counter, code)),
+            Written::Ack {
+                refers: of.counter,
+                code,
+            },
             now_ms,
         );
         if let Some(answered) = self.journal.set_answered(callsign, id, code) {
@@ -536,6 +567,7 @@ impl Chat {
                         continue;
                     }
                     self.heard_store(&remote, greeting.store);
+                    self.heard_greeting(&remote, &greeting);
                     self.covered(&remote, greeting.have_up_to, now_ms);
                     if let Some(session) = self.session.as_mut() {
                         session.greeting_heard = true;
@@ -548,7 +580,7 @@ impl Chat {
                         self.covered(&remote, up_to, now_ms);
                     }
                 }
-                Some(kind @ (Kind::Text | Kind::Ack))
+                Some(kind @ (Kind::Text | Kind::Ack | Kind::Form))
                     if self.take_message(&remote, record, kind, now_ms) =>
                 {
                     receipt_asked |= record.ack_asked
@@ -586,17 +618,35 @@ impl Chat {
         if record.counter == 0 || !peer.hold(record.counter) {
             return false;
         }
-        let (text, heard_kind, code) = if kind == Kind::Ack {
-            let Ok((code, comment)) = aether_chat::records::read_ack(record) else {
-                return false;
-            };
-            (comment, MessageKind::Ack, Some(code))
-        } else {
-            (
+        let mut form = None;
+        let (text, heard_kind, code) = match kind {
+            Kind::Ack => {
+                let Ok((code, comment)) = aether_chat::records::read_ack(record) else {
+                    return false;
+                };
+                (comment, MessageKind::Ack, Some(code))
+            }
+            Kind::Form => {
+                let Ok((fingerprint, body)) = aether_chat::records::read_form(record) else {
+                    return false;
+                };
+                form = Some(super::forms::hex(&record.payload));
+                let text = super::forms::text(&fingerprint, &body).map_or_else(
+                    || {
+                        format!(
+                            "Form {} (its values could not be read)",
+                            super::forms::hex(&fingerprint)
+                        )
+                    },
+                    |shown| shown.text,
+                );
+                (text, MessageKind::Form, None)
+            }
+            _ => (
                 aether_chat::records::read_text(record),
                 MessageKind::Text,
                 None,
-            )
+            ),
         };
         let message = self.journal.add_in(
             remote,
@@ -609,6 +659,7 @@ impl Chat {
                 kind: heard_kind,
                 refers: record.refers,
                 code,
+                form,
             },
             now_ms,
         );
@@ -682,7 +733,23 @@ impl Chat {
                 store: Some(store),
                 up_to: 0,
                 above: Vec::new(),
-                read_ms: peer.read_ms,
+                ..peer
+            },
+        );
+    }
+
+    /// What the other station's greeting says of it: its tactical call, incident and exercise.
+    fn heard_greeting(&mut self, remote: &str, greeting: &Greeting) {
+        let Some(peer) = self.journal.conversation(remote).map(|c| c.peer.clone()) else {
+            return;
+        };
+        self.journal.set_peer(
+            remote,
+            Peer {
+                tactical: greeting.tactical.clone(),
+                incident: greeting.incident.clone(),
+                exercise: greeting.exercise.clone(),
+                ..peer
             },
         );
     }
@@ -723,7 +790,14 @@ impl Chat {
             .journal
             .conversation(&session.remote)
             .map_or(0, |c| c.peer.up_to);
-        let greeting = Greeting::new(store, up_to);
+        let incident = self.journal.incident();
+        let some = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+        let greeting = Greeting {
+            tactical: some(&incident.tactical),
+            incident: some(&incident.name),
+            exercise: incident.exercise.then(|| incident.name.clone()),
+            ..Greeting::new(store, up_to)
+        };
         let Ok(bytes) = greeting.record().and_then(|r| r.encode()) else {
             return Vec::new();
         };
@@ -884,8 +958,13 @@ impl Chat {
     /// Lines of text to a station that does not speak chat.
     fn send_text(&mut self, remote: &str, queued: &[Message], now_ms: u64) -> Vec<Out> {
         let mut outs = Vec::new();
-        for message in queued.iter().filter(|m| m.kind == MessageKind::Text) {
-            let mut line = message.text.replace(['\r', '\n'], " ");
+        for message in queued.iter().filter(|m| m.kind != MessageKind::Ack) {
+            // a form goes as its text, a line at a time
+            let mut line = if message.kind == MessageKind::Form {
+                message.text.replace('\r', "")
+            } else {
+                message.text.replace(['\r', '\n'], " ")
+            };
             line.push('\n');
             self.set(
                 remote,
@@ -927,6 +1006,23 @@ fn encode(message: &Message) -> Result<Vec<u8>, aether_chat::records::Error> {
             &message.text,
         ),
         MessageKind::Text => aether_chat::records::text(message.counter, &message.text),
+        MessageKind::Form => {
+            let payload = message
+                .form
+                .as_deref()
+                .and_then(super::forms::unhex)
+                .ok_or(aether_chat::records::Error::Invalid(
+                    "a form kept without its record",
+                ))?;
+            let mut fingerprint = [0u8; 8];
+            let Some(fp) = payload.get(..8) else {
+                return Err(aether_chat::records::Error::Invalid(
+                    "a form shorter than its fingerprint",
+                ));
+            };
+            fingerprint.copy_from_slice(fp);
+            aether_chat::records::form(message.counter, fingerprint, &payload[8..])
+        }
     };
     let mut record = record.with_precedence(precedence(message.precedence));
     if message.ack {
@@ -1094,6 +1190,90 @@ mod tests {
         // skip again's greeting: b's session already read one
         b.received(&data[greeting.len()..], 11);
         assert_eq!(received(&b, A).len(), 3);
+    }
+
+    #[test]
+    fn a_form_crosses_and_shows_as_radiopost_shows_it() {
+        let filled = super::super::forms::fill(
+            "25393c52580e7a3c",
+            &serde_json::json!({"2": "EOC", "3": "Shelter 2", "7": "Need 20 cots"}),
+            "Cots",
+            1_766_059_200,
+        )
+        .expect("an ICS-213 fills");
+        let (mut a, mut b) = (chat(1), chat(2));
+        let (sent, outs) = a.send_form(B, &filled, 0, false, 1);
+        assert_eq!(sent.kind, MessageKind::Form);
+        let outs = {
+            let mut all = a.session_up(B, true, 2);
+            all.extend(outs);
+            all
+        };
+        b.session_up(A, true, 2);
+        carry(&mut a, &mut b, &outs, 3);
+        let heard = b
+            .journal()
+            .conversation(A)
+            .unwrap()
+            .message(Dir::In, 1)
+            .cloned()
+            .unwrap();
+        assert_eq!(heard.kind, MessageKind::Form);
+        assert_eq!(heard.text, filled.text);
+        assert_eq!(heard.form, sent.form);
+    }
+
+    #[test]
+    fn the_greeting_names_the_incident_and_each_message_carries_it() {
+        let (mut a, mut b) = (chat(1), chat(2));
+        a.set_incident(super::super::journal::Incident {
+            name: "Ice storm".into(),
+            tactical: "EOC".into(),
+            exercise: true,
+        });
+        let (sent, outs) = a.send(B, "Net opens at 1900", 0, false, 1);
+        assert_eq!(sent.incident.as_deref(), Some("Ice storm"));
+        assert!(
+            sent.exercise,
+            "a message written in an exercise is marked so"
+        );
+        let outs = {
+            let mut all = a.session_up(B, true, 2);
+            all.extend(outs);
+            all
+        };
+        b.session_up(A, true, 2);
+        carry(&mut a, &mut b, &outs, 3);
+        let peer = &b.journal().conversation(A).unwrap().peer;
+        assert_eq!(peer.tactical.as_deref(), Some("EOC"));
+        assert_eq!(peer.incident.as_deref(), Some("Ice storm"));
+        assert_eq!(peer.exercise.as_deref(), Some("Ice storm"));
+        let heard = b
+            .journal()
+            .conversation(A)
+            .unwrap()
+            .message(Dir::In, 1)
+            .unwrap();
+        assert_eq!(heard.text, "Net opens at 1900");
+        assert!(!heard.exercise, "B is in no exercise of its own");
+    }
+
+    #[test]
+    fn a_form_to_a_station_without_chat_goes_as_its_text() {
+        let filled = super::super::forms::fill(
+            "25393c52580e7a3c",
+            &serde_json::json!({"2": "EOC", "3": "Shelter 2", "7": "Need 20 cots"}),
+            "",
+            0,
+        )
+        .unwrap();
+        let mut a = chat(1);
+        a.session_up(B, false, 1);
+        let (_, outs) = a.send_form(B, &filled, 0, false, 2);
+        let (data, _) = bytes(&outs);
+        let text = String::from_utf8(data).unwrap();
+        assert!(text.starts_with("ICS-213 General Message\n"), "{text}");
+        assert!(text.contains("Message:\nNeed 20 cots\n"), "{text}");
     }
 
     #[test]

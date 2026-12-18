@@ -3,10 +3,12 @@
 //! `docs/spec/chat-protocol.md` in the station's own sessions, and what joins it to the station
 //! each pass of the run loop.
 
+pub mod export;
+pub mod forms;
 pub mod journal;
 pub mod service;
 
-pub use journal::{Dir, Heard, Journal, Message, MessageState, Via};
+pub use journal::{Dir, Heard, Journal, Message, MessageKind, MessageState, Via};
 pub use service::{Chat, Out, Room};
 
 use crate::{ptt::Ptt, station::Delivery, station::Station};
@@ -85,6 +87,21 @@ impl Chat {
         now_ms: u64,
     ) -> Message {
         let (message, outs) = self.send(to, text, precedence, ack, now_ms);
+        hand(station, outs);
+        message
+    }
+
+    /// The operator sends `to` a form: queued, and sent now when the session is with `to`.
+    pub fn write_form<P: Ptt>(
+        &mut self,
+        station: &mut Station<P>,
+        to: &str,
+        filled: &forms::Filled,
+        precedence: u8,
+        ack: bool,
+        now_ms: u64,
+    ) -> Message {
+        let (message, outs) = self.send_form(to, filled, precedence, ack, now_ms);
         hand(station, outs);
         message
     }

@@ -859,6 +859,84 @@ const CHECKS = [
       return out;
     })()`,
   },
+  {
+    scene: "chat form",
+    define: {timeline: "idle", page: "chat.html",
+      chat: [{callsign: "W4ARES", messages: [
+        {dir: "in", text: "Send the cots request on a 213", at: -120, state: "received", via: "records"}]}]},
+    what: "Form… opens the ICS-213 with its fields, a required field left empty stops the send, and a form sent shows as a form with Print",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      if ($("btn-chat-form").disabled) return ["Form… is disabled in an open conversation"];
+      $("btn-chat-form").click();
+      await sleep(500);
+      if (!$("form-dialog").open) return ["Form… did not open the form"];
+      if (!/ICS-213/.test($("form-template").selectedOptions[0]?.textContent ?? "")) out.push("the ICS-213 is not offered first");
+      const labels = [...$("form-fields").querySelectorAll("label")].map((l) => l.textContent);
+      if (!labels.includes("Message *")) out.push("the Message field is not shown as required: " + labels.join(", "));
+      if (!/filled in when sent/.test($("form-fields").textContent)) out.push("the bound date and time are not said to be filled in when sent");
+      $("form-f2").value = "Shelter manager";
+      $("form-f3").value = "EOC radio";
+      $("form-f4").value = "Cots";
+      $("btn-form-send").click();
+      await sleep(400);
+      if (!$("form-dialog").open) out.push("the form went with its Message empty");
+      if (document.querySelector(".chat-msg.form")) out.push("a form was sent with its Message empty");
+      $("form-f7").value = "40 cots to shelter 2";
+      $("btn-form-send").click();
+      await sleep(800);
+      if ($("form-dialog").open) out.push("the form did not close once sent: " + $("form-said").textContent);
+      const sent = document.querySelector(".chat-msg.form.out");
+      if (!sent) out.push("the form sent is not shown");
+      else {
+        if (!/Subject: Cots/.test(sent.textContent)) out.push("the subject did not go with the form");
+        const print = [...sent.querySelectorAll("button")].find((b) => b.textContent === "Print");
+        if (!print) out.push("the form has no Print button");
+        else if (!print.title) out.push("Print has no tooltip");
+      }
+      return out;
+    })()`,
+  },
+  {
+    scene: "chat incident",
+    define: {timeline: "idle", page: "chat.html",
+      chat: [{callsign: "W4ARES", tactical: "EOC", incident: "Ice storm", exercise: "Ice storm",
+        messages: [{dir: "in", text: "Shelter 2, report status", at: -120, state: "received", via: "records"}]}]},
+    what: "Incident… names an exercise and a tactical call, the bar turns striped and reads EXERCISE, the other station's tactical call shows, and Export CSV says where the file went",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      if (!$("incident-bar").hidden) out.push("the incident bar shows with no incident");
+      if (!/EOC/.test($("conversations").textContent)) out.push("the other station's tactical call is not in the list");
+      if (!/EOC/.test($("chat-heard-there").textContent)) out.push("the other station's tactical call is not in the head");
+      if ($("btn-incident").disabled) return [...out, "Incident… is disabled"];
+      $("btn-incident").click();
+      await sleep(300);
+      if (!$("incident-dialog").open) return [...out, "Incident… did not open"];
+      $("incident-name-in").value = "Ice storm";
+      $("incident-tactical-in").value = "shelter 2";
+      $("incident-exercise").checked = true;
+      $("btn-incident-save").click();
+      await sleep(500);
+      if ($("incident-dialog").open) out.push("the dialog did not close on Save");
+      const bar = $("incident-bar");
+      if (bar.hidden) out.push("the incident bar is not shown");
+      if (!bar.classList.contains("exercise")) out.push("the bar is not marked as an exercise");
+      if ($("incident-tag").hidden || $("incident-tag").textContent !== "EXERCISE") out.push("the bar does not read EXERCISE in words");
+      if (!/SHELTER 2/.test(bar.textContent)) out.push("the tactical call was not kept upper-case: " + bar.textContent);
+      if (!bar.title) out.push("the bar has no tooltip");
+      $("btn-incident").click();
+      await sleep(300);
+      if ($("export-scope").value !== "incident") out.push("the export does not start with this incident");
+      $("btn-export-csv").click();
+      await sleep(500);
+      if (!$("incident-dialog").open) out.push("Export CSV closed the dialog");
+      if (!/written to .*aether-chat-Ice-storm-.*\.csv/.test($("export-said").textContent)) out.push("the export did not say where it went: " + $("export-said").textContent);
+      $("incident-dialog").close();
+      return out;
+    })()`,
+  },
 ];
 
 async function main() {

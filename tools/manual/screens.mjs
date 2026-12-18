@@ -1162,13 +1162,14 @@ function pageWorld(D) {
         return D.hostapps;
       case "chat.status":
         return {offered: true, suspended: chatSuspended, store: 1, session: null, records: false,
-                path: null, fault: null};
+                path: null, fault: null, incident: chatIncident};
       case "chat.conversations":
         return {conversations: (D.chat ?? []).map((c) => {
           const last = c.messages[c.messages.length - 1];
           return {callsign: c.callsign, last_ms: last ? nowMs() + last.at * 1000 : null,
                   last_text: last?.text ?? null, last_dir: last?.dir ?? null,
-                  unread: c.unread ?? 0,
+                  unread: c.unread ?? 0, tactical: c.tactical ?? null,
+                  incident: c.incident ?? null, exercise: c.exercise ?? null,
                   queued: c.messages.filter((m) => m.dir === "out" && m.state === "queued").length};
         })};
       case "chat.history": {
@@ -1183,9 +1184,52 @@ function pageWorld(D) {
       case "chat.suspend":
         chatSuspended = params.on === true;
         return {suspended: chatSuspended};
+      case "chat.incident":
+        // the incident's name, the tactical call and the exercise flag, kept by the journal
+        for (const key of ["name", "tactical"]) {
+          if (params[key] === null) chatIncident[key] = "";
+          else if (typeof params[key] === "string") {
+            chatIncident[key] = key === "tactical" ? params[key].trim().toUpperCase() : params[key].trim();
+          }
+        }
+        if (typeof params.exercise === "boolean") chatIncident.exercise = params.exercise;
+        return {incident: {...chatIncident}};
+      case "chat.export": {
+        const ext = params.format === "text" ? "txt" : "csv";
+        const named = (params.incident ?? "all").replace(/[^A-Za-z0-9]+/g, "-");
+        const folder = "/home/operator/.config/aether-hf/exports";
+        return {path: `${folder}/aether-chat-${named}-20261218T1213Z.${ext}`, folder,
+                bytes: 1834, messages: (D.chat ?? []).reduce((n, c) => n + c.messages.length, 0)};
+      }
+      case "chat.forms":
+        // RadioPost's published templates, here only the ICS-213 (forms/ics-213.json)
+        return {forms: [{name: "ICS-213 General Message", fingerprint: "25393c52580e7a3c",
+          print: true, fields: [
+            {n: 1, label: "Incident name", type: "line", max: 80},
+            {n: 2, label: "To (name and position)", type: "line", required: true, max: 80},
+            {n: 3, label: "From (name and position)", type: "line", required: true, max: 80},
+            {n: 4, label: "Subject", type: "line", bound: "subject"},
+            {n: 5, label: "Date", type: "date", bound: "date"},
+            {n: 6, label: "Time", type: "time", bound: "time"},
+            {n: 7, label: "Message", type: "text", required: true},
+            {n: 8, label: "Approved by (name and position)", type: "line", max: 80}]}]};
+      case "chat.form":
+        return {fingerprint: "25393c52580e7a3c", title: "ICS-213 General Message",
+                rows: [], fields: {}, layout: null};
       case "chat.send":
         // Aether Chat takes the message into its journal and sends it on the session
         chatId += 1;
+        if (params.form) {
+          const v = params.form.values ?? {};
+          const text = ["ICS-213 General Message", `Subject: ${params.form.subject ?? ""}`,
+            `To (name and position): ${v[2] ?? ""}`, `From (name and position): ${v[3] ?? ""}`,
+            `Message: ${v[7] ?? ""}`].join("\n");
+          return {message: {callsign: params.to, dir: "out", id: chatId, counter: chatId, text,
+                            kind: "form", at_ms: nowMs(), state: "sending", state_ms: nowMs(),
+                            precedence: ["routine", "welfare", "priority", "emergency"]
+                              .indexOf(params.precedence ?? "routine"),
+                            ack: params.ack === true}};
+        }
         return {message: {callsign: params.to, dir: "out", id: chatId, counter: chatId,
                           text: params.text, at_ms: nowMs(), state: "sending", state_ms: nowMs(),
                           precedence: ["routine", "welfare", "priority", "emergency"]
@@ -1211,6 +1255,7 @@ function pageWorld(D) {
 
   let chatId = 0;
   let chatSuspended = false;
+  const chatIncident = {name: "", tactical: "", exercise: false};
   const sockets = [];
   // for panel_check.mjs: the modem stopped, as a daemon that exits: no connection opens
   let modemDown = false;

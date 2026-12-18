@@ -28,6 +28,11 @@
       </div>
     </header>
     <p class="note warn" id="chat-note" title="Why this window is not showing the modem's chat" role="status" hidden></p>
+    <div class="incident-bar" id="incident-bar" role="status" title="The incident or exercise this station's messages are kept and exported under; the other station's greeting names it too" hidden>
+      <span class="incident-tag" id="incident-tag">EXERCISE</span>
+      <span id="incident-name"></span>
+      <span class="sub" id="incident-tactical"></span>
+    </div>
     <div class="chat-ws">
       <aside class="chat-side" aria-label="Conversations and stations heard">
         <div class="chat-sect">
@@ -67,6 +72,7 @@
             <label class="check" for="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand"><input type="checkbox" id="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand" /> Ask for acknowledgement</label>
             <span class="sub" id="chat-said" role="status" title="What the modem answered"></span>
             <span class="chat-sp"></span>
+            <button id="btn-chat-form" title="Fill in a form (ICS-213 and RadioPost's others) and send it at the precedence chosen" disabled>Form…</button>
             <button class="primary" id="btn-chat-send" title="Send the message (Enter)" disabled>Send</button>
           </div>
         </div>
@@ -78,6 +84,7 @@
       <span id="st-rate" title="Data delivered in the session, bits a second"></span>
       <span id="st-queue" title="Messages waiting for a session, over all conversations"></span>
       <span class="chat-sp"></span>
+      <button class="small" id="btn-incident" title="Name the incident or exercise, this station's tactical call, and export the log as CSV or text">Incident…</button>
       <span id="st-auto" title="Whether chat may transmit by itself: a message written earlier at session up, receipts, greetings">Automatic transmissions: on</span>
       <button class="small" id="btn-suspend" aria-pressed="false" title="Stop every transmission chat makes by itself (Ctrl+Shift+S): queued messages wait, receipts are not sent. Messages you send by hand still go. Kept across a restart">Suspend chat transmissions</button>
     </footer>
@@ -94,6 +101,48 @@
         </div>
       </form>
     </dialog>
+    <dialog id="form-dialog" class="form-dialog" aria-labelledby="form-dialog-title">
+      <form method="dialog" class="quick-form" id="form-form">
+        <h2 id="form-dialog-title">Form</h2>
+        <div class="chat-crow">
+          <select id="form-template" aria-label="Form" title="The form to fill in: RadioPost's published forms, which both stations hold, so only the values go on the air"></select>
+        </div>
+        <div class="form-fields" id="form-fields"></div>
+        <div class="chat-crow">
+          <span class="sub" id="form-said" role="status" title="What is wrong with the form"></span>
+          <span class="chat-sp"></span>
+          <button value="cancel" formnovalidate title="Close without sending">Cancel</button>
+          <button value="send" class="primary" id="btn-form-send" title="Send the form to the station of this conversation">Send form</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="incident-dialog" class="incident-dialog" aria-labelledby="incident-dialog-title">
+      <form method="dialog" class="quick-form" id="incident-form">
+        <h2 id="incident-dialog-title">Incident and log</h2>
+        <label class="incident-row" for="incident-name-in">Incident <input id="incident-name-in" maxlength="60" title="The incident's or exercise's name: every message written or heard from now on is stamped with it, and the greeting tells the other station. Leave it empty for none" /></label>
+        <label class="incident-row" for="incident-tactical-in">Tactical call <input id="incident-tactical-in" class="mono" maxlength="60" autocapitalize="characters" spellcheck="false" title="This station's tactical call (SHELTER 2, EOC): shown beside its callsign at the other station. The callsign still identifies the station" /></label>
+        <label class="check" for="incident-exercise" title="This is an exercise: every message is marked as one, the bar reads EXERCISE, and the greeting says so"><input type="checkbox" id="incident-exercise" title="This is an exercise" /> Exercise</label>
+        <div class="chat-crow">
+          <span class="chat-sp"></span>
+          <button value="save" class="primary" id="btn-incident-save" title="Keep these for every message from now on">Save</button>
+        </div>
+        <h3 class="incident-sub">Export the log</h3>
+        <div class="chat-crow">
+          <select id="export-scope" aria-label="What to export" title="Export only this incident's messages, or every message the journal holds">
+            <option value="incident">This incident</option>
+            <option value="all">Everything</option>
+          </select>
+          <button value="csv" id="btn-export-csv" title="Write the log as a CSV file (opens in a spreadsheet) to the exports folder beside the configuration">Export CSV</button>
+          <button value="text" id="btn-export-text" title="Write the log as a plain-text file to the exports folder beside the configuration">Export text</button>
+        </div>
+        <p class="sub" id="export-said" role="status" title="Where the export went"></p>
+        <div class="chat-crow">
+          <span class="chat-sp"></span>
+          <button value="cancel" formnovalidate>Close</button>
+        </div>
+      </form>
+    </dialog>
+    <iframe id="print-frame" class="print-frame" title="The form as it prints" hidden></iframe>
     <script type="module" src="chat.js"></script>
   </body>
 </html>

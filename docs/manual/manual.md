@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.75.0 |
+| **Version** | 1.77.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.11 |
 | **Licence** | CC BY 4.0 |
@@ -1067,6 +1067,28 @@ of the message it answers, shown as *acknowledges #N*, and the message says *You
 the other station the message becomes *Acknowledged by the operator* with your answer and
 comment. A receipt says the other station's chat has a message; an acknowledgement says a
 person read it. A line of text from a station without Aether Chat cannot be acknowledged.
+
+**Form…** beside **Send** fills in one of RadioPost's published forms: the ICS-213 General
+Message first, then FEMA's other ICS forms and RadioPost's own. Choose the form, fill in its
+fields (a field marked * must be filled in) and press **Send form**; it goes at the precedence
+chosen, with **Ask for acknowledgement** as ticked. The date and time fields are filled in when
+the form is sent, and a field that is the form's subject goes as its subject. Both stations hold
+the forms, so only the values go on the air: an ICS-213 costs a few dozen bytes more than its
+words. The form shows in the conversation as text, laid out as RadioPost lays it out, marked
+*form*, and **Print** prints it as its paper form (the ICS-213 as FEMA's ICS 213), or as text
+when the form has no paper layout. A station without Aether Chat gets the form's text as a line
+of text. A form whose values do not fill it is not sent: the form says which field is wrong.
+
+**Incident…** in the status bar names the incident or exercise this station works, its tactical
+call (SHELTER 2, EOC) and whether it is an exercise. From then on every message written or heard
+is kept under that incident, and the greeting at the start of each session tells the other
+station; its tactical call shows beside its callsign in the list and the conversation's head. A
+bar across the top names the incident; during an exercise it is striped and reads **EXERCISE**,
+so nobody takes an exercise message for a real one. The tactical call is shown beside the
+callsign, never in its place: the callsign still identifies the station. **Export CSV** and
+**Export text** write the log, this incident's or everything, to the `exports` folder beside
+the configuration, in time order with each message's number, time in UTC, stations, precedence,
+words and what became of it. No Internet service is needed; the CSV opens in any spreadsheet.
 
 Quick messages are short lines sent with one click or **Ctrl+1** to **Ctrl+9**; **Edit…** changes
 them (they are kept in the window). **Alt+Up** and **Alt+Down** move between conversations,
@@ -2369,3 +2391,5 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.73.0 | 2026-12-18 | [Send and Received](#send-and-received): messages go through Aether Chat; a message written with no session waits for the next one with that station, **✓✓** marks one the other station's chat has, and a message not confirmed goes again. |
 | 1.74.0 | 2026-12-18 | [The chat window](#the-chat-window): **Undock** opens Aether Chat in its own window (stations, the conversation, quick messages, keys, the status bar), and **Suspend chat transmissions** stops what chat sends by itself. |
 | 1.75.0 | 2026-12-18 | [The chat window](#the-chat-window): a message's precedence (emergency goes first, one transmission's worth waits in the link) and a person's acknowledgement (**Received**, **Understood**, **Will do**, **Unable**, with a comment). |
+| 1.76.0 | 2026-12-18 | [The chat window](#the-chat-window): **Form…** sends one of RadioPost's forms (the ICS-213 first), shown as text and printed as its paper form. |
+| 1.77.0 | 2026-12-18 | [The chat window](#the-chat-window): **Incident…** names the incident, the tactical call and an exercise (a striped bar reading EXERCISE), and exports the log as CSV or text. |

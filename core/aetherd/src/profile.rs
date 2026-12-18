@@ -556,6 +556,9 @@ impl Profile {
         let mut sorted = Sorted::default();
         let mut all = Vec::new();
         settings::leaves("", &self.settings, &mut all);
+        // in key order, whatever order the file wrote them in (serde_json keeps a file's order
+        // since RadioPost's crate came in with its `preserve_order`)
+        all.sort_by(|a, b| a.0.cmp(&b.0));
         for (key, value) in all {
             let Some(setting) = schema.iter().find(|s| s.key == key) else {
                 sorted.unknown.push(key);

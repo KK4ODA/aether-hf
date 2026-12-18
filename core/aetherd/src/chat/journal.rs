@@ -74,6 +74,9 @@ pub enum MessageKind {
     /// A person's acknowledgement of a message (kind 3): `refers`, `code` and the comment in
     /// `text`.
     Ack,
+    /// A form (kind 4): `RadioPost`'s template by fingerprint and its values in `form`; `text`
+    /// is the form as text.
+    Form,
 }
 
 /// One message, as the journal keeps it and the API shows it.
@@ -121,6 +124,54 @@ pub struct Message {
     /// On a message received: the code of the acknowledgement this station's operator gave it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered: Option<u8>,
+    /// A form's record payload in hex: the template's fingerprint and the values (`forms`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<String>,
+    /// The incident this station worked when the message was written or received.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incident: Option<String>,
+    /// Whether this station was in an exercise then: the log marks it EXERCISE.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exercise: bool,
+}
+
+/// The incident or net this station works, its tactical call, and whether it is an exercise
+/// (chat-protocol.md §4.1's greeting items). Kept beside the store number, over a restart.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Incident {
+    /// The incident or net, as its people name it; empty for none.
+    #[serde(default)]
+    pub name: String,
+    /// This station's tactical call (EOC, SHELTER-2); empty for none.
+    #[serde(default)]
+    pub tactical: String,
+    /// An exercise: everything is marked EXERCISE on screen, in the greeting and in the log.
+    #[serde(default)]
+    pub exercise: bool,
+}
+
+impl Incident {
+    /// What the incident stamps on a message: its name, if any.
+    #[must_use]
+    pub fn name(&self) -> Option<String> {
+        (!self.name.is_empty()).then(|| self.name.clone())
+    }
+}
+
+/// What an outgoing message is, beyond its text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Written {
+    /// Words.
+    Words,
+    /// A person's acknowledgement of the other station's message `refers` with `code`.
+    Ack {
+        /// The other station's counter for the message answered.
+        refers: u32,
+        /// 1 received, 2 understood, 3 will do, 4 unable.
+        code: u8,
+    },
+    /// A form: its record payload in hex.
+    Form(String),
 }
 
 /// What this station holds of the other station's store.
@@ -139,6 +190,15 @@ pub struct Peer {
     /// Messages received up to this time have been seen by the operator.
     #[serde(default)]
     pub read_ms: u64,
+    /// The tactical call its last greeting gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tactical: Option<String>,
+    /// The incident or net its last greeting named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incident: Option<String>,
+    /// Its last greeting said it is in an exercise (the name, or empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exercise: Option<String>,
 }
 
 impl Peer {
@@ -221,11 +281,13 @@ struct StoreFile {
     store: u32,
     #[serde(default)]
     suspended: bool,
+    #[serde(default)]
+    incident: Incident,
 }
 
 /// How a received message came: its counter, precedence and ack request when it came as a
 /// record, and which way it came.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Heard {
     /// The sender's counter (0 for a plain line of text).
     pub counter: u32,
@@ -241,12 +303,14 @@ pub struct Heard {
     pub refers: Option<u32>,
     /// An acknowledgement's code.
     pub code: Option<u8>,
+    /// A form's record payload in hex.
+    pub form: Option<String>,
 }
 
 impl Heard {
     /// A plain line of text: no counter, routine, no acknowledgement asked.
     #[must_use]
-    pub const fn text() -> Self {
+    pub fn text() -> Self {
         Self {
             counter: 0,
             precedence: 0,
@@ -255,6 +319,7 @@ impl Heard {
             kind: MessageKind::Text,
             refers: None,
             code: None,
+            form: None,
         }
     }
 }
@@ -265,6 +330,7 @@ pub struct Journal {
     dir: Option<PathBuf>,
     store: u32,
     suspended: bool,
+    incident: Incident,
     conversations: BTreeMap<String, Conversation>,
     /// Why the last write failed, if one did.
     fault: Option<String>,
@@ -320,6 +386,7 @@ impl Journal {
             dir: None,
             store,
             suspended: false,
+            incident: Incident::default(),
             conversations: BTreeMap::new(),
             fault: None,
             store_saved: false,
@@ -339,6 +406,7 @@ impl Journal {
             Some(file) => {
                 journal.store = file.store;
                 journal.suspended = file.suspended;
+                journal.incident = file.incident;
                 journal.store_saved = true;
             }
             None => journal.store = draw_store(),
@@ -409,6 +477,18 @@ impl Journal {
         self.save_store();
     }
 
+    /// The incident this station works.
+    #[must_use]
+    pub const fn incident(&self) -> &Incident {
+        &self.incident
+    }
+
+    /// Change the incident. Kept across restarts.
+    pub fn set_incident(&mut self, incident: Incident) {
+        self.incident = incident;
+        self.save_store();
+    }
+
     /// Why the last write failed, if one did.
     #[must_use]
     pub fn fault(&self) -> Option<&str> {
@@ -442,20 +522,24 @@ impl Journal {
         ack: bool,
         now_ms: u64,
     ) -> Message {
-        self.add_out_kind(callsign, text, precedence, ack, None, now_ms)
+        self.add_out_kind(callsign, text, precedence, ack, Written::Words, now_ms)
     }
 
-    /// A person's acknowledgement written here: `of` is the other station's message
-    /// (its counter and the code given), queued for `callsign`.
+    /// A message written here and queued for `callsign`: words, an acknowledgement or a form.
     pub fn add_out_kind(
         &mut self,
         callsign: &str,
         text: &str,
         precedence: u8,
         ack: bool,
-        of: Option<(u32, u8)>,
+        what: Written,
         now_ms: u64,
     ) -> Message {
+        let (kind, of, form) = match what {
+            Written::Words => (MessageKind::Text, None, None),
+            Written::Ack { refers, code } => (MessageKind::Ack, Some((refers, code)), None),
+            Written::Form(payload) => (MessageKind::Form, None, Some(payload)),
+        };
         let conversation = self.conversations.entry(callsign.to_owned()).or_default();
         let id = conversation.next_id(Dir::Out);
         let message = Message {
@@ -471,14 +555,13 @@ impl Journal {
             ack,
             via: None,
             reason: None,
-            kind: if of.is_some() {
-                MessageKind::Ack
-            } else {
-                MessageKind::Text
-            },
+            kind,
             refers: of.map(|(counter, _)| counter),
             code: of.map(|(_, code)| code),
             answered: None,
+            form,
+            incident: self.incident.name(),
+            exercise: self.incident.exercise,
         };
         conversation.messages.push(message.clone());
         self.append(callsign, &Line::Message(message.clone()));
@@ -495,6 +578,7 @@ impl Journal {
             kind,
             refers,
             code,
+            form,
         } = heard;
         let conversation = self.conversations.entry(callsign.to_owned()).or_default();
         let id = conversation.next_id(Dir::In);
@@ -515,6 +599,9 @@ impl Journal {
             refers,
             code,
             answered: None,
+            form,
+            incident: self.incident.name(),
+            exercise: self.incident.exercise,
         };
         conversation.messages.push(message.clone());
         self.append(callsign, &Line::Message(message.clone()));
@@ -591,6 +678,7 @@ impl Journal {
         let text = serde_json::to_string_pretty(&StoreFile {
             store: self.store,
             suspended: self.suspended,
+            incident: self.incident.clone(),
         })
         .unwrap_or_default();
         let result =
@@ -675,6 +763,7 @@ mod tests {
                     kind: MessageKind::Text,
                     refers: None,
                     code: None,
+                    form: None,
                 },
                 12,
             );
@@ -685,6 +774,7 @@ mod tests {
                     up_to: 4,
                     above: vec![6],
                     read_ms: 0,
+                    ..Peer::default()
                 },
             );
             journal.set_suspended(true);

@@ -1090,6 +1090,8 @@ pub fn start_debug_upload<P: Ptt>(
 ///
 /// # Errors
 /// The response refusing a period outside 15 minutes to 14 days.
+// a `Response` holds a JSON map, which `RadioPost`'s crate (chat forms) makes an ordered one
+#[allow(clippy::result_large_err)]
 fn share_params(
     params: &Value,
     id: Option<String>,

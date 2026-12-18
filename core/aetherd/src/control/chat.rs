@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::{
-    chat::{Dir, Message, journal},
+    chat::{Dir, Message, forms, journal},
     control::{
         methods::DaemonState,
         protocol::{ApiError, Request, Response},
@@ -20,6 +20,10 @@ pub const HISTORY_MAX: usize = 500;
 /// The longest message chat takes: a record's length is at most 16 383 bytes.
 pub const TEXT_MAX: usize = 4000;
 
+/// The longest form, as text: a form's record grows with its values, and a long one would hold
+/// a slow link for minutes.
+pub const FORM_MAX: usize = 8000;
+
 /// The methods this module answers.
 #[must_use]
 pub fn handles(method: &str) -> bool {
@@ -31,7 +35,13 @@ pub fn handles(method: &str) -> bool {
 pub fn is_mutating(method: &str) -> bool {
     matches!(
         method,
-        "chat.send" | "chat.ack" | "chat.cancel" | "chat.suspend" | "chat.read"
+        "chat.send"
+            | "chat.ack"
+            | "chat.cancel"
+            | "chat.suspend"
+            | "chat.read"
+            | "chat.incident"
+            | "chat.export"
     )
 }
 
@@ -80,10 +90,14 @@ pub fn dispatch<P: Ptt>(
         "chat.conversations" => Ok(conversations(daemon)),
         "chat.history" => history(daemon, params),
         "chat.send" => send(station, daemon, params, now),
+        "chat.forms" => Ok(form_list()),
+        "chat.form" => form(daemon, params),
         "chat.ack" => ack(station, daemon, params, now),
         "chat.cancel" => cancel(daemon, params, now),
         "chat.read" => read(daemon, params, now),
         "chat.suspend" => suspend(station, daemon, params, now),
+        "chat.incident" => incident(daemon, params),
+        "chat.export" => export(station, daemon, params, now),
         other => Err(ApiError::new(
             "unknown_method",
             format!("This version does not have a method called {other:?}."),
@@ -138,6 +152,7 @@ fn status<P: Ptt>(station: &Station<P>, daemon: &DaemonState) -> Value {
         "session": daemon.chat.session_remote(),
         "records": daemon.chat.session_records(),
         "path": journal.dir().map(|p| p.display().to_string()),
+        "incident": journal.incident(),
         "fault": journal.fault(),
     })
 }
@@ -156,6 +171,9 @@ fn conversations(daemon: &DaemonState) -> Value {
                 "last_text": last.map(|m| m.text.clone()),
                 "last_dir": last.map(|m| m.dir),
                 "unread": conversation.unread(),
+                "tactical": conversation.peer.tactical,
+                "incident": conversation.peer.incident,
+                "exercise": conversation.peer.exercise,
                 "queued": conversation
                     .messages
                     .iter()
@@ -197,20 +215,6 @@ fn send<P: Ptt>(
     now: u64,
 ) -> Result<Value, ApiError> {
     let to = callsign_of(params, "to")?;
-    let text = params
-        .get("text")
-        .and_then(Value::as_str)
-        .ok_or_else(|| bad("text is the message's words"))?;
-    let text = text.trim_end_matches(['\r', '\n']);
-    if text.trim().is_empty() {
-        return Err(bad("a message has words"));
-    }
-    if text.len() > TEXT_MAX {
-        return Err(bad(format!(
-            "a message is at most {TEXT_MAX} bytes; this one is {}",
-            text.len()
-        )));
-    }
     let precedence = match params.get("precedence").and_then(Value::as_str) {
         None | Some("routine" | "R") => 0,
         Some("welfare" | "W") => 1,
@@ -227,8 +231,88 @@ fn send<P: Ptt>(
         .get("ack")
         .and_then(Value::as_bool)
         .unwrap_or(precedence >= 2);
+    if let Some(form) = params.get("form") {
+        let template = form
+            .get("template")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("form.template is the template's fingerprint"))?;
+        let values = form.get("values").unwrap_or(&Value::Null);
+        let subject = form
+            .get("subject")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let filled = forms::fill(template, values, subject, now / 1000)
+            .map_err(|why| ApiError::new("bad_form", why, false))?;
+        if filled.text.len() > FORM_MAX || filled.body.len() + 8 > TEXT_MAX * 4 {
+            return Err(bad(format!(
+                "a form is at most {FORM_MAX} bytes as text; this one is {}",
+                filled.text.len()
+            )));
+        }
+        let message = daemon
+            .chat
+            .write_form(station, &to, &filled, precedence, ack, now);
+        return Ok(json!({ "message": message }));
+    }
+    let text = params
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("text is the message's words, or form a form"))?;
+    let text = text.trim_end_matches(['\r', '\n']);
+    if text.trim().is_empty() {
+        return Err(bad("a message has words"));
+    }
+    if text.len() > TEXT_MAX {
+        return Err(bad(format!(
+            "a message is at most {TEXT_MAX} bytes; this one is {}",
+            text.len()
+        )));
+    }
     let message = daemon.chat.write(station, &to, text, precedence, ack, now);
     Ok(json!({ "message": message }))
+}
+
+/// The published forms (`RadioPost`'s templates).
+fn form_list() -> Value {
+    json!({ "forms": forms::templates() })
+}
+
+/// One form message as it shows: its rows, the values a print layout places, and the layout.
+fn form(daemon: &DaemonState, params: &Value) -> Result<Value, ApiError> {
+    let callsign = callsign_of(params, "callsign")?;
+    let dir = match params.get("dir").and_then(Value::as_str) {
+        Some("out") => Dir::Out,
+        None | Some("in") => Dir::In,
+        Some(other) => return Err(bad(format!("dir is in or out, not {other:?}"))),
+    };
+    let id = params
+        .get("id")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| bad("id is the message's number"))?;
+    let message = daemon
+        .chat
+        .journal()
+        .conversation(&callsign)
+        .and_then(|c| c.message(dir, id))
+        .ok_or_else(|| ApiError::new("no_message", "there is no such message", false))?;
+    let payload = message
+        .form
+        .as_deref()
+        .and_then(forms::unhex)
+        .filter(|p| p.len() >= 8)
+        .ok_or_else(|| ApiError::new("not_a_form", "that message is not a form", false))?;
+    let mut fingerprint = [0u8; 8];
+    fingerprint.copy_from_slice(&payload[..8]);
+    let shown = forms::text(&fingerprint, &payload[8..]);
+    Ok(json!({
+        "fingerprint": forms::hex(&fingerprint),
+        "title": shown.as_ref().map_or_else(|| format!("Form {}", forms::hex(&fingerprint)), |s| s.title.clone()),
+        "rows": shown.as_ref().map_or(Value::Array(Vec::new()), |s| s.rows.clone()),
+        "fields": shown.as_ref().map_or(Value::Null, |s| s.fields.clone()),
+        "layout": forms::layout(&fingerprint),
+    }))
 }
 
 fn ack<P: Ptt>(
@@ -298,4 +382,94 @@ fn suspend<P: Ptt>(
         .ok_or_else(|| bad("on is true to suspend, false to let chat transmit again"))?;
     daemon.chat.suspend_now(station, on, now);
     Ok(json!({ "suspended": on }))
+}
+
+/// The longest incident name or tactical call: a greeting item is at most 255 bytes, and a
+/// person reads these at a glance.
+const INCIDENT_MAX: usize = 60;
+
+fn incident(daemon: &mut DaemonState, params: &Value) -> Result<Value, ApiError> {
+    let mut incident = daemon.chat.journal().incident().clone();
+    for (key, place) in [
+        ("name", &mut incident.name),
+        ("tactical", &mut incident.tactical),
+    ] {
+        match params.get(key) {
+            None => {}
+            Some(Value::Null) => place.clear(),
+            Some(Value::String(text)) => {
+                let text = text.trim();
+                if text.len() > INCIDENT_MAX || text.chars().any(char::is_control) {
+                    return Err(bad(format!(
+                        "{key} is one line of at most {INCIDENT_MAX} bytes"
+                    )));
+                }
+                *place = if key == "tactical" {
+                    text.to_uppercase()
+                } else {
+                    text.to_owned()
+                };
+            }
+            Some(_) => return Err(bad(format!("{key} is text, or null to clear it"))),
+        }
+    }
+    if let Some(on) = params.get("exercise") {
+        incident.exercise = on
+            .as_bool()
+            .ok_or_else(|| bad("exercise is true or false"))?;
+    }
+    daemon.chat.journal_mut().set_incident(incident.clone());
+    Ok(json!({ "incident": incident }))
+}
+
+fn export<P: Ptt>(
+    station: &Station<P>,
+    daemon: &DaemonState,
+    params: &Value,
+    now: u64,
+) -> Result<Value, ApiError> {
+    use crate::chat::export::{self, Filter};
+    let format = params
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or("csv");
+    let filter = Filter {
+        incident: match params.get("incident") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(name)) => Some(name.clone()),
+            Some(_) => return Err(bad("incident is a name, or null for every message")),
+        },
+        since_ms: params.get("since_ms").and_then(Value::as_u64).unwrap_or(0),
+    };
+    let journal = daemon.chat.journal();
+    let own = station.station_callsign();
+    let (body, extension) = match format {
+        "csv" => (export::csv(journal, &filter, &own), "csv"),
+        "text" => (export::text(journal, &filter, &own, now), "txt"),
+        _ => return Err(bad("format is csv or text")),
+    };
+    let Some(folder) = journal.dir().and_then(std::path::Path::parent) else {
+        return Err(ApiError::new(
+            "no_folder",
+            "This modem keeps no files, so it has nowhere to write the log.",
+            false,
+        ));
+    };
+    let folder = folder.join("exports");
+    let path = folder.join(export::file_name(&filter, now, extension));
+    std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::write(&path, body.as_bytes()))
+        .map_err(|e| {
+            ApiError::new(
+                "write_failed",
+                format!("The log could not be written to {}: {e}", path.display()),
+                true,
+            )
+        })?;
+    Ok(json!({
+        "path": path.display().to_string(),
+        "folder": folder.display().to_string(),
+        "bytes": body.len(),
+        "messages": export::count(daemon.chat.journal(), &filter),
+    }))
 }
