@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.81.0 |
+| **Version** | 1.82.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.12 |
 | **Licence** | CC BY 4.0 |
@@ -628,6 +628,8 @@ about the other devices while they are listed stays out of the log too.
    dial, which the rules need, and tunes the radio from the Session tab's dial list. Choose the
    radio's dialect (Yaesu, Kenwood, Icom CI-V) and its rate. An Icom also needs its CI-V address:
    IC-7300 94, IC-705 A4, IC-7100 88, IC-9700 A2. Yaesu radios keyed over CAT transmit from the DATA input.
+   Aether tunes a Yaesu in the width its own dial reading has: eight digits on an FT-950, FT-2000,
+   FTDX3000 or FTDX5000, nine on later models.
    Aether asks a Kenwood what it is. A TS-480, TS-590S, TS-590SG, TS-890S or TS-990S is keyed
    with DATA SEND and transmits its data input: ACC2, the DATA connector or USB, as its menu
    sets. Any other radio is keyed with plain TX: an Elecraft, a TS-2000 (whose TX1 transmits
@@ -2453,3 +2455,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.79.0 | 2026-12-18 | [The chat window](#the-chat-window): **File…** offers a file (a picture made smaller first if wished); **Accept**, **Refuse**, **Save**, **Show**; a dropped session goes on where it stopped; **Take files from** in **Incident…**. |
 | 1.80.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): the IC-7100's menus for FM, as WC4Y set them (DATA MOD USB, DATA OFF MOD MIC,ACC, USB levels 50 %, CI-V 19200 at 88h with transceive on, FM-D at 25 W). |
 | 1.81.0 | 2026-12-18 | [The header](#the-header): the programs' chip says which callsign each program *answers*, and *KK4ODA-1 not answered* in amber whenever your own callsign is not answered. [Several programs on one station](#25-several-programs-on-one-station): a calling station takes no other call; a session nobody owns can be ended by any program or the panel. |
+| 1.82.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): a Yaesu that reads its dial in eight digits (FT-950, FT-2000, FTDX3000, FTDX5000) is tuned in eight; Aether had sent nine, which such a radio refuses, so the dial list and a program's band changes did not move it (K4NWX's FTDX3000). |

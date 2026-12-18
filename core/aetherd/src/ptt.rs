@@ -2187,6 +2187,33 @@ mod tests {
     }
 
     #[test]
+    fn a_yaesu_that_answers_eight_digits_is_tuned_in_eight() {
+        // the FTDX3000 (K4NWX, 2026-12-17) answers FA07101000; and refused every FA0…; of nine
+        let yaesu = CatProtocol::Yaesu;
+        assert_eq!(yaesu.dial_digits(b"FA07101000;"), Some(8));
+        assert_eq!(yaesu.dial_digits(b"FA014107000;"), Some(9));
+        assert_eq!(yaesu.dial_digits(b"?;"), None);
+        assert_eq!(yaesu.dial_digits(b"FA0710"), None, "still arriving");
+        assert_eq!(yaesu.parse_frequency(b"FA14107000;"), Some(14_107_000));
+        assert_eq!(yaesu.frequency_set_as(14_107_000, Some(8)), b"FA14107000;");
+        assert_eq!(yaesu.frequency_set_as(14_107_000, Some(9)), b"FA014107000;");
+        assert_eq!(yaesu.frequency_set_as(14_107_000, None), b"FA014107000;");
+        // a 6 m or VHF frequency of nine digits has no eight-digit form: left as it was
+        assert_eq!(
+            yaesu.frequency_set_as(144_390_000, Some(8)),
+            b"FA144390000;"
+        );
+        assert_eq!(
+            CatProtocol::Kenwood.frequency_set_as(7_101_000, Some(8)),
+            b"FA00007101000;"
+        );
+        assert_eq!(
+            CatProtocol::Icom { address: 0x94 }.dial_digits(b"FA07101000;"),
+            None
+        );
+    }
+
+    #[test]
     fn a_frequency_answer_is_read_in_each_dialect() {
         let yaesu = CatProtocol::Yaesu;
         assert_eq!(yaesu.parse_frequency(b"FA014107000;"), Some(14_107_000));
@@ -3664,6 +3691,34 @@ impl CatProtocol {
         }
     }
 
+    /// The tuning command at the width the radio's own frequency answer had (`digits`, read
+    /// by [`Self::dial_digits`]): a Yaesu FT-2000, FT-950, FTDX3000 or FTDX5000 answers and
+    /// takes `FA07101000;`, eight digits, and refuses the nine of later models. Any other
+    /// width, an unknown one, or another dialect is [`Self::frequency_set`].
+    #[must_use]
+    pub fn frequency_set_as(self, hz: u64, digits: Option<usize>) -> Vec<u8> {
+        match (self, digits) {
+            (Self::Yaesu, Some(8)) if hz < 100_000_000 => format!("FA{hz:08};").into_bytes(),
+            _ => self.frequency_set(hz),
+        }
+    }
+
+    /// How many digits a Yaesu or Kenwood frequency answer carries (`FA07101000;` is eight),
+    /// so the radio is tuned in its own width. Nothing for an Icom or no answer.
+    #[must_use]
+    pub fn dial_digits(self, reply: &[u8]) -> Option<usize> {
+        if matches!(self, Self::Icom { .. }) {
+            return None;
+        }
+        let text = std::str::from_utf8(reply).ok()?;
+        let start = text.find("FA")? + 2;
+        let digits = text[start..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .count();
+        text[start + digits..].starts_with(';').then_some(digits)
+    }
+
     /// The frequency in hertz from the radio's answer, if the answer is one.
     #[must_use]
     pub fn parse_frequency(self, reply: &[u8]) -> Option<u64> {
@@ -4397,6 +4452,10 @@ pub struct CatPtt {
     identity: Identity,
     /// The radio refused its data mode once: it has none, and its plain sideband is its mode.
     no_data_mode: bool,
+    /// How many digits the radio's own frequency answer had: a Yaesu FT-2000, FT-950,
+    /// FTDX3000 or FTDX5000 says and takes eight, later Yaesus nine. A command of the other
+    /// width is refused (`?;`), and the radio stays where it is.
+    dial_digits: Option<usize>,
 }
 
 impl std::fmt::Debug for CatPtt {
@@ -4446,6 +4505,7 @@ impl CatPtt {
             input,
             identity: Identity::Silent(0),
             no_data_mode: false,
+            dial_digits: None,
         };
         ptt.set(false)?;
         ptt.identify();
@@ -4595,6 +4655,9 @@ impl Ptt for CatPtt {
         let query = self.protocol.frequency_query();
         let reply = self.ask(&query)?;
         let hz = self.protocol.parse_frequency(&reply);
+        if let Some(digits) = self.protocol.dial_digits(&reply) {
+            self.dial_digits = Some(digits);
+        }
         if hz.is_some() {
             // it answers now: one switched on after the modem started says what it is here
             self.identify();
@@ -4609,7 +4672,11 @@ impl Ptt for CatPtt {
     fn set_frequency_hz(&mut self, hz: u64) -> Result<(), PttError> {
         use std::io::Write as _;
 
-        let command = self.protocol.frequency_set(hz);
+        if self.dial_digits.is_none() && !self.protocol.acknowledges_keying() {
+            // learn the radio's width before the first tune: an FTDX3000 refuses nine digits
+            let _ = self.frequency_hz();
+        }
+        let command = self.protocol.frequency_set_as(hz, self.dial_digits);
         if self.protocol.acknowledges_keying() {
             // an Icom answers FB or FA (NG) to every command, this one included
             let reply = self.ask(&command).unwrap_or_default();
