@@ -98,6 +98,11 @@ const PHASES = {
       "updates to try again, or install from the releases page.",
     buttons: ["check", "close"],
   },
+  portable: {
+    title: "Run from a USB stick",
+    text: (v) => v.message,
+    buttons: ["close"],
+  },
   error: {
     title: "Something went wrong",
     text: (v) => v.message,
@@ -289,6 +294,7 @@ function demo(phase) {
     complete: { current: "0.2.0-beta.14", version: "0.2.0-beta.14", from: "0.2.0-beta.13", notes: DEMO_NOTES },
     incomplete: { version: "0.2.0-beta.14" },
     "no-stable-yet": { channel: "stable" },
+    portable: { message: "This copy of Aether runs from a USB stick, and a stick is not updated by itself: refresh it from the computer it was made on." },
     error: { message: "Could not check for updates: the network is unreachable. Try again when it is back.", retry: true },
   };
   return { ...base, ...(extra[phase] ?? {}) };

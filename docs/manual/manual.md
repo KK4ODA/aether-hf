@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.69.0 |
-| **Updated** | 2026-12-17 |
+| **Version** | 1.70.0 |
+| **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.8 |
 | **Licence** | CC BY 4.0 |
 
@@ -257,6 +257,30 @@ Which releases it offers is a setting ([Step 5](#step-5-application-settings)).
 `~/.config/aether-hf/`. The settings are `station.toml`, the logs are `aetherd.log` and the
 `logs` folder, and recordings go in `recordings`. **Help** › **Open the configuration folder**
 takes you there.
+
+### Running from a USB stick
+
+Aether runs from a USB stick on a computer where you have no administrator rights, and leaves
+nothing on that computer. It needs a file named `portable` beside the program:
+
+1. Copy Aether's whole program folder to the stick. On Windows it is `%LOCALAPPDATA%\Aether\`
+   (or `%LOCALAPPDATA%\Aether HF\` for an installation updated from Aether HF). It holds
+   `aether-hf.exe`, `aetherd.exe` and the `ui` and `docs` folders.
+2. In that folder on the stick, make an empty file named `portable`, with no extension. In
+   Notepad, save it with the name in quotes, `"portable"`, so Notepad adds no `.txt`.
+3. To take your settings along, make a folder named `data` beside it and copy into it what
+   `%APPDATA%\aether-hf\` holds: `station.toml` above all, and the `profiles` folder,
+   `radios.json` and the `radios` folder if you have them.
+4. Start `aether-hf.exe` from the stick.
+
+Run that way, Aether keeps everything in the `data` folder on the stick: the settings, the
+radios added in Setup, the logs, the recordings, and the window's own stored data (the text
+sent, the waterfall's controls). It does not check for updates, and **Check for Updates** says
+so: refresh the stick from the computer you made it on. It does not remember where its window
+was. Without a `data` folder it starts as a new installation does, on **Setup**.
+
+The other computer's sound card and serial port have other names than yours, so check
+[Step 2](#step-2-radio-interface) before you transmit.
 
 ## 5. Your first contact, in brief
 
@@ -2281,3 +2305,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.67.0 | 2026-12-16 | The window shown while Aether starts says **Aether** and *Open HF and FM communications*; it had said Aether HF and *Open HF communications*. |
 | 1.68.0 | 2026-12-17 | [The Status tab](#9-the-status-tab)'s **Channel and activity** chart draws on Aether FM's air, against the floor the squelch reading learns; an FM radio's chart had said *no audio measured yet* all the time. |
 | 1.69.0 | 2026-12-17 | [Radios](#radios): the first radio's window names its radio from step 1's **Rig** (*Aether — HF, FTDX10*), as an added radio's window does; it had said only *Aether — HF*. |
+| 1.70.0 | 2026-12-18 | [Running from a USB stick](#running-from-a-usb-stick): a file named `portable` beside the program keeps everything in a `data` folder beside it, with no updates and no window places. |

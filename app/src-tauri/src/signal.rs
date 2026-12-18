@@ -34,13 +34,17 @@ pub fn open(app: &AppHandle, owner: &str, control: &str) {
         .get_webview_window(owner)
         .and_then(|w| w.title().ok())
         .unwrap_or_else(|| "Aether".to_owned());
-    let built = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::External(url))
-        .title(format!("{title} — signal analysis"))
-        .inner_size(860.0, 640.0)
-        .min_inner_size(420.0, 320.0)
-        .resizable(true)
-        .theme(Some(tauri::Theme::Dark))
-        .build();
+    let built = crate::portable::place(tauri::WebviewWindowBuilder::new(
+        app,
+        &label,
+        tauri::WebviewUrl::External(url),
+    ))
+    .title(format!("{title} — signal analysis"))
+    .inner_size(860.0, 640.0)
+    .min_inner_size(420.0, 320.0)
+    .resizable(true)
+    .theme(Some(tauri::Theme::Dark))
+    .build();
     // a window that could not be made leaves the card where it was, and the panel says so
     tell_panel(app, owner, built.is_ok());
 }

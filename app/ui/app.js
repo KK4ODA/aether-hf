@@ -7491,6 +7491,8 @@ function describeUpdate(view) {
       return view.checked === false
         ? ["idle", "Not checked yet since Aether started.", null]
         : ["current", "Up to date: this is the newest version on the channel.", view.current];
+    case "portable":
+      return ["current", view.message, view.current];
     case "no-stable-yet":
       return ["current", "No stable release yet: this beta is the newest. Choose betas in Setup step 5 to be offered the next one.", view.current];
     case "available":
@@ -7522,7 +7524,8 @@ function applyUpdateView(view) {
   $("about-version").textContent = view.current ?? "—";
   $("about-channel").textContent = view.channel ?? "—";
   $("about-latest").textContent = latest ?? "—";
-  const busy = ["checking", "downloading", "installing"].includes(view.phase);
+  // run from a stick there is nothing to check: it is refreshed from the home computer
+  const busy = ["checking", "downloading", "installing", "portable"].includes(view.phase);
   $("btn-check-updates").disabled = busy;
 }
 

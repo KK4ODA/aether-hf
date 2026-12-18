@@ -22,6 +22,11 @@ Trimode and Winlink Express start `aether-hf.exe` there. The program keeps its f
 its settings. Windows then lists it as *Aether* under *Settings › Apps*, and the desktop and
 Start menu shortcuts are named *Aether*.
 
+**From a USB stick.** The program folder copied to a stick, with an empty file named
+`portable` beside `aether-hf.exe`, runs on another computer with no administrator rights and
+keeps everything in a `data` folder beside the program, not in the folders below. It does not
+update itself. The operator's manual, *Running from a USB stick*, has the steps.
+
 **About the SmartScreen warning.** The installer is not yet signed with a Windows code-signing
 certificate, so Windows will say "Windows protected your PC" the first time. Click *More
 info*, then *Run anyway*. What you *can* check: the `SHA256SUMS` file on the release page

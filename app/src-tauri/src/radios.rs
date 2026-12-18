@@ -518,13 +518,17 @@ fn open_window(app: &AppHandle, radio: &Radio) {
     let Ok(url) = format!("http://{}/", radio.control()).parse::<tauri::Url>() else {
         return;
     };
-    let _ = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::External(url))
-        .title(radio.title())
-        .inner_size(1280.0, 860.0)
-        .min_inner_size(420.0, 200.0)
-        .resizable(true)
-        .theme(Some(tauri::Theme::Dark))
-        .build();
+    let _ = crate::portable::place(tauri::WebviewWindowBuilder::new(
+        app,
+        &label,
+        tauri::WebviewUrl::External(url),
+    ))
+    .title(radio.title())
+    .inner_size(1280.0, 860.0)
+    .min_inner_size(420.0, 200.0)
+    .resizable(true)
+    .theme(Some(tauri::Theme::Dark))
+    .build();
 }
 
 /// Start every radio `radios.json` lists, each on a thread of its own.

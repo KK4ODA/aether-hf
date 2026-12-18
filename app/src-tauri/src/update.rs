@@ -242,6 +242,12 @@ pub enum Phase {
         /// The version that did not arrive.
         version: String,
     },
+    /// This copy runs from a USB stick (`portable.rs`): it is refreshed from the computer it
+    /// was made on, never updated here.
+    Portable {
+        /// What the window says.
+        message: String,
+    },
     /// Something went wrong.
     Error {
         /// What, in a sentence, with what to do about it.
@@ -284,10 +290,15 @@ impl Updater {
         let updater = Self {
             config,
             view: Mutex::new(View {
-                phase: Phase::UpToDate,
+                phase: if crate::portable::is_portable() {
+                    portable_phase()
+                } else {
+                    Phase::UpToDate
+                },
                 current: current.to_owned(),
                 channel: channel_for_build(current).name(),
-                can_restore: previous_installer(current).is_some(),
+                can_restore: !crate::portable::is_portable()
+                    && previous_installer(current).is_some(),
                 checked: false,
             }),
             pending: Mutex::new(None),
@@ -354,14 +365,17 @@ fn open_window(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
-    let built =
-        tauri::WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("update.html".into()))
-            .title("Aether updates")
-            .inner_size(600.0, 560.0)
-            .min_inner_size(440.0, 380.0)
-            .resizable(true)
-            .theme(Some(tauri::Theme::Dark))
-            .build();
+    let built = crate::portable::place(tauri::WebviewWindowBuilder::new(
+        app,
+        WINDOW,
+        tauri::WebviewUrl::App("update.html".into()),
+    ))
+    .title("Aether updates")
+    .inner_size(600.0, 560.0)
+    .min_inner_size(440.0, 380.0)
+    .resizable(true)
+    .theme(Some(tauri::Theme::Dark))
+    .build();
     if let Err(error) = built {
         // the window could not be made: the one thing left is a native box
         app.dialog()
@@ -378,6 +392,13 @@ fn open_window(app: &AppHandle) {
 /// cannot be reached means the same — a start with the network down should look like
 /// nothing happened. From the menu the window opens first and says what it finds.
 pub async fn check(app: AppHandle, quiet: bool) {
+    if crate::portable::is_portable() {
+        if !quiet {
+            show(&app, portable_phase());
+            open_window(&app);
+        }
+        return;
+    }
     let channel = {
         let state = app.state::<Updater>();
         let channel = state.channel();
@@ -518,6 +539,11 @@ async fn download(app: &AppHandle, update: &Update) -> Result<Vec<u8>, String> {
 
 /// Download, keep a copy, stop the modem, install, restart.
 async fn install(app: AppHandle) {
+    // nothing is ever offered from a stick, so nothing can be installed from one either
+    if crate::portable::is_portable() {
+        show(&app, portable_phase());
+        return;
+    }
     let Some(update) = app
         .state::<Updater>()
         .pending
@@ -670,10 +696,20 @@ fn verdict(note: &Note, current: &str, now: u64) -> Option<Phase> {
     }
 }
 
+/// What the window shows in portable mode, whatever was asked of it.
+fn portable_phase() -> Phase {
+    Phase::Portable {
+        message: crate::portable::NO_UPDATES.to_owned(),
+    }
+}
+
 /// On start: if the previous start was installing something, say how that went.
 ///
 /// Returns whether a window was opened, so the start-up check can stay quiet.
 pub fn after_start(app: &AppHandle) -> bool {
+    if crate::portable::is_portable() {
+        return false;
+    }
     let Some(note) = Note::read() else {
         return false;
     };
@@ -933,6 +969,13 @@ fn previous_installer(current: &str) -> Option<(semver::Version, PathBuf)> {
 
 /// Go back to the version before this one, after asking.
 pub fn restore_previous(app: &AppHandle) {
+    // the kept installers are the home computer's, and an install would go into the
+    // laptop's own folders
+    if crate::portable::is_portable() {
+        show(app, portable_phase());
+        open_window(app);
+        return;
+    }
     let current = app.package_info().version.to_string();
     let Some((version, installer)) = previous_installer(&current) else {
         let handle = app.clone();

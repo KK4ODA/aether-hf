@@ -27,6 +27,7 @@
 mod aside;
 mod close;
 mod logs;
+mod portable;
 mod radios;
 mod signal;
 mod stand_in;
@@ -147,8 +148,16 @@ fn main() {
     if stand_in::stood_in(reachable, said_it_restarts) {
         return;
     }
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
     aside::clear_beside_program();
+    // run from a stick, the panel's window is made in `setup` with its browser data on the
+    // stick (`portable.rs`): one made from the configuration would keep it in LocalAppData
+    if portable::is_portable() {
+        for window in &mut context.config_mut().app.windows {
+            window.create = false;
+        }
+    }
+    let windows = context.config().app.windows.clone();
     // Where the bundler put the panel: beside the binary on Windows, under /usr/lib on a
     // Debian package, inside the mounted image for an AppImage. Tauri's own resolver knows
     // every layout it produces, which is the reason to ask it rather than guess.
@@ -158,29 +167,38 @@ fn main() {
         resources: resources.clone(),
     };
     let (started, failure, adopted) = start_or_adopt(resources.as_deref());
-    let check_on_start = config_path().is_ok_and(|path| update::preferences(&path).check);
+    // a stick is refreshed from the computer it was made on, never updated by itself
+    let check_on_start = !portable::is_portable()
+        && config_path().is_ok_and(|path| update::preferences(&path).check);
     let updater = update::Updater::new(
         config_path().ok(),
         &context.package_info().version.to_string(),
     );
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // first, as the plugin requires
         .plugin(tauri_plugin_single_instance::init(bring_up_the_window))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        // where the operator left the panel's window, and the undocked card's, comes back at
-        // the next start, so Aether arranged once beside RadioPost's windows opens that way
-        // again (KK4ODA, 2026-11-14); a place on a screen no longer there is left to the
-        // system. The panel sizes its own window, one size a view (`app.js`), so the place
-        // and a maximized window are all the shell keeps. The updates window opens centred.
-        .plugin(
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    // Where the operator left the panel's window, and the undocked card's, comes back at the
+    // next start, so Aether arranged once beside RadioPost's windows opens that way again
+    // (KK4ODA, 2026-11-14); a place on a screen no longer there is left to the system. The
+    // panel sizes its own window, one size a view (`app.js`), so the place and a maximized
+    // window are all the shell keeps. The updates window opens centred. Run from a stick
+    // there is none of it: the plugin keeps its file in the user's roaming AppData, which
+    // nothing can move, and a stick leaves nothing on the laptop.
+    let builder = if portable::is_portable() {
+        builder
+    } else {
+        builder.plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .with_denylist(&[update::WINDOW])
                 .build(),
         )
+    };
+    builder
         .manage(Daemon {
             child: Mutex::new(started),
             adopted: AtomicBool::new(adopted),
@@ -200,6 +218,12 @@ fn main() {
             update::update_restore,
         ])
         .setup(move |app| {
+            if portable::is_portable() {
+                for window in &windows {
+                    portable::place(tauri::WebviewWindowBuilder::from_config(app, window)?)
+                        .build()?;
+                }
+            }
             install_menu(app)?;
             listen_to_panel(app);
             watch_daemon(app.handle().clone());
@@ -888,8 +912,13 @@ pub(crate) fn config_path() -> Result<PathBuf, String> {
     if let Ok(from_environment) = std::env::var("AETHER_CONFIG") {
         return Ok(PathBuf::from(from_environment));
     }
-    let base = dirs_config().ok_or("cannot find a configuration directory for this user")?;
-    let dir = base.join("aether-hf");
+    let dir = match portable::data_dir() {
+        // run from a stick: everything beside the program (`portable.rs`)
+        Some(data) => data.to_path_buf(),
+        None => dirs_config()
+            .ok_or("cannot find a configuration directory for this user")?
+            .join("aether-hf"),
+    };
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let path = dir.join("station.toml");
     if !path.exists() {
