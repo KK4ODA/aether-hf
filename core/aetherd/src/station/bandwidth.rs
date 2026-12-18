@@ -106,6 +106,10 @@ pub struct Mismatch {
 /// How recently a station must have been heard for a call to another of its operator's
 /// callsigns, unanswered, to suggest it (ADR-0057).
 pub const KIN_HEARD_S: f64 = 30.0 * 60.0;
+/// How soon after a frame decoded from a session's peer an identifier naming it without its
+/// SSID is taken for that peer's, seconds: a closing identifier follows the session's last
+/// frames within the recording tail's 30 s (ADR-0076), and a minute leaves room.
+pub const IDENT_PEER_S: f64 = 60.0;
 
 /// How lately a station must have been read for a capped call to it to go by how well it was
 /// (ADR-0126 §2.3): longer ago, the call is made as to a station not heard.
@@ -420,6 +424,27 @@ impl<P: Ptt> Station<P> {
         while heard.len() > KNOWN_LIMIT {
             heard.pop_front();
         }
+    }
+
+    /// Who an identifier heard came from. It sends the callsign without its SSID
+    /// (`cwid::sent_as`), so a session's peer identifying at its close names `KK4ODA` where the
+    /// peer is `KK4ODA-1`. Taken as a station of its own, that name went into the stations heard
+    /// as a station on the air, and K4NWX's next call to KK4ODA-1, unanswered, was told to call
+    /// KK4ODA, which was not on the air (2026-12-17 18:03Z). So an identifier that names the
+    /// last peer as it would send itself, within [`IDENT_PEER_S`] of a frame decoded from it,
+    /// is that peer's.
+    pub(super) fn identifier_sender(&self, sent: &str) -> String {
+        let peer = &self.engine.remote_call;
+        if peer.is_empty() || peer == sent || crate::cwid::sent_as(peer) != sent {
+            return sent.to_owned();
+        }
+        let now = self.now();
+        let heard = self
+            .bandwidth
+            .heard_at
+            .iter()
+            .any(|(call, at, _)| call == peer && now - at <= IDENT_PEER_S);
+        if heard { peer.clone() } else { sent.to_owned() }
     }
 
     /// The SNR the last frame read from `callsign` had, if it was read within

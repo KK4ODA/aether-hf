@@ -35,3 +35,14 @@ SSIDs are a real arrangement (a gateway and a home station); which name answers 
 The suggestion is made only when the station called was not heard after its kin. WD5EMA's call to
 KK4ODA, a minute after a session with it, went unanswered on a band that had closed, and the
 suggestion said to call the gateway KK4ODA-1, heard 22 minutes before (2026-11-23).
+
+## Amendment (2026-12-18)
+
+A session's peer identifying at its close is that peer, not a station of its own. The identifier
+sends the callsign without its SSID (`cwid::sent_as`), so KK4ODA-1's data identifier at the end of
+a session with K4NWX named KK4ODA, which went into K4NWX's stations heard 3.7 s after the
+session's last frame. K4NWX's next call to KK4ODA-1 went unanswered, and the suggestion said to
+call KK4ODA, which was not on the air (2026-12-17 18:03Z). Now an identifier that names the last
+peer as its identifier would (`sent_as` of it), within `IDENT_PEER_S` (60 s) of a frame decoded
+from that peer, is taken as the peer's full callsign (`Station::identifier_sender`), in the frame
+report, the stations heard and the list this rule reads.

@@ -448,3 +448,10 @@ minutes more or not cross*) and publishes the `advice` event with `kind` `weak_p
 (`remote`, `dial_hz`, `heard_there_db`, `needs_db`, `waiting_s`, `bytes`). Nothing changes by
 itself: that reply crossed in the end, and ending the session would have lost it. A program
 decides what to show. `station/weak_path.rs`, tested by its own two tests.
+
+### Amendment (2026-12-18)
+
+`needs_db` and the sentence name the level the watch judges by, the floor's control threshold
+plus `MARGIN_DB` (-16.5 dB), not the bare threshold: KG9NI at -18 dB had been told he was under
+-19.5 dB (2026-12-17 20:50Z). The sentence says the level is what the slowest rung *needs to carry
+data*.

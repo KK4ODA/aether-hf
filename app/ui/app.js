@@ -8793,6 +8793,9 @@ function applyRadioMode(mode) {
   // the FM air sets no mode: the operator puts the radio in FM
   $("mode-banner-text").textContent = side === "FM"
     ? `The radio is in ${mode.mode}: set it to FM, or its data FM mode. ${blocked}`
+    : mode.fm
+    ? // an FM mode on the HF air: WC4Y's IC-7100 in FM-D (2026-12-17) was told to set it to USB
+      `The radio is in ${mode.mode}, and this radio's Air is HF: to work FM, choose FM under Air in Setup step 2; for HF, set the radio to ${side} or its data mode. Nothing is transmitted until one is done.`
     : mode.fixing
     ? `The radio is in ${mode.mode}: Aether is setting it to ${mode.setting === "data" ? `${side}'s data mode` : side}. ${blocked}`
     : mode.refused

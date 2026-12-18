@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.70.0 |
+| **Version** | 1.71.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.9 |
 | **Licence** | CC BY 4.0 |
@@ -439,7 +439,7 @@ hides it until there is something new to say.
 | Scans channels | The external program steps the radio between channels and **Scans channels** is off. Aether sees it when the program asks for the other bandwidth as it turns its answering off and on, three times in ten minutes, as linbpq does over channels of 500 and 2300 Hz. A call heard as the radio steps can then be answered on the next channel, and the program is not told that a call is arriving | **Turn it on** ticks **Scans channels** in Setup step 5 and saves it, in effect at once. **×** hides it until the program connects again. A scan over channels of one bandwidth asks for no bandwidth and is not seen: tick the box yourself |
 | VarAC | VarAC is on this computer and not set up for Aether, or a new version of Aether changed what its VarAC profile needs | **Set up** or **Update**, then **Switch to VarAC default** if you want; **×** stops this offer ([VarAC in one step](#varac-in-one-step)) |
 | Sound card in another USB port | The radio interface is in another USB port, where Windows names it again with a number, and Aether is using it under that name | **Keep** saves the new name in Setup step 2 (the modem restarts); **×** hides it until the sound card changes. Check the device's settings in Windows ([The computer](#the-computer)) |
-| Radio mode | The radio is in a mode that does not send the modem's audio on your sideband (LSB, CW, AM, FM, RTTY), as after a phone contact. Nothing is transmitted until it reads USB or its data mode | Nothing, when it says Aether is setting the radio back. Otherwise set the radio to USB or its data mode yourself; **Setup step 2** opens **Radio mode** |
+| Radio mode | The radio is in a mode that does not send the modem's audio on your sideband (LSB, CW, AM, FM, RTTY), as after a phone contact. Nothing is transmitted until it reads USB or its data mode. A radio in an FM mode on the HF air is told where the FM air is chosen | Nothing, when it says Aether is setting the radio back. Otherwise set the radio to USB or its data mode yourself; **Setup step 2** opens **Radio mode**. To work FM with the radio, choose **FM** under **Air** in Setup step 2 |
 | Fault | The modem cannot hear or transmit (no sound card, a port it cannot open), or it had to start from older settings. Or the radio is still transmitting after Aether released it three times: Aether then sends the release every 2 s until the radio receives | Read what it says. Usually Setup step 2. A missing sound card is tried again every few seconds: plug it back in. A radio that stays in transmit: if it does not stop, take it out of transmit at the radio. RF in the CAT cable is the usual cause: turn the power down, and add ferrites to the cables |
 
 Every banner shows in Compact and Mini too, except the VarAC offer, which waits for Full. There
@@ -617,7 +617,7 @@ about the other devices while they are listed stays out of the log too.
 1. **CAT command**: the radio's own command on its CAT port. It needs no second port, reads the
    dial, which the rules need, and tunes the radio from the Session tab's dial list. Choose the
    radio's dialect (Yaesu, Kenwood, Icom CI-V) and its rate. An Icom also needs its CI-V address:
-   IC-7300 94, IC-705 A4, IC-9700 A2. Yaesu radios keyed over CAT transmit from the DATA input.
+   IC-7300 94, IC-705 A4, IC-7100 88, IC-9700 A2. Yaesu radios keyed over CAT transmit from the DATA input.
    Aether asks a Kenwood what it is. A TS-480, TS-590S, TS-590SG, TS-890S or TS-990S is keyed
    with DATA SEND and transmits its data input: ACC2, the DATA connector or USB, as its menu
    sets. Any other radio is keyed with plain TX: an Elecraft, a TS-2000 (whose TX1 transmits
@@ -672,6 +672,9 @@ transmitting after three releases shows in the Fault banner, and Aether sends th
     radio while Aether runs and want the radio left where you put it.
   - On Aether FM's air (beta) the radio must be in FM: FM, its data FM mode (FM-D, DATA-FM)
     or narrow FM. Aether checks it the same way but never changes the mode, whatever this says.
+  - On the HF air a radio found in an FM mode is not changed either: it is more often a radio
+    whose **Air** was left at HF than one back from an FM contact. Aether says so: to work FM,
+    choose **FM** under **Air**; for HF, set the radio to USB or its data mode.
 
   A radio already in USB or its data mode is left alone, whatever this says. The Log says what
   Aether found and what it set. A radio that refuses the change is asked again every half minute,
@@ -2306,3 +2309,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.68.0 | 2026-12-17 | [The Status tab](#9-the-status-tab)'s **Channel and activity** chart draws on Aether FM's air, against the floor the squelch reading learns; an FM radio's chart had said *no audio measured yet* all the time. |
 | 1.69.0 | 2026-12-17 | [Radios](#radios): the first radio's window names its radio from step 1's **Rig** (*Aether — HF, FTDX10*), as an added radio's window does; it had said only *Aether — HF*. |
 | 1.70.0 | 2026-12-18 | [Running from a USB stick](#running-from-a-usb-stick): a file named `portable` beside the program keeps everything in a `data` folder beside it, with no updates and no window places. |
+| 1.71.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): a radio in an FM mode on the HF air is left in it, and the **Radio mode** banner says to choose **FM** under **Air** to work FM (WC4Y's IC-7100 in FM-D had been told to set it to USB); the IC-7100's CI-V address, 88. |
