@@ -92,6 +92,8 @@ pub enum Kind {
     CheckIn = 11,
     /// A task and its state.
     Task = 12,
+    /// Net control's roll call: the stations to answer, in order, and their slots (ADR-0158).
+    RollCall = 13,
 }
 
 impl Kind {
@@ -112,6 +114,7 @@ impl Kind {
             10 => Self::Status,
             11 => Self::CheckIn,
             12 => Self::Task,
+            13 => Self::RollCall,
             _ => return None,
         })
     }
@@ -129,6 +132,7 @@ impl Kind {
                 | Self::Status
                 | Self::CheckIn
                 | Self::Task
+                | Self::RollCall
         )
     }
 
@@ -696,6 +700,15 @@ pub fn receipt(up_to: u32) -> Result<Record, Error> {
     ))
 }
 
+/// A datagram's receipt (ADR-0158): "I hold every message of your store up to `up_to`, and
+/// your message `refers` whatever the gaps below it".
+///
+/// # Errors
+/// If `up_to` is past the counter's limit.
+pub fn receipt_for(up_to: u32, refers: u32) -> Result<Record, Error> {
+    Ok(receipt(up_to)?.referring_to(refers))
+}
+
 /// The counter a receipt holds up to.
 ///
 /// # Errors
@@ -890,6 +903,107 @@ pub fn read_coded(record: &Record) -> Result<(u8, String), Error> {
         return Err(Error::Malformed("a record without its code"));
     };
     Ok((code, String::from_utf8_lossy(rest).into_owned()))
+}
+
+// ── the roll call (ADR-0158) ──────────────────────────────────────────────
+
+/// The most stations one roll call names.
+pub const MAX_ROLL: usize = 32;
+
+/// A roll call's times are in tenths of a second.
+pub const ROLL_STEP_S: f64 = 0.1;
+
+/// Net control's roll call: `stations` answer in this order, the first `gap_ds` tenths of a
+/// second after the roll call's datagram ends, each `slot_ds` tenths after the one before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RollCall {
+    /// The stations, in the order they answer.
+    pub stations: Vec<String>,
+    /// Each station's slot, in tenths of a second: 1 to 255.
+    pub slot_ds: u8,
+    /// From the roll call's end to the first slot, in tenths of a second.
+    pub gap_ds: u8,
+}
+
+impl RollCall {
+    /// The roll call as message `counter`.
+    ///
+    /// # Errors
+    /// No station or more than [`MAX_ROLL`], a slot of 0, or a callsign that is empty, longer
+    /// than [`MAX_TO`] or not ASCII.
+    pub fn record(&self, counter: u32) -> Result<Record, Error> {
+        if self.stations.is_empty() || self.stations.len() > MAX_ROLL {
+            return Err(Error::Invalid("a roll call names 1 to 32 stations"));
+        }
+        if self.slot_ds == 0 {
+            return Err(Error::Invalid("a roll call's slot is 1 to 255 tenths"));
+        }
+        let mut payload = vec![self.gap_ds, self.slot_ds];
+        for call in &self.stations {
+            let raw = call.to_ascii_uppercase();
+            if raw.is_empty() || raw.len() > MAX_TO || !raw.is_ascii() {
+                return Err(Error::Invalid(
+                    "a callsign in a roll call is 1 to 10 ASCII characters",
+                ));
+            }
+            payload.push(raw.len() as u8);
+            payload.extend(raw.as_bytes());
+        }
+        Ok(Record::new(Kind::RollCall, counter, payload))
+    }
+
+    /// The roll call a record carries.
+    ///
+    /// # Errors
+    /// A payload shorter than its times, a slot of 0, a callsign that runs past the payload,
+    /// is empty, longer than [`MAX_TO`] or not ASCII, or no station or more than [`MAX_ROLL`].
+    pub fn read(record: &Record) -> Result<Self, Error> {
+        let p = &record.payload;
+        let [gap_ds, slot_ds, ..] = p[..] else {
+            return Err(Error::Malformed("a roll call shorter than its times"));
+        };
+        if slot_ds == 0 {
+            return Err(Error::Malformed("a roll call with no slot"));
+        }
+        let mut stations = Vec::new();
+        let mut pos = 2;
+        while pos < p.len() {
+            let n = usize::from(p[pos]);
+            if n == 0 || n > MAX_TO || pos + 1 + n > p.len() {
+                return Err(Error::Malformed(
+                    "a roll call's callsign runs past it, or is empty or too long",
+                ));
+            }
+            let raw = &p[pos + 1..pos + 1 + n];
+            if !raw.is_ascii() {
+                return Err(Error::Malformed("a roll call's callsign that is not ASCII"));
+            }
+            stations.push(String::from_utf8_lossy(raw).into_owned());
+            pos += 1 + n;
+        }
+        if stations.is_empty() || stations.len() > MAX_ROLL {
+            return Err(Error::Malformed("a roll call names 1 to 32 stations"));
+        }
+        Ok(Self {
+            stations,
+            slot_ds,
+            gap_ds,
+        })
+    }
+
+    /// Seconds after the roll call's end at which `callsign` keys its answer; `None` when the
+    /// roll call does not name it.
+    #[must_use]
+    pub fn slot_start_s(&self, callsign: &str) -> Option<f64> {
+        let index = self
+            .stations
+            .iter()
+            .position(|c| c.eq_ignore_ascii_case(callsign))?;
+        Some(
+            f64::from(u32::from(self.gap_ds) + index as u32 * u32::from(self.slot_ds))
+                * ROLL_STEP_S,
+        )
+    }
 }
 
 // ── the datagram's body (frame type 3, ADR-0156) ─────────────────────────

@@ -291,6 +291,19 @@ class Run:
     chat_overhead: float | None = None
     chat_overhead_bytes: int | None = None
     chat_verdict: list[str] | None = None
+    # step 3's gate: an emergency written behind a backlog, as (sender, receiver, text), the air
+    # time it was written and the air time its receiver held it
+    urgent: tuple[str, str, str] | None = None
+    urgent_at: float | None = None
+    urgent_heard: float | None = None
+    # `chat-export`: what was wrong with each export read back (step 3's gate)
+    export_faults: list[str] | None = None
+    # step 4: a roll call (who called, the station keys named, when) and how it ended
+    roll: tuple[str, list[str], float] | None = None
+    roll_answered: list[str] | None = None
+    # step 4: datagrams to one station (who, to callsign, text) and the state each ended in
+    datagrams: list[tuple[str, str, str]] = field(default_factory=list)
+    datagram_states: dict[str, str] = field(default_factory=dict)
     pin: int | None = None
     """A rung every station's own data is pinned at (``--pin``; a station's ``pin_rung`` in the
     scenario overrides it): the rate controller's review runs each scenario at each fixed rung,
@@ -1001,6 +1014,8 @@ def chat_missing(run: Run) -> list[str]:
     for sender, receiver in pairs:
         tx, rx = run.stations[sender], run.stations[receiver]
         heard = {m["text"] for m in chat_history(rx, tx.callsign) if m.get("dir") == "in"}
+        if run.urgent and run.urgent[:2] == (sender, receiver) and run.urgent[2] not in heard:
+            missing.append(run.urgent[2])
         states = {
             m["text"]: m.get("state")
             for m in chat_history(tx, rx.callsign)
@@ -1023,6 +1038,12 @@ def chat_faults(run: Run) -> list[str]:
         tx, rx = run.stations[sender], run.stations[receiver]
         written = [t for s, r, t in run.chat if (s, r) == (sender, receiver)]
         heard = [m["text"] for m in chat_history(rx, tx.callsign) if m.get("dir") == "in"]
+        if run.urgent and run.urgent[:2] == (sender, receiver):
+            # the emergency overtakes the backlog by design: judged on its own, once
+            times = heard.count(run.urgent[2])
+            if times != 1:
+                faults.append(f"chat {sender}->{receiver}: the emergency heard {times} times")
+            heard = [t for t in heard if t != run.urgent[2]]
         if len(heard) != len(set(heard)):
             faults.append(f"chat {sender}->{receiver}: {len(heard) - len(set(heard))} duplicated")
         if heard != written:
@@ -1504,6 +1525,154 @@ def step(run: Run, text: str) -> bool:
                 return False
             run.chat.append((who, other, text))
         return True
+    if word == "chat-urgent":
+        # `chat-urgent a`: a writes one emergency to b (or `chat-urgent a c`) behind whatever it
+        # has queued; `urgent-wait S` waits for it to arrive, and `[expect] urgent_next` holds it
+        # to the sender's next transmission (step 3's gate)
+        who, *to = arg.split()
+        other = to[0] if to else ("b" if who == "a" else "a")
+        sender, receiver = run.stations[who], run.stations[other]
+        text = f"{who} EMERGENCY {len(run.chat):04d} relay to EOC: need medical at shelter 2"
+        got = call(
+            sender.control,
+            "chat.send",
+            {"to": receiver.callsign, "text": text, "precedence": "emergency", "ack": False},
+        )
+        if not got.get("ok"):
+            run.notes.append(f"chat.send refused: {got.get('error')}")
+            return False
+        run.urgent = (who, other, text)
+        run.urgent_at = run.air_s()
+        return True
+    if word == "chat-incident":
+        # `chat-incident a Ice-storm exercise tactical=EOC`: a's incident (dashes read as
+        # spaces), an exercise if said, and its tactical call
+        who, name, *more = arg.split()
+        params: dict[str, object] = {"name": name.replace("-", " "), "exercise": "exercise" in more}
+        for word_ in more:
+            if word_.startswith("tactical="):
+                params["tactical"] = word_.split("=", 1)[1]
+        got = call(run.stations[who].control, "chat.incident", params)
+        if not got.get("ok"):
+            run.notes.append(f"chat.incident refused: {got.get('error')}")
+            return False
+        return True
+    if word == "chat-export":
+        # `chat-export a`: a exports its whole log as CSV; read back, it must hold every message
+        # of a's journal once, each with its time, state, and the incident it was written under
+        who = arg.split()[0]
+        st = run.stations[who]
+        faults = run.export_faults if run.export_faults is not None else []
+        got = call(st.control, "chat.export", {"format": "csv"})
+        result = got.get("result") or {}
+        if not got.get("ok") or not result.get("path"):
+            faults.append(f"{who}: chat.export refused: {got.get('error')}")
+            run.export_faults = faults
+            return True
+        with open(result["path"], newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        incident = (
+            (call(st.control, "chat.status", {}).get("result") or {}).get("incident") or {}
+        ).get("name") or ""
+        journal = []
+        for other in run.stations.values():
+            if other is not st:
+                journal += chat_history(st, other.callsign)
+        if len(rows) != len(journal) or result.get("messages") != len(journal):
+            faults.append(f"{who}: export holds {len(rows)} rows, the journal {len(journal)}")
+        for row in rows:
+            if not row.get("Written (UTC)") or not row.get("State"):
+                faults.append(f"{who}: export row {row.get('Number')} has no time or state")
+                break
+            if incident and row.get("Incident") != incident:
+                faults.append(f"{who}: export row {row.get('Number')} not under {incident}")
+                break
+        run.transfers.append(f"{who} export {len(rows)} rows")
+        run.export_faults = faults
+        return True
+    if word == "chat-rollcall":
+        # `chat-rollcall a b c d`: a calls the roll of b, c and d (ADR-0158); `roll-wait S` waits
+        # for its last slot to pass and `[expect] roll_answered` counts the check-ins
+        who, *named = arg.split()
+        callsigns = [run.stations[k].callsign for k in named]
+        got = call(run.stations[who].control, "chat.rollcall", {"stations": callsigns})
+        if not got.get("ok"):
+            run.notes.append(f"chat.rollcall refused: {got.get('error')}")
+            return False
+        run.roll = (who, named, run.air_s())
+        return True
+    if word == "roll-wait":
+        if run.roll is None:
+            run.notes.append("roll-wait with no chat-rollcall before it")
+            return False
+        who, named, at = run.roll
+        net = run.stations[who]
+
+        def roll() -> dict:
+            calls = [m for m in chat_history(net, "ALL") if m.get("kind") == "rollcall"]
+            return (calls[-1].get("roll") or {}) if calls else {}
+
+        ok = run.wait("roll", lambda: bool(roll().get("over")), float(arg))
+        answered = [e["callsign"] for e in roll().get("stations", []) if e.get("answered_ms")]
+        run.roll_answered = answered
+        run.transfers.append(
+            f"roll call {len(answered)} of {len(named)} in {run.air_s() - at:.1f} s"
+        )
+        return ok
+    if word == "chat-datagram":
+        # `chat-datagram a b` (or `chat-datagram a N0BODY`, a callsign no station has): a
+        # datagram to one station; `datagram-wait S` waits for each to settle
+        who, to = arg.split()
+        callsign = run.stations[to].callsign if to in run.stations else to
+        text = f"{who} datagram {len(run.datagrams):03d} to {callsign}: net at 1900"
+        got = call(
+            run.stations[who].control,
+            "chat.send",
+            {"to": callsign, "text": text, "via": "datagram", "answer_s": 60},
+        )
+        if not got.get("ok"):
+            run.notes.append(f"chat.send datagram refused: {got.get('error')}")
+            return False
+        run.datagrams.append((who, callsign, text))
+        return True
+    if word == "datagram-wait":
+
+        def states() -> dict[str, str]:
+            out = {}
+            for who, callsign, text in run.datagrams:
+                for m in chat_history(run.stations[who], callsign):
+                    if m.get("dir") == "out" and m.get("text") == text:
+                        out[text] = str(m.get("state"))
+            return out
+
+        settled_states = ("received", "acknowledged", "unanswered", "failed")
+        ok = run.wait(
+            "datagrams",
+            lambda: (
+                all(v in settled_states for v in states().values())
+                and len(states()) == len(run.datagrams)
+            ),
+            float(arg),
+        )
+        run.datagram_states = states()
+        run.transfers.append("datagrams " + ", ".join(sorted(run.datagram_states.values())))
+        return ok
+    if word == "urgent-wait":
+        if run.urgent is None:
+            run.notes.append("urgent-wait with no chat-urgent before it")
+            return False
+        who, other, text = run.urgent
+        tx, rx = run.stations[who], run.stations[other]
+
+        def heard() -> bool:
+            got = chat_history(rx, tx.callsign)
+            return any(m.get("dir") == "in" and m.get("text") == text for m in got)
+
+        ok = run.wait("urgent", heard, float(arg))
+        if ok:
+            run.urgent_heard = run.air_s()
+            run.transfers.append(f"emergency {run.urgent_heard - (run.urgent_at or 0):.1f} s")
+        return ok
     if word == "chat-wait":
         # `chat-wait 600`: until every chat message written has reached its receiver and its
         # sender has the receipt (`received`), within S s of air
@@ -1745,6 +1914,36 @@ def judge(run: Run, ends: list[str]) -> dict:
         lost = run.chat_verdict if run.chat_verdict is not None else ["chat never judged"]
         invariants += lost
         failures += lost
+    if expect.get("export"):
+        if run.export_faults is None:
+            failures.append("no export made")
+        else:
+            failures += run.export_faults
+    # step 3's gate: the emergency went in the first transmission its sender began after it was
+    # written; a transmission under way then cannot take it
+    if expect.get("urgent_next"):
+        if run.urgent is None or run.urgent_at is None or run.urgent_heard is None:
+            failures.append("emergency never heard")
+        else:
+            who = run.urgent[0]
+            starts = [
+                iv[0]
+                for iv in report.get("stations", {}).get(who, {}).get("keyed", [])
+                if run.urgent_at < iv[0] < run.urgent_heard
+            ]
+            if len(starts) > 1:
+                failures.append(
+                    f"emergency went in transmission {len(starts)} after it was written"
+                )
+    if "roll_answered" in expect:
+        got = len(run.roll_answered or [])
+        if got < int(expect["roll_answered"]):
+            failures.append(f"roll call answered by {got}, under {expect['roll_answered']}")
+    if "datagram_states" in expect:
+        want = list(expect["datagram_states"])
+        got = [run.datagram_states.get(t, "never sent") for _, _, t in run.datagrams]
+        if got != want:
+            failures.append(f"datagrams ended {got}, not {want}")
     if "max_chat_overhead" in expect and (
         run.chat_overhead is None or run.chat_overhead > float(expect["max_chat_overhead"])
     ):

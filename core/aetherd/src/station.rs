@@ -3016,6 +3016,14 @@ impl<P: Ptt> Station<P> {
             && self.config.regulatory.control == Some(crate::regulatory::ControlMode::Automatic)
     }
 
+    /// Whether Setup names the station under automatic control. Aether Chat answers no
+    /// datagram by itself then: a receipt and a roll call's check-in speak for an operator
+    /// who is not there (ADR-0158).
+    #[must_use]
+    pub fn under_automatic_control(&self) -> bool {
+        self.config.regulatory.control == Some(crate::regulatory::ControlMode::Automatic)
+    }
+
     /// New regulatory settings, from the next transmission on: the policy is loaded again
     /// when the profile changed, and the ceiling on the link's rungs is worked out again.
     pub fn set_regulatory(&mut self, settings: crate::regulatory::Settings) {
@@ -4865,7 +4873,7 @@ impl<P: Ptt> Station<P> {
         if report.kind == "datagram"
             && let Some(piece) = payload
         {
-            report.from = self.heard_datagram_piece(piece, report.snr_db, rung, now);
+            report.from = self.heard_datagram_piece(piece, report.snr_db, rung, now, span_end);
         }
         // the constellation, thinned evenly so a long frame costs a display no more
         // than a short one; a tone frame has none — one tone at a time, detected by energy
@@ -15526,7 +15534,7 @@ mod tests {
         let named: Vec<Option<String>> = pieces
             .iter()
             .rev()
-            .map(|piece| station.heard_datagram_piece(piece, 3.5, 1, 10.0))
+            .map(|piece| station.heard_datagram_piece(piece, 3.5, 1, 10.0, 10.0))
             .collect();
         // the first piece carries the callsign; whichever order they come in
         assert_eq!(named.last().cloned().flatten().as_deref(), Some("KK4XYZ"));
@@ -15539,6 +15547,7 @@ mod tests {
                 snr_db: 3.5,
                 rung: 1,
                 dial_hz: None,
+                end_s: 10.0,
             }]
         );
     }
@@ -15553,7 +15562,7 @@ mod tests {
         let pieces = aether_link::datagram::fragments(&carried, 7, 36).expect("fits");
         assert!(pieces.len() > 1);
         let heard_at = 10.0;
-        station.heard_datagram_piece(&pieces[0], 3.5, 1, heard_at);
+        station.heard_datagram_piece(&pieces[0], 3.5, 1, heard_at, heard_at);
         station.feed_datagram(heard_at + 1.0);
         assert_eq!(station.datagram_status()["incomplete_dropped"], 0);
         station.feed_datagram(heard_at + datagrams::REASSEMBLY_TIMEOUT_S + 1.0);

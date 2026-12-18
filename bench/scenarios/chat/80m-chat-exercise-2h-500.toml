@@ -1,0 +1,32 @@
+name = "80m-chat-exercise-2h-500"
+description = """Aether Chat's step 3 gate: a two-hour exercise on 80 m at 500 Hz, a Moderate path
+at +6 dB. Both stations name the exercise and their tactical calls, then trade six lines each way
+in a session every few minutes, seventeen rounds. After each round both export the log as CSV, which
+must hold every message of the journal once, each with its time, its state and the exercise."""
+tags = ["80m", "chat", "long"]
+bandwidth = 500
+seconds = 8400
+seed = 313
+transfer_s = 900
+
+[stations.a]
+callsign = "W4ODA"
+[stations.b]
+callsign = "KK4ODA"
+
+[path]
+profile = "moderate"
+snr_db = 6.0
+cfo_hz = 2.0
+
+[script]
+setup = ["chat-incident a Ice-storm exercise tactical=EOC", "chat-incident b Ice-storm exercise tactical=SHELTER-2"]
+steps = ["chat a 6", "connect", "chat b 6", "chat-wait 900", "disconnect", "wait_idle 300", "chat-export a", "chat-export b", "wait 360"]
+repeat = 17
+
+[expect]
+connected = true
+chat = true
+export = true
+idle = true
+max_collisions = 0

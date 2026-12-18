@@ -29,12 +29,14 @@ const LINE_MAX: usize = 4096;
 const SESSION_TEXT_MAX: usize = 64 * 1024;
 
 /// What the service hands the link.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Out {
     /// Bytes for the session, not followed.
     Send(Vec<u8>),
     /// Bytes for the session, followed under a reference: a delivery comes back for it.
     Track(Vec<u8>, String),
+    /// A chat datagram, outside any session (ADR-0158).
+    Datagram(super::datagram::Outgoing),
 }
 
 /// How the other station's stream is being read.
@@ -181,8 +183,10 @@ pub fn reference_id(reference: &str) -> Option<u32> {
 pub struct Chat {
     journal: Journal,
     session: Option<Session>,
-    changed: Vec<Message>,
+    pub(super) changed: Vec<Message>,
     room: Room,
+    /// Datagrams waiting for their receipts, and roll calls for their answers.
+    pub(super) air: super::datagram::Waiting,
 }
 
 impl Chat {
@@ -194,6 +198,7 @@ impl Chat {
             session: None,
             changed: Vec::new(),
             room: Room::UNLIMITED,
+            air: super::datagram::Waiting::new(),
         }
     }
 
@@ -419,7 +424,7 @@ impl Chat {
             .and_then(|c| c.message(Dir::Out, id))
             .map(|m| m.state)
             .ok_or("there is no such message")?;
-        if state != MessageState::Queued {
+        if !matches!(state, MessageState::Queued | MessageState::Unanswered) {
             return Err("only a message still queued can be cancelled");
         }
         self.set(
@@ -580,8 +585,8 @@ impl Chat {
                         self.covered(&remote, up_to, now_ms);
                     }
                 }
-                Some(kind @ (Kind::Text | Kind::Ack | Kind::Form))
-                    if self.take_message(&remote, record, kind, now_ms) =>
+                Some(kind @ (Kind::Text | Kind::Ack | Kind::Form | Kind::CheckIn))
+                    if self.take_message(&remote, record, kind, Via::Records, now_ms) =>
                 {
                     receipt_asked |= record.ack_asked
                         || Precedence::of(record.precedence) >= Precedence::Priority;
@@ -609,7 +614,14 @@ impl Chat {
 
     /// A message record (words or an acknowledgement): shown unless held already. Whether it
     /// was new.
-    fn take_message(&mut self, remote: &str, record: &Record, kind: Kind, now_ms: u64) -> bool {
+    pub(super) fn take_message(
+        &mut self,
+        remote: &str,
+        record: &Record,
+        kind: Kind,
+        via: Via,
+        now_ms: u64,
+    ) -> bool {
         let mut peer = self
             .journal
             .conversation(remote)
@@ -642,6 +654,12 @@ impl Chat {
                 );
                 (text, MessageKind::Form, None)
             }
+            Kind::CheckIn => {
+                let Ok((flags, remark)) = aether_chat::records::read_coded(record) else {
+                    return false;
+                };
+                (checkin_words(flags, &remark), MessageKind::CheckIn, None)
+            }
             _ => (
                 aether_chat::records::read_text(record),
                 MessageKind::Text,
@@ -655,11 +673,13 @@ impl Chat {
                 counter: record.counter,
                 precedence: record.precedence,
                 ack: record.ack_asked,
-                via: Via::Records,
+                via,
                 kind: heard_kind,
                 refers: record.refers,
                 code,
                 form,
+                from: None,
+                roll: None,
             },
             now_ms,
         );
@@ -668,7 +688,10 @@ impl Chat {
         if let (Some(code), Some(refers)) = (code, record.refers) {
             self.acknowledged(remote, refers, code, &text, now_ms);
         }
-        if let Some(session) = self.session.as_mut() {
+        if let Some(session) = self.session.as_mut()
+            && session.remote == remote
+            && via == Via::Records
+        {
             session.unreceipted_since.get_or_insert(now_ms);
         }
         true
@@ -718,7 +741,7 @@ impl Chat {
 
     /// The other station's greeting named its store: another than the one known means its
     /// journal is new, and its counters start again.
-    fn heard_store(&mut self, remote: &str, store: u32) {
+    pub(super) fn heard_store(&mut self, remote: &str, store: u32) {
         let peer = self
             .journal
             .conversation(remote)
@@ -755,7 +778,7 @@ impl Chat {
     }
 
     /// The other station holds this station's messages up to `up_to`.
-    fn covered(&mut self, remote: &str, up_to: u32, now_ms: u64) {
+    pub(super) fn covered(&mut self, remote: &str, up_to: u32, now_ms: u64) {
         let ids: Vec<u32> = self
             .journal
             .conversation(remote)
@@ -766,7 +789,12 @@ impl Chat {
                         m.dir == Dir::Out
                             && m.via != Some(Via::Text)
                             && m.counter <= up_to
-                            && matches!(m.state, MessageState::Sending | MessageState::Delivered)
+                            && matches!(
+                                m.state,
+                                MessageState::Sending
+                                    | MessageState::Delivered
+                                    | MessageState::Unanswered
+                            )
                     })
                     .map(|m| m.id)
                     .collect()
@@ -874,7 +902,11 @@ impl Chat {
         let queued: Vec<Message> = conversation
             .messages
             .iter()
-            .filter(|m| m.dir == Dir::Out && m.state == MessageState::Queued)
+            .filter(|m| {
+                m.dir == Dir::Out
+                    && matches!(m.state, MessageState::Queued | MessageState::Unanswered)
+                    && m.kind != MessageKind::CheckIn
+            })
             .cloned()
             .collect();
         if !records {
@@ -979,7 +1011,7 @@ impl Chat {
         outs
     }
 
-    fn set(
+    pub(super) fn set(
         &mut self,
         callsign: &str,
         id: u32,
@@ -997,7 +1029,7 @@ impl Chat {
 }
 
 /// A message as its record on the air.
-fn encode(message: &Message) -> Result<Vec<u8>, aether_chat::records::Error> {
+pub(super) fn encode(message: &Message) -> Result<Vec<u8>, aether_chat::records::Error> {
     let record = match message.kind {
         MessageKind::Ack => aether_chat::records::ack(
             message.counter,
@@ -1023,6 +1055,22 @@ fn encode(message: &Message) -> Result<Vec<u8>, aether_chat::records::Error> {
             fingerprint.copy_from_slice(fp);
             aether_chat::records::form(message.counter, fingerprint, &payload[8..])
         }
+        MessageKind::CheckIn => aether_chat::records::checkin(message.counter, 0, &message.text)
+            .referring_to(message.refers.unwrap_or(0)),
+        MessageKind::RollCall => {
+            let roll = message
+                .roll
+                .as_ref()
+                .ok_or(aether_chat::records::Error::Invalid(
+                    "a roll call kept without its stations",
+                ))?;
+            aether_chat::records::RollCall {
+                stations: roll.stations.iter().map(|s| s.callsign.clone()).collect(),
+                slot_ds: roll.slot_ds,
+                gap_ds: roll.gap_ds,
+            }
+            .record(message.counter)?
+        }
     };
     let mut record = record.with_precedence(precedence(message.precedence));
     if message.ack {
@@ -1031,8 +1079,24 @@ fn encode(message: &Message) -> Result<Vec<u8>, aether_chat::records::Error> {
     record.encode()
 }
 
+/// What a check-in shows: its words, or that it has traffic.
+pub(super) fn checkin_words(flags: u8, remark: &str) -> String {
+    let traffic = if flags & aether_chat::records::CHECKIN_PRIORITY_TRAFFIC != 0 {
+        "Checked in, priority traffic"
+    } else if flags & aether_chat::records::CHECKIN_TRAFFIC != 0 {
+        "Checked in, traffic"
+    } else {
+        "Checked in"
+    };
+    if remark.trim().is_empty() {
+        traffic.to_owned()
+    } else {
+        format!("{traffic}: {}", remark.trim())
+    }
+}
+
 /// A record's precedence from the journal's number.
-const fn precedence(value: u8) -> Precedence {
+pub(super) const fn precedence(value: u8) -> Precedence {
     match value {
         1 => Precedence::Welfare,
         2 => Precedence::Priority,
@@ -1072,6 +1136,7 @@ mod tests {
                     data.extend_from_slice(b);
                     refs.push(r.clone());
                 }
+                Out::Datagram(_) => {}
             }
         }
         (data, refs)

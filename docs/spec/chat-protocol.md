@@ -6,7 +6,8 @@ Status: **draft**, version 1 of the record format. Implemented in `model/aether_
 the reference. Where this text and the vectors disagree, the reference is wrong.
 
 Decisions behind it: ADR-0154 (the records), ADR-0155 (the capability bits), ADR-0156 (datagram
-frame type 3), ADR-0157 (the service in the daemon). Companion documents: `air-interface.md`,
+frame type 3), ADR-0157 (the service in the daemon), ADR-0158 (chat outside a session and the
+roll call). Companion documents: `air-interface.md`,
 `control-api.md`.
 
 Nothing in this protocol is encrypted, compressed or encoded to hide its meaning. Every byte on
@@ -84,7 +85,7 @@ Example: the text "Hi" as message 1, routine, nothing asked:
 | --- | --- | --- | --- |
 | 0 | Greeting | 0 | §4.1 |
 | 1 | Text | message | UTF-8 text |
-| 2 | Receipt | 0 | "up to", a varint |
+| 2 | Receipt | 0, refers | "up to", a varint; in a datagram it also names the message it answers |
 | 3 | Acknowledgement | message, refers | ack kind (1 byte), then a comment in UTF-8 |
 | 4 | Form | message | template fingerprint (8 bytes), then the values |
 | 5 | File offer | message | §4.2 |
@@ -95,6 +96,7 @@ Example: the text "Hi" as message 1, routine, nothing asked:
 | 10 | Status | message | status code (1 byte), then UTF-8 words |
 | 11 | Check-in | message | flags (1 byte: 0x01 traffic, 0x02 priority traffic), then UTF-8 words |
 | 12 | Task | message | task state (1 byte), then UTF-8 words |
+| 13 | Roll call | message | §4.5 |
 
 ### 4.1 Greeting
 
@@ -160,6 +162,19 @@ date is key 3, so the same values read the same text at both programs. A form wh
 reader does not hold is shown by field number. A body that is not such a map is shown as the
 fingerprint alone. A station that does not offer chat gets the form's text as a line of text.
 
+### 4.5 Roll call
+
+```text
+gap (1) | slot (1) | n times: length (1, 1-10) | callsign (ASCII)
+```
+
+A roll call names 1 to 32 stations in the order they answer. Station *i* (from 0) keys its answer
+`gap + i × slot` tenths of a second after the roll call's datagram ends as it heard it, and may
+start up to 1 s late. A slot of 0 is refused. The answer is a check-in (kind 11) whose referred
+counter is the roll call's counter; its words are at most 16 bytes, so the slot holds it. Net
+control sizes the slot from the air one check-in takes at the datagram rung, plus 1.5 s for the
+keying's lead and tail, the receiver's deafness after its release, and clocks a few tenths apart.
+
 ## 5. Datagram body (frame type 3)
 
 A chat datagram is a datagram (ADR-0019) whose frame type is 3. Its frame, after the datagram's
@@ -175,6 +190,30 @@ to length (1, 0-10) | to (ASCII) | store (4) | records
 
 A station of an earlier version refuses frame type 3 and drops the datagram. The KISS port and
 the RPMI port never pass a type-3 datagram on.
+
+### 5.1 Rules outside a session
+
+1. A datagram to every station (a broadcast) carries messages of the sender's broadcast series:
+   a counter series of its own, kept under the empty `to`. It asks no receipt and goes once. A
+   receiver keeps each broadcast message once, by sender, store and counter.
+2. A datagram to one station carries messages of that station's counter series, the series a
+   session uses, so a message sent outside a session and one sent in it never share a counter.
+3. A station that receives a datagram with a message to it answers with a receipt datagram: a
+   receipt (kind 2) whose "up to" is what it holds of the sender's series with nothing missing,
+   and whose referred counter names the message that arrived. A receipt asks no receipt.
+4. A sender with no receipt sends the message once more at half the time the operator allowed
+   (60 s unless said, 600 s at most). At the full time the message is unanswered and goes in the
+   next session with that station, by §7 rule 4.
+5. A roll call (§4.5) is a broadcast. Each station it names answers with a check-in in its slot.
+   A check-in asks no receipt and is not answered. Net control marks a station answered when its
+   check-in arrives, and missing when every slot and 4 s more have passed.
+6. A station that heard a roll call keeps its own datagrams off the air until every slot has
+   passed, whether or not it is named, so the answers are not stepped on.
+7. Receipts and check-ins are the station's own automatic transmissions: none goes while chat
+   transmissions are suspended or the station is under automatic control. A message the operator
+   sends goes whatever the switch says.
+8. Every datagram waits for a clear channel, as any datagram does (ADR-0019), except a check-in,
+   which keys in its slot.
 
 ## 6. Capability bits
 
@@ -233,3 +272,4 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 | 1 (draft) | 2026-12-18 | §7 rules numbered in order; a message delivered in the session is not resent in it (rule 4); a routine message's receipt goes alone after 4 s quiet (rule 8) |
 | 1 (draft) | 2026-12-18 | §7 rule 5 precedence order, gaps held, one transmission's worth handed at a time; rule 9 acknowledgements; rule 10 kinds not shown |
 | 1 (draft) | 2026-12-18 | §4.4 the form's body: values, subject and time written in one CBOR map |
+| 1 (draft) | 2026-12-18 | Kind 13 roll call (§4.5); a receipt in a datagram names its message; §5.1 rules outside a session (ADR-0158) |

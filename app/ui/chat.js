@@ -44,6 +44,9 @@ let status = null;
 let chatStatus = null;
 
 const CALLSIGN = /^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4}(\/[A-Z0-9]{1,4})?(-[0-9]{1,2}|-[TR])?$/;
+// The conversation broadcasts are kept in, sent and received (ADR-0158).
+const ALL = "ALL";
+const isAll = (call) => call === ALL;
 
 function normalise(text) {
   return String(text ?? "").trim().toUpperCase();
@@ -66,7 +69,7 @@ function formatMHz(hz) {
 // The words for what became of a message: the delivery state, never a symbol alone.
 function stateWords(message) {
   const who = message.callsign;
-  const how = message.via === "text" ? ", as a line of text" : "";
+  const how = message.via === "text" ? ", as a line of text" : message.via === "datagram" ? ", on the air outside a session" : "";
   switch (message.state) {
     case "queued":
       return [`Waiting for a session with ${who}`, "wait"];
@@ -80,6 +83,17 @@ function stateWords(message) {
       return [`Acknowledged by the operator at ${who}${message.reason ? `: ${message.reason}` : ""}`, "ok"];
     case "failed":
       return [`Not sent${message.reason ? `: ${message.reason}` : ""}`, "bad"];
+    case "sent":
+      return [
+        message.kind === "checkin"
+          ? "Checked in, in its slot"
+          : message.kind === "rollcall"
+            ? "Roll call on the air"
+            : "On the air: a broadcast brings no receipt",
+        "ok",
+      ];
+    case "unanswered":
+      return [`No receipt from ${who} in time: it goes in the next session with ${who}`, "wait"];
     default:
       return [message.state ?? "", ""];
   }
@@ -138,7 +152,8 @@ function renderConversations() {
     item.setAttribute("aria-selected", String(c.callsign === current));
     const call = document.createElement("span");
     call.className = "call";
-    call.textContent = c.callsign;
+    call.textContent = isAll(c.callsign) ? "All stations" : c.callsign;
+    if (isAll(c.callsign)) call.title = "Broadcasts and roll calls: sent on the air to every station, outside any session";
     if (c.tactical) {
       const tactical = document.createElement("span");
       tactical.className = "chat-tactical";
@@ -159,7 +174,9 @@ function renderConversations() {
       const b = document.createElement("span");
       b.className = "chat-badge queued";
       b.textContent = `${c.queued} queued`;
-      b.title = `${c.queued} message${c.queued === 1 ? "" : "s"} waiting for a session with ${c.callsign}`;
+      b.title = isAll(c.callsign)
+        ? `${c.queued} broadcast${c.queued === 1 ? "" : "s"} waiting for a clear channel`
+        : `${c.queued} message${c.queued === 1 ? "" : "s"} waiting for a session with ${c.callsign}`;
       badges.append(b);
     }
     const meta = document.createElement("span");
@@ -218,7 +235,7 @@ function renderHeard() {
 // ── one conversation ────────────────────────────────────────────────
 async function open(callsign) {
   const call = normalise(callsign);
-  if (!CALLSIGN.test(call)) {
+  if (!CALLSIGN.test(call) && !isAll(call)) {
     say(`${call || "That"} is not a callsign`);
     return;
   }
@@ -235,8 +252,10 @@ async function open(callsign) {
   $("chat-text").disabled = false;
   $("btn-chat-send").disabled = false;
   $("btn-chat-form").disabled = false;
-  $("chat-text").placeholder = `Message to ${call}`;
-  $("chat-text").setAttribute("aria-label", `Message to ${call}`);
+  const to = isAll(call) ? "every station" : call;
+  $("chat-text").placeholder = `Message to ${to}`;
+  $("chat-text").setAttribute("aria-label", `Message to ${to}`);
+  renderSendVia();
   await loadHistory();
   $("chat-text").focus();
 }
@@ -265,7 +284,7 @@ function markRead() {
 }
 
 function renderHead() {
-  $("chat-with").textContent = current ?? "—";
+  $("chat-with").textContent = current === null ? "—" : isAll(current) ? "All stations" : current;
   const up = current !== null && sessionWith() === current;
   const busyElsewhere = status && status.state !== "idle" && !up;
   const link = $("chat-link");
@@ -285,8 +304,12 @@ function renderHead() {
   if (seen) {
     about.push(`heard ${timeOf(seen.last_heard_ms)} at ${Math.round(seen.snr_db)} dB${seen.chat === true ? " · speaks chat" : ""}`);
   }
+  if (isAll(current)) about.push("broadcasts and roll calls, outside any session");
   $("chat-heard-there").textContent = about.join(" · ");
-  $("btn-chat-call").hidden = up;
+  $("chat-link").hidden = isAll(current);
+  $("btn-chat-rollcall").hidden = !isAll(current);
+  $("btn-chat-rollcall").disabled = !connected();
+  $("btn-chat-call").hidden = up || isAll(current);
   $("btn-chat-call").disabled = !current || !connected() || busyElsewhere;
   $("btn-chat-call").title = busyElsewhere
     ? "The station is busy with another call or session"
@@ -339,7 +362,7 @@ function messageElement(m) {
   head.className = "chat-msg-head";
   const who = document.createElement("span");
   who.className = "call";
-  who.textContent = m.dir === "out" ? "You" : m.callsign;
+  who.textContent = m.dir === "out" ? "You" : (m.from ?? m.callsign);
   const when = document.createElement("span");
   when.textContent = timeOf(m.at_ms);
   when.title = new Date(m.at_ms).toLocaleString();
@@ -374,10 +397,31 @@ function messageElement(m) {
     tag.textContent = "form";
     tag.title = "A form: its template is RadioPost's, so only its values went on the air";
     head.append(tag);
+  } else if (m.kind === "rollcall") {
+    box.classList.add("rollcall");
+    const tag = document.createElement("span");
+    tag.textContent = "roll call";
+    tag.title = "A roll call: each station named answers in its own slot, in the order named";
+    head.append(tag);
+    text.textContent = m.text || "";
+  } else if (m.kind === "checkin") {
+    box.classList.add("checkin");
+    const tag = document.createElement("span");
+    tag.textContent = "check-in";
+    tag.title = "A check-in: the answer to a roll call, in its slot";
+    head.append(tag);
+    text.textContent = m.text ? `Checks in: ${m.text}` : "Checks in";
   } else {
     text.textContent = m.text;
   }
+  if (m.via === "datagram" && m.kind !== "rollcall" && m.kind !== "checkin") {
+    const tag = document.createElement("span");
+    tag.textContent = "on the air";
+    tag.title = "Sent as a datagram, outside any session: heard by every station on the channel";
+    head.append(tag);
+  }
   box.append(head, text);
+  if (m.roll) box.append(rollTable(m));
   if (m.kind === "form") {
     const print = document.createElement("button");
     print.className = "small ghost";
@@ -416,6 +460,67 @@ function messageElement(m) {
     box.append(ackRow(m));
   }
   return box;
+}
+
+// A roll call's stations: who answered, at what SNR and with what words, and who is missing
+// once every slot has passed.
+function rollTable(m) {
+  const roll = m.roll;
+  const table = document.createElement("table");
+  table.className = "chat-roll";
+  const answered = roll.stations.filter((s) => s.answered_ms != null).length;
+  const caption = document.createElement("caption");
+  caption.textContent = roll.over
+    ? `${answered} of ${roll.stations.length} answered`
+    : `${answered} of ${roll.stations.length} so far · the slots run about ${Math.ceil(
+        (roll.gap_ds + roll.slot_ds * roll.stations.length) / 10,
+      )} s`;
+  caption.title = `Each station answers in a slot of ${(roll.slot_ds / 10).toFixed(1)} s, after ${(roll.gap_ds / 10).toFixed(1)} s of silence`;
+  table.append(caption);
+  const headRow = document.createElement("tr");
+  for (const [word, why] of [
+    ["Station", "The station named, in the order the slots go"],
+    ["Answer", "When its check-in was heard, or whether it is still to come or missing"],
+    ["SNR", "The SNR its check-in was heard at"],
+    ["Remark", "The words its check-in carried"],
+  ]) {
+    const th = document.createElement("th");
+    th.textContent = word;
+    th.title = why;
+    headRow.append(th);
+  }
+  table.append(headRow);
+  for (const s of roll.stations) {
+    const row = document.createElement("tr");
+    const missing = s.answered_ms == null && roll.over;
+    row.className = s.answered_ms != null ? "ok" : missing ? "missing" : "";
+    const cells = [
+      s.callsign,
+      s.answered_ms != null ? timeOf(s.answered_ms) : missing ? "Missing" : "…",
+      s.snr_db != null ? `${s.snr_db} dB` : "",
+      s.remark ?? "",
+    ];
+    cells.forEach((value, i) => {
+      const td = document.createElement("td");
+      td.textContent = value;
+      if (i === 0) td.className = "call";
+      row.append(td);
+    });
+    table.append(row);
+  }
+  return table;
+}
+
+// How the next message goes: in a session (the default), or on the air at once as a datagram.
+// A broadcast always goes as a datagram.
+function renderSendVia() {
+  const select = $("chat-via");
+  const all = isAll(current);
+  select.value = all ? "datagram" : select.value;
+  select.disabled = all || !current;
+  select.title = all
+    ? "A broadcast goes on the air at once, outside any session, and brings no receipt"
+    : "In a session: the message waits for a session and is confirmed. On the air now: it goes at once outside any session, 200 bytes at most, and comes back to the next session if no receipt arrives in a minute";
 }
 
 // The buttons that acknowledge a received message, with an optional comment. Shown open on a
@@ -537,6 +642,7 @@ async function send(text) {
       text: words,
       precedence: $("chat-prec").value,
       ack: $("chat-ack").checked,
+      via: isAll(current) ? "datagram" : $("chat-via").value,
     });
     if (answer.message) onChat(answer.message);
     say("");
@@ -908,6 +1014,53 @@ $("quick-dialog").addEventListener("close", () => {
 });
 window.addEventListener("storage", (event) => {
   if (event.key === QUICK_KEY) renderQuick();
+});
+
+// ── roll calls (ADR-0158) ────────────────────────────────────────────
+// The stations named are kept for the next roll call, in the order typed.
+const ROLL_KEY = "aether.chat.roll";
+
+$("btn-chat-rollcall").addEventListener("click", () => {
+  let kept = "";
+  try {
+    kept = localStorage.getItem(ROLL_KEY) ?? "";
+  } catch {
+    // an empty list
+  }
+  $("roll-stations").value = kept;
+  $("roll-said").textContent = "";
+  $("roll-dialog").returnValue = "";
+  $("roll-dialog").showModal();
+});
+
+$("roll-form").addEventListener("submit", async (event) => {
+  if (event.submitter?.value !== "call") return;
+  event.preventDefault();
+  const stations = $("roll-stations")
+    .value.split(/[\s,;]+/)
+    .map(normalise)
+    .filter(Boolean);
+  const wrong = stations.find((c) => !CALLSIGN.test(c));
+  if (wrong) {
+    $("roll-said").textContent = `${wrong} is not a callsign`;
+    return;
+  }
+  if (stations.length === 0) {
+    $("roll-said").textContent = "Name the stations to answer, in the order they answer";
+    return;
+  }
+  try {
+    const answer = await call("chat.rollcall", { stations, precedence: $("roll-prec").value });
+    try {
+      localStorage.setItem(ROLL_KEY, stations.join(" "));
+    } catch {
+      // not kept
+    }
+    if (answer.message) onChat(answer.message);
+    $("roll-dialog").close();
+  } catch (error) {
+    $("roll-said").textContent = error.message;
+  }
 });
 
 // ── calling ─────────────────────────────────────────────────────────

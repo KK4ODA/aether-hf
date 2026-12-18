@@ -1,0 +1,43 @@
+name = "80m-chat-rollcall-500"
+description = """Aether Chat's step 4 gate: net control and seven stations on 80 m at 500 Hz, every
+path Moderate at 0 dB. Net control calls the roll of the seven in one broadcast; each answers with
+a check-in in its own slot, none over another. Then net control sends a datagram to one of them,
+whose receipt must come back, and one to a callsign nobody has, which must end as no answer."""
+tags = ["80m", "chat", "datagram"]
+bandwidth = 500
+seconds = 900
+seed = 314
+
+[stations.a]
+callsign = "W4ODA"
+[stations.b]
+callsign = "KK4ODA"
+[stations.c]
+callsign = "ND1J"
+[stations.d]
+callsign = "WC4Y"
+[stations.e]
+callsign = "KE4QCM"
+[stations.f]
+callsign = "KQ4SAX"
+[stations.g]
+callsign = "KO4WX"
+[stations.h]
+callsign = "W4TGA"
+
+[path]
+profile = "moderate"
+snr_db = 0.0
+cfo_hz = 2.0
+
+[script]
+steps = [
+  "wait 6",
+  "chat-rollcall b a c d e f g h", "roll-wait 400",
+  "chat-datagram b a", "chat-datagram b N0BODY", "datagram-wait 300",
+]
+
+[expect]
+roll_answered = 7
+datagram_states = ["received", "unanswered"]
+max_collisions = 0

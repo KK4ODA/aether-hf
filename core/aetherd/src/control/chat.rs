@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::{
-    chat::{Dir, Message, forms, journal},
+    chat::{Dir, Message, datagram, forms, journal},
     control::{
         methods::DaemonState,
         protocol::{ApiError, Request, Response},
@@ -23,6 +23,10 @@ pub const TEXT_MAX: usize = 4000;
 /// The longest form, as text: a form's record grows with its values, and a long one would hold
 /// a slow link for minutes.
 pub const FORM_MAX: usize = 8000;
+
+/// The most text a datagram carries (ADR-0158): a datagram goes in one keying or a few, and
+/// longer words belong in a session.
+pub const DATAGRAM_TEXT_MAX: usize = 200;
 
 /// The methods this module answers.
 #[must_use]
@@ -42,6 +46,7 @@ pub fn is_mutating(method: &str) -> bool {
             | "chat.read"
             | "chat.incident"
             | "chat.export"
+            | "chat.rollcall"
     )
 }
 
@@ -98,6 +103,7 @@ pub fn dispatch<P: Ptt>(
         "chat.suspend" => suspend(station, daemon, params, now),
         "chat.incident" => incident(daemon, params),
         "chat.export" => export(station, daemon, params, now),
+        "chat.rollcall" => rollcall(station, daemon, params, now),
         other => Err(ApiError::new(
             "unknown_method",
             format!("This version does not have a method called {other:?}."),
@@ -269,7 +275,72 @@ fn send<P: Ptt>(
             text.len()
         )));
     }
+    match params.get("via").and_then(Value::as_str) {
+        None | Some("session") => {}
+        Some("datagram") => {
+            if text.len() > DATAGRAM_TEXT_MAX {
+                return Err(bad(format!(
+                    "a datagram carries at most {DATAGRAM_TEXT_MAX} bytes of text; this one is {}",
+                    text.len()
+                )));
+            }
+            let answer_s = params
+                .get("answer_s")
+                .and_then(Value::as_u64)
+                .map_or(datagram::ANSWER_S, |s| {
+                    u32::try_from(s).unwrap_or(datagram::ANSWER_S_MAX)
+                });
+            let message = daemon
+                .chat
+                .write_datagram(station, &to, text, precedence, ack, answer_s, now)
+                .map_err(bad)?;
+            return Ok(json!({ "message": message }));
+        }
+        Some(other) => {
+            return Err(bad(format!("via is session or datagram, not {other:?}")));
+        }
+    }
+    if to == journal::ALL {
+        return Err(bad("a message to ALL goes as a datagram (via datagram)"));
+    }
     let message = daemon.chat.write(station, &to, text, precedence, ack, now);
+    Ok(json!({ "message": message }))
+}
+
+/// Net control calls the roll (ADR-0158): one broadcast naming the stations, each answering
+/// with a check-in in its own slot.
+fn rollcall<P: Ptt>(
+    station: &mut Station<P>,
+    daemon: &mut DaemonState,
+    params: &Value,
+    now: u64,
+) -> Result<Value, ApiError> {
+    let stations: Vec<String> = params
+        .get("stations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| bad("stations is the list of callsigns to answer"))?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .ok_or_else(|| bad("each station is a callsign"))
+                .and_then(|c| journal::normalise(c).map_err(bad))
+        })
+        .collect::<Result<_, _>>()?;
+    let precedence = match params.get("precedence").and_then(Value::as_str) {
+        None | Some("routine" | "R") => 0,
+        Some("welfare" | "W") => 1,
+        Some("priority" | "P") => 2,
+        Some("emergency" | "E") => 3,
+        Some(other) => {
+            return Err(bad(format!(
+                "precedence is routine, welfare, priority or emergency, not {other:?}"
+            )));
+        }
+    };
+    let message = daemon
+        .chat
+        .call_roll(station, &stations, precedence, now)
+        .map_err(bad)?;
     Ok(json!({ "message": message }))
 }
 

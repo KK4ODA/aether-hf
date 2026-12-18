@@ -1861,6 +1861,14 @@ fn publish_station(
         ));
     }
     let received = station.take_received();
+    let heard_datagrams = station.take_received_datagrams();
+    let mut datagram_reports = station.take_datagram_reports();
+    daemon.chat.datagrams(
+        station,
+        &heard_datagrams,
+        &mut datagram_reports,
+        unix_ms_now(),
+    );
     let chat_took = daemon
         .chat
         .pass(station, &received, &deliveries, unix_ms_now());
@@ -1868,7 +1876,7 @@ fn publish_station(
     for decision in station.take_regulatory_reports() {
         report_regulatory(station, control, daemon, &decision);
     }
-    publish_datagrams(station, control, daemon);
+    publish_datagrams(station, control, daemon, heard_datagrams, datagram_reports);
     publish_packets(station, control, daemon);
     publish_beacons(station, control, daemon);
     if !received.is_empty() {
@@ -1970,8 +1978,10 @@ fn publish_datagrams(
     station: &mut Station<Box<dyn Ptt>>,
     control: &aetherd::control::ControlChannel,
     daemon: &mut DaemonState,
+    heard_datagrams: Vec<aetherd::station::ReceivedDatagram>,
+    reports: Vec<aetherd::station::DatagramReport>,
 ) {
-    for heard in station.take_received_datagrams() {
+    for heard in heard_datagrams {
         daemon.log.record(
             Level::Info,
             "kiss",
@@ -2004,7 +2014,7 @@ fn publish_datagrams(
             }),
         ));
     }
-    for report in station.take_datagram_reports() {
+    for report in reports {
         if !report.sent {
             daemon.log.record(
                 Level::Warn,

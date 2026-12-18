@@ -63,7 +63,7 @@ def test_counters_follow_the_kind():
 
 
 def test_an_unknown_kind_is_stepped_over():
-    unknown = r.Record(13, 9, b"later")
+    unknown = r.Record(14, 9, b"later")
     data = unknown.encode() + r.text(10, "after").encode()
     first, second = r.read_all(data)
     assert not first.known and first.payload == b"later"
@@ -158,3 +158,22 @@ def test_the_acceptance_carries_the_chat_bit_in_byte_1():
     assert AcceptFrame.decode(encoded) == frame
     assert frame.capabilities() & CAP_CHAT
     assert not AcceptFrame(5, 133).capabilities() & CAP_CHAT
+
+
+def test_a_roll_call_names_each_stations_slot_in_order():
+    roll = r.RollCall(("EOC", "kk4oda-1", "W4TGA"), slot_ds=80, gap_ds=15)
+    record = roll.record(3, precedence=r.Precedence.PRIORITY)
+    back = r.RollCall.read(r.read_record(record.encode())[0])
+    assert back.stations == ("EOC", "KK4ODA-1", "W4TGA")
+    assert back.slot_start_s("eoc") == pytest.approx(1.5)
+    assert back.slot_start_s("W4TGA") == pytest.approx(17.5)
+    assert back.slot_start_s("ND1J") is None
+    with pytest.raises(ValueError):
+        r.RollCall((), slot_ds=80, gap_ds=15).record(1)
+    with pytest.raises(r.Malformed):
+        r.RollCall.read(r.Record(r.Kind.ROLL_CALL, 1, b"\x0f\x50"))
+
+
+def test_a_datagrams_receipt_names_the_message_it_confirms():
+    record = r.read_record(r.receipt(2, refers=5).encode())[0]
+    assert record.refers == 5 and r.read_receipt(record) == 2

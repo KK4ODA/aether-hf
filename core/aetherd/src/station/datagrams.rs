@@ -95,6 +95,9 @@ pub struct ReceivedDatagram {
     /// The radio's dial when it was heard whole, when the station knows the dial: where an
     /// answer to it belongs (ADR-0129 §15).
     pub dial_hz: Option<u64>,
+    /// Where its last piece ended, on the station's clock: an answer in a slot counts from it
+    /// (a roll call's, ADR-0158).
+    pub end_s: f64,
 }
 
 /// What became of a datagram sent with a reference.
@@ -120,6 +123,9 @@ pub(super) struct QueuedDatagram {
     pub(super) persistence: f64,
     pub(super) slot_s: f64,
     pub(super) dial_hz: Option<u64>,
+    /// A slot it must start in, on the station's clock: it goes at its start whatever the
+    /// channel's state, and is dropped once its end has passed (a roll call's answer).
+    pub(super) window: Option<(f64, f64)>,
 }
 
 /// A datagram's last burst, on the air: what to report when it has left.
@@ -224,6 +230,47 @@ impl<P: Ptt> Station<P> {
         &mut self,
         request: DatagramRequest,
     ) -> Result<DatagramQueued, DatagramRefusal> {
+        self.queue_datagram(request, None)
+    }
+
+    /// Queue a datagram that must start between `from_s` and `to_s` on the station's clock:
+    /// an answer in a roll call's slot (ADR-0158). It goes at the slot's start, waiting for no
+    /// clear channel (the slot is its own), and is dropped, reported, when it cannot start in
+    /// it. It must fit one keying.
+    ///
+    /// # Errors
+    /// As [`Self::send_datagram`], and when it needs more than one keying.
+    pub fn send_datagram_in_slot(
+        &mut self,
+        request: DatagramRequest,
+        from_s: f64,
+        to_s: f64,
+    ) -> Result<DatagramQueued, DatagramRefusal> {
+        self.queue_datagram(request, Some((from_s, to_s)))
+    }
+
+    /// How long a datagram of `frame_len` bytes takes on the air at `rung` (tone-36 when none),
+    /// all its bursts together, or `None` when it cannot go.
+    #[must_use]
+    pub fn datagram_air_s(&self, frame_len: usize, rung: Option<usize>) -> Option<f64> {
+        let timing = self.engine.timing();
+        let rung = rung
+            .unwrap_or(1)
+            .min(timing.data_capacity.len().saturating_sub(1));
+        let capacity = timing.capacity(rung);
+        let carried = body(&self.station_callsign(), 3, &vec![0u8; frame_len.max(1)]).ok()?;
+        if carried.len() > max_payload(capacity) {
+            return None;
+        }
+        let pieces = fragments(&carried, 1, capacity).ok()?;
+        Some(pieces.len() as f64 * timing.data_frame_s_for(rung))
+    }
+
+    fn queue_datagram(
+        &mut self,
+        request: DatagramRequest,
+        window: Option<(f64, f64)>,
+    ) -> Result<DatagramQueued, DatagramRefusal> {
         if self.config.answer_only {
             return Err(DatagramRefusal::NotAllowed(
                 "this station is answer-only: it starts no exchange, and a datagram is one",
@@ -258,6 +305,7 @@ impl<P: Ptt> Station<P> {
                 persistence: request.persistence.clamp(0.05, 1.0),
                 slot_s: request.slot_s.clamp(0.02, 2.0),
                 dial_hz: request.dial_hz,
+                window,
             });
             return Ok(DatagramQueued {
                 queued: self.datagrams.queue.len(),
@@ -301,6 +349,11 @@ impl<P: Ptt> Station<P> {
         let count = frames.len();
         let bursts: VecDeque<Vec<aether_link::TxFrame>> =
             frames.chunks(per_burst).map(<[_]>::to_vec).collect();
+        if window.is_some() && bursts.len() > 1 {
+            return Err(DatagramRefusal::Invalid(
+                "an answer in a slot must fit one keying".to_owned(),
+            ));
+        }
         let queued = DatagramQueued {
             queued: self.datagrams.queue.len() + 1,
             fragments: count,
@@ -316,6 +369,7 @@ impl<P: Ptt> Station<P> {
             persistence: request.persistence.clamp(0.05, 1.0),
             slot_s: request.slot_s.clamp(0.02, 2.0),
             dial_hz: request.dial_hz,
+            window,
         });
         Ok(queued)
     }
@@ -338,20 +392,39 @@ impl<P: Ptt> Station<P> {
         let Some(front) = self.datagrams.queue.front() else {
             return;
         };
+        // an answer in a slot goes at the slot's start, or not at all
+        if let Some((from_s, to_s)) = front.window {
+            if now > to_s {
+                if let Some(late) = self.datagrams.queue.pop_front() {
+                    self.datagrams.report(
+                        late.reference,
+                        false,
+                        Some("its slot passed before it could start".to_owned()),
+                    );
+                }
+                return;
+            }
+            if now < from_s {
+                return;
+            }
+        }
+        let slotted = front.window.is_some();
         // one that belongs on another of the scan's dials waits for the scan to get there
         if self.scan_goes_elsewhere_for(front.dial_hz) {
             return;
         }
-        if front.wait_for_clear && (!self.air.sense().settled() || self.air.sense().busy(now)) {
-            return;
-        }
-        if now < self.datagrams.next_try_s {
-            return;
-        }
-        let (persistence, slot_s) = (front.persistence, front.slot_s);
-        if self.datagrams.draw() >= persistence {
-            self.datagrams.next_try_s = now + slot_s;
-            return;
+        if !slotted {
+            if front.wait_for_clear && (!self.air.sense().settled() || self.air.sense().busy(now)) {
+                return;
+            }
+            if now < self.datagrams.next_try_s {
+                return;
+            }
+            let (persistence, slot_s) = (front.persistence, front.slot_s);
+            if self.datagrams.draw() >= persistence {
+                self.datagrams.next_try_s = now + slot_s;
+                return;
+            }
         }
         let Some(front) = self.datagrams.queue.front_mut() else {
             return;
@@ -424,6 +497,7 @@ impl<P: Ptt> Station<P> {
         snr_db: f64,
         rung: usize,
         now: f64,
+        end_s: f64,
     ) -> Option<String> {
         let fragment = read_fragment(payload)?;
         let first = fragment.index == 0;
@@ -446,6 +520,7 @@ impl<P: Ptt> Station<P> {
                 snr_db,
                 rung,
                 dial_hz: self.frequency.value,
+                end_s,
             });
         }
         named.filter(|call| !call.is_empty())
@@ -459,6 +534,16 @@ impl<P: Ptt> Station<P> {
     /// Legacy packet frames the air heard since the last call (ADR-0125).
     pub fn take_packets(&mut self) -> Vec<crate::air::HeardPacket> {
         self.air.take_packets()
+    }
+
+    /// Report a datagram that never reached the queue as not sent, with the next reports: a
+    /// program that sent it hears of it as of any other.
+    pub fn refuse_datagram_later(&mut self, reference: String, reason: String) {
+        self.datagrams.reports.push(DatagramReport {
+            reference,
+            sent: false,
+            reason: Some(reason),
+        });
     }
 
     /// What became of datagrams sent with a reference, since the last call.

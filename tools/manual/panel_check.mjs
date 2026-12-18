@@ -824,6 +824,54 @@ const CHECKS = [
     })()`,
   },
   {
+    scene: "chat roll call",
+    define: {timeline: "idle", page: "chat.html",
+      chat: [{callsign: "ALL", messages: [
+        {dir: "out", text: "", at: -600, state: "sent", kind: "rollcall", via: "datagram",
+         roll: {gap_ds: 15, slot_ds: 123, over: true, stations: [
+           {callsign: "ND1J", answered_ms: Date.now() - 590000, snr_db: 4, remark: "QRV"},
+           {callsign: "WC4Y"}]}},
+        {dir: "in", from: "KE4QCM", text: "Net in ten minutes", at: -120, state: "received",
+         via: "datagram"}]},
+        {callsign: "N1CALL", messages: [{dir: "out", text: "Net at 1900?", at: -300,
+         state: "unanswered", via: "datagram"}]}]},
+    what: "the conversation with every station: a roll call's answers and the missing station, a broadcast's sender, an unanswered datagram in words, and Roll call sending one",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const all = document.querySelector('#conversations [data-call="ALL"]');
+      if (!all) { out.push("no conversation with every station listed"); return out; }
+      if (!/All stations/.test(all.textContent)) out.push("ALL is listed as '" + all.textContent + "'");
+      all.click();
+      await sleep(600);
+      if ($("chat-with").textContent.trim() !== "All stations") out.push("the head reads '" + $("chat-with").textContent + "'");
+      if ($("btn-chat-rollcall").hidden) out.push("Roll call is hidden in the conversation with every station");
+      if (!$("btn-chat-call").hidden) out.push("Call is offered for every station");
+      if ($("chat-via").value !== "datagram" || !$("chat-via").disabled) out.push("a broadcast is not held to On the air now");
+      const text = $("chat-msgs").textContent;
+      if (!/1 of 2 answered/.test(text)) out.push("the roll call does not say 1 of 2 answered");
+      if (!/Missing/.test(text)) out.push("WC4Y is not marked missing");
+      if (!/QRV/.test(text) || !/4 dB/.test(text)) out.push("ND1J's remark or SNR is not shown");
+      if (!/KE4QCM/.test(text)) out.push("the broadcast's sender is not shown");
+      for (const el of document.querySelectorAll("button, input, textarea, select"))
+        if (!el.hidden && !el.title && !el.getAttribute("aria-label") && el.offsetParent)
+          out.push((el.id || el.tagName) + " has no tooltip");
+      document.querySelector('#conversations [data-call="N1CALL"]').click();
+      await sleep(600);
+      if (!/next session with N1CALL/.test($("chat-msgs").textContent)) out.push("the unanswered datagram is not said in words");
+      if ($("chat-via").disabled) out.push("How it goes is fixed in a conversation with one station");
+      document.querySelector('#conversations [data-call="ALL"]').click();
+      await sleep(600);
+      $("btn-chat-rollcall").click();
+      $("roll-stations").value = "nd1j, wc4y kq4sax";
+      $("btn-roll-call").click();
+      await sleep(600);
+      if ($("roll-dialog").open) out.push("the roll call dialog stayed open: '" + $("roll-said").textContent + "'");
+      if (!/0 of 3 so far/.test($("chat-msgs").textContent)) out.push("the new roll call does not show its three stations");
+      return out;
+    })()`,
+  },
+  {
     scene: "chat acknowledgement",
     define: {timeline: "idle", page: "chat.html",
       chat: [{callsign: "W4ARES", unread: 1, messages: [

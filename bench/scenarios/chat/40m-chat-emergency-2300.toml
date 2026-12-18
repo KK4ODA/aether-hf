@@ -1,0 +1,31 @@
+name = "40m-chat-emergency-2300"
+description = """Aether Chat's step 3 gate at 2300 Hz: 40 m, a Good path at +10 dB. Station a calls b
+and writes 120 routine lines (about 5 kB); 20 s later, with the backlog going, it writes one
+emergency. The emergency must go in the first transmission a begins after it was written, and
+every routine line must still arrive once, in order, confirmed."""
+tags = ["40m", "chat"]
+bandwidth = 2300
+seconds = 2400
+seed = 312
+transfer_s = 2000
+
+[stations.a]
+callsign = "W4ODA"
+[stations.b]
+callsign = "KK4ODA"
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[script]
+steps = ["connect", "chat a 120", "wait 20", "chat-urgent a", "urgent-wait 600", "chat-wait 2000", "disconnect", "wait_idle 300"]
+
+[expect]
+connected = true
+chat = true
+urgent_next = true
+delivered = true
+idle = true
+max_collisions = 0

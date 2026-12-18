@@ -51,6 +51,12 @@ pub enum MessageState {
     Acknowledged,
     /// It will not go: cancelled by the operator.
     Failed,
+    /// A datagram on the air that nobody confirms: a broadcast, or an answer to a roll call
+    /// (ADR-0158).
+    Sent,
+    /// A datagram to one station that brought no receipt in the time asked: it goes in the
+    /// next session with that station (ADR-0158).
+    Unanswered,
 }
 
 /// How a message went or came: as Aether Chat's records, or as a line of plain text to or
@@ -62,6 +68,8 @@ pub enum Via {
     Records,
     /// A line of text ended by a line feed.
     Text,
+    /// Records in a chat datagram, outside any session (ADR-0158).
+    Datagram,
 }
 
 /// What a message is (`docs/spec/chat-protocol.md` §4).
@@ -77,6 +85,42 @@ pub enum MessageKind {
     /// A form (kind 4): `RadioPost`'s template by fingerprint and its values in `form`; `text`
     /// is the form as text.
     Form,
+    /// A roll call (kind 13): the stations named in `roll`, each with its answer.
+    #[serde(rename = "rollcall")]
+    RollCall,
+    /// A check-in (kind 11): the answer to a roll call names it in `refers`.
+    #[serde(rename = "checkin")]
+    CheckIn,
+}
+
+/// A roll call's stations and what each answered (ADR-0158).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Roll {
+    /// The silence before the first answer, in tenths of a second.
+    pub gap_ds: u8,
+    /// Each answer's slot, in tenths of a second.
+    pub slot_ds: u8,
+    /// The stations, in the order they answer.
+    pub stations: Vec<RollEntry>,
+    /// Every slot has passed: a station with no answer is marked missing.
+    #[serde(default)]
+    pub over: bool,
+}
+
+/// One station of a roll call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RollEntry {
+    /// The station named.
+    pub callsign: String,
+    /// When its check-in was heard, in milliseconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_ms: Option<u64>,
+    /// The SNR its check-in was heard at, in whole decibels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snr_db: Option<i16>,
+    /// The words its check-in carried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remark: Option<String>,
 }
 
 /// One message, as the journal keeps it and the API shows it.
@@ -133,7 +177,19 @@ pub struct Message {
     /// Whether this station was in an exercise then: the log marks it EXERCISE.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exercise: bool,
+    /// A broadcast received: the station that sent it (the conversation is [`ALL`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// A broadcast received: the sender's store, which with `from` and `counter` names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store: Option<u32>,
+    /// A roll call's stations and their answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roll: Option<Roll>,
 }
+
+/// The conversation broadcasts are kept in, sent and received: every station's.
+pub const ALL: &str = "ALL";
 
 /// The incident or net this station works, its tactical call, and whether it is an exercise
 /// (chat-protocol.md §4.1's greeting items). Kept beside the store number, over a restart.
@@ -172,6 +228,13 @@ pub enum Written {
     },
     /// A form: its record payload in hex.
     Form(String),
+    /// A check-in answering the roll call with counter `refers` in the other's broadcasts.
+    CheckIn {
+        /// The roll call's counter.
+        refers: u32,
+    },
+    /// A roll call.
+    RollCall(Roll),
 }
 
 /// What this station holds of the other station's store.
@@ -305,6 +368,10 @@ pub struct Heard {
     pub code: Option<u8>,
     /// A form's record payload in hex.
     pub form: Option<String>,
+    /// A broadcast's sender and store.
+    pub from: Option<(String, u32)>,
+    /// A roll call's stations.
+    pub roll: Option<Roll>,
 }
 
 impl Heard {
@@ -320,6 +387,8 @@ impl Heard {
             refers: None,
             code: None,
             form: None,
+            from: None,
+            roll: None,
         }
     }
 }
@@ -535,10 +604,20 @@ impl Journal {
         what: Written,
         now_ms: u64,
     ) -> Message {
+        let mut roll = None;
+        let mut checkin = None;
         let (kind, of, form) = match what {
             Written::Words => (MessageKind::Text, None, None),
             Written::Ack { refers, code } => (MessageKind::Ack, Some((refers, code)), None),
             Written::Form(payload) => (MessageKind::Form, None, Some(payload)),
+            Written::CheckIn { refers } => {
+                checkin = Some(refers);
+                (MessageKind::CheckIn, None, None)
+            }
+            Written::RollCall(stations) => {
+                roll = Some(stations);
+                (MessageKind::RollCall, None, None)
+            }
         };
         let conversation = self.conversations.entry(callsign.to_owned()).or_default();
         let id = conversation.next_id(Dir::Out);
@@ -556,12 +635,15 @@ impl Journal {
             via: None,
             reason: None,
             kind,
-            refers: of.map(|(counter, _)| counter),
+            refers: of.map(|(counter, _)| counter).or(checkin),
             code: of.map(|(_, code)| code),
             answered: None,
             form,
             incident: self.incident.name(),
             exercise: self.incident.exercise,
+            from: None,
+            store: None,
+            roll,
         };
         conversation.messages.push(message.clone());
         self.append(callsign, &Line::Message(message.clone()));
@@ -579,6 +661,8 @@ impl Journal {
             refers,
             code,
             form,
+            from,
+            roll,
         } = heard;
         let conversation = self.conversations.entry(callsign.to_owned()).or_default();
         let id = conversation.next_id(Dir::In);
@@ -602,10 +686,28 @@ impl Journal {
             form,
             incident: self.incident.name(),
             exercise: self.incident.exercise,
+            from: from.as_ref().map(|(call, _)| call.clone()),
+            store: from.map(|(_, store)| store),
+            roll,
         };
         conversation.messages.push(message.clone());
         self.append(callsign, &Line::Message(message.clone()));
         message
+    }
+
+    /// A roll call's stations and answers, changed. The changed message.
+    pub fn set_roll(&mut self, callsign: &str, id: u32, roll: Roll) -> Option<Message> {
+        let message = self
+            .conversations
+            .get_mut(callsign)?
+            .message_mut(Dir::Out, id)?;
+        if message.roll.as_ref() == Some(&roll) {
+            return None;
+        }
+        message.roll = Some(roll);
+        let changed = message.clone();
+        self.append(callsign, &Line::Message(changed.clone()));
+        Some(changed)
     }
 
     /// Change an outgoing message: its new state, how it went, and why. Nothing is written
@@ -764,6 +866,8 @@ mod tests {
                     refers: None,
                     code: None,
                     form: None,
+                    from: None,
+                    roll: None,
                 },
                 12,
             );

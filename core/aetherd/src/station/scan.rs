@@ -2620,7 +2620,7 @@ mod tests {
         let carried = aether_link::datagram::body("KK4XYZ", 2, &[0x5A; 50]).expect("body");
         for piece in aether_link::datagram::fragments(&carried, 7, 36).expect("fits") {
             let now = station.now();
-            station.heard_datagram_piece(&piece, 3.5, 1, now);
+            station.heard_datagram_piece(&piece, 3.5, 1, now, now);
         }
         let heard = station.take_received_datagrams();
         assert_eq!(heard.len(), 1, "{heard:?}");

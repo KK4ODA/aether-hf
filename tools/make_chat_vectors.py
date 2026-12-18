@@ -95,7 +95,11 @@ def build() -> dict[str, Any]:
         r.status(7, r.Status.ON_ASSIGNMENT, "at Shelter 3"),
         r.checkin(8, r.CHECKIN_TRAFFIC | r.CHECKIN_PRIORITY_TRAFFIC, "two messages"),
         r.task(9, r.TaskState.ASSIGNED, "Relay count to EOC"),
-        r.Record(13, 77, b"a later kind"),
+        r.Record(14, 77, b"a later kind"),
+        r.RollCall(("EOC", "KK4ODA-1", "W4TGA", "ND1J"), slot_ds=80, gap_ds=15).record(
+            10, precedence=r.Precedence.PRIORITY
+        ),
+        r.receipt(10, refers=4),
         r.Record(15, 0, b""),
         r.text(r.MAX_COUNTER, "x" * 200),
     ]
@@ -248,6 +252,34 @@ def build() -> dict[str, Any]:
             {"bytes": list(s.encode()), "code": r.read_coded(s)[0], "words": r.read_coded(s)[1]}
             for s in samples
             if s.kind in (r.Kind.STATUS, r.Kind.CHECKIN, r.Kind.TASK)
+        ],
+        "roll_call": [
+            {
+                "bytes": list(s.encode()),
+                "stations": list(r.RollCall.read(s).stations),
+                "slot_ds": r.RollCall.read(s).slot_ds,
+                "gap_ds": r.RollCall.read(s).gap_ds,
+                "starts_s": [
+                    r.RollCall.read(s).slot_start_s(c) for c in r.RollCall.read(s).stations
+                ],
+            }
+            for s in samples
+            if s.kind == r.Kind.ROLL_CALL
+        ],
+        "bad_roll_calls": [
+            {
+                "bytes": list(raw),
+                "error": outcome(lambda d: r.RollCall.read(r.read_record(d)[0]), raw),
+            }
+            for raw in [
+                r.Record(r.Kind.ROLL_CALL, 1, b"\x0f").encode(),
+                r.Record(r.Kind.ROLL_CALL, 1, b"\x0f\x00\x03EOC").encode(),
+                r.Record(r.Kind.ROLL_CALL, 1, b"\x0f\x50").encode(),
+                r.Record(r.Kind.ROLL_CALL, 1, b"\x0f\x50\x05EOC").encode(),
+                r.Record(r.Kind.ROLL_CALL, 1, b"\x0f\x50\x00").encode(),
+                r.Record(r.Kind.ROLL_CALL, 1, b"\x0f\x50\x0bABCDEFGHIJK").encode(),
+                r.Record(r.Kind.ROLL_CALL, 1, b"\x0f\x50\x02\xc3\xa9").encode(),
+            ]
         ],
     }
 

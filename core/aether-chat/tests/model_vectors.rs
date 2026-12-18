@@ -5,7 +5,7 @@
 #![allow(clippy::cast_possible_truncation)]
 use aether_chat::records::{
     self, ChatDatagram, Error, FileOffer, Greeting, MAX_COUNTER, MAX_LENGTH, MAX_OFFSET, MAX_TO,
-    Record, StreamReader,
+    Record, RollCall, StreamReader,
 };
 use serde_json::Value;
 
@@ -181,13 +181,15 @@ fn typed_payloads() {
         );
     }
     for case in t["receipt"].as_array().expect("receipt") {
-        let up_to = records::read_receipt(&one(&bytes(&case["bytes"]))).expect("a receipt");
+        let rec = one(&bytes(&case["bytes"]));
+        let up_to = records::read_receipt(&rec).expect("a receipt");
         assert_eq!(u64::from(up_to), case["up_to"]);
+        let again = match rec.refers {
+            Some(refers) => records::receipt_for(up_to, refers),
+            None => records::receipt(up_to),
+        };
         assert_eq!(
-            records::receipt(up_to)
-                .expect("writes")
-                .encode()
-                .expect("encodes"),
+            again.expect("writes").encode().expect("encodes"),
             bytes(&case["bytes"])
         );
     }
@@ -228,6 +230,55 @@ fn typed_payloads() {
         let (code, words) = records::read_coded(&one(&bytes(&case["bytes"]))).expect("coded");
         assert_eq!(u64::from(code), case["code"]);
         assert_eq!(words, case["words"]);
+    }
+}
+
+#[test]
+fn roll_calls() {
+    let v = vectors();
+    let t = &v["typed"];
+    for case in t["roll_call"].as_array().expect("roll call") {
+        let rec = one(&bytes(&case["bytes"]));
+        let roll = RollCall::read(&rec).expect("a roll call");
+        assert_eq!(
+            roll.stations,
+            case["stations"]
+                .as_array()
+                .expect("stations")
+                .iter()
+                .map(|c| c.as_str().expect("callsign").to_owned())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(u64::from(roll.slot_ds), case["slot_ds"]);
+        assert_eq!(u64::from(roll.gap_ds), case["gap_ds"]);
+        for (call, start) in roll
+            .stations
+            .iter()
+            .zip(case["starts_s"].as_array().expect("starts"))
+        {
+            let got = roll.slot_start_s(call).expect("named");
+            assert!(
+                (got - start.as_f64().expect("a time")).abs() < 1e-9,
+                "{call}: {got} against {start}"
+            );
+        }
+        assert_eq!(roll.slot_start_s("NOBODY"), None);
+        let again = roll
+            .record(rec.counter)
+            .expect("writes")
+            .with_precedence(records::Precedence::of(rec.precedence));
+        assert_eq!(again, rec);
+    }
+    for case in t["bad_roll_calls"].as_array().expect("bad roll calls") {
+        let got = match records::read_record(&bytes(&case["bytes"]), 0) {
+            Ok((rec, _)) => RollCall::read(&rec).err(),
+            Err(e) => Some(e),
+        };
+        assert_eq!(
+            got.as_ref().map_or("ok", error_name),
+            case["error"],
+            "{case}"
+        );
     }
 }
 

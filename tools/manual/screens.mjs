@@ -1232,9 +1232,25 @@ function pageWorld(D) {
         }
         return {message: {callsign: params.to, dir: "out", id: chatId, counter: chatId,
                           text: params.text, at_ms: nowMs(), state: "sending", state_ms: nowMs(),
+                          via: params.via === "datagram" ? "datagram" : "records",
                           precedence: ["routine", "welfare", "priority", "emergency"]
                             .indexOf(params.precedence ?? "routine"),
                           ack: params.ack === true}};
+      case "chat.rollcall": {
+        // a roll call (ADR-0158): kept in the conversation with every station, its slots to come
+        chatId += 1;
+        const message = {dir: "out", text: "", at: 0, state: "sending", kind: "rollcall",
+                         via: "datagram", roll: {gap_ds: 15, slot_ds: 123, over: false,
+                           stations: params.stations.map((callsign) => ({callsign}))}};
+        let all = (D.chat ?? []).find((x) => x.callsign === "ALL");
+        if (!all) {
+          all = {callsign: "ALL", messages: []};
+          D.chat = [...(D.chat ?? []), all];
+        }
+        all.messages.push(message);
+        return {message: {callsign: "ALL", id: chatId, counter: chatId, precedence: 0,
+                          ack: false, state_ms: nowMs(), ...message, at_ms: nowMs()}};
+      }
       case "chat.ack": {
         // a person's acknowledgement: kept as a message of its own, the one it answers marked
         const c = (D.chat ?? []).find((x) => x.callsign === params.callsign);

@@ -60,6 +60,8 @@ const fn kind(message: &Message) -> &'static str {
         MessageKind::Text => "message",
         MessageKind::Ack => "acknowledgement",
         MessageKind::Form => "form",
+        MessageKind::RollCall => "roll call",
+        MessageKind::CheckIn => "check-in",
     }
 }
 
@@ -71,6 +73,8 @@ const fn state(message: &Message) -> &'static str {
         MessageState::Received => "received",
         MessageState::Acknowledged => "acknowledged",
         MessageState::Failed => "not sent",
+        MessageState::Sent => "sent",
+        MessageState::Unanswered => "no answer",
     }
 }
 

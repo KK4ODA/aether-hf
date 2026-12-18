@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.77.0 |
+| **Version** | 1.78.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.11 |
 | **Licence** | CC BY 4.0 |
@@ -1089,6 +1089,25 @@ callsign, never in its place: the callsign still identifies the station. **Expor
 **Export text** write the log, this incident's or everything, to the `exports` folder beside
 the configuration, in time order with each message's number, time in UTC, stations, precedence,
 words and what became of it. No Internet service is needed; the CSV opens in any spreadsheet.
+
+The list beside the precedence says how a message goes. **In a session** (the default) keeps it
+until a session with the station is up, and the other station's chat confirms it there. **On the
+air now** sends it at once outside any session, as a datagram, 200 bytes at most; the station
+answers with a receipt, and the message says *Received by* it. With no receipt it goes once
+more after 30 s, and after a minute it says *No receipt from* the station and goes in the next
+session with it instead. A receipt is an automatic transmission: a station whose chat
+transmissions are suspended, or that runs under automatic control, sends none.
+
+**All stations** in the list is the conversation with every station. What you write there goes
+on the air at once to every station that hears it, as a broadcast; nobody confirms a broadcast,
+so it says *On the air* once it has left the transmitter. Broadcasts heard from other stations
+show here with their sender's callsign. **Roll call…** in its head names the stations of a net,
+in the order they answer; **Call the roll** sends it. Each station named answers by itself with a
+check-in in a slot of its own, one after another, about 12 s each at 500 Hz, with its tactical
+call as its words. The roll call shows a table: each station, when its check-in was heard, the
+SNR and the words, and **Missing** for a station whose slot passed in silence. Other stations
+keep their own chat off the air until every slot has passed. A missing station is not called
+again by itself. The window keeps the last list of stations for the next roll call.
 
 Quick messages are short lines sent with one click or **Ctrl+1** to **Ctrl+9**; **Edit…** changes
 them (they are kept in the window). **Alt+Up** and **Alt+Down** move between conversations,
@@ -2393,3 +2412,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.75.0 | 2026-12-18 | [The chat window](#the-chat-window): a message's precedence (emergency goes first, one transmission's worth waits in the link) and a person's acknowledgement (**Received**, **Understood**, **Will do**, **Unable**, with a comment). |
 | 1.76.0 | 2026-12-18 | [The chat window](#the-chat-window): **Form…** sends one of RadioPost's forms (the ICS-213 first), shown as text and printed as its paper form. |
 | 1.77.0 | 2026-12-18 | [The chat window](#the-chat-window): **Incident…** names the incident, the tactical call and an exercise (a striped bar reading EXERCISE), and exports the log as CSV or text. |
+| 1.78.0 | 2026-12-18 | [The chat window](#the-chat-window): **On the air now** sends a message outside a session, confirmed by a receipt or carried to the next session; **All stations** holds broadcasts; **Roll call…** calls the roll and shows each station answered or **Missing**. |

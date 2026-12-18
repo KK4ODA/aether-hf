@@ -53,6 +53,7 @@
           <span class="lamp" id="chat-link" title="Whether a session with this station is up">Not connected</span>
           <span class="sub" id="chat-heard-there" title="What the modem last heard of this station"></span>
           <span class="chat-sp"></span>
+          <button class="small" id="btn-chat-rollcall" title="Call the roll: name the stations, and each answers in its own slot in that order" hidden>Roll call…</button>
           <button class="small" id="btn-chat-call" title="Call this station; written messages go once the session is up" disabled>Call</button>
           <button class="small" id="btn-chat-hangup" title="End the session with this station" hidden>Disconnect</button>
         </div>
@@ -68,6 +69,10 @@
               <option value="welfare">Welfare</option>
               <option value="priority">Priority</option>
               <option value="emergency">Emergency</option>
+            </select>
+            <select id="chat-via" class="narrow" aria-label="How it goes" title="In a session: the message waits for a session and is confirmed. On the air now: it goes at once outside any session, 200 bytes at most, and comes back to the next session if no receipt arrives in a minute">
+              <option value="session">In a session</option>
+              <option value="datagram">On the air now</option>
             </select>
             <label class="check" for="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand"><input type="checkbox" id="chat-ack" title="Ask the operator at the other station to acknowledge the message by hand" /> Ask for acknowledgement</label>
             <span class="sub" id="chat-said" role="status" title="What the modem answered"></span>
@@ -139,6 +144,25 @@
         <div class="chat-crow">
           <span class="chat-sp"></span>
           <button value="cancel" formnovalidate>Close</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="roll-dialog" aria-labelledby="roll-dialog-title">
+      <form method="dialog" class="quick-form" id="roll-form">
+        <h2 id="roll-dialog-title">Roll call</h2>
+        <p class="sub">The stations, in the order they answer.</p>
+        <textarea id="roll-stations" rows="4" class="mono" aria-label="The stations to answer" spellcheck="false" autocapitalize="characters" title="Callsigns separated by spaces, commas or new lines, 32 at most. Each station answers in its own slot, in this order"></textarea>
+        <div class="chat-crow">
+          <select id="roll-prec" class="narrow" aria-label="Precedence" title="The roll call's precedence">
+            <option value="routine">Routine</option>
+            <option value="welfare">Welfare</option>
+            <option value="priority">Priority</option>
+            <option value="emergency">Emergency</option>
+          </select>
+          <span class="sub" id="roll-said" role="status" title="What is wrong with the list"></span>
+          <span class="chat-sp"></span>
+          <button value="cancel" formnovalidate>Cancel</button>
+          <button value="call" class="primary" id="btn-roll-call" title="Send the roll call on the air now">Call the roll</button>
         </div>
       </form>
     </dialog>

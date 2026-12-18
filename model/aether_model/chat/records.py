@@ -16,7 +16,7 @@ an encoding that ends in a zero byte after a continuation is refused, so every v
 encoding and the two implementations agree byte for byte.
 
 A receiver steps over a record whose kind it does not know by its length, so a later version
-may add kinds (13–15 are reserved for that) without breaking an earlier one.
+may add kinds (14 and 15 are reserved for that) without breaking an earlier one.
 """
 
 from __future__ import annotations
@@ -71,6 +71,9 @@ class Kind(enum.IntEnum):
     STATUS = 10
     CHECKIN = 11
     TASK = 12
+    ROLL_CALL = 13
+    """Net control's roll call: the stations to answer, in order, and each one's slot
+    (ADR-0158)."""
 
 
 class Precedence(enum.IntEnum):
@@ -83,7 +86,16 @@ class Precedence(enum.IntEnum):
 
 
 MESSAGE_KINDS = frozenset(
-    {Kind.TEXT, Kind.ACK, Kind.FORM, Kind.FILE_OFFER, Kind.STATUS, Kind.CHECKIN, Kind.TASK}
+    {
+        Kind.TEXT,
+        Kind.ACK,
+        Kind.FORM,
+        Kind.FILE_OFFER,
+        Kind.STATUS,
+        Kind.CHECKIN,
+        Kind.TASK,
+        Kind.ROLL_CALL,
+    }
 )
 """Kinds that are messages: each has a counter of its own, at least 1, and is acknowledged by a
 receipt and kept until it is."""
@@ -385,10 +397,13 @@ def read_text(record: Record) -> str:
     return record.payload.decode("utf-8", errors="replace")
 
 
-def receipt(up_to: int) -> Record:
+def receipt(up_to: int, refers: int | None = None) -> Record:
     """ "I hold every message of your store up to ``up_to``": what the transport's own
-    acknowledgement cannot say, since a station restarted holds what its journal kept."""
-    return Record(Kind.RECEIPT, 0, encode_varint(up_to, COUNTER_BYTES))
+    acknowledgement cannot say, since a station restarted holds what its journal kept.
+
+    ``refers`` names one message it confirms whatever the gaps below it: a datagram's receipt
+    (ADR-0158), for a message that came without a session, out of the session's order."""
+    return Record(Kind.RECEIPT, 0, encode_varint(up_to, COUNTER_BYTES), refers=refers)
 
 
 def read_receipt(record: Record) -> int:
@@ -548,6 +563,71 @@ class TaskState(enum.IntEnum):
 def task(counter: int, state: TaskState, words: str, **kwargs: object) -> Record:
     payload = bytes([state]) + words.encode("utf-8")
     return Record(Kind.TASK, counter, payload, **kwargs)  # type: ignore[arg-type]
+
+
+# ── the roll call (ADR-0158) ─────────────────────────────────────────
+
+MAX_ROLL = 32
+"""The most stations one roll call names."""
+
+ROLL_STEP_S = 0.1
+"""The roll call's times are in tenths of a second."""
+
+
+@dataclass(frozen=True)
+class RollCall:
+    """Net control's roll call: ``stations`` answer in this order, the first ``gap_ds`` tenths
+    of a second after the roll call's datagram ends, each ``slot_ds`` tenths after the one
+    before."""
+
+    stations: tuple[str, ...]
+    slot_ds: int
+    gap_ds: int
+
+    def record(self, counter: int, **kwargs: object) -> Record:
+        if not 1 <= len(self.stations) <= MAX_ROLL:
+            raise ValueError(f"a roll call names 1 to {MAX_ROLL} stations")
+        if not 1 <= self.slot_ds <= 255 or not 0 <= self.gap_ds <= 255:
+            raise ValueError("a roll call's slot is 1 to 255 tenths, its gap 0 to 255")
+        payload = bytes([self.gap_ds, self.slot_ds])
+        for call in self.stations:
+            raw = call.upper().encode("ascii")
+            if not 1 <= len(raw) <= MAX_TO:
+                raise ValueError(f"a callsign in a roll call is 1 to {MAX_TO} characters")
+            payload += bytes([len(raw)]) + raw
+        return Record(Kind.ROLL_CALL, counter, payload, **kwargs)  # type: ignore[arg-type]
+
+    @classmethod
+    def read(cls, record: Record) -> RollCall:
+        p = record.payload
+        if len(p) < 2:
+            raise Malformed("a roll call shorter than its times")
+        gap, slot = p[0], p[1]
+        if slot == 0:
+            raise Malformed("a roll call with no slot")
+        stations = []
+        pos = 2
+        while pos < len(p):
+            n = p[pos]
+            if not 1 <= n <= MAX_TO or pos + 1 + n > len(p):
+                raise Malformed("a roll call's callsign runs past it, or is empty or too long")
+            try:
+                stations.append(p[pos + 1 : pos + 1 + n].decode("ascii"))
+            except UnicodeDecodeError:
+                raise Malformed("a roll call's callsign that is not ASCII") from None
+            pos += 1 + n
+        if not 1 <= len(stations) <= MAX_ROLL:
+            raise Malformed(f"a roll call names 1 to {MAX_ROLL} stations")
+        return cls(stations=tuple(stations), slot_ds=slot, gap_ds=gap)
+
+    def slot_start_s(self, callsign: str) -> float | None:
+        """Seconds after the roll call's end at which ``callsign`` keys its answer; None when
+        the roll call does not name it."""
+        call = callsign.upper()
+        if call not in self.stations:
+            return None
+        index = self.stations.index(call)
+        return (self.gap_ds + index * self.slot_ds) * ROLL_STEP_S
 
 
 # ── the datagram's body (frame type 3, ADR-0156) ─────────────────────

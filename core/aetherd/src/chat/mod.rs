@@ -3,6 +3,7 @@
 //! `docs/spec/chat-protocol.md` in the station's own sessions, and what joins it to the station
 //! each pass of the run loop.
 
+pub mod datagram;
 pub mod export;
 pub mod forms;
 pub mod journal;
@@ -11,7 +12,12 @@ pub mod service;
 pub use journal::{Dir, Heard, Journal, Message, MessageKind, MessageState, Via};
 pub use service::{Chat, Out, Room};
 
-use crate::{ptt::Ptt, station::Delivery, station::Station};
+use crate::{
+    ptt::Ptt,
+    station::Delivery,
+    station::Station,
+    station::{DatagramRefusal, DatagramReport, DatagramRequest, ReceivedDatagram},
+};
 use aether_link::State;
 
 impl Chat {
@@ -53,7 +59,7 @@ impl Chat {
                 && station.state() == State::Connected
             {
                 let outs = self.session_up(remote, station.session_speaks_chat(), now_ms);
-                hand(station, outs);
+                hand(station, self.pace(outs));
             }
         }
         if self.session_remote().is_none() {
@@ -61,11 +67,11 @@ impl Chat {
         }
         if received.is_empty() {
             let outs = self.tick(now_ms);
-            hand(station, outs);
+            hand(station, self.pace(outs));
             return false;
         }
         let (took, outs) = self.received(received, now_ms);
-        hand(station, outs);
+        hand(station, self.pace(outs));
         took
     }
 
@@ -73,7 +79,7 @@ impl Chat {
     /// is handed to the session at once.
     pub fn suspend_now<P: Ptt>(&mut self, station: &mut Station<P>, on: bool, now_ms: u64) {
         let outs = self.suspend(on, now_ms);
-        hand(station, outs);
+        hand(station, self.pace(outs));
     }
 
     /// The operator writes to `to`: queued, and sent now when the session up is with `to`.
@@ -87,7 +93,7 @@ impl Chat {
         now_ms: u64,
     ) -> Message {
         let (message, outs) = self.send(to, text, precedence, ack, now_ms);
-        hand(station, outs);
+        hand(station, self.pace(outs));
         message
     }
 
@@ -102,7 +108,7 @@ impl Chat {
         now_ms: u64,
     ) -> Message {
         let (message, outs) = self.send_form(to, filled, precedence, ack, now_ms);
-        hand(station, outs);
+        hand(station, self.pace(outs));
         message
     }
 }
@@ -123,21 +129,153 @@ impl Chat {
         now_ms: u64,
     ) -> Result<Message, &'static str> {
         let (message, outs) = self.acknowledge(callsign, id, code, comment, now_ms)?;
-        hand(station, outs);
+        hand(station, self.pace(outs));
         Ok(message)
     }
 }
 
-/// Hand the link what chat has for it, only while the session is up: bytes given while it
-/// closes would wait in the station's queue for the next session, to whoever that is.
-fn hand<P: Ptt>(station: &mut Station<P>, outs: Vec<Out>) {
-    if station.state() != State::Connected {
-        return;
+impl Chat {
+    /// Chat's datagrams each pass (ADR-0158): those heard of type 3, while the station offers
+    /// chat, and the station's word on those chat sent; then the timers of messages waiting
+    /// for a receipt and of roll calls waiting for answers. What chat took of `reports` is
+    /// taken out; `heard` stays whole, for the `chat-datagram` events.
+    pub fn datagrams<P: Ptt>(
+        &mut self,
+        station: &mut Station<P>,
+        heard: &[ReceivedDatagram],
+        reports: &mut Vec<DatagramReport>,
+        now_ms: u64,
+    ) {
+        self.set_clock(station.now());
+        let mut outs = Vec::new();
+        reports.retain(|report| {
+            if datagram::reference_of(&report.reference).is_none() {
+                return true;
+            }
+            self.datagram_report(
+                &report.reference,
+                report.sent,
+                report.reason.as_deref(),
+                now_ms,
+            );
+            false
+        });
+        if station.offers_chat() {
+            let mut callsigns: Vec<String> = station
+                .callsigns()
+                .iter()
+                .filter_map(|c| journal::normalise(c).ok())
+                .collect();
+            if let Ok(own) = journal::normalise(&station.station_callsign())
+                && !callsigns.contains(&own)
+            {
+                callsigns.push(own);
+            }
+            let me = datagram::Station {
+                callsigns,
+                may_answer: !station.under_automatic_control(),
+            };
+            for one in heard
+                .iter()
+                .filter(|h| h.frame_type == aether_link::datagram::CHAT_FRAME_TYPE)
+            {
+                let heard = datagram::HeardDatagram {
+                    source: one.source.clone(),
+                    frame: one.frame.clone(),
+                    snr_db: one.snr_db,
+                    end_s: one.end_s,
+                };
+                outs.extend(self.heard_datagram(&heard, &me, now_ms));
+            }
+        }
+        outs.extend(self.tick_datagrams(now_ms));
+        hand(station, self.pace(outs));
+        // what fails at once comes back through the report path next pass
     }
+
+    /// The operator sends `text` as a datagram (to [`journal::ALL`] for every station).
+    ///
+    /// # Errors
+    /// As [`Chat::send_datagram`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_datagram<P: Ptt>(
+        &mut self,
+        station: &mut Station<P>,
+        to: &str,
+        text: &str,
+        precedence: u8,
+        ack: bool,
+        answer_s: u32,
+        now_ms: u64,
+    ) -> Result<Message, &'static str> {
+        let (message, outs) = self.send_datagram(to, text, precedence, ack, answer_s, now_ms)?;
+        hand(station, self.pace(outs));
+        Ok(message)
+    }
+
+    /// The operator calls the roll of `stations`, each answer slot sized for a check-in at
+    /// the station's datagram rung.
+    ///
+    /// # Errors
+    /// As [`Chat::roll_call`].
+    pub fn call_roll<P: Ptt>(
+        &mut self,
+        station: &mut Station<P>,
+        stations: &[String],
+        precedence: u8,
+        now_ms: u64,
+    ) -> Result<Message, &'static str> {
+        let air_s = station
+            .datagram_air_s(datagram::checkin_frame_most(), None)
+            .ok_or("a check-in does not fit a datagram at this rung")?;
+        let (message, outs) =
+            self.roll_call(stations, datagram::slot_ds(air_s), precedence, now_ms)?;
+        hand(station, self.pace(outs));
+        Ok(message)
+    }
+}
+
+/// Hand the station what chat has for it. Session bytes go only while the session is up:
+/// bytes given while it closes would wait in the station's queue for the next session, to
+/// whoever that is. Datagrams go in any state; one the station refuses is reported at once.
+fn hand<P: Ptt>(station: &mut Station<P>, outs: Vec<Out>) {
+    let connected = station.state() == State::Connected;
     for out in outs {
         match out {
-            Out::Send(bytes) => station.send(&bytes),
-            Out::Track(bytes, reference) => station.send_tracked(&bytes, &reference),
+            Out::Send(bytes) if connected => station.send(&bytes),
+            Out::Track(bytes, reference) if connected => {
+                station.send_tracked(&bytes, &reference);
+            }
+            Out::Send(_) | Out::Track(..) => {}
+            Out::Datagram(going) => {
+                let request = DatagramRequest {
+                    frame_type: aether_link::datagram::CHAT_FRAME_TYPE,
+                    frame: going.frame,
+                    reference: going.reference.clone(),
+                    rung: None,
+                    wait_for_clear: true,
+                    persistence: 1.0,
+                    slot_s: 0.5,
+                    dial_hz: None,
+                };
+                let queued = match going.slot {
+                    Some(slot) => {
+                        let (from, to) = slot.window();
+                        station.send_datagram_in_slot(request, from, to)
+                    }
+                    None => station.send_datagram(request),
+                };
+                if let Err(refusal) = queued {
+                    let reason = match refusal {
+                        DatagramRefusal::QueueFull => "the datagram queue is full".to_owned(),
+                        DatagramRefusal::Invalid(why) => why,
+                        DatagramRefusal::NotAllowed(why) => why.to_owned(),
+                    };
+                    if let Some(reference) = going.reference {
+                        station.refuse_datagram_later(reference, reason);
+                    }
+                }
+            }
         }
     }
 }
