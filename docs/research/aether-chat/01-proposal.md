@@ -1,6 +1,6 @@
 # Aether Chat: design proposal
 
-*Written 2026-12-18 at the author's request, from his brief ([00-brief.md](00-brief.md)): a design for Aether Chat, before any code. Reviewed in a Claude Doc (https://claude.ai/artifact/TZXEbbLmm4KuT7prRwTbWM); the mockups are [mockups.html](mockups.html). Nothing is built until the author answers the decisions at the end.*
+*Written 2026-12-18 at the author's request, from his brief ([00-brief.md](00-brief.md)): a design for Aether Chat, before any code. Reviewed in a Claude Doc (https://claude.ai/artifact/TZXEbbLmm4KuT7prRwTbWM); the mockups are [mockups.html](mockups.html). The author took the recommended option in all ten decisions on 2026-12-18 (D1 to D10, at the end); nothing is built until he approves starting step 0.*
 
 ## Summary
 
