@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.71.0 |
+| **Version** | 1.72.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.10 |
 | **Licence** | CC BY 4.0 |
@@ -579,9 +579,12 @@ refuse, but you remain the control operator.
   with only an FM radio picks FM here and never sets up an HF one. Saving a change restarts the
   modem on the new air. Choosing FM sets the rules in step 1 to **None**: the US rules Aether
   carries cover HF and 6 m only. On FM, step 4 has no **Bandwidth** and this step no **Radio
-  mode**; put the radio in FM or its data FM mode yourself.
-- **Preset**: picking a known interface (an Icom with USB audio, a Yaesu, a Digirig, a SignaLink,
-  a DRA or URI board) fills in the fields below, once. It is not a setting itself: the fields are
+  mode**; put the radio in FM or its data FM mode yourself. On an Icom use FM-D: in plain FM an
+  Icom transmits the input its DATA OFF MOD menu names, often the microphone, and the Log says
+  so when it finds an Icom in plain FM.
+- **Preset**: picking a known interface (an Icom IC-7300, IC-7610, IC-705, IC-7100 or IC-9700 on
+  its USB audio, a Yaesu, a Digirig, a SignaLink, a DRA or URI board) fills in the fields below,
+  once. Each Icom fills in its own CI-V address. It is not a setting itself: the fields are
   what the modem uses, and you can change any of them afterwards. Changing one by hand shows
   *Manual*.
 - **Modem devices**: the sound card's **Capture** (the radio's receive audio) and **Playback**
@@ -843,8 +846,8 @@ every window.
 **+ Add a radio**, beside step 2's title, asks for:
 
 - **Name**: what the window's title calls it.
-- **Air**: **HF**, or **FM (beta)**; the window offers the air it does not run itself. Aether FM has been on the air with a TM-D710, an FTM-6000
-  and an IC-9700. Hand-held radios, radios with a speech compressor and a SignaLink on VOX are
+- **Air**: **HF**, or **FM (beta)**; the window offers the air it does not run itself. Aether FM has been on the air with a TM-D710, an FTM-6000,
+  an IC-9700 and an IC-7100. Hand-held radios, radios with a speech compressor and a SignaLink on VOX are
   not tried yet.
 - **Callsign**: the callsign this radio answers to. Give it another SSID than the other radios.
 - **Input** and **Output**: the radio's sound card. Each radio needs its own.
@@ -1865,8 +1868,8 @@ an answer to a probe opens no session.
 
 ## 26. Aether FM in beta
 
-> **Note.** Aether FM is in beta from 0.3.0-beta.1. It has been on the air with three radios only:
-> a Kenwood TM-D710, a Yaesu FTM-6000 and an Icom IC-9700. Other radios, handhelds, and
+> **Note.** Aether FM is in beta from 0.3.0-beta.1. It has been on the air with four radios only:
+> a Kenwood TM-D710, a Yaesu FTM-6000, and an Icom IC-9700 and IC-7100. Other radios, handhelds, and
 > interfaces keyed by VOX have not been tried. Tell the project how yours does
 > ([Reporting a problem](#29-reporting-a-problem)).
 
@@ -2310,3 +2313,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.69.0 | 2026-12-17 | [Radios](#radios): the first radio's window names its radio from step 1's **Rig** (*Aether — HF, FTDX10*), as an added radio's window does; it had said only *Aether — HF*. |
 | 1.70.0 | 2026-12-18 | [Running from a USB stick](#running-from-a-usb-stick): a file named `portable` beside the program keeps everything in a `data` folder beside it, with no updates and no window places. |
 | 1.71.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): a radio in an FM mode on the HF air is left in it, and the **Radio mode** banner says to choose **FM** under **Air** to work FM (WC4Y's IC-7100 in FM-D had been told to set it to USB); the IC-7100's CI-V address, 88. |
+| 1.72.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): **Preset** lists each Icom with USB audio (IC-7300, IC-7610, IC-705, IC-7100, IC-9700) and fills in its CI-V address; on the FM air an Icom is read as FM or FM-D, and the Log says to use FM-D. WC4Y's IC-7100 joins the FM radios tried. |

@@ -202,7 +202,7 @@ impl<P: Ptt> Station<P> {
                 }
                 _ => format!("the radio is in {}", mode.name),
             };
-            (format!("on {}", mode.name), line)
+            Self::carrying(fm, &mode, line)
         } else {
             let off = format!(
                 "the radio is in {}, which does not send the modem's audio on {side}",
@@ -253,6 +253,23 @@ impl<P: Ptt> Station<P> {
         }
     }
 
+    /// The log's key and line for a mode that carries the air's audio. An Icom in plain FM on
+    /// the FM air carries, but may send its microphone: the line says to use FM-D.
+    fn carrying(fm: bool, mode: &RigMode, line: String) -> (String, String) {
+        if fm && mode.data == Some(false) {
+            (
+                format!("on {} plain", mode.name),
+                format!(
+                    "{line}, not its data mode: an Icom in plain FM sends the input its DATA OFF \
+                     MOD menu names, often the microphone; put it in FM-D so it sends Aether's \
+                     audio"
+                ),
+            )
+        } else {
+            (format!("on {}", mode.name), line)
+        }
+    }
+
     /// The radio's mode for the panel: its name, whether it sends the audio on the sideband,
     /// the setting, and whether the station is setting it back or the radio refused. `null`
     /// for a keying interface that cannot ask, or before the first answer.
@@ -294,6 +311,8 @@ mod tests {
         asked: Vec<Asked>,
         answers: Vec<Readings>,
         keyed: bool,
+        /// What an Icom's `1A 06` says, put over the mode's own data flag.
+        data: Option<bool>,
     }
 
     impl ModeRadio {
@@ -304,6 +323,7 @@ mod tests {
                 asked: Vec::new(),
                 answers: Vec::new(),
                 keyed: false,
+                data: None,
             }
         }
     }
@@ -340,7 +360,12 @@ mod tests {
                 });
             }
             if asked.mode || asked.set_mode.is_some() {
-                readings.mode = mode_from_name(self.mode);
+                readings.mode = mode_from_name(self.mode).map(|mut mode| {
+                    if self.data.is_some() {
+                        mode.data = self.data;
+                    }
+                    mode
+                });
             }
             self.answers.push(readings);
         }
@@ -444,6 +469,40 @@ mod tests {
                 && e.ends_with("To work FM with this radio, choose FM under Air in Setup step 2")),
             "{events:?}"
         );
+    }
+
+    /// An Icom in plain FM on the FM air carries, so nothing is refused, but it may send its
+    /// microphone: said once, so that the operator puts it in FM-D (WC4Y's IC-7100).
+    #[test]
+    fn an_icom_in_plain_fm_on_the_fm_air_is_told_to_use_fm_d() {
+        let fm_station = |mode, data| {
+            let mut radio = ModeRadio::in_mode(mode, true);
+            radio.data = Some(data);
+            Station::with_air(
+                StationConfig {
+                    callsign: "WC4Y".to_owned(),
+                    wait_for_clear: false,
+                    ..StationConfig::default()
+                },
+                radio,
+                1,
+                Box::new(crate::air::fm::FmAir::new("WC4Y")),
+            )
+        };
+        let mut plain = fm_station("FM", false);
+        listen(&mut plain, 12.0);
+        assert!(plain.off_sideband().is_none());
+        assert_eq!(plain.rig_mode_status()["data"], false);
+        let events = plain.take_events();
+        let said: Vec<_> = events
+            .iter()
+            .filter(|e| e.contains("put it in FM-D"))
+            .collect();
+        assert_eq!(said.len(), 1, "{events:?}");
+        let mut data = fm_station("FM-D", true);
+        listen(&mut data, 6.0);
+        let events = data.take_events();
+        assert!(!events.iter().any(|e| e.contains("FM-D so")), "{events:?}");
     }
 
     #[test]

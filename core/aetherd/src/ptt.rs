@@ -4656,7 +4656,10 @@ impl Ptt for CatPtt {
         let query = self.protocol.mode_query(id);
         let reply = self.ask(&query)?;
         let mut mode = self.protocol.parse_mode(id, &reply)?;
-        if mode.sideband.is_some() {
+        // an Icom's FM-D is FM with its data mode on: asked too, since in plain FM an Icom
+        // takes its transmit audio from the input DATA OFF MOD names, often the microphone
+        // (WC4Y's IC-7100 in FM-D read as plain FM, 2026-12-17)
+        if mode.sideband.is_some() || mode.is_fm() {
             if self.no_data_mode {
                 mode.data = None;
             } else if let Some(query) = self.protocol.data_mode_query() {
@@ -4664,6 +4667,9 @@ impl Ptt for CatPtt {
                     .ask(&query)
                     .and_then(|reply| self.protocol.parse_data_mode(&reply));
             }
+        }
+        if mode.sideband.is_none() && mode.data == Some(true) {
+            mode.name = format!("{}-D", mode.name);
         }
         Some(mode)
     }

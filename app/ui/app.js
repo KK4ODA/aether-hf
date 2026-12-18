@@ -5127,6 +5127,15 @@ function noteMissingDevices() {
 
 // ── the setup wizard ────────────────────────────────────────────────
 
+// Icoms with USB audio and their factory CI-V addresses, from each radio's CI-V reference.
+const ICOM_USB = [
+  ["IC-7300", "94"],
+  ["IC-7610", "98"],
+  ["IC-705", "A4"],
+  ["IC-7100", "88"],
+  ["IC-9700", "A2"],
+];
+
 // Known radio interfaces, by the device names they present. A profile only pre-fills the
 // form; nothing here is authoritative, and every entry can be changed afterwards.
 const PROFILES = [
@@ -5138,9 +5147,12 @@ const PROFILES = [
     line: "rts",
     note: "Digirig keys on RTS of its own serial port.",
   },
-  {
-    id: "icom-usb",
-    name: "Icom with USB audio (IC-7300, IC-7610, IC-9700, IC-705)",
+  // One entry per Icom with USB audio, each filling in its own CI-V address: the address is
+  // what an operator gets wrong, and WC4Y had to know his IC-7100's 88 (2026-12-17).
+  ...ICOM_USB.map(([model, civ]) => ({
+    id: `icom-${model.toLowerCase()}`,
+    name: `Icom ${model} (USB audio)`,
+    family: "an Icom with USB audio",
     match: /USB Audio CODEC/i,
     ptt: "serial",
     // CAT rather than RTS: the one USB serial port carries CI-V, so keying by command costs
@@ -5148,9 +5160,9 @@ const PROFILES = [
     // well with no dial at all (ND1J, 2026-09-25)
     line: "cat",
     // 19200, CI-V's own rate: what Icom operators already use, and what the REMOTE jack runs at
-    cat: { protocol: "icom", baud: 19200, civ: "94" },
-    note: "Icom's USB port carries audio and CI-V: Aether keys by CAT command and reads the dial. In the rig's menu (MENU › SET › Connectors › CI-V) set CI-V USB Port to Unlink from [REMOTE] and CI-V USB Baud Rate to the rate here, 19200 — or put the rig's own rate here, such as 38400. The address is the rig's: IC-7300 94, IC-7610 98, IC-9700 A2, IC-705 A4.",
-  },
+    cat: { protocol: "icom", baud: 19200, civ },
+    note: `Icom's USB port carries audio and CI-V: Aether keys by CAT command and reads the dial. In the rig's menu (MENU › SET › Connectors › CI-V) set CI-V USB Port to Unlink from [REMOTE] and CI-V USB Baud Rate to the rate here, 19200, or put the rig's own rate here, such as 38400. The ${model}'s CI-V address is ${civ}, unless its menu was changed. On FM, put the radio in FM-D: in plain FM an Icom takes its transmit audio from the input its DATA OFF MOD menu names, often the microphone.`,
+  })),
   {
     id: "yaesu-usb",
     name: "Yaesu with USB audio (FT-991A, FTDX10, FT-710)",
@@ -5249,9 +5261,14 @@ function showInterface(index) {
 /// seems to have — a hint, never a choice made for the operator.
 function noteDetectedInterface() {
   if ($("dev-in").value) return;
-  const seen = PROFILES.filter(
-    (p) => p.match && devicesSeen.devices.some((d) => p.match.test(d.name)),
-  ).map((p) => p.name);
+  // the Icoms share one codec name: name the family once, not each model
+  const seen = [
+    ...new Set(
+      PROFILES.filter(
+        (p) => p.match && devicesSeen.devices.some((d) => p.match.test(d.name)),
+      ).map((p) => p.family ?? p.name),
+    ),
+  ];
   if (seen.length === 0) return;
   interfaceNote(`This machine has a device that looks like ${seen.join(" or ")}: pick yours to fill the fields below in for it`);
 }
