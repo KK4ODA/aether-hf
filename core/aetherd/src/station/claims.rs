@@ -1068,8 +1068,13 @@ impl<P: Ptt> Station<P> {
     }
 
     /// Whether a connection may act on what is under way — `send`, `disconnect`, `abort`: a
-    /// program only on its own call or session; a connection with no claim (the panel, the
-    /// control operator) on anything.
+    /// program only on its own call or session, or on a session the station was called into
+    /// that no program owns; a connection with no claim (the panel, the control operator) on
+    /// anything.
+    ///
+    /// A called session nobody owns carries its caller's data to no one, and only a program
+    /// was there to see it: on 2026-12-18 KK4ODA-1's `RadioPost` client asked twice to abort
+    /// K2MO's session, which the station had taken on its own, and was refused (ADR-0161).
     #[must_use]
     pub fn may_act_on_session(&self, connection: Option<ConnectionId>) -> bool {
         let Some(connection) = connection else {
@@ -1078,7 +1083,10 @@ impl<P: Ptt> Station<P> {
         if self.claim_of(connection).is_none() {
             return true;
         }
-        self.engine.state() == State::Idle || self.claims.owner == Some(connection)
+        let nobodys = self.claims.owner.is_none()
+            && self.engine.role() == aether_link::granted::Role::Slave
+            && matches!(self.engine.state(), State::Connected | State::Disconnecting);
+        self.engine.state() == State::Idle || nobodys || self.claims.owner == Some(connection)
     }
 }
 

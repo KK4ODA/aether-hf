@@ -460,6 +460,11 @@ body:not(.compact) #bw-chip {
   color: var(--status-rx);
 }
 
+/* the station's own callsign that nothing answers now (ADR-0161): amber, a state to know */
+.apps-chip .app-unanswered {
+  color: var(--warn);
+}
+
 /* ── lamps: an LED and its legend; the legend lights with it ──────── */
 
 .indicators {

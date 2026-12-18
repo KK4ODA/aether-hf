@@ -110,12 +110,19 @@ impl<P: Ptt> Station<P> {
     /// A decoded call or probe to this station that is not to be answered, because the
     /// program holding the callsign called is not listening (ADR-0106), no program holds it
     /// under automatic control (a call, ADR-0107) or the daemon is stopping: counted, said once
-    /// a minute for a caller, and kept from the engine. Only
-    /// while idle — the answer to this station's own call, or anything in a session, is not an
-    /// incoming call.
+    /// a minute for a caller, and kept from the engine. Judged while idle — the answer to this
+    /// station's own call, or anything in a session, is not an incoming call.
+    ///
+    /// While the station calls, a call from any station but the one it calls is not answered
+    /// either (ADR-0161): the link would drop the call under way to take it. On 2026-12-18
+    /// KK4ODA-1's `RadioPost` client was calling K4NWX as KK4ODA when K2MO called KK4ODA-1,
+    /// the gateway's callsign, with the gateway not running. The station took K2MO's call,
+    /// which no program owned and none could abort, and the 330 bytes it carried reached
+    /// nobody. A call from the station called is the simultaneous-call case, the engine's.
     pub(super) fn unanswered(&mut self, decoded: &crate::air::HeardFrame) -> bool {
         use aether_link::frames::{ConnectBody, DataKind, ProbeBody, decode_data};
-        if self.engine.state() != State::Idle || decoded.control {
+        let calling = self.engine.state() == State::Connecting;
+        if !(self.engine.state() == State::Idle || calling) || decoded.control {
             return false;
         }
         let Some((header, body)) = decoded
@@ -130,6 +137,8 @@ impl<P: Ptt> Station<P> {
                 Ok(call) => ("call", call.src, call.dst),
                 Err(_) => return false,
             },
+            // a probe brings up no session, and the engine takes none while it calls
+            DataKind::Probe if calling => return false,
             DataKind::Probe => match ProbeBody::decode(&body) {
                 Ok(probe) => ("probe", probe.src, probe.dst),
                 Err(_) => return false,
@@ -139,8 +148,16 @@ impl<P: Ptt> Station<P> {
         if !self.engine.callsigns.contains(&to) {
             return false;
         }
+        if calling && from == self.engine.remote_call {
+            return false;
+        }
         // a probe brings up no session: only a call needs a program behind it (ADR-0107)
-        let answered = if what == "call" {
+        let answered = if calling {
+            Err(format!(
+                "this station is calling {}",
+                self.engine.remote_call
+            ))
+        } else if what == "call" {
             self.answers_call_for(&to)
         } else {
             self.answers_for(&to)
@@ -152,7 +169,7 @@ impl<P: Ptt> Station<P> {
         self.stats.calls_unanswered += 1;
         // the external program that keys the radio is not attached: the banner says so, as the
         // log line alone did not on 2026-11-24 (report 22 §2)
-        if what == "call" && self.config.keyed_by_host && !self.host_attached() {
+        if what == "call" && !calling && self.config.keyed_by_host && !self.host_attached() {
             if let Some(port) = self.config.external_port {
                 let hz = self.bandwidth_hz();
                 self.note_no_program(&from, &to, false, port, (hz, hz));

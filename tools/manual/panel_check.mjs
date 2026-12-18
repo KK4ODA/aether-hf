@@ -443,6 +443,49 @@ const CHECKS = [
     })()`,
   },
   {
+    // ADR-0161: K2MO's call to KK4ODA-1 on 2026-12-18 was answered while the RadioPost client
+    // called out and no gateway ran; the chip read "✓ RadioPost client" and said nothing of
+    // the gateway's callsign. The chip names the callsign a listening program answers, and
+    // says when the station's own is answered by nothing
+    scene: "the station's own callsign not answered",
+    define: {
+      timeline: "idle",
+      claims: [{id: 7, app: "RadioPost client 0.1.0-beta.69", kind: "control",
+                callsigns: ["KK4ODA"], listening: false, since_ms: Date.now() - 60_000}],
+      programs: [],
+      notAnswering: "RadioPost client 0.1.0-beta.69 answers for this station while it runs, as KK4ODA",
+    },
+    what: "the header's chip says the station's own callsign is not answered, beside the client",
+    page: `(async () => {
+      const out = [], chip = document.getElementById("apps-chip");
+      await new Promise((r) => setTimeout(r, 1500));
+      const text = chip.textContent;
+      if (!text.includes("RadioPost client")) out.push("the client is not named: '" + text + "'");
+      const own = [...chip.querySelectorAll(".app-unanswered")].map((e) => e.textContent);
+      if (own.length !== 1 || !/ not answered$/.test(own[0])) out.push("the own callsign's part is " + JSON.stringify(own));
+      if (!chip.title.includes(" are not answered: RadioPost client")) out.push("the tooltip does not say why: '" + chip.title + "'");
+      return out;
+    })()`,
+  },
+  {
+    // a listening program: the chip names the callsign it answers to (ADR-0161)
+    scene: "a listening program names its callsign",
+    define: {
+      timeline: "idle",
+      claims: [{id: 5, app: "radiopost-gateway 0.1.0-beta.69", kind: "control",
+                callsigns: ["KK4ODA-1"], listening: true, since_ms: Date.now() - 600_000}],
+      programs: [],
+    },
+    what: "the gateway's part of the chip says which callsign it answers",
+    page: `(async () => {
+      const out = [], chip = document.getElementById("apps-chip");
+      await new Promise((r) => setTimeout(r, 1500));
+      if (!chip.textContent.includes("radiopost-gateway · answers KK4ODA-1")) out.push("the chip reads '" + chip.textContent + "'");
+      if (chip.querySelector(".app-unanswered")) out.push("an own callsign is said not answered while the gateway holds it");
+      return out;
+    })()`,
+  },
+  {
     // Aether Chat, step 1 (ADR-0157): the docked Send box writes through chat.send and marks
     // what became of the message; a message received shows once, from its chat event, and
     // the raw bytes chat took are not shown again

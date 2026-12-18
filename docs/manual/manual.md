@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.80.0 |
+| **Version** | 1.81.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.11 |
 | **Licence** | CC BY 4.0 |
@@ -344,14 +344,18 @@ attention, and seven **tabs**: Status, Session, Stations, Diagnostics, Setup, Lo
    is now. Click it to see why.
 7. **Programs**: a chip shows each program using the station, with a green check and its name: an
    external program such as Winlink Express, a RadioPost program, a KISS program.
-   - *listening* after a name means the program answers calls.
+   - *answers* and a callsign after a name, such as *RadioPost Gateway · answers KK4ODA-1*, means
+     the program answers calls to that callsign. *…* after it means it holds more; the tooltip
+     lists them.
    - A name alone means the program can call out, but calls to its callsign go unanswered until
      it listens. That is normal for a program that only calls, such as the RadioPost client.
-   - A program that scans, as RMS Trimode does, stays *listening* through its short gaps.
+   - A program that scans, as RMS Trimode does, keeps its *answers* through its short gaps.
    - A program on more than one connection, such as the RadioPost client open twice, is named
      once. Its tooltip says how many: *(2 connections)*.
-   - With no program there, the chip may say *calls to* your callsign *not answered*. Its
-     tooltip says why: under automatic control only a program answers calls.
+   - *KK4ODA-1 not answered*, in amber, means calls to your own callsign (Setup step 1) go
+     unanswered, and its tooltip says why: under automatic control only a program answers calls,
+     and while a program holds callsigns your own rests. With no program there, it reads *calls
+     to KK4ODA-1 not answered*.
    - A second chip shows the **bandwidth** when the station is running one that is not its own
      setting, and why: the program that asked for it (*500 Hz · VarAC*), *listening* when
      RadioPost listens in 2300 Hz, or the station that called.
@@ -1874,8 +1878,8 @@ Aether is the modem. Each is set up in its own window, and each has its own manu
 - **Callsigns.** RadioPost calls and answers as the callsign it was enrolled with. Do not copy it into
   Aether. While a RadioPost program holds a callsign, Setup step 1 shows it greyed, such as
   *N1CALL-10 · RadioPost Gateway*, and your own comes back when it stops.
-- **The header** shows *✓ RadioPost client* between calls, and *✓ RadioPost client · listening* while
-  it listens. RadioPost Gateway shows there too, *listening* while it answers.
+- **The header** shows *✓ RadioPost client* between calls, and *✓ RadioPost client · answers
+  N1CALL* while it listens. RadioPost Gateway shows there too, *answers N1CALL-10* while it answers.
 - **A gateway** runs RadioPost Gateway beside Aether, set to *Automatic* control. It can share the
   radio with RMS Trimode ([Several programs on one station](#25-several-programs-on-one-station)).
 - **RadioPost's logs** travel in the zips Aether sends ([Sending files](#sending-files)).
@@ -1974,6 +1978,14 @@ Trimode and `N1CALL-10` for RadioPost.
 disconnects from Aether (it closed, crashed or lost its connection), Aether ends that session as
 **Disconnect** does, and a call it placed stops. The Log says so (*claims:* lines), and says how when
 the connection broke.
+
+**A station that is calling takes no other call.** While Aether calls one station, a call from any
+other station is not answered, whatever callsign it is for: the Log says *not answered: this station
+is calling …*. Before this, a call to a gateway's callsign heard while the RadioPost client was
+calling out took the station, dropped the client's call and brought up a session no program owned.
+
+**A session no program owns can still be ended.** If a called session has no owner (a program
+that held the callsign has left), any program, and the panel, can disconnect or abort it.
 
 **Under automatic control only a program answers calls.** With nobody at the station, Aether answers
 a call only for a program that holds the callsign called and is listening. While no program holds
@@ -2440,3 +2452,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.78.0 | 2026-12-18 | [The chat window](#the-chat-window): **On the air now** sends a message outside a session, confirmed by a receipt or carried to the next session; **All stations** holds broadcasts; **Roll call…** calls the roll and shows each station answered or **Missing**. |
 | 1.79.0 | 2026-12-18 | [The chat window](#the-chat-window): **File…** offers a file (a picture made smaller first if wished); **Accept**, **Refuse**, **Save**, **Show**; a dropped session goes on where it stopped; **Take files from** in **Incident…**. |
 | 1.80.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): the IC-7100's menus for FM, as WC4Y set them (DATA MOD USB, DATA OFF MOD MIC,ACC, USB levels 50 %, CI-V 19200 at 88h with transceive on, FM-D at 25 W). |
+| 1.81.0 | 2026-12-18 | [The header](#the-header): the programs' chip says which callsign each program *answers*, and *KK4ODA-1 not answered* in amber whenever your own callsign is not answered. [Several programs on one station](#25-several-programs-on-one-station): a calling station takes no other call; a session nobody owns can be ended by any program or the panel. |

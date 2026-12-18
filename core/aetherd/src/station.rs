@@ -13880,6 +13880,48 @@ mod tests {
     }
 
     #[test]
+    fn a_station_calling_out_does_not_take_another_stations_call() {
+        // ADR-0161: KK4ODA-1's RadioPost client was calling K4NWX when K2MO called KK4ODA-1,
+        // with no gateway running; the station dropped its own call and took K2MO's, which
+        // no program owned (2026-12-18). While it calls, a call from anyone but the station
+        // called is not answered.
+        let mut air = Air::new(1.0, 0.0005);
+        air.b.engine.set_call_tries(15);
+        air.b.connect("N0NE").expect("idle");
+        let _ = air.b.take_events();
+        air.a.connect("KK4XYZ").expect("idle");
+        air.run(60.0, |_, b| b.stats.calls_unanswered >= 1 || b.connected());
+        assert!(!air.b.connected());
+        assert_eq!(air.b.engine().state(), State::Connecting);
+        assert_eq!(air.b.engine().remote_call, "N0NE");
+        let events = air.b.take_events();
+        assert!(
+            events.iter().any(|e| e
+                == "listen:a call from W4ODA to KK4XYZ not answered: this station is calling \
+                    N0NE"),
+            "{events:?}"
+        );
+        // its own call given up, the station answers the next try as before
+        air.b.abort();
+        air.run(90.0, |a, b| a.connected() && b.connected());
+        assert!(air.a.connected() && air.b.connected());
+    }
+
+    #[test]
+    fn a_program_may_abort_a_called_session_nobody_owns() {
+        // ADR-0161: the client's Abort of K2MO's session, which the station took on its own,
+        // was refused twice (2026-12-18). A called session no program owns may be ended by any
+        // program; one a program owns is still only its own.
+        let mut air = Air::new(1.0, 0.0005);
+        air.a.connect("KK4XYZ").expect("idle");
+        air.run(60.0, |a, b| a.connected() && b.connected());
+        assert!(air.b.connected());
+        assert_eq!(air.b.owner(), None);
+        claim_for_host(&mut air.b, &["KK4ABC"], true);
+        assert!(air.b.may_act_on_session(Some(HOST_PROGRAM)));
+    }
+
+    #[test]
     fn a_call_heard_across_the_programs_deaf_step_is_not_answered() {
         // ADR-0138: KK4ODA-1's RMS Trimode, scanning 80 and 40 m, moved the radio in the half
         // second it was deaf while a tone try arrived; the station decoded the call from the

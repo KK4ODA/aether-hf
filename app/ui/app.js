@@ -5636,6 +5636,7 @@ function applyKiss(kiss, host, datagrams) {
   const claims = lastStatus?.claims ?? [];
   const named = lastStatus?.programs ?? [];
   const using = new Map();
+  const answersAs = new Map();
   const said = [];
   const now = Date.now();
   for (const claim of claims) {
@@ -5644,6 +5645,13 @@ function applyKiss(kiss, host, datagrams) {
     const name = programName(claim);
     const shown = chipName(name);
     using.set(shown, (using.get(shown) ?? false) || listening);
+    if (listening && claim.callsigns?.length) {
+      // the callsign it answers to, on the chip itself: with two callsigns on one station (the
+      // client's KK4ODA, the gateway's KK4ODA-1) the name alone did not say which is answered
+      const held = answersAs.get(shown) ?? [];
+      for (const call of claim.callsigns) if (!held.includes(call)) held.push(call);
+      answersAs.set(shown, held);
+    }
     const calls = (claim.callsigns ?? []).join(", ") || "no callsign";
     said.push(listening
       ? `${name} answers calls to ${calls}`
@@ -5661,14 +5669,15 @@ function applyKiss(kiss, host, datagrams) {
   // an external program from before its claim reaches the status
   if (host?.connected && !claims.some((c) => c.kind === "host")) using.set("external program", false);
   if (count > 0) using.set(`${count} KISS`, false);
-  // the station's own callsign unanswered with no program holding a callsign: under automatic
-  // control only a program answers calls (ADR-0107). A program that holds one speaks for the
-  // station (ADR-0108): its own callsigns resting then is no news, and Setup shows whose they
-  // are. With a program there that holds none, it is said in the tooltip only: the program is
-  // what the operator is looking for
+  // the station's own callsign unanswered while no program holds it: under automatic control
+  // only a program answers calls (ADR-0107), and while a program holds another callsign it
+  // speaks for the station (ADR-0108). Said on the chip whatever else is there (ADR-0161): on
+  // 2026-12-18 the chip read "✓ RadioPost client" with the gateway stopped, and nothing said
+  // that the gateway's KK4ODA-1, Setup's callsign too, was not being answered
   const first = (lastStatus?.own_callsigns ?? [])[0];
-  const unanswered = first && lastStatus?.answering === false && lastStatus?.not_answering
-    && claims.length === 0 && !host?.connected;
+  const heldByProgram = first && claims.some((c) => (c.callsigns ?? []).includes(first));
+  const unanswered = first && !heldByProgram && lastStatus?.answering === false
+    && lastStatus?.not_answering;
   if (unanswered) said.push(`Calls to ${first} are not answered: ${lastStatus.not_answering}`);
   if (hostWarning && now - hostWarning.at < HOST_WARNING_MS) {
     said.push(`Host port, ${clock(hostWarning.at)}: ${hostWarning.text.replace(/\.$/, "")}`);
@@ -5678,12 +5687,15 @@ function applyKiss(kiss, host, datagrams) {
   const parts = [...using].map(([name, listening]) => {
     const part = document.createElement("span");
     part.className = "app-on";
-    part.textContent = `✓ ${listening ? `${name} · listening` : name}`;
+    const calls = answersAs.get(name) ?? [];
+    const answers = calls.length ? `answers ${calls[0]}${calls.length > 1 ? " …" : ""}` : "listening";
+    part.textContent = `✓ ${listening ? `${name} · ${answers}` : name}`;
     return part;
   });
-  if (unanswered && parts.length === 0) {
+  if (unanswered) {
     const part = document.createElement("span");
-    part.textContent = `calls to ${first} not answered`;
+    part.className = "app-unanswered";
+    part.textContent = parts.length === 0 ? `calls to ${first} not answered` : `${first} not answered`;
     parts.push(part);
   }
   chip.hidden = parts.length === 0;

@@ -844,8 +844,8 @@ function world(scene) {
          why: "host", caller: null, callee: null, moves: 1, mismatch}
       : {bandwidth_hz: bandwidth, home_hz: bandwidth, host_hz: null, why: "configured",
          caller: null, callee: null, moves: 0, mismatch},
-    answering: true,
-    not_answering: null,
+    answering: scene.notAnswering ? false : true,
+    not_answering: scene.notAnswering ?? null,
     supervised: true,
     host: scene.external || scene.held || scene.stepsChannels
       ? {enabled: true, command_address: "127.0.0.1:8300", data_address: "127.0.0.1:8301",
