@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 aether-fec = { path = "../aether-fec" }
+aether-chat = { path = "../aether-chat" }
 aether-link = { path = "../aether-link" }
 aether-phy = { path = "../aether-phy" }
 aether-phy-fm = { path = "../aether-phy-fm" }

@@ -103,7 +103,8 @@ answer-only station makes none of — a `connect`, `probe`, `beacon`, `beacon.ev
 `datagram.send` — fails with code `refused`, not retryable: the setting refuses it, and waiting
 will not change that. `not_idle` (retryable) and `already_connected` are for what a session, a
 probe or a test under way holds up. `claimed` is a callsign another program holds, and
-`not_owner` a call or session that is not the asking program's (ADR-0106).
+`not_owner` a call or session that is not the asking program's (ADR-0106). `chat_session` is a
+raw `send` on the station's own session once Aether Chat's records carry it (§4.12).
 
 **Error messages are written for operators, not developers.** `"The sound device 'USB Audio
 CODEC' was unplugged. Reconnect it or choose another in Setup, step 2."` — not a stack
@@ -168,7 +169,7 @@ needs no token, so it must not be able to read the one that guards a network bin
 | `test.abort` | — | `aborted`: whether one was running. The session is aborted at once (one DISC on the way out), the outcome is `stopped by the operator`, and the report keeps every step that finished |
 | `listen` | `enabled` | whether calls and probes to the callsigns this connection claimed are answered (ADR-0106); a claim starts with it off. A `log` event named `listen` says what it comes to, at once and then at most once a minute (a scanning program turns it off and on every few seconds). Without a claim, `true` is answered as what the station does anyway, and `false` is refused `unsupported`: the station's own callsigns are always answered |
 | `bandwidth.set` | `hz` (500, 2300, 2750 — which is 2300 — or `null`), `listening?` (false) | `status.bandwidth` as it now stands. The bandwidth a program asks for: a host program's VARA `BW500`, `BW2300` or `BW2750` (the VARA-compatible adapter's client call), or a control-API program's for its call (`RadioPost`'s adapter); `null` withdraws this connection's request. The station moves at once when idle — rebuilding its receiver, filters and busy detector and running the other ladder — and the move is a `bandwidth` event and a `log` event named `bandwidth`. Refused `refused` (retryable) while a session, a call, a probe, a Test or a transmission is under way — the station stays, and the reason says why; `bad_params` for another number. Each request holds while the connection that made it lasts, the latest in force; when it closes — the program leaving, or crashing — the station goes back to the request before it, or its own, once idle (ADR-0026). With `listening`, it is the bandwidth calls are to be answered in while the program listens: `RadioPost`'s adapter asks for 2300 Hz while its program listens, because a 2300 Hz station answers calls in either bandwidth. Such a request is never refused, is in force only while no other request is — a host program's `BW500` outranks it — and the station moves to it now when idle, else once idle |
-| `send` | `data` (base64), `ref?` (1–64 printable ASCII characters, no spaces) | `accepted`: bytes accepted into the queue, and `ref` when one was given. A message sent with a reference is followed: a `sent` event says when the other station has all of it, in order — from the link's acknowledgements, so after every byte before it too — or that the session ended first. Refused (`not_connected`) with no session up; a bad reference is `bad_params` |
+| `send` | `data` (base64), `ref?` (1–64 printable ASCII characters, no spaces) | `accepted`: bytes accepted into the queue, and `ref` when one was given. A message sent with a reference is followed: a `sent` event says when the other station has all of it, in order — from the link's acknowledgements, so after every byte before it too — or that the session ended first. Refused (`not_connected`) with no session up; a bad reference is `bad_params`; `chat_session` on the station's own session once Aether Chat's records have gone on it (§4.12): bytes of another kind would break them. Before that, a raw `send` on the station's own session keeps Aether Chat to lines of text for the rest of it |
 | `rate.pin` | `rung` (a rung of the ladder the station runs, or `null`) | `pinned`: the rung, or null. **For the benches only** (the scenario harness's `pin_rung`, `tools/session_matrix.py`; the rate controller's review): this station's own new data goes at that rung whatever the other station recommends, until unpinned or the daemon restarts. The other station's recommendation still arrives, and is still what a stranded frame is re-encoded at; a Test's ladder measures its own rungs as before. Nothing on the panel sets it, and nothing on the disk keeps it. `bad_params` for a rung the ladder has not |
 
 `disconnect` is orderly: what this station has queued is sent and acknowledged first.
@@ -300,7 +301,8 @@ was on. Each change goes out as a `heard` event.
 | `dial` | a reading of the radio's dial differs from the last: a knob turned at the radio, a tune, a pick from the dial list. Read once a second while the station is idle, over CAT, rigctld or FLRig | `frequency_hz`. `status` then has the rules' verdict at the new dial |
 | `scan` | a scan started, changed (a dial the radio would not take was dropped) or ended (ADR-0129) | `scan` (as `status.scan`, null once it has ended) and `why` it ended: `asked` (its owner stopped it, or replaced it), `connection closed`, `tuned by another program` (a `frequency.set`; the radio stays there), `knob` (the radio's dial was moved at the radio), `operator` (the panel stopped it) or `radio` (fewer than two of its dials are left that the radio will take). Each move is the `dial` event too |
 | `audio` | the sound card went away, came back, or was found under another name (ADR-0137) | `fault` and `card`, as `status.audio_fault` and `status.audio_card` |
-| `data` | payload received | data (base64) |
+| `data` | payload received | `data` (base64), `chat` (true when Aether Chat took these bytes from the station's own session: its records, or a line of text from a station that does not speak chat; the messages in them come as `chat` events, §4.12) |
+| `chat` | an Aether Chat message was written, moved on, or arrived (§4.12) | the message, as `chat.history` gives it |
 | `ptt` | transmit starts or stops | on |
 | `log` | anything else the modem reports | `name` (what it is about: `beacon`, `probe`, `probed`, `test`, `identifier`, `busy`, `bandwidth`, `listen`, `regulatory`, `recording`, `tune`, `tx`, `watchdog`, `ignored`, `error`, …), `detail` (the sentence), `state`, `callsign`, `remote`. The daemon's own log lines (`control`, `kiss`, `audio`, …) are not events: `diagnostics.log` has them — except the host adapter's warnings, a `log` event named `host` with `level` `warn` (a host program replaced or refused, a `CONNECTED` said without its acceptance's `PTT ON`, a program's CQ the station refused and told `WRONG`, with the station's reason), since the operator is looking at the program. A Test session reports every step as a `log` event named `test`: the probe's answer, `connected`, each transfer's bytes and seconds, each rung as `rung <m>: <decoded>/<frames> decoded at <snr> dB` (`? dB` when the other station measured none of its frames) or `rung <m>: timed out`, and `complete` or `aborted: <why>` |
 
@@ -567,6 +569,38 @@ The settings are `[kiss]`, all live: `enabled` (false), `bind` (`127.0.0.1:8100`
 never carried by a profile), `rung` (1),
 `wait_for_clear` (true), `max_clients` (4, 1–16) and `trace` (log each frame's command, type,
 length and fate — never its contents).
+
+### 4.12 Aether Chat
+
+Aether Chat (ADR-0157, `chat-protocol.md`) is a service in the daemon. It keeps each
+conversation in a journal beside the configuration (`chat/`, a JSON Lines file a station, and
+`store.json`), sends a message on the station's own session with that station, and holds it
+until the next one when there is none: no call is placed for it. It runs on sessions the station
+calls or answers for itself (`owner` null) and no Test runs; a program's sessions are the
+program's. The station offers the chat bit in its call, acceptance and beacon only while no
+program holds a claim (ADR-0155). Records go on a session both stations offered the bit on; to a
+station that did not, a message goes as a line of text, and a line of text from it is taken as a
+message. The log names a message by its number and state, never its words.
+
+A message as the API gives it: `callsign` (the other station), `dir` (`out` or `in`), `id` (its
+number in that conversation and direction, from 1), `counter` (on the air: an outgoing message's
+is its id, an incoming one's the sender's, 0 for a line of text), `text`, `at_ms`, `state`
+(`queued`, waiting for a session; `sending`, on the link; `delivered`, the link has all of it;
+`received`, the other station's chat has it; `acknowledged`, its operator acknowledged it, step
+3; `failed`, with `reason`; an incoming message is `received`), `state_ms`, `precedence` (0
+routine, 1 welfare, 2 priority, 3 emergency), `ack` (an operator's acknowledgement is asked),
+`via` (`records` or `text`, once it went or came) and `reason`. A message delivered as text is
+final at `delivered`: no receipt follows.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `chat.status` | — | `offered` (the station offers the chat bit now), `suspended`, `store` (this journal's store number), `session` (the station of the session chat runs on, null when none), `records` (that session carries records), `path` (the journal's folder), `fault` (why the journal could not be written, null when it can) |
+| `chat.conversations` | — | `conversations`, newest first: `callsign`, `last_ms`, `last_text`, `last_dir`, `unread` (received after the operator last read it), `queued` (outgoing not yet delivered) |
+| `chat.history` | `callsign`, `limit?` (1–500; 500) | `callsign`, `messages` (the last `limit`, oldest first), `more` (older ones are kept) |
+| `chat.send` | `to` (a callsign), `text` (1–4000 bytes; line ends at its end are dropped), `precedence?` (`routine`, `welfare`, `priority`, `emergency` or `R`, `W`, `P`, `E`; routine), `ack?` (an operator's acknowledgement asked; true for priority and emergency, false otherwise) | `message`: queued, or on its way when a session with `to` is up. Refused `bad_params` for an empty or long message, a bad callsign or precedence |
+| `chat.cancel` | `callsign`, `id` | `message`, now `failed` with reason `cancelled`. Refused `not_cancellable` for a message no longer queued |
+| `chat.read` | `callsign` | `callsign`, `read_ms`: what was received from the station up to now counts as read |
+| `chat.suspend` | `on` | `suspended`. While suspended, chat sends nothing on its own: no greeting in answer, no receipt alone. What the operator writes still goes |
 
 ### 4.6 The diagnostic bundle
 

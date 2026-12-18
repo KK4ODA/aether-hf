@@ -2334,6 +2334,23 @@ impl GrantedEngine {
         self.timing.tx_latency_s = seconds;
     }
 
+    /// Whether this station offers Aether Chat ([`CAP_CHAT`], ADR-0155) in its next call and
+    /// acceptance. The daemon offers it only while no program holds a claim (ADR-0157); a
+    /// session already up keeps what its call and acceptance said.
+    pub const fn offer_chat(&mut self, on: bool) {
+        if on {
+            self.config.capabilities |= CAP_CHAT;
+        } else {
+            self.config.capabilities &= !CAP_CHAT;
+        }
+    }
+
+    /// Whether this station offers Aether Chat in its next call and acceptance.
+    #[must_use]
+    pub const fn offers_chat(&self) -> bool {
+        self.config.capabilities & CAP_CHAT != 0
+    }
+
     /// This station's closing identifier's length for every callsign not given its own
     /// ([`GrantConfig::identifier_s`]): from the next call or acceptance on.
     pub const fn set_identifier_s(&mut self, seconds: f64) {

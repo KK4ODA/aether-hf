@@ -443,6 +443,50 @@ const CHECKS = [
     })()`,
   },
   {
+    // Aether Chat, step 1 (ADR-0157): the docked Send box writes through chat.send and marks
+    // what became of the message; a message received shows once, from its chat event, and
+    // the raw bytes chat took are not shown again
+    scene: "a chat message",
+    define: {after: [`document.getElementById("tab-session").click()`]},
+    what: "the Send box goes through Aether Chat, marks ✓✓ once received, and shows a chat message once",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const sent = [];
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (text) {
+        sent.push(JSON.parse(text));
+        return send.call(this, text);
+      };
+      await sleep(1500);
+      $("outgoing").value = "Net check-in, all well here";
+      $("btn-send").click();
+      await sleep(500);
+      WebSocket.prototype.send = send;
+      const asked = sent.find((r) => r.method === "chat.send");
+      if (!asked) return ["Send asked no chat.send: " + sent.map((r) => r.method).join(", ")];
+      if (sent.some((r) => r.method === "send")) out.push("Send still asked a raw send");
+      if (asked.params.text !== "Net check-in, all well here") out.push("chat.send was asked " + JSON.stringify(asked.params));
+      const to = asked.params.to;
+      if (!to) out.push("chat.send named no station");
+      const last = () => $("sent-log").lastElementChild;
+      if (last()?.querySelector(".tx-mark")?.textContent !== "…") out.push("a message on its way is marked '" + last()?.querySelector(".tx-mark")?.textContent + "'");
+      window.__screens.push("chat", {callsign: to, dir: "out", id: 1, counter: 1,
+        text: "Net check-in, all well here", state: "received", via: "records"});
+      await sleep(300);
+      if (last()?.querySelector(".tx-mark")?.textContent !== "✓✓") out.push("a received message is marked '" + last()?.querySelector(".tx-mark")?.textContent + "'");
+      if (!last()?.title.includes("chat has it")) out.push("its tooltip reads '" + last()?.title + "'");
+      const before = $("incoming").children.length;
+      window.__screens.push("data", {data: btoa("raw bytes chat took"), chat: true});
+      window.__screens.push("chat", {callsign: to, dir: "in", id: 1, counter: 7,
+        text: "Copy, thanks", at_ms: Date.now(), state: "received", via: "records"});
+      await sleep(300);
+      const lines = [...$("incoming").children].slice(before).map((l) => l.querySelector(".rx-text")?.textContent);
+      if (lines.length !== 1 || lines[0] !== "Copy, thanks") out.push("the Received pane gained " + JSON.stringify(lines));
+      return out;
+    })()`,
+  },
+  {
     // KK4ODA, 2026-11-28: the header's "2300 Hz" read as the beacon's width; the beacon itself
     // goes on the tone floor's rung 0, 400 Hz wide, and says so beside the button
     scene: "a beacon just sent",

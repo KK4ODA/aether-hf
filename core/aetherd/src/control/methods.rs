@@ -102,6 +102,7 @@ pub fn is_mutating(method: &str) -> bool {
             | "varac.setup"
             | "varac.dismiss"
     ) || crate::control::profiles::is_mutating(method)
+        || crate::control::chat::is_mutating(method)
 }
 
 /// What the daemon knows that the modem does not: its configuration and where it came
@@ -231,6 +232,9 @@ pub struct DaemonState {
     /// The audio is a simulated channel (`[sim]`, `--channel`) or a dry run: its sessions are
     /// a bench's, never sent to the project — CI and the harness would fill its folder.
     pub simulated: bool,
+    /// Aether Chat (ADR-0157): its journal beside the configuration, and the service that
+    /// carries it in the station's own sessions.
+    pub chat: crate::chat::Chat,
 }
 
 /// The network, for an upload.
@@ -314,6 +318,9 @@ impl DaemonState {
                 path.with_file_name(crate::hostapps::state::STATE_FILE),
             )),
             profiles_changed: false,
+            chat: crate::chat::Chat::new(crate::chat::Journal::open(
+                &path.with_file_name(crate::chat::journal::DIR),
+            )),
             path,
         }
     }
@@ -457,9 +464,12 @@ pub fn dispatch<P: Ptt>(station: &mut Station<P>, request: &Request) -> Response
 /// Handle one request, with access to the daemon's own state.
 pub fn dispatch_with<P: Ptt>(
     station: &mut Station<P>,
-    daemon: Option<&mut DaemonState>,
+    mut daemon: Option<&mut DaemonState>,
     request: &Request,
 ) -> Response {
+    if let Some(response) = crate::control::chat::route(station, daemon.as_deref_mut(), request) {
+        return response;
+    }
     if crate::control::profiles::handles(&request.method) {
         return crate::control::profiles::dispatch(
             station,

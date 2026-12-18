@@ -191,7 +191,11 @@ function onEvent(frame) {
       if (varac) loadVarac();
       break;
     case "data":
-      onReceivedData(data.data ?? "");
+      // what Aether Chat took is shown from its `chat` events, a message at a time
+      if (data.chat !== true) onReceivedData(data.data ?? "");
+      break;
+    case "chat":
+      onChat(data);
       break;
     case "log":
       log(data.detail ?? "", data.name === "error" ? "error" : data.level === "warn" ? "warn" : "info", data.name ?? "modem");
@@ -719,9 +723,14 @@ async function refreshStatus() {
   $("btn-disconnect").disabled = status.state === "idle";
   $("btn-abort").disabled = status.state === "idle";
   applyClosing(status);
-  $("btn-send").disabled = status.state !== "connected";
+  // with no session a message waits in Aether Chat for the next one with that station
+  $("btn-send").disabled = !lastRemote;
   $("send-note").textContent =
-    status.state === "connected" ? "" : "Not connected";
+    status.state === "connected"
+      ? ""
+      : lastRemote
+        ? `Not connected: a message waits for the next session with ${lastRemote}`
+        : "Not connected";
 }
 
 let modeTable = [];
@@ -8928,37 +8937,37 @@ async function copyRecordingsPath(fallback = false) {
   }
 }
 
-// A message ends its line, so the other end shows each message on a line of its own —
-// with the time it arrived — instead of running them together: the link is a byte stream
-// and carries no message boundaries of its own.
+// A message goes through Aether Chat (ADR-0157): the modem keeps it in its journal, sends
+// it as a record to a station that speaks chat and as a line of text to one that does not,
+// and says in `chat` events what became of it. Written with no session it waits for the
+// next session with that station; no call is placed for it.
 async function sendOutgoing() {
   const box = $("outgoing");
-  const text = box.value;
+  const text = box.value.replace(/[\r\n]+$/, "");
   if (!text.trim()) return;
-  if ($("btn-send").disabled) {
-    $("send-note").textContent = "Connect to a station first — the text stays here.";
+  const to = lastRemote;
+  if (!to) {
+    $("send-note").textContent = "Connect to a station first: the text stays here.";
     return;
   }
-  const message = /[\r\n]$/.test(text) ? text : `${text}\n`;
-  const bytes = new TextEncoder().encode(message).length;
-  // the modem follows the message under this reference and says, in a `sent` event, when
-  // the other station has all of it
-  const ref = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   // The line is taken at once and the message shown on its way: what is typed while the
   // modem answers starts the next line. Cleared only after the answer, a quick typist's
   // next words were sent glued to the last message.
   box.value = "";
   fitComposer();
   const entry = {
-    ref,
     at: Date.now(),
-    to: lastRemote ?? "",
-    text: message.replace(/\r?\n$/, ""),
-    bytes,
+    to,
+    text,
+    bytes: new TextEncoder().encode(text).length,
     state: "pending",
   };
   addSent(entry);
-  const ok = await act(() => call("send", { data: toBase64(message), ref }), `queued ${bytes} bytes`);
+  let answer = null;
+  const ok = await act(async () => {
+    answer = await call("chat.send", { to, text });
+    return answer;
+  }, `message to ${to}`);
   if (!ok) {
     // not taken: the text goes back on the line, ahead of anything typed since, and the
     // message comes off the list
@@ -8967,7 +8976,58 @@ async function sendOutgoing() {
     renderSent();
     box.value = text + box.value;
     fitComposer();
+    return;
   }
+  const message = answer?.message;
+  if (message) {
+    entry.chat = { callsign: message.callsign, id: message.id };
+    applyChatState(entry, message);
+    saveSent();
+    renderSent();
+  }
+}
+
+/** A chat message's state, as the Send box marks it. */
+function applyChatState(entry, message) {
+  entry.state = CHAT_STATE[message.state] ?? "pending";
+  entry.reason = message.reason ?? null;
+  entry.via = message.via ?? null;
+}
+
+const CHAT_STATE = {
+  queued: "queued",
+  sending: "pending",
+  delivered: "delivered",
+  received: "received",
+  acknowledged: "received",
+  failed: "failed",
+};
+
+/** Aether Chat changed a message: one of ours moved on, or one arrived. */
+function onChat(message) {
+  if (message.dir === "in") {
+    appendChatReceived(message);
+    return;
+  }
+  const entry = sentEntries.find(
+    (e) => e.chat && e.chat.id === message.id && e.chat.callsign === message.callsign,
+  );
+  if (!entry) return;
+  applyChatState(entry, message);
+  saveSent();
+  renderSent();
+}
+
+/** A received chat message: a line of its own, stamped with the time it came. */
+function appendChatReceived(message) {
+  const pane = $("incoming");
+  const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 4;
+  rxLine = null;
+  const line = newReceivedLine(pane, true);
+  line.append(message.text ?? "");
+  line.closest(".rx-line").title = `From ${message.callsign} at ${new Date(message.at_ms ?? Date.now()).toLocaleString()}`;
+  rxLine = null;
+  if (atBottom) pane.scrollTop = pane.scrollHeight;
 }
 
 // ── the Send box ─────────────────────────────────────────────────────
@@ -9011,15 +9071,21 @@ function addSent(entry) {
   renderSent();
 }
 
-const SENT_MARK = { pending: "…", delivered: "✓", failed: "✗", unknown: "?" };
+const SENT_MARK = { queued: "…", pending: "…", delivered: "✓", received: "✓✓", failed: "✗", unknown: "?" };
 
 function sentVerdict(entry) {
   const to = entry.to || "the other station";
   switch (entry.state) {
+    case "queued":
+      return `waiting for the next session with ${to}`;
     case "pending":
-      return `on its way — ${to} does not have all of it yet`;
+      return `on its way: ${to} does not have all of it yet`;
     case "delivered":
-      return `delivered: ${to} has all of it`;
+      return entry.via === "text"
+        ? `delivered: ${to} has all of it, as plain text`
+        : `delivered: the link has it to ${to}, not yet confirmed by its chat`;
+    case "received":
+      return `received: ${to}'s chat has it`;
     case "failed":
       return `not delivered: ${entry.reason || "the session ended first"}`;
     default:
@@ -9047,7 +9113,7 @@ function renderSent() {
       mark.textContent = SENT_MARK[state] ?? "";
       mark.setAttribute("aria-label", sentVerdict({ ...entry, state }));
       const to = entry.to ? ` to ${entry.to}` : "";
-      line.title = `Sent${to} at ${new Date(entry.at).toLocaleString()}, ${entry.bytes} bytes — ${sentVerdict({ ...entry, state })}`;
+      line.title = `Sent${to} at ${new Date(entry.at).toLocaleString()}, ${entry.bytes} bytes: ${sentVerdict({ ...entry, state })}`;
       line.append(when, body, mark);
       return line;
     }),

@@ -1292,6 +1292,9 @@ pub struct Station<P: Ptt> {
     record_notes: Option<String>,
     /// The Test session running, or the last one run (P6-7).
     test: Option<TestRun>,
+    /// Whether the daemon runs Aether Chat (ADR-0157): with no program holding a claim, the
+    /// station then offers the chat bit in its calls, acceptances and beacons (ADR-0155).
+    chat_enabled: bool,
     /// The last probe of this station's that was answered, and where from: a Test reuses it
     /// rather than probing again within the minute (`fieldtest::Station::fresh_probe`).
     probe_heard: Option<fieldtest::ProbeHeard>,
@@ -1530,6 +1533,7 @@ impl<P: Ptt> Station<P> {
             preroll_frames: std::collections::VecDeque::new(),
             record_notes: None,
             test: None,
+            chat_enabled: false,
             test_stepping: false,
             probe_heard: None,
             pending_callsigns: None,
@@ -2230,6 +2234,39 @@ impl<P: Ptt> Station<P> {
     #[must_use]
     pub fn callsigns(&self) -> &[String] {
         &self.engine.callsigns
+    }
+
+    /// The daemon runs Aether Chat, or stops (ADR-0157). The chat bit follows at once.
+    pub fn set_chat(&mut self, on: bool) {
+        self.chat_enabled = on;
+        self.sync_chat_offer();
+    }
+
+    /// Whether the station offers Aether Chat now: the daemon runs it and no program holds a
+    /// claim (ADR-0157 §2.3). A program's station speaks for the program, and a program that
+    /// does not speak chat would be sent records it cannot read.
+    #[must_use]
+    pub fn offers_chat(&self) -> bool {
+        self.chat_enabled && !self.any_claim()
+    }
+
+    /// Bring the engine's chat bit to [`Self::offers_chat`]: called each pass, so a claim made
+    /// or ended changes the next call or acceptance. A session already up keeps what its call
+    /// and acceptance said.
+    pub fn sync_chat_offer(&mut self) {
+        let on = self.offers_chat();
+        if self.engine.offers_chat() != on {
+            self.engine.offer_chat(on);
+        }
+    }
+
+    /// Whether the session up began with both stations stating Aether Chat: this station's bit
+    /// in its call or acceptance, and the other's in its.
+    #[must_use]
+    pub fn session_speaks_chat(&self) -> bool {
+        self.connected()
+            && self.engine.offers_chat()
+            && self.engine.peer_capabilities() & aether_link::frames::CAP_CHAT != 0
     }
 
     /// Queue bytes to send.

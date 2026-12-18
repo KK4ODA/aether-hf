@@ -17,6 +17,7 @@ pub mod busy;
 pub mod busy_trace;
 pub mod card;
 pub mod channel_link;
+pub mod chat;
 pub mod clipping;
 pub mod compress;
 pub mod config;

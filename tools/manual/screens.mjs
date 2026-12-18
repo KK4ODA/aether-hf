@@ -1159,11 +1159,18 @@ function pageWorld(D) {
         return D.varac ?? {};
       case "hostapps.find":
         return D.hostapps;
+      case "chat.send":
+        // Aether Chat takes the message into its journal and sends it on the session
+        chatId += 1;
+        return {message: {callsign: params.to, dir: "out", id: chatId, counter: chatId,
+                          text: params.text, at_ms: nowMs(), state: "sending", state_ms: nowMs(),
+                          precedence: 0, ack: false}};
       default:
         return {};
     }
   }
 
+  let chatId = 0;
   const sockets = [];
   // for panel_check.mjs: the modem stopped, as a daemon that exits: no connection opens
   let modemDown = false;
@@ -1224,6 +1231,8 @@ function pageWorld(D) {
   S.modemBack = () => {
     modemDown = false;
   };
+  // for panel_check.mjs: any event, as the modem would send it
+  S.push = push;
   // for panel_check.mjs: change what the station reports from now on, as a metrics event would
   S.metrics = (patch) => {
     lastMetrics = {...lastMetrics, ...patch};

@@ -56,7 +56,8 @@ header (1) | counter (varint) | length (varint) | payload (length bytes)
 | 3 | The record refers to a message (0x08): the payload starts with that message's counter, a varint of at most 3 bytes, at least 1 |
 
 **Counter.** A message (kinds 1, 3, 4, 5, 10, 11, 12) has a counter of 1 or more, counting up
-within the sender's store. A greeting and a receipt have counter 0. File data and a file's end
+within the sender's store from 1 for each station it writes to: each conversation counts on its
+own, so a receiver sees the counters of what was written to it with none missing. A greeting and a receipt have counter 0. File data and a file's end
 carry the counter of the offer they belong to, which is 1 or more.
 
 **Reading.** A reader takes the header, the counter, the length, then waits until the whole
@@ -185,6 +186,16 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
    counter 0); otherwise it reads text lines.
 4. A message is resent in a later session when the other station's greeting does not cover it. A
    receiver that holds a message's store and counter already does not show it again.
+   Messages go in counter order. A receiver takes a message's counter as what it holds up to, so
+   a sender with messages the link delivered but no receipt confirmed sends nothing new in a
+   later session until the other station's greeting has said what it holds.
+6. A greeting from another store than the one last heard (a journal started afresh) holds
+   nothing yet: the receiver's "up to" for that station starts again from 0.
+7. A stream that does not start with a greeting, from a station whose session did not set the
+   chat bit, is read as lines of text, each ended by a line feed. A message to such a station
+   goes as a line of text; it is delivered when the link has all of it, and no receipt follows.
+   A record that breaks a rule ends the records: what came before it stands, and what follows is
+   not shown as chat.
 5. A receipt goes with the next record a station sends. It goes alone only for a message that
    asked for an acknowledgement or whose precedence is priority or emergency.
 
@@ -193,3 +204,4 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 | Version | Date | Change |
 | --- | --- | --- |
 | 1 (draft) | 2026-12-18 | First version: records, kinds 0-12, datagram body, capability bits |
+| 1 (draft) | 2026-12-18 | §3 counters per station written to; §7 messages in counter order, a new store, text lines, a malformed record |

@@ -435,6 +435,9 @@ fn run() -> Result<Exit, String> {
         .unwrap_or(config.radio.air == aetherd::config::AirKind::Fm);
     let mut station = station_on_its_air(&config, &daemon.path, simulated, ptt, fm);
     seed_from_heard(&mut station, &daemon.heard);
+    // Aether Chat runs in every daemon (ADR-0157): the station offers its bit while no program
+    // holds a claim
+    station.set_chat(true);
     if !daemon.simulated {
         // a simulated channel carries audio whether anything is keyed or not
         station.watch_keyed_audio();
@@ -1027,6 +1030,19 @@ fn describe(
             .map_or_else(String::new, |data| {
                 format!("{{\"data\": <{} base64 chars>}}", data.len())
             })
+    } else if request.method == "chat.send" {
+        // a message's words are the operator's traffic too: who it is to, and how long
+        let to = request
+            .params
+            .get("to")
+            .and_then(|t| t.as_str())
+            .unwrap_or("");
+        let length = request
+            .params
+            .get("text")
+            .and_then(|t| t.as_str())
+            .map_or(0, str::len);
+        format!("{{\"to\": {to:?}, \"text\": <{length} bytes>}}")
     } else {
         request.params.to_string()
     };
@@ -1824,7 +1840,8 @@ fn publish_station(
     for on in station.take_arrival_news() {
         control.publish(&Event::new("arriving", json!({ "on": on })));
     }
-    for delivery in station.take_deliveries() {
+    let deliveries = station.take_deliveries();
+    for delivery in &deliveries {
         // how much, and whether it arrived: never the text itself
         let said = if delivery.delivered {
             format!("{} bytes of text delivered", delivery.bytes)
@@ -1840,24 +1857,63 @@ fn publish_station(
             .record(Level::Info, "sent", &said, &state_name(station));
         control.publish(&Event::new(
             "sent",
-            serde_json::to_value(&delivery).unwrap_or(serde_json::Value::Null),
+            serde_json::to_value(delivery).unwrap_or(serde_json::Value::Null),
         ));
     }
+    let received = station.take_received();
+    let chat_took = daemon
+        .chat
+        .pass(station, &received, &deliveries, unix_ms_now());
+    publish_chat(station, control, daemon);
     for decision in station.take_regulatory_reports() {
         report_regulatory(station, control, daemon, &decision);
     }
     publish_datagrams(station, control, daemon);
     publish_packets(station, control, daemon);
     publish_beacons(station, control, daemon);
-    let received = station.take_received();
     if !received.is_empty() {
         // The payload reaches panels through this event and host programs through the
         // host interface. It never goes to standard output: that is a log sink, and a
         // binary or compressed stream printed there is the garbage that filled the log
-        // of the first radio-to-radio test.
+        // of the first radio-to-radio test. `chat` says Aether Chat took it: the panel shows
+        // its messages from the `chat` events instead
         control.publish(&Event::new(
             "data",
-            json!({"data": aetherd::control::methods::to_base64(&received)}),
+            json!({
+                "data": aetherd::control::methods::to_base64(&received),
+                "chat": chat_took,
+            }),
+        ));
+    }
+}
+
+/// Aether Chat's messages that changed: a `chat` event each, and a log line that says what
+/// became of it, never its words.
+fn publish_chat(
+    station: &Station<Box<dyn Ptt>>,
+    control: &aetherd::control::ControlChannel,
+    daemon: &mut DaemonState,
+) {
+    for message in daemon.chat.take_changed() {
+        let way = match message.dir {
+            aetherd::chat::Dir::Out => "to",
+            aetherd::chat::Dir::In => "from",
+        };
+        let said = format!(
+            "message {} {way} {}: {}",
+            message.id,
+            message.callsign,
+            serde_json::to_value(message.state)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default()
+        );
+        daemon
+            .log
+            .record(Level::Info, "chat", &said, &state_name(station));
+        control.publish(&Event::new(
+            "chat",
+            serde_json::to_value(&message).unwrap_or(serde_json::Value::Null),
         ));
     }
 }

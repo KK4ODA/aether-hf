@@ -101,6 +101,17 @@ def test_a_malformed_record_stops_the_stream():
         reader.feed(b"")
 
 
+def test_the_records_before_a_malformed_one_stand_and_the_rest_is_text():
+    reader = r.StreamReader()
+    good = r.text(1, "ok").encode()
+    bad = b"\x10\x80\x80\x80\x01 and words"
+    records, rest = reader.feed_or_rest(good + bad[:3])
+    assert [r.read_text(x) for x in records] == ["ok"] and rest is None
+    records, rest = reader.feed_or_rest(bad[3:])
+    assert records == [] and rest == bad
+    assert reader.feed_or_rest(b"more") == ([], b"more")
+
+
 def test_a_greeting_round_trips_and_skips_unknown_items():
     greeting = r.Greeting(store=7, have_up_to=200, tactical="Net", exercise="")
     record = greeting.record()

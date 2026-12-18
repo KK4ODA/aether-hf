@@ -1167,3 +1167,112 @@ fn a_radiopost_program_carries_a_session_over_the_modems_own_rpmi_port() {
     drop(a);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The messages of one conversation in a daemon's chat journal.
+fn chat_history(daemon: &Daemon, callsign: &str) -> Vec<Value> {
+    let answer = daemon.call("chat.history", &json!({ "callsign": callsign }));
+    assert_eq!(answer["ok"], true, "{answer}");
+    answer["result"]["messages"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Wait until `check` holds for a daemon's conversation with `callsign`.
+fn wait_for_chat(daemon: &Daemon, callsign: &str, what: &str, check: impl Fn(&[Value]) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        let messages = chat_history(daemon, callsign);
+        if check(&messages) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{what}: {messages:#?}");
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+#[test]
+fn a_chat_message_written_before_the_call_crosses_and_is_confirmed() {
+    let dir = std::env::temp_dir().join(format!("aether-chat-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // each its own folder: the chat journal lives beside the configuration
+    for name in ["a", "b"] {
+        std::fs::create_dir_all(dir.join(name)).expect("temp dir");
+    }
+    let mut a = Daemon::start(&dir.join("a"), "a", "W4ODA", "listen = \"127.0.0.1:0\"");
+    let channel = a.sim_address();
+    let b = Daemon::start(
+        &dir.join("b"),
+        "b",
+        "KK4XYZ",
+        &format!("connect = \"{channel}\""),
+    );
+
+    // both offer chat while no program holds a callsign (ADR-0155)
+    let status = a.call("chat.status", &json!({}));
+    assert_eq!(status["result"]["offered"], true, "{status}");
+
+    // written with no session: it waits, and no call is placed for it (D6)
+    let first = a.call(
+        "chat.send",
+        &json!({"to": "KK4XYZ", "text": "Written before the call."}),
+    );
+    assert_eq!(first["ok"], true, "{first}");
+    assert_eq!(first["result"]["message"]["state"], "queued", "{first}");
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(a.status()["state"], "idle");
+
+    let connected = a.call("connect", &json!({"remote": "KK4XYZ"}));
+    assert_eq!(connected["ok"], true, "{connected}");
+    a.wait_for_state(&b, "connected", "the session never came up");
+
+    // a priority message asks for a receipt, which covers the first one too
+    let second = a.call(
+        "chat.send",
+        &json!({"to": "KK4XYZ", "text": "And one in the session.", "precedence": "priority"}),
+    );
+    assert_eq!(second["ok"], true, "{second}");
+    wait_for_chat(&b, "W4ODA", "b never received both messages", |messages| {
+        let texts: Vec<&str> = messages
+            .iter()
+            .filter(|m| m["dir"] == "in")
+            .filter_map(|m| m["text"].as_str())
+            .collect();
+        texts == ["Written before the call.", "And one in the session."]
+    });
+    wait_for_chat(
+        &a,
+        "KK4XYZ",
+        "a never heard both were received",
+        |messages| {
+            messages
+                .iter()
+                .filter(|m| m["dir"] == "out")
+                .all(|m| m["state"] == "received" && m["via"] == "records")
+        },
+    );
+
+    // the answer crosses the other way in the same session
+    let reply = b.call("chat.send", &json!({"to": "W4ODA", "text": "Both here."}));
+    assert_eq!(reply["ok"], true, "{reply}");
+    wait_for_chat(&a, "KK4XYZ", "a never received the answer", |messages| {
+        messages
+            .iter()
+            .any(|m| m["dir"] == "in" && m["text"] == "Both here.")
+    });
+
+    // once records carry the session, a raw send on it is refused
+    let raw = a.call(
+        "send",
+        &json!({"data": aetherd::control::methods::to_base64(b"raw")}),
+    );
+    assert_eq!(raw["ok"], false, "{raw}");
+    assert_eq!(raw["error"]["code"], "chat_session", "{raw}");
+
+    let closed = a.call("disconnect", &json!({}));
+    assert_eq!(closed["ok"], true, "{closed}");
+    a.wait_for_state(&b, "idle", "the session never closed");
+    drop(b);
+    drop(a);
+    let _ = std::fs::remove_dir_all(&dir);
+}

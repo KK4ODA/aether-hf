@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.72.0 |
+| **Version** | 1.73.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | Aether 0.3.0-beta.11 |
 | **Licence** | CC BY 4.0 |
@@ -1013,9 +1013,18 @@ The rules judge each one first.
 ### Send and Received
 
 - **Send**: type and press Enter (Shift+Enter for a new line, or untick **Enter sends**). What you
-  sent stays in the box with its time and a mark: **…** on its way, **✓** once the other station
-  has all of it, **✗** if the session ended first.
-- **Received**: what the other station sent. Tick **Sound** for a note when text arrives.
+  sent stays in the box with its time and a mark: **…** waiting or on its way, **✓** once the link
+  has all of it, **✓✓** once the other station's Aether Chat has it, **✗** if it could not go.
+- **Received**: what the other station sent, a message a line. Tick **Sound** for a note when text
+  arrives.
+
+Messages go through Aether Chat, which keeps every conversation beside Aether's settings (the
+`chat` folder). A message written while no session is up waits there for the next session with
+that station; Aether never places a call for it. When both stations run Aether Chat, a message
+that was not confirmed goes again in the next session, and a message received twice shows once.
+To a station that does not run it (an older Aether), a message goes as plain text, as before, and
+a line of text from it shows as a message. A session an external program or RadioPost runs is
+the program's: Aether Chat stays out of it.
 
 **Copy** copies the text without the times. **Clear** empties the box and takes nothing back from
 the session.
@@ -1260,7 +1269,7 @@ has gone.
 5. **Probe** the other station, if you like, to see how the path is both ways.
 6. Type the callsign in **Call** and press **Connect**. The banner says *Calling*, then
    *Connected*, and the chime plays.
-7. **Type** in Send, and watch for the ✓.
+7. **Type** in Send, and watch for the ✓ (✓✓ when the other station runs Aether Chat).
 8. **Disconnect** when you are done. The session appears in **Stations** › **Sessions**.
 
 **To be called instead**, leave Aether running: it answers a call to your callsign whenever one
@@ -2314,3 +2323,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.70.0 | 2026-12-18 | [Running from a USB stick](#running-from-a-usb-stick): a file named `portable` beside the program keeps everything in a `data` folder beside it, with no updates and no window places. |
 | 1.71.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): a radio in an FM mode on the HF air is left in it, and the **Radio mode** banner says to choose **FM** under **Air** to work FM (WC4Y's IC-7100 in FM-D had been told to set it to USB); the IC-7100's CI-V address, 88. |
 | 1.72.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): **Preset** lists each Icom with USB audio (IC-7300, IC-7610, IC-705, IC-7100, IC-9700) and fills in its CI-V address; on the FM air an Icom is read as FM or FM-D, and the Log says to use FM-D. WC4Y's IC-7100 joins the FM radios tried. |
+| 1.73.0 | 2026-12-18 | [Send and Received](#send-and-received): messages go through Aether Chat; a message written with no session waits for the next one with that station, **✓✓** marks one the other station's chat has, and a message not confirmed goes again. |

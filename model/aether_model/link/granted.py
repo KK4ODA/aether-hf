@@ -1264,6 +1264,15 @@ class GrantedEngine:
         session with. From the next key as the master, the next answer as the slave."""
         self.cfg.answer_gap_s = max(0.0, seconds)
 
+    def offer_chat(self, on: bool) -> None:
+        """Whether this station offers Aether Chat (:data:`CAP_CHAT`, ADR-0155) in its next
+        call and acceptance. The daemon offers it only while no program holds a claim
+        (ADR-0157); a session already up keeps what its call and acceptance said."""
+        if on:
+            self.cfg.capabilities |= CAP_CHAT
+        else:
+            self.cfg.capabilities &= ~CAP_CHAT & 0xFF
+
     def set_identifier_s(self, seconds: float) -> None:
         """This station's closing identifier's length for every callsign not given its own
         (:attr:`GrantConfig.identifier_s`): from the next call or acceptance on."""

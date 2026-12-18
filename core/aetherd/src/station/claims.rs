@@ -315,6 +315,12 @@ impl<P: Ptt> Station<P> {
         &self.claims.own
     }
 
+    /// Whether any program holds a claim.
+    #[must_use]
+    pub fn any_claim(&self) -> bool {
+        !self.claims.list.is_empty()
+    }
+
     /// The programs' claims.
     #[must_use]
     pub fn claims_json(&self) -> Value {

@@ -2594,13 +2594,22 @@ def test_each_station_learns_whether_the_other_speaks_chat(
     acceptance's byte 1 (bit 0): each station learns it of the other from the frame it decoded,
     and a station that does not state it is taken not to speak chat."""
     a, b = _pair(air)
-    if caller:
-        a.cfg.capabilities |= CAP_CHAT
-    if called:
-        b.cfg.capabilities |= CAP_CHAT
+    a.offer_chat(caller)
+    b.offer_chat(called)
     sim = TwoStationSim(a, b, snr_db=6.0, seed=7)
     a.connect("KK4XYZ")
     _step_until(sim, lambda: a.state is State.CONNECTED and b.state is State.CONNECTED, 120.0)
     assert a.state is State.CONNECTED and b.state is State.CONNECTED
     assert bool(a.peer_capabilities & CAP_CHAT) is called
     assert bool(b.peer_capabilities & CAP_CHAT) is caller
+
+
+def test_offering_chat_sets_and_clears_only_its_bit() -> None:
+    """``offer_chat`` moves the chat bit alone: the bandwidth and compression bits the call
+    states are left as they were (ADR-0157 §2.3, offered while no program holds a claim)."""
+    a, _ = _pair(WIDE)
+    before = a.cfg.capabilities
+    a.offer_chat(True)
+    assert a.cfg.capabilities == before | CAP_CHAT
+    a.offer_chat(False)
+    assert a.cfg.capabilities == before & ~CAP_CHAT & 0xFF

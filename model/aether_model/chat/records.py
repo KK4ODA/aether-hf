@@ -286,6 +286,28 @@ class StreamReader:
         del self.buffer[:pos]
         return out
 
+    def feed_or_rest(self, data: bytes) -> tuple[list[Record], bytes | None]:
+        """The records ``data`` completes and, once a malformed record is met, the bytes from it
+        on: what the service shows as text (ADR-0154 §2.6). The records before it stand."""
+        if self.broken:
+            return [], bytes(data)
+        self.buffer += data
+        out: list[Record] = []
+        pos = 0
+        while True:
+            try:
+                record, pos = read_record(bytes(self.buffer), pos)
+            except Incomplete:
+                break
+            except Malformed:
+                self.broken = True
+                rest = bytes(self.buffer[pos:])
+                self.buffer.clear()
+                return out, rest
+            out.append(record)
+        del self.buffer[:pos]
+        return out, None
+
 
 # ── payloads ────────────────────────────────────────────────────────
 

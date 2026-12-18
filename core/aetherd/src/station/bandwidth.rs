@@ -1147,8 +1147,13 @@ impl<P: Ptt> Station<P> {
     /// What the connect handshake offers: compression if the station offers it, and the
     /// bandwidth it runs.
     pub(super) fn offered_capabilities(&self) -> u8 {
+        let chat = if self.offers_chat() {
+            aether_link::frames::CAP_CHAT
+        } else {
+            0
+        };
         aether_link::frames::with_bandwidth(
-            crate::compress::offered_capabilities(self.config.compress),
+            crate::compress::offered_capabilities(self.config.compress) | chat,
             self.bandwidth_hz(),
         )
     }

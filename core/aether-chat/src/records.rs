@@ -524,6 +524,34 @@ impl StreamReader {
         Ok(out)
     }
 
+    /// The records `data` completes and, once a malformed record is met, the bytes from it on:
+    /// what the service shows as text (ADR-0154 §2.6). The records before it stand.
+    pub fn feed_or_rest(&mut self, data: &[u8]) -> (Vec<Record>, Option<Vec<u8>>) {
+        if self.broken {
+            return (Vec::new(), Some(data.to_vec()));
+        }
+        self.buffer.extend_from_slice(data);
+        let mut out = Vec::new();
+        let mut pos = 0;
+        loop {
+            match read_record(&self.buffer, pos) {
+                Ok((record, next)) => {
+                    out.push(record);
+                    pos = next;
+                }
+                Err(Error::Incomplete) => break,
+                Err(_) => {
+                    self.broken = true;
+                    let rest = self.buffer[pos..].to_vec();
+                    self.buffer.clear();
+                    return (out, Some(rest));
+                }
+            }
+        }
+        self.buffer.drain(..pos);
+        (out, None)
+    }
+
     /// Bytes held for a record not yet whole.
     #[must_use]
     pub fn pending(&self) -> usize {
@@ -984,5 +1012,24 @@ mod tests {
         assert!(reader.feed(&[0x10, 0x80, 0x80, 0x80, 0x01]).is_err());
         assert!(reader.is_broken());
         assert!(reader.feed(&[]).is_err());
+    }
+
+    #[test]
+    fn the_records_before_a_malformed_one_stand_and_the_rest_is_text() {
+        let mut reader = StreamReader::new();
+        let good = text(1, "ok").encode().unwrap();
+        let bad = b"\x10\x80\x80\x80\x01 and words";
+        let mut first = good.clone();
+        first.extend_from_slice(&bad[..3]);
+        let (records, rest) = reader.feed_or_rest(&first);
+        assert_eq!(records.iter().map(read_text).collect::<Vec<_>>(), ["ok"]);
+        assert!(rest.is_none());
+        let (records, rest) = reader.feed_or_rest(&bad[3..]);
+        assert!(records.is_empty(), "{records:?}");
+        assert_eq!(rest.as_deref(), Some(&bad[..]));
+        assert_eq!(
+            reader.feed_or_rest(b"more").1.as_deref(),
+            Some(&b"more"[..])
+        );
     }
 }

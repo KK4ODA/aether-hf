@@ -60,6 +60,7 @@ dependencies = [
 name = "aetherd"
 version = "0.3.0-beta.11"
 dependencies = [
+ "aether-chat",
  "aether-fec",
  "aether-link",
  "aether-packet",

@@ -1,0 +1,636 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Aether Chat's journal (ADR-0157 §2.2): every message sent and received, kept beside the
+//! configuration so that nothing unsent is lost to a restart.
+//!
+//! A folder `chat/` beside the configuration holds `store.json` (this station's store number,
+//! drawn once, and whether chat's automatic transmissions are suspended) and one file of JSON
+//! lines a station talked to. Each line is a message as it now stands, or what this station
+//! holds of the other's store; a later line for the same message replaces an earlier one, so a
+//! change is one line appended, never the file written again. A file that has grown to more
+//! than twice its messages is written again whole when it is opened.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// The folder beside the configuration.
+pub const DIR: &str = "chat";
+
+/// The file that holds the store number and the suspend switch.
+const STORE_FILE: &str = "store.json";
+
+/// Longest callsign a conversation is kept under.
+const CALLSIGN_MAX: usize = 20;
+
+/// Which way a message went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Dir {
+    /// Sent by this station.
+    Out,
+    /// Received from the other station.
+    In,
+}
+
+/// What became of a message (ADR-0157 §2.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageState {
+    /// Waiting for a session with its station.
+    Queued,
+    /// Handed to the session up, not yet acknowledged by the link.
+    Sending,
+    /// The link says the other station has all of it: its modem holds it.
+    Delivered,
+    /// The other station's chat says it holds it (a greeting's or a receipt's "up to").
+    Received,
+    /// A person at the other station acknowledged it.
+    Acknowledged,
+    /// It will not go: cancelled by the operator.
+    Failed,
+}
+
+/// How a message went or came: as Aether Chat's records, or as a line of plain text to or
+/// from a station that does not speak chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Via {
+    /// A text record (`docs/spec/chat-protocol.md` §4).
+    Records,
+    /// A line of text ended by a line feed.
+    Text,
+}
+
+/// One message, as the journal keeps it and the API shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    /// The other station.
+    pub callsign: String,
+    /// Which way it went.
+    pub dir: Dir,
+    /// Its number in this conversation and direction, from 1: what names it in the API.
+    pub id: u32,
+    /// Its counter on the air: an outgoing message's is its id; an incoming one's is the
+    /// sender's counter, or 0 for a line of plain text.
+    pub counter: u32,
+    /// The words.
+    pub text: String,
+    /// When it was written or received, in milliseconds since 1970.
+    pub at_ms: u64,
+    /// What became of it.
+    pub state: MessageState,
+    /// When it last changed state.
+    #[serde(default)]
+    pub state_ms: u64,
+    /// Its precedence: 0 routine, 1 welfare, 2 priority, 3 emergency.
+    #[serde(default)]
+    pub precedence: u8,
+    /// Whether an acknowledgement by a person is asked.
+    #[serde(default)]
+    pub ack: bool,
+    /// How it went or came, once it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Via>,
+    /// Why it is in its state, when that needs saying.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// What this station holds of the other station's store.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peer {
+    /// The other station's store number, once a greeting has said it.
+    #[serde(default)]
+    pub store: Option<u32>,
+    /// The highest counter of that store held, with nothing missing below it.
+    #[serde(default)]
+    pub up_to: u32,
+    /// Messages received up to this time have been seen by the operator.
+    #[serde(default)]
+    pub read_ms: u64,
+}
+
+/// One line of a conversation's file.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Line {
+    Message(Message),
+    Peer(Peer),
+}
+
+/// What the journal knows of one station.
+#[derive(Debug, Clone, Default)]
+pub struct Conversation {
+    /// The messages, in the order they were written or received.
+    pub messages: Vec<Message>,
+    /// What is held of the other station's store.
+    pub peer: Peer,
+}
+
+impl Conversation {
+    /// The next id for a message going `dir`.
+    fn next_id(&self, dir: Dir) -> u32 {
+        self.messages
+            .iter()
+            .filter(|m| m.dir == dir)
+            .map(|m| m.id)
+            .max()
+            .unwrap_or(0)
+            + 1
+    }
+
+    /// A message by direction and id.
+    #[must_use]
+    pub fn message(&self, dir: Dir, id: u32) -> Option<&Message> {
+        self.messages.iter().find(|m| m.dir == dir && m.id == id)
+    }
+
+    fn message_mut(&mut self, dir: Dir, id: u32) -> Option<&mut Message> {
+        self.messages
+            .iter_mut()
+            .find(|m| m.dir == dir && m.id == id)
+    }
+
+    /// Messages received since the operator last read the conversation.
+    #[must_use]
+    pub fn unread(&self) -> usize {
+        self.messages
+            .iter()
+            .filter(|m| m.dir == Dir::In && m.at_ms > self.peer.read_ms)
+            .count()
+    }
+}
+
+/// The store file.
+#[derive(Debug, Serialize, Deserialize)]
+struct StoreFile {
+    store: u32,
+    #[serde(default)]
+    suspended: bool,
+}
+
+/// How a received message came: its counter, precedence and ack request when it came as a
+/// record, and which way it came.
+#[derive(Debug, Clone, Copy)]
+pub struct Heard {
+    /// The sender's counter (0 for a plain line of text).
+    pub counter: u32,
+    /// Its precedence, 0 routine to 3 emergency.
+    pub precedence: u8,
+    /// The sender asked for a human acknowledgement.
+    pub ack: bool,
+    /// Records or plain text.
+    pub via: Via,
+}
+
+impl Heard {
+    /// A plain line of text: no counter, routine, no acknowledgement asked.
+    #[must_use]
+    pub const fn text() -> Self {
+        Self {
+            counter: 0,
+            precedence: 0,
+            ack: false,
+            via: Via::Text,
+        }
+    }
+}
+
+/// The journal: every conversation, the store number and the suspend switch.
+#[derive(Debug)]
+pub struct Journal {
+    dir: Option<PathBuf>,
+    store: u32,
+    suspended: bool,
+    conversations: BTreeMap<String, Conversation>,
+    /// Why the last write failed, if one did.
+    fault: Option<String>,
+    /// Whether the store file holds the store number: written with the first message, so a
+    /// daemon that never chats leaves no folder behind.
+    store_saved: bool,
+}
+
+/// A callsign as conversations are kept under it: upper case, letters, digits, `-` and `/`.
+///
+/// # Errors
+/// When it is empty, too long or holds anything else.
+pub fn normalise(callsign: &str) -> Result<String, &'static str> {
+    let call = callsign.trim().to_ascii_uppercase();
+    if call.is_empty() || call.len() > CALLSIGN_MAX {
+        return Err("a callsign is 1 to 20 characters");
+    }
+    if !call
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'/')
+    {
+        return Err("a callsign is letters, digits, - and /");
+    }
+    Ok(call)
+}
+
+/// The file a conversation is kept in: `/` cannot be in a file's name.
+fn file_name(callsign: &str) -> String {
+    format!("{}.jsonl", callsign.replace('/', "_"))
+}
+
+/// A store number drawn at random: the standard library's hasher is seeded from the system's
+/// randomness, which is all a store number needs (it tells two journals apart, nothing more).
+fn draw_store() -> u32 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    hasher.write_u32(std::process::id());
+    let drawn = hasher.finish();
+    // never 0: it reads as "no store" to a person looking at a greeting
+    u32::try_from(drawn & 0xFFFF_FFFF).unwrap_or(1).max(1)
+}
+
+impl Journal {
+    /// A journal kept nowhere: the tests', and a daemon's with no file.
+    #[must_use]
+    pub fn in_memory(store: u32) -> Self {
+        Self {
+            dir: None,
+            store,
+            suspended: false,
+            conversations: BTreeMap::new(),
+            fault: None,
+            store_saved: false,
+        }
+    }
+
+    /// The journal in `dir`, made if it is not there. A message left `sending` by a daemon
+    /// that stopped mid-session is queued again: the session it went in is gone.
+    #[must_use]
+    pub fn open(dir: &Path) -> Self {
+        let mut journal = Self::in_memory(0);
+        let store_path = dir.join(STORE_FILE);
+        match std::fs::read_to_string(&store_path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<StoreFile>(&text).ok())
+        {
+            Some(file) => {
+                journal.store = file.store;
+                journal.suspended = file.suspended;
+                journal.store_saved = true;
+            }
+            None => journal.store = draw_store(),
+        }
+        journal.dir = Some(dir.to_path_buf());
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+                    journal.load(&path);
+                }
+            }
+        }
+        journal
+    }
+
+    /// Read one conversation's file, and write it again whole when it has grown.
+    fn load(&mut self, path: &Path) {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return;
+        };
+        let mut conversation = Conversation::default();
+        let mut callsign = None;
+        let mut lines = 0usize;
+        for line in text.lines() {
+            lines += 1;
+            match serde_json::from_str::<Line>(line) {
+                Ok(Line::Message(mut message)) => {
+                    callsign.get_or_insert_with(|| message.callsign.clone());
+                    if message.state == MessageState::Sending {
+                        message.state = MessageState::Queued;
+                    }
+                    if let Some(kept) = conversation.message_mut(message.dir, message.id) {
+                        *kept = message;
+                    } else {
+                        conversation.messages.push(message);
+                    }
+                }
+                Ok(Line::Peer(peer)) => conversation.peer = peer,
+                Err(_) => {}
+            }
+        }
+        let Some(callsign) = callsign else {
+            return;
+        };
+        let rewrite = lines > 2 * conversation.messages.len() + 10;
+        self.conversations.insert(callsign.clone(), conversation);
+        if rewrite {
+            self.rewrite(&callsign);
+        }
+    }
+
+    /// This station's store number.
+    #[must_use]
+    pub const fn store(&self) -> u32 {
+        self.store
+    }
+
+    /// Whether chat's automatic transmissions are suspended.
+    #[must_use]
+    pub const fn suspended(&self) -> bool {
+        self.suspended
+    }
+
+    /// Suspend chat's automatic transmissions, or let them go again. Kept across restarts.
+    pub fn set_suspended(&mut self, on: bool) {
+        self.suspended = on;
+        self.save_store();
+    }
+
+    /// Why the last write failed, if one did.
+    #[must_use]
+    pub fn fault(&self) -> Option<&str> {
+        self.fault.as_deref()
+    }
+
+    /// Where the journal is kept.
+    #[must_use]
+    pub fn dir(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+
+    /// Every conversation, by callsign.
+    #[must_use]
+    pub const fn conversations(&self) -> &BTreeMap<String, Conversation> {
+        &self.conversations
+    }
+
+    /// One conversation.
+    #[must_use]
+    pub fn conversation(&self, callsign: &str) -> Option<&Conversation> {
+        self.conversations.get(callsign)
+    }
+
+    /// A message written here, queued for `callsign`.
+    pub fn add_out(
+        &mut self,
+        callsign: &str,
+        text: &str,
+        precedence: u8,
+        ack: bool,
+        now_ms: u64,
+    ) -> Message {
+        let conversation = self.conversations.entry(callsign.to_owned()).or_default();
+        let id = conversation.next_id(Dir::Out);
+        let message = Message {
+            callsign: callsign.to_owned(),
+            dir: Dir::Out,
+            id,
+            counter: id,
+            text: text.to_owned(),
+            at_ms: now_ms,
+            state: MessageState::Queued,
+            state_ms: now_ms,
+            precedence: precedence.min(3),
+            ack,
+            via: None,
+            reason: None,
+        };
+        conversation.messages.push(message.clone());
+        self.append(callsign, &Line::Message(message.clone()));
+        message
+    }
+
+    /// A message received from `callsign`.
+    pub fn add_in(&mut self, callsign: &str, text: &str, heard: Heard, now_ms: u64) -> Message {
+        let Heard {
+            counter,
+            precedence,
+            ack,
+            via,
+        } = heard;
+        let conversation = self.conversations.entry(callsign.to_owned()).or_default();
+        let id = conversation.next_id(Dir::In);
+        let message = Message {
+            callsign: callsign.to_owned(),
+            dir: Dir::In,
+            id,
+            counter,
+            text: text.to_owned(),
+            at_ms: now_ms,
+            state: MessageState::Received,
+            state_ms: now_ms,
+            precedence: precedence.min(3),
+            ack,
+            via: Some(via),
+            reason: None,
+        };
+        conversation.messages.push(message.clone());
+        self.append(callsign, &Line::Message(message.clone()));
+        message
+    }
+
+    /// Change an outgoing message: its new state, how it went, and why. Nothing is written
+    /// when nothing changes. The changed message, if it changed.
+    pub fn set_state(
+        &mut self,
+        callsign: &str,
+        id: u32,
+        state: MessageState,
+        via: Option<Via>,
+        reason: Option<&str>,
+        now_ms: u64,
+    ) -> Option<Message> {
+        let message = self
+            .conversations
+            .get_mut(callsign)?
+            .message_mut(Dir::Out, id)?;
+        let via = via.or(message.via);
+        let reason = reason.map(str::to_owned);
+        if message.state == state && message.via == via && message.reason == reason {
+            return None;
+        }
+        message.state = state;
+        message.via = via;
+        message.reason = reason;
+        message.state_ms = now_ms;
+        let changed = message.clone();
+        self.append(callsign, &Line::Message(changed.clone()));
+        Some(changed)
+    }
+
+    /// What this station holds of `callsign`'s store, changed.
+    pub fn set_peer(&mut self, callsign: &str, peer: Peer) {
+        let conversation = self.conversations.entry(callsign.to_owned()).or_default();
+        if conversation.peer == peer {
+            return;
+        }
+        conversation.peer = peer.clone();
+        self.append(callsign, &Line::Peer(peer));
+    }
+
+    /// The operator has seen what `callsign` sent up to `now_ms`.
+    pub fn mark_read(&mut self, callsign: &str, now_ms: u64) {
+        let Some(conversation) = self.conversations.get(callsign) else {
+            return;
+        };
+        let peer = Peer {
+            read_ms: now_ms,
+            ..conversation.peer.clone()
+        };
+        self.set_peer(callsign, peer);
+    }
+
+    fn save_store(&mut self) {
+        let Some(dir) = self.dir.clone() else {
+            return;
+        };
+        let text = serde_json::to_string_pretty(&StoreFile {
+            store: self.store,
+            suspended: self.suspended,
+        })
+        .unwrap_or_default();
+        let result =
+            std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(STORE_FILE), text));
+        self.store_saved = result.is_ok();
+        self.note(result);
+    }
+
+    fn append(&mut self, callsign: &str, line: &Line) {
+        let Some(dir) = self.dir.clone() else {
+            return;
+        };
+        if !self.store_saved {
+            self.save_store();
+        }
+        let Ok(mut text) = serde_json::to_string(line) else {
+            return;
+        };
+        text.push('\n');
+        let result = std::fs::create_dir_all(&dir).and_then(|()| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join(file_name(callsign)))
+                .and_then(|mut file| file.write_all(text.as_bytes()))
+        });
+        self.note(result);
+    }
+
+    fn rewrite(&mut self, callsign: &str) {
+        let (Some(dir), Some(conversation)) = (self.dir.clone(), self.conversations.get(callsign))
+        else {
+            return;
+        };
+        let mut text = String::new();
+        for message in &conversation.messages {
+            if let Ok(line) = serde_json::to_string(&Line::Message(message.clone())) {
+                let _ = writeln!(text, "{line}");
+            }
+        }
+        if let Ok(line) = serde_json::to_string(&Line::Peer(conversation.peer.clone())) {
+            let _ = writeln!(text, "{line}");
+        }
+        let path = dir.join(file_name(callsign));
+        let temporary = path.with_extension("jsonl.new");
+        let result =
+            std::fs::write(&temporary, text).and_then(|()| std::fs::rename(&temporary, &path));
+        self.note(result);
+    }
+
+    fn note(&mut self, result: std::io::Result<()>) {
+        self.fault = result.err().map(|e| e.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("aether-chat-journal-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn a_journal_keeps_its_messages_and_store_across_a_restart() {
+        let dir = scratch("restart");
+        let store = {
+            let mut journal = Journal::open(&dir);
+            let sent = journal.add_out("KK4ODA-2", "hello", 0, false, 10);
+            journal.set_state("KK4ODA-2", sent.id, MessageState::Sending, None, None, 11);
+            journal.add_in(
+                "KK4ODA-2",
+                "hi",
+                Heard {
+                    counter: 4,
+                    precedence: 2,
+                    ack: true,
+                    via: Via::Records,
+                },
+                12,
+            );
+            journal.set_peer(
+                "KK4ODA-2",
+                Peer {
+                    store: Some(9),
+                    up_to: 4,
+                    read_ms: 0,
+                },
+            );
+            journal.set_suspended(true);
+            journal.store()
+        };
+        let journal = Journal::open(&dir);
+        assert_eq!(journal.store(), store);
+        assert!(journal.suspended());
+        let conversation = journal.conversation("KK4ODA-2").expect("kept");
+        // a message that was going when the daemon stopped is queued again
+        assert_eq!(
+            conversation.message(Dir::Out, 1).map(|m| m.state),
+            Some(MessageState::Queued)
+        );
+        let heard = conversation.message(Dir::In, 1).expect("received");
+        assert_eq!((heard.counter, heard.precedence, heard.ack), (4, 2, true));
+        assert_eq!(conversation.peer.up_to, 4);
+        assert_eq!(conversation.unread(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_grown_file_is_written_again_whole() {
+        let dir = scratch("compact");
+        {
+            let mut journal = Journal::open(&dir);
+            let sent = journal.add_out("W1AW", "x", 0, false, 1);
+            for t in 0..40 {
+                let state = if t % 2 == 0 {
+                    MessageState::Sending
+                } else {
+                    MessageState::Queued
+                };
+                journal.set_state("W1AW", sent.id, state, None, None, t);
+            }
+        }
+        let path = dir.join("W1AW.jsonl");
+        assert!(std::fs::read_to_string(&path).unwrap().lines().count() > 40);
+        let journal = Journal::open(&dir);
+        assert_eq!(journal.conversation("W1AW").unwrap().messages.len(), 1);
+        assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn callsigns_are_kept_in_upper_case_and_checked() {
+        assert_eq!(normalise(" kk4oda-1 ").as_deref(), Ok("KK4ODA-1"));
+        assert_eq!(normalise("VE3/KK4ODA").as_deref(), Ok("VE3/KK4ODA"));
+        assert!(normalise("").is_err());
+        assert!(normalise("A B").is_err());
+        assert!(normalise("../etc").is_err());
+        assert_eq!(file_name("VE3/KK4ODA"), "VE3_KK4ODA.jsonl");
+    }
+}
