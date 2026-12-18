@@ -1191,7 +1191,7 @@ mod tests {
 
     #[test]
     fn the_restart_an_adopted_daemon_asks_for_is_read_in_the_daemons_own_words() {
-        let daemon = include_str!("../../../core/aetherd/src/main.rs");
+        let daemon = include_str!("../../../core/aetherd/src/daemon.rs");
         assert!(
             daemon.contains(&format!("\"{RESTART_SAID}\"")),
             "aetherd no longer says {RESTART_SAID:?} when it stops to be started again"
