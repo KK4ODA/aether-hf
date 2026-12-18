@@ -49,7 +49,12 @@ impl Chat {
                 hand(station, outs);
             }
         }
-        if self.session_remote().is_none() || received.is_empty() {
+        if self.session_remote().is_none() {
+            return false;
+        }
+        if received.is_empty() {
+            let outs = self.tick(now_ms);
+            hand(station, outs);
             return false;
         }
         let (took, outs) = self.received(received, now_ms);

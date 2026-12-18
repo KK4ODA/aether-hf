@@ -1,0 +1,33 @@
+name = "80m-chat-drop-500"
+description = """Aether Chat across a dropped session (G1.1): 80 m at 500 Hz, Moderate, +6 dB.
+Station a writes 100 lines and calls; 60 s into the session the path dies for 400 s (longer than the link timeout on the floor) and both
+stations time out with lines in flight, some delivered and not yet confirmed. Then a calls
+again and b writes 100 lines. No line may be lost or arrive twice."""
+tags = ["80m", "chat", "robustness"]
+bandwidth = 500
+seconds = 4600
+seed = 303
+transfer_s = 3000
+
+[stations.a]
+callsign = "W4ODA"
+[stations.b]
+callsign = "KK4ODA"
+
+[path]
+profile = "moderate"
+snr_db = 6.0
+cfo_hz = 2.0
+
+[script]
+steps = [
+    "chat a 100", "connect", "wait 60", "outage 400", "wait_clear", "wait_idle 300",
+    "connect", "chat b 100", "chat-wait 3000", "disconnect", "wait_idle 300",
+]
+
+[expect]
+connected = true
+chat = true
+delivered = true
+idle = true
+max_collisions = 0

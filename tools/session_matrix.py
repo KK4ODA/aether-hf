@@ -284,6 +284,13 @@ class Run:
     # the last `host-send`'s bytes, and how much each program had been handed at a `host-abort`
     last_sent: bytes = b""
     received_mark: dict[str, int] = field(default_factory=dict)
+    # Aether Chat (step 1's gate): each message written, as (sender, receiver, text), in order,
+    # and the counters' bytes when the first was written, for the overhead
+    chat: list[tuple[str, str, str]] = field(default_factory=list)
+    chat_bytes_at: int | None = None
+    chat_overhead: float | None = None
+    chat_overhead_bytes: int | None = None
+    chat_verdict: list[str] | None = None
     pin: int | None = None
     """A rung every station's own data is pinned at (``--pin``; a station's ``pin_rung`` in the
     scenario overrides it): the rate controller's review runs each scenario at each fixed rung,
@@ -981,6 +988,60 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
             run.faults.append(f"harness: {who}: rate.pin {pin} refused: {answer}")
 
 
+def chat_history(st: Station, callsign: str) -> list[dict]:
+    """A station's chat messages with one callsign, oldest first (``chat.history``)."""
+    got = call(st.control, "chat.history", {"callsign": callsign, "limit": 100000})
+    return list((got.get("result") or {}).get("messages", []))
+
+
+def chat_missing(run: Run) -> list[str]:
+    """The chat messages written and not yet through: not received, or no receipt back."""
+    missing = []
+    pairs = {(s, r) for s, r, _ in run.chat}
+    for sender, receiver in pairs:
+        tx, rx = run.stations[sender], run.stations[receiver]
+        heard = {m["text"] for m in chat_history(rx, tx.callsign) if m.get("dir") == "in"}
+        states = {
+            m["text"]: m.get("state")
+            for m in chat_history(tx, rx.callsign)
+            if m.get("dir") == "out"
+        }
+        for s, r, text in run.chat:
+            if (s, r) != (sender, receiver):
+                continue
+            if text not in heard or states.get(text) not in ("received", "acknowledged"):
+                missing.append(text)
+    return missing
+
+
+def chat_faults(run: Run) -> list[str]:
+    """Aether Chat's gate (G1.1, G1.2): each receiver holds every message written to it once,
+    in the order written, nothing else from that sender, and each sender's copy says received."""
+    faults = []
+    pairs = {(s, r) for s, r, _ in run.chat}
+    for sender, receiver in sorted(pairs):
+        tx, rx = run.stations[sender], run.stations[receiver]
+        written = [t for s, r, t in run.chat if (s, r) == (sender, receiver)]
+        heard = [m["text"] for m in chat_history(rx, tx.callsign) if m.get("dir") == "in"]
+        if len(heard) != len(set(heard)):
+            faults.append(f"chat {sender}->{receiver}: {len(heard) - len(set(heard))} duplicated")
+        if heard != written:
+            lost = len([t for t in written if t not in heard])
+            faults.append(
+                f"chat {sender}->{receiver}: {lost} lost"
+                if lost
+                else f"chat {sender}->{receiver}: out of order"
+            )
+        stuck = [
+            m
+            for m in chat_history(tx, rx.callsign)
+            if m.get("dir") == "out" and m.get("state") not in ("received", "acknowledged")
+        ]
+        if stuck:
+            faults.append(f"chat {sender}->{receiver}: {len(stuck)} not confirmed")
+    return faults
+
+
 def stations_of(scenario: dict) -> list[str]:
     """``a``, ``b``, then any more stations the scenario names — the channel server's order."""
     named = scenario.get("stations", {})
@@ -1421,6 +1482,51 @@ def step(run: Run, text: str) -> bool:
         )
         run.transfers.append(f"{text} {'arrived' if ok else 'lost (allowed)'}")
         return True
+    if word == "chat":
+        # `chat a 20`: a writes 20 chat messages to b (or `chat a 20 c` to c) through Aether
+        # Chat (`chat.send`), each queued at once whether a session is up or not; they cross in
+        # the next session either station makes, and the judge holds them to `[expect] chat`
+        who, n, *to = arg.split()
+        other = to[0] if to else ("b" if who == "a" else "a")
+        sender, receiver = run.stations[who], run.stations[other]
+        if run.chat_bytes_at is None:
+            run.chat_bytes_at = sum(st.counter("bytes_delivered") for st in run.stations.values())
+        for _ in range(int(n)):
+            index = len(run.chat)
+            # a line as an operator types one: 20 to 60 characters, unique, seeded by its place
+            filler = "abcdefghijklmnopqrstuvwxyz 0123456789"
+            text = f"{who}{index:04d} " + "".join(
+                filler[(index * 7 + k * 13) % len(filler)] for k in range(15 + (index * 11) % 40)
+            )
+            got = call(sender.control, "chat.send", {"to": receiver.callsign, "text": text})
+            if not got.get("ok"):
+                run.notes.append(f"chat.send refused: {got.get('error')}")
+                return False
+            run.chat.append((who, other, text))
+        return True
+    if word == "chat-wait":
+        # `chat-wait 600`: until every chat message written has reached its receiver and its
+        # sender has the receipt (`received`), within S s of air
+        began = run.air_s()
+        ok = run.wait("chat", lambda: not chat_missing(run), float(arg))
+        took = max(run.air_s() - began, 0.1)
+        text_bytes = sum(len(t.encode()) for _, _, t in run.chat)
+        if ok and run.chat_bytes_at is not None and text_bytes:
+            moved = sum(st.counter("bytes_delivered") for st in run.stations.values())
+            run.chat_overhead_bytes = moved - run.chat_bytes_at - text_bytes
+            run.chat_overhead = run.chat_overhead_bytes / text_bytes
+        run.transfers.append(
+            f"chat {len(run.chat)} messages {text_bytes} B {took:.0f} s"
+            + (
+                f" overhead {100 * run.chat_overhead:.1f} %"
+                if run.chat_overhead is not None
+                else ""
+            )
+            if ok
+            else f"chat {len(chat_missing(run))} of {len(run.chat)} not through"
+        )
+        run.delivered_ok &= ok
+        return ok
     if word == "outage":
         # the channel reads its commands once a second of air: the outage ends a second late
         run.outage_until = run.air_s() + float(arg) + 1.0
@@ -1633,6 +1739,29 @@ def judge(run: Run, ends: list[str]) -> dict:
     advice = advice_given(run)
     if "advice" in expect and bool(advice) != bool(expect["advice"]):
         failures.append(f"advice {'given' if advice else 'not given'}")
+    # Aether Chat: `chat = true`, every message through once, in order, confirmed; a lost or
+    # duplicated message is never excused by a path, so it counts with the invariants
+    if expect.get("chat"):
+        lost = run.chat_verdict if run.chat_verdict is not None else ["chat never judged"]
+        invariants += lost
+        failures += lost
+    if "max_chat_overhead" in expect and (
+        run.chat_overhead is None or run.chat_overhead > float(expect["max_chat_overhead"])
+    ):
+        failures.append(f"chat overhead {run.chat_overhead}")
+    # G1.3: the chat layer's own bytes as a share of the air both stations keyed, at the rate of
+    # the rung the scenario pins (`[expect] chat_rate_bps`, rung 3's 112 bit/s on either air)
+    chat_air = None
+    keyed_s = sum(
+        iv[1] - iv[0] for st in report.get("stations", {}).values() for iv in st.get("keyed", [])
+    )
+    if run.chat_overhead_bytes is not None and keyed_s > 0:
+        rate = float(expect.get("chat_rate_bps", 112))
+        chat_air = 8 * max(run.chat_overhead_bytes, 0) / rate / keyed_s
+    if "max_chat_air_share" in expect and (
+        chat_air is None or chat_air > float(expect["max_chat_air_share"])
+    ):
+        failures.append(f"chat's own bytes {chat_air} of the air")
     if expect.get("connected") and not run.connected:
         failures.append("did not connect")
     if expect.get("delivered") and not run.delivered_ok:
@@ -1697,7 +1826,10 @@ def judge(run: Run, ends: list[str]) -> dict:
         "file_bps": (test.get("file") or {}).get("bps"),
         "highest_rung": test.get("highest_passed"),
         "ends": " / ".join(ends),
-        "transfers": "; ".join(run.transfers),
+        "transfers": "; ".join(
+            run.transfers
+            + ([f"chat's own bytes {100 * chat_air:.1f} % of the air"] if chat_air else [])
+        ),
         "resources": "; ".join(grew),
         "advice": " / ".join(advice),
     }
@@ -1790,6 +1922,12 @@ def run_one(
         run.wait("settle", lambda: all_idle(run), 30, note=False)
         run.wait("settle", lambda: False, 2, note=False)
         ends = session_ends(run)
+        # Aether Chat's verdict, read while the daemons still answer
+        if run.chat:
+            try:
+                run.chat_verdict = chat_faults(run)
+            except OSError as e:
+                run.chat_verdict = [f"chat history unreadable: {e}"]
         for st in run.stations.values():
             try:
                 status = st.status()

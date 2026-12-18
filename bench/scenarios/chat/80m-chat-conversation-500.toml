@@ -1,0 +1,78 @@
+name = "80m-chat-conversation-500"
+description = """Aether Chat's own bytes (G1.3): a 20-line conversation, each station writing in
+turn once the last line came back received, at 500 Hz on 80 m with both stations' data held at
+rung 3. The chat layer's records, greetings and receipts, counted from the bytes delivered over
+the text written, must take under 5 % of the air both stations keyed, at rung 3's 112 bit/s."""
+tags = ["80m", "chat"]
+bandwidth = 500
+seconds = 3600
+seed = 304
+transfer_s = 600
+
+[stations.a]
+callsign = "W4ODA"
+pin_rung = 3
+[stations.b]
+callsign = "KK4ODA"
+pin_rung = 3
+
+[path]
+profile = "moderate"
+snr_db = 6.0
+cfo_hz = 2.0
+
+[script]
+steps = [
+    "connect",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "chat a 1",
+    "chat-wait 300",
+    "chat b 1",
+    "chat-wait 300",
+    "disconnect",
+    "wait_idle 300",
+]
+
+[expect]
+connected = true
+chat = true
+delivered = true
+idle = true
+max_collisions = 0
+max_chat_air_share = 0.05
+chat_rate_bps = 112

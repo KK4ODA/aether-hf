@@ -135,7 +135,14 @@ step does not end the script. `setup = [...]` runs once before `steps`, and `rep
 `steps` N times; each daemon's memory, open files and threads are sampled after every round
 (the result's `resources`, from `/proc`, Linux only), and `[expect]`'s `max_rss_growth_mb`,
 `max_fd_growth` and `max_thread_growth` judge their growth from the first round's end to the
-last. `transfer_s` and `connect_within_s` set how
+last. Aether Chat (`chat/`, outside the nightly): `chat WHO N [TO]` (that station writes N chat lines
+to b, or a, or TO, through `chat.send`, queued whether a session is up or not) and `chat-wait S`
+(until every line written is in its receiver's history and its sender's copy says `received`,
+within S seconds of air; `transfers` gives the time and the chat layer's own bytes over the
+text's). `[expect] chat = true` holds each receiver to every line once, in the order written,
+and each sender's copy to `received` (a line lost or doubled counts as an invariant);
+`max_chat_air_share` holds the chat layer's own bytes, at `chat_rate_bps` (112), to that share of
+the air both stations keyed. `transfer_s` and `connect_within_s` set how
 much air a message or a call may take (300 and 180). Each message step's rate is in the
 result's `transfers`.
 

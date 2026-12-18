@@ -53,6 +53,9 @@ enum Reading {
 #[allow(clippy::struct_excessive_bools)] // independent facts about one session
 struct Session {
     remote: String,
+    /// When the session came up: a message the link delivered before then, in an earlier
+    /// session, is the only kind sent again before a receipt says what came.
+    began_ms: u64,
     /// Both stations stated the chat bit, and nothing else wrote to the session first.
     records_out: bool,
     reading: Reading,
@@ -63,6 +66,9 @@ struct Session {
     waiting_for_greeting: bool,
     /// The "up to" last said to the other station.
     receipt_said: u32,
+    /// When a message last arrived with no receipt said for it since: a receipt goes alone
+    /// once nothing has gone with it for [`RECEIPT_QUIET_MS`].
+    unreceipted_since: Option<u64>,
     text: Vec<u8>,
     text_total: usize,
     raw_used: bool,
@@ -70,15 +76,17 @@ struct Session {
 }
 
 impl Session {
-    fn new(remote: String, speaks_chat: bool) -> Self {
+    fn new(remote: String, speaks_chat: bool, now_ms: u64) -> Self {
         Self {
             remote,
+            began_ms: now_ms,
             records_out: speaks_chat,
             reading: Reading::Unknown(Vec::new()),
             greeted: false,
             greeting_heard: false,
             waiting_for_greeting: false,
             receipt_said: 0,
+            unreceipted_since: None,
             text: Vec::new(),
             text_total: 0,
             raw_used: false,
@@ -86,6 +94,11 @@ impl Session {
         }
     }
 }
+
+/// How long a station waits, after a message arrived, for something of its own to carry the
+/// receipt before it sends the receipt alone. A burst's messages arrive together; 4 s takes
+/// them all in one receipt and is well inside the next exchange.
+pub const RECEIPT_QUIET_MS: u64 = 4_000;
 
 /// Why a raw `send` is refused.
 pub const RECORDS_FLOW: &str = "Aether Chat is carrying this session's messages: send them with \
@@ -152,7 +165,7 @@ impl Chat {
     /// The station's own session with `remote` is up. `speaks_chat`: both stations stated the
     /// chat bit. What to hand the link.
     pub fn session_up(&mut self, remote: &str, speaks_chat: bool, now_ms: u64) -> Vec<Out> {
-        self.session = Some(Session::new(remote.to_owned(), speaks_chat));
+        self.session = Some(Session::new(remote.to_owned(), speaks_chat, now_ms));
         self.flush(now_ms)
     }
 
@@ -448,6 +461,9 @@ impl Chat {
                 ..peer
             },
         );
+        if let Some(session) = self.session.as_mut() {
+            session.unreceipted_since.get_or_insert(now_ms);
+        }
         true
     }
 
@@ -515,6 +531,7 @@ impl Chat {
         session.greeted = true;
         session.records_sent = true;
         session.receipt_said = up_to;
+        session.unreceipted_since = None;
         vec![Out::Send(bytes)]
     }
 
@@ -538,8 +555,31 @@ impl Chat {
         };
         if let Some(session) = self.session.as_mut() {
             session.receipt_said = up_to;
+            session.unreceipted_since = None;
         }
         vec![Out::Send(bytes)]
+    }
+
+    /// A pass of the run loop with nothing received: a receipt goes alone for messages that
+    /// arrived [`RECEIPT_QUIET_MS`] ago or more and that nothing of this station's carried a
+    /// receipt for since (the spec's §7 rule 8). Without it the last lines of a conversation
+    /// stay unconfirmed until the next session's greeting.
+    pub fn tick(&mut self, now_ms: u64) -> Vec<Out> {
+        if self.journal.suspended() {
+            return Vec::new();
+        }
+        let due = self.session.as_ref().is_some_and(|s| {
+            s.unreceipted_since
+                .is_some_and(|t| now_ms.saturating_sub(t) >= RECEIPT_QUIET_MS)
+        });
+        if !due {
+            return Vec::new();
+        }
+        let outs = self.receipt_due();
+        if let Some(session) = self.session.as_mut() {
+            session.unreceipted_since = None;
+        }
+        outs
     }
 
     /// Hand the session what waits for its station.
@@ -562,7 +602,9 @@ impl Chat {
             return self.send_text(&remote, &queued, now_ms);
         }
         // sent in an earlier session and not yet said to be held: only the other's greeting
-        // says whether it must go again
+        // says whether it must go again. One the link delivered in this session is held there:
+        // its receipt is on the way, and sending it again would only cost air
+        let began = session.began_ms;
         let unconfirmed: Vec<Message> = conversation
             .messages
             .iter()
@@ -570,6 +612,7 @@ impl Chat {
                 m.dir == Dir::Out
                     && m.state == MessageState::Delivered
                     && m.via == Some(Via::Records)
+                    && m.state_ms < began
             })
             .cloned()
             .collect();
@@ -761,6 +804,45 @@ mod tests {
         assert_eq!(data[0] >> 4, Kind::Text as u8);
         carry(&mut a, &mut b, &outs, 6);
         assert_eq!(received(&b, A), ["hello", "again"]);
+    }
+
+    #[test]
+    fn a_message_delivered_in_this_session_is_not_sent_again_before_its_receipt() {
+        let (mut a, mut b) = (chat(1), chat(2));
+        a.session_up(B, true, 0);
+        b.session_up(A, true, 0);
+        let (_, first) = a.send(B, "one", 0, false, 1);
+        let (_, second) = a.send(B, "two", 0, false, 2);
+        // the link has both; B has read only the first so far
+        for r in bytes(&second).1 {
+            a.delivered(&r, true, 3);
+        }
+        let answer = carry(&mut a, &mut b, &first, 3);
+        let again = carry(&mut b, &mut a, &answer, 4);
+        assert_eq!(bytes(&again).1, Vec::<String>::new(), "nothing sent twice");
+        assert_eq!(state(&a, B, 2), MessageState::Delivered);
+    }
+
+    #[test]
+    fn a_routine_message_draws_a_receipt_alone_once_the_receiver_has_nothing_to_say() {
+        let (mut a, mut b) = (chat(1), chat(2));
+        let outs = a.session_up(B, true, 0);
+        assert_eq!(outs, Vec::<Out>::new(), "nothing to say yet");
+        b.session_up(A, true, 0);
+        let (_, outs) = a.send(B, "hello", 0, false, 1);
+        let answer = carry(&mut a, &mut b, &outs, 2);
+        // B's greeting answers A's and says it holds message 1
+        carry(&mut b, &mut a, &answer, 3);
+        assert_eq!(state(&a, B, 1), MessageState::Received);
+        let (_, outs) = a.send(B, "again", 0, false, 10_000);
+        assert_eq!(carry(&mut a, &mut b, &outs, 10_100), Vec::<Out>::new());
+        assert_eq!(state(&a, B, 2), MessageState::Delivered);
+        assert_eq!(b.tick(10_100 + RECEIPT_QUIET_MS - 1), Vec::<Out>::new());
+        let receipt = b.tick(10_100 + RECEIPT_QUIET_MS);
+        assert_eq!(bytes(&receipt).0[0] >> 4, Kind::Receipt as u8);
+        carry(&mut b, &mut a, &receipt, 14_200);
+        assert_eq!(state(&a, B, 2), MessageState::Received);
+        assert_eq!(b.tick(30_000), Vec::<Out>::new(), "said once");
     }
 
     #[test]

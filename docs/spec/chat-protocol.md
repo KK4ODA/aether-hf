@@ -185,8 +185,9 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 3. A receiver reads the stream as records only when its first two bytes are a greeting's (kind 0,
    counter 0); otherwise it reads text lines.
 4. A message is resent in a later session when the other station's greeting does not cover it. A
-   receiver that holds a message's store and counter already does not show it again.
-   Messages go in counter order. A receiver takes a message's counter as what it holds up to, so
+   receiver that holds a message's store and counter already does not show it again. A message
+   the link delivered in the session under way is not sent again in it.
+5. Messages go in counter order. A receiver takes a message's counter as what it holds up to, so
    a sender with messages the link delivered but no receipt confirmed sends nothing new in a
    later session until the other station's greeting has said what it holds.
 6. A greeting from another store than the one last heard (a journal started afresh) holds
@@ -196,8 +197,10 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
    goes as a line of text; it is delivered when the link has all of it, and no receipt follows.
    A record that breaks a rule ends the records: what came before it stands, and what follows is
    not shown as chat.
-5. A receipt goes with the next record a station sends. It goes alone only for a message that
-   asked for an acknowledgement or whose precedence is priority or emergency.
+8. A receipt goes with the next record a station sends. It goes at once, alone, for a message
+   that asked for an acknowledgement or whose precedence is priority or emergency. For any other
+   message it goes alone once 4 s have passed since the message arrived with nothing of the
+   station's own to carry it, so the last lines of a conversation are confirmed in their session.
 
 ## 8. Change log
 
@@ -205,3 +208,4 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 | --- | --- | --- |
 | 1 (draft) | 2026-12-18 | First version: records, kinds 0-12, datagram body, capability bits |
 | 1 (draft) | 2026-12-18 | §3 counters per station written to; §7 messages in counter order, a new store, text lines, a malformed record |
+| 1 (draft) | 2026-12-18 | §7 rules numbered in order; a message delivered in the session is not resent in it (rule 4); a routine message's receipt goes alone after 4 s quiet (rule 8) |

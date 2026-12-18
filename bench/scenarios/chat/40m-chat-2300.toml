@@ -1,0 +1,30 @@
+name = "40m-chat-2300"
+description = """Aether Chat's step 1 gate (G1.1, G1.2) at 2300 Hz: 40 m, a Good path at +10 dB.
+Station a writes 100 chat lines to b before any call; then it calls, and b writes 100 back while
+the session is up. Every line must reach the other station once, in the order written, and come
+back marked received."""
+tags = ["40m", "chat"]
+bandwidth = 2300
+seconds = 2400
+seed = 302
+transfer_s = 2000
+
+[stations.a]
+callsign = "W4ODA"
+[stations.b]
+callsign = "KK4ODA"
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[script]
+steps = ["chat a 100", "connect", "chat b 100", "chat-wait 2000", "disconnect", "wait_idle 300"]
+
+[expect]
+connected = true
+chat = true
+delivered = true
+idle = true
+max_collisions = 0

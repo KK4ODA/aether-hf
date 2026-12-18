@@ -1,0 +1,30 @@
+name = "80m-chat-500"
+description = """Aether Chat's step 1 gate (G1.1, G1.2) at 500 Hz: 80 m, a Moderate path at +6 dB.
+Station a writes 100 chat lines to b before any call; then it calls, and b writes 100 back while
+the session is up. Every line must reach the other station once, in the order written, and come
+back marked received."""
+tags = ["80m", "chat"]
+bandwidth = 500
+seconds = 3600
+seed = 301
+transfer_s = 3000
+
+[stations.a]
+callsign = "W4ODA"
+[stations.b]
+callsign = "KK4ODA"
+
+[path]
+profile = "moderate"
+snr_db = 6.0
+cfo_hz = 2.0
+
+[script]
+steps = ["chat a 100", "connect", "chat b 100", "chat-wait 3000", "disconnect", "wait_idle 300"]
+
+[expect]
+connected = true
+chat = true
+delivered = true
+idle = true
+max_collisions = 0
