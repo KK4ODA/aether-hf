@@ -1,0 +1,69 @@
+name = "80m-chat-net-4h-500"
+description = """Aether Chat's step 6 gate (ADR-0161 §5): a four-hour net on 80 m at 500 Hz, net control
+and six stations on Moderate paths from -2 to +9 dB. Every twenty minutes net control sends a
+bulletin, each station acknowledges it, two report a status, one is given a task and answers it
+accepted and then done, net control calls the roll of the net list, checks its net table against
+its own history, and exports the log. Judged on no collision, the net table agreeing with the
+journal at every check, every export holding the journal, and the daemons' memory, open files and
+threads flat from the first round's end to the last. Runs by hand or weekly: it is in `long/`."""
+tags = ["80m", "chat", "datagram", "multi", "long"]
+bandwidth = 500
+seconds = 15600
+seed = 616
+transfer_s = 900
+
+[stations.a]
+callsign = "W4ODA"
+[stations.b]
+callsign = "KK4ODA"
+[stations.c]
+callsign = "ND1J"
+[stations.d]
+callsign = "WC4Y"
+[stations.e]
+callsign = "KE4QCM"
+[stations.f]
+callsign = "KQ4SAX"
+[stations.g]
+callsign = "KO4WX"
+
+[path]
+profile = "moderate"
+snr_db = 6.0
+cfo_hz = 2.0
+[path.a_to_f]
+snr_db = -2.0
+[path.f_to_a]
+snr_db = -2.0
+[path.a_to_g]
+snr_db = 9.0
+[path.g_to_a]
+snr_db = 9.0
+
+[script]
+setup = [
+  "chat-incident a Ice-storm exercise tactical=NET",
+  "chat-net-list a b c d e f g",
+]
+steps = [
+  "chat-bulletin a", "wait 40",
+  "chat-ack-bulletin b", "wait 25", "chat-ack-bulletin c", "wait 25",
+  "chat-ack-bulletin d", "wait 25", "chat-ack-bulletin e", "wait 25",
+  "chat-ack-bulletin f", "wait 25", "chat-ack-bulletin g", "wait 25",
+  "chat-status c on_assignment", "wait 25", "chat-status e busy", "wait 25",
+  "chat-task a d", "wait 40", "chat-task-reply d accepted", "wait 40",
+  "chat-rollcall a b c d e f g", "roll-wait 400",
+  "wait 20", "chat-task-reply d done", "wait 40",
+  "net-check a", "chat-export a",
+  "wait 540",
+]
+repeat = 12
+continue_on_failure = true
+
+[expect]
+net = true
+export = true
+max_collisions = 0
+max_rss_growth_mb = 50
+max_fd_growth = 10
+max_thread_growth = 2

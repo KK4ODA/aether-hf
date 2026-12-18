@@ -351,6 +351,24 @@ impl Chat {
         (message, outs)
     }
 
+    /// The operator sends `to` a message of another kind (ADR-0161: a status, a task) in a
+    /// session: queued, and handed to the session if it is with `to`.
+    pub fn send_kind(
+        &mut self,
+        to: &str,
+        text: &str,
+        precedence: u8,
+        ack: bool,
+        what: Written,
+        now_ms: u64,
+    ) -> (Message, Vec<Out>) {
+        let message = self
+            .journal
+            .add_out_kind(to, text, precedence, ack, what, now_ms);
+        let outs = self.queued(&message, now_ms);
+        (message, outs)
+    }
+
     /// The operator sends `to` a form filled in (`forms::fill`).
     pub fn send_form(
         &mut self,
@@ -423,6 +441,7 @@ impl Chat {
             Written::Ack {
                 refers: of.counter,
                 code,
+                of_broadcast: false,
             },
             now_ms,
         );
@@ -614,7 +633,13 @@ impl Chat {
                     self.file_record(&remote, record, now_ms);
                 }
                 Some(
-                    kind @ (Kind::Text | Kind::Ack | Kind::Form | Kind::CheckIn | Kind::FileOffer),
+                    kind @ (Kind::Text
+                    | Kind::Ack
+                    | Kind::Form
+                    | Kind::CheckIn
+                    | Kind::Status
+                    | Kind::Task
+                    | Kind::FileOffer),
                 ) if self.take_message(&remote, record, kind, Via::Records, now_ms) => {
                     receipt_asked |= record.ack_asked
                         || Precedence::of(record.precedence) >= Precedence::Priority;
@@ -660,6 +685,7 @@ impl Chat {
         }
         let mut form = None;
         let mut file = None;
+        let mut flagged = false;
         let (text, heard_kind, code) = match kind {
             Kind::FileOffer => {
                 // a file comes only in a session: its bytes need one
@@ -673,11 +699,12 @@ impl Chat {
                 file = Some(offered);
                 (name, MessageKind::File, None)
             }
-            Kind::Ack => {
-                let Ok((code, comment)) = aether_chat::records::read_ack(record) else {
+            Kind::Ack | Kind::Status | Kind::Task => {
+                let Some((words, shown, code, flag)) = coded_message(kind, record) else {
                     return false;
                 };
-                (comment, MessageKind::Ack, Some(code))
+                flagged = flag;
+                (words, shown, Some(code))
             }
             Kind::Form => {
                 let Ok((fingerprint, body)) = aether_chat::records::read_form(record) else {
@@ -722,6 +749,7 @@ impl Chat {
                 from: None,
                 roll: None,
                 file,
+                flagged,
             },
             now_ms,
         );
@@ -732,7 +760,10 @@ impl Chat {
         if offered {
             self.offered(remote, id, now_ms);
         }
-        if let (Some(code), Some(refers)) = (code, record.refers) {
+        if heard_kind == MessageKind::Ack
+            && !flagged
+            && let (Some(code), Some(refers)) = (code, record.refers)
+        {
             self.acknowledged(remote, refers, code, &text, now_ms);
         }
         if let Some(session) = self.session.as_mut()
@@ -1114,12 +1145,19 @@ pub(super) fn encode(message: &Message) -> Result<Vec<u8>, aether_chat::records:
             }
             .record(message.counter)?
         }
+        MessageKind::Ack if message.of_broadcast => aether_chat::records::ack_of_broadcast(
+            message.counter,
+            message.refers.unwrap_or(0),
+            ack_kind(message.code.unwrap_or(1)),
+            &message.text,
+        ),
         MessageKind::Ack => aether_chat::records::ack(
             message.counter,
             message.refers.unwrap_or(0),
             ack_kind(message.code.unwrap_or(1)),
             &message.text,
         ),
+        MessageKind::Status | MessageKind::Task => coded_record(message),
         MessageKind::Text => aether_chat::records::text(message.counter, &message.text),
         MessageKind::Form => {
             let payload = message
@@ -1160,6 +1198,40 @@ pub(super) fn encode(message: &Message) -> Result<Vec<u8>, aether_chat::records:
         record = record.asking_ack();
     }
     record.encode()
+}
+
+/// An acknowledgement, a status or a task as it shows (ADR-0161): its words, its kind, its
+/// code without the flag, and whether the flag was set.
+fn coded_message(kind: Kind, record: &Record) -> Option<(String, MessageKind, u8, bool)> {
+    let (code, words) = if kind == Kind::Ack {
+        aether_chat::records::read_ack(record).ok()?
+    } else {
+        aether_chat::records::read_coded(record).ok()?
+    };
+    let (shown, flag) = match kind {
+        Kind::Ack => (MessageKind::Ack, aether_chat::records::ACK_OF_BROADCAST),
+        Kind::Task => (MessageKind::Task, aether_chat::records::TASK_BY_SENDER),
+        _ => (MessageKind::Status, 0),
+    };
+    Some((words, shown, code & !flag, flag != 0 && code & flag != 0))
+}
+
+/// A status's or a task's record (ADR-0161): a task's change by its assigner carries the flag.
+fn coded_record(message: &Message) -> aether_chat::records::Record {
+    use aether_chat::records::{Kind as K, Record as R, TASK_BY_SENDER};
+    let (kind, flag) = if message.kind == MessageKind::Task {
+        let by_sender = message.assigner && message.refers.is_some();
+        (K::Task, if by_sender { TASK_BY_SENDER } else { 0 })
+    } else {
+        (K::Status, 0)
+    };
+    let mut payload = vec![message.code.unwrap_or(1) | flag];
+    payload.extend(message.text.as_bytes());
+    let record = R::new(kind, message.counter, payload);
+    match (kind, message.refers) {
+        (K::Task, Some(refers)) => record.referring_to(refers),
+        _ => record,
+    }
 }
 
 /// What a check-in shows: its words, or that it has traffic.
@@ -1375,6 +1447,7 @@ mod tests {
     fn the_greeting_names_the_incident_and_each_message_carries_it() {
         let (mut a, mut b) = (chat(1), chat(2));
         a.set_incident(super::super::journal::Incident {
+            net: Vec::new(),
             name: "Ice storm".into(),
             tactical: "EOC".into(),
             exercise: true,
@@ -1486,7 +1559,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_of_a_kind_not_shown_still_takes_its_counter() {
+    fn a_status_in_a_session_is_kept_with_its_code_and_takes_its_counter() {
         let (mut a, mut b) = (chat(1), chat(2));
         b.session_up(A, true, 1);
         let greeting = aether_chat::records::Greeting::new(1, 0)
@@ -1502,7 +1575,16 @@ mod tests {
         data.extend(status);
         data.extend(text);
         b.received(&data, 2);
-        assert_eq!(received(&b, A), ["after it"]);
+        // a status is shown since ADR-0161; its words here are none
+        assert_eq!(received(&b, A), ["", "after it"]);
+        let status = b
+            .journal()
+            .conversation(A)
+            .unwrap()
+            .message(Dir::In, 1)
+            .cloned()
+            .unwrap();
+        assert_eq!((status.kind, status.code), (MessageKind::Status, Some(1)));
         assert_eq!(b.journal().conversation(A).unwrap().peer.up_to, 2);
         let _ = &mut a;
     }

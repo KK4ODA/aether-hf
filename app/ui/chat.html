@@ -42,6 +42,10 @@
           <input id="chat-new-call" class="mono" placeholder="Callsign" aria-label="Callsign for a new conversation" title="Type a callsign and press Enter to open a conversation with that station" autocapitalize="characters" spellcheck="false" />
           <button class="small" id="btn-chat-new" title="Open a conversation with the callsign typed">Open</button>
         </div>
+        <div class="chat-sect">
+          <button class="small" id="btn-net" aria-pressed="false" title="Net control: one row a station, its last status, assignment, roll call answer and acknowledgement of your last bulletin. Built from what was received; nothing goes on the air">Net control</button>
+          <button class="small" id="btn-my-status" title="Set this station's status (available, busy, on assignment…) and send it to every station or one">Status…</button>
+        </div>
         <h2 class="chat-sect-title" id="conv-title" title="Every station the modem's journal holds messages for or from, the latest first">Conversations</h2>
         <ul class="chat-list" id="conversations" aria-labelledby="conv-title" role="listbox" tabindex="0" title="Alt+Up and Alt+Down move between conversations"></ul>
         <h2 class="chat-sect-title" id="heard-title" title="The stations this modem has heard lately: SNR, bandwidth, and whether their last beacon said they speak Aether Chat">Heard</h2>
@@ -83,6 +87,37 @@
           </div>
         </div>
       </main>
+      <section class="chat-main chat-net" id="net-view" aria-label="Net control" hidden>
+        <div class="chat-head">
+          <span class="call chat-head-call" id="net-name" title="The net or incident: name it in Incident…">Net</span>
+          <span class="sub" id="net-count" title="Stations on the net list, and how many reported"></span>
+          <span class="chat-sp"></span>
+          <button class="small" id="btn-net-list" title="The stations of the net, in the order you work them: they are listed first, even before they report">Net list…</button>
+          <button class="small" id="btn-net-roll" title="Call the roll of the net list: each station answers in its own slot, in that order">Call roll</button>
+          <button class="small" id="btn-net-bulletin" title="Write a bulletin to every station: the next column shows who acknowledged it">Bulletin…</button>
+          <button class="small" id="btn-net-task" title="Give one station a task: it answers accepted, done or unable">Task…</button>
+          <button class="small" id="btn-net-export" title="Write the log as a CSV file to the exports folder beside the configuration">Export log</button>
+          <button class="small" id="btn-net-close" title="Back to the conversation">Close</button>
+        </div>
+        <div class="table-pane chat-net-pane">
+          <table class="chat-net-table" id="net-table" title="One row a station, built from what was received; nothing here goes on the air">
+            <thead>
+              <tr>
+                <th title="The station; click to open its conversation">Station</th>
+                <th title="Its tactical call, from its greeting">Tactical</th>
+                <th title="When it was last heard: a frame or a message">Last heard</th>
+                <th title="The SNR of the last frame heard from it">SNR</th>
+                <th title="Its last status or check-in">Status</th>
+                <th title="The last task between you and it, and where it stands">Assignment</th>
+                <th id="net-bulletin-head" title="Its acknowledgement of your last bulletin">Bulletin</th>
+                <th title="Its answer to your last roll call">Roll</th>
+              </tr>
+            </thead>
+            <tbody id="net-rows"></tbody>
+          </table>
+          <p class="sub chat-empty" id="net-empty">No station yet: set the net list, or wait for stations to report.</p>
+        </div>
+      </section>
     </div>
     <footer class="chat-status" aria-label="Station">
       <span id="st-state" title="What the station is doing">—</span>
@@ -188,6 +223,60 @@
           <span class="chat-sp"></span>
           <button value="cancel" formnovalidate>Cancel</button>
           <button value="call" class="primary" id="btn-roll-call" title="Send the roll call on the air now">Call the roll</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="status-dialog" aria-labelledby="status-dialog-title">
+      <form method="dialog" class="quick-form" id="status-form">
+        <h2 id="status-dialog-title">This station's status</h2>
+        <div class="chat-crow">
+          <select id="status-code" aria-label="Status" title="This station's status">
+            <option value="available">Available</option>
+            <option value="busy">Busy</option>
+            <option value="on_assignment">On assignment</option>
+            <option value="away">Away</option>
+            <option value="needs_assistance">Needs assistance</option>
+            <option value="closing">Closing (leaving the net)</option>
+          </select>
+          <input id="status-words" maxlength="200" placeholder="Words (where, what)" aria-label="Words with the status" title="Words sent with the status, one line of 200 bytes at most" />
+        </div>
+        <div class="chat-crow">
+          <input id="status-to" class="mono narrow" value="ALL" aria-label="To" autocapitalize="characters" spellcheck="false" title="ALL sends it to every station at once; a callsign sends it to that station" />
+          <span class="sub" id="status-said" role="status" title="What the modem answered"></span>
+          <span class="chat-sp"></span>
+          <button value="cancel" formnovalidate>Cancel</button>
+          <button value="send" class="primary" id="btn-status-send" title="Send the status on the air now">Send status</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="task-dialog" aria-labelledby="task-dialog-title">
+      <form method="dialog" class="quick-form" id="task-form">
+        <h2 id="task-dialog-title">Task</h2>
+        <div class="chat-crow">
+          <input id="task-to" class="mono narrow" placeholder="Callsign" aria-label="The station" autocapitalize="characters" spellcheck="false" title="The one station the task is for" />
+          <input id="task-words" maxlength="200" placeholder="What to do" aria-label="The task" title="The task, one line of 200 bytes at most" />
+        </div>
+        <div class="chat-crow">
+          <select id="task-via" class="narrow" aria-label="How it goes" title="On the air now: at once, outside any session. In a session: with the next session with that station">
+            <option value="datagram">On the air now</option>
+            <option value="session">In a session</option>
+          </select>
+          <span class="sub" id="task-said" role="status" title="What the modem answered"></span>
+          <span class="chat-sp"></span>
+          <button value="cancel" formnovalidate>Cancel</button>
+          <button value="send" class="primary" id="btn-task-send" title="Give the station this task">Assign</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="netlist-dialog" aria-labelledby="netlist-dialog-title">
+      <form method="dialog" class="quick-form" id="netlist-form">
+        <h2 id="netlist-dialog-title">Net list</h2>
+        <textarea id="netlist-stations" rows="5" class="mono" aria-label="The stations of the net" spellcheck="false" autocapitalize="characters" title="Callsigns separated by spaces, commas or new lines, 32 at most, in the order you work them"></textarea>
+        <div class="chat-crow">
+          <span class="sub" id="netlist-said" role="status" title="What is wrong with the list"></span>
+          <span class="chat-sp"></span>
+          <button value="cancel" formnovalidate>Cancel</button>
+          <button value="save" class="primary" id="btn-netlist-save" title="Keep this list with the incident">Save</button>
         </div>
       </form>
     </dialog>

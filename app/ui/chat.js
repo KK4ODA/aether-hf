@@ -110,6 +110,17 @@ const ACK_CODES = [
 ];
 const ACK_WORDS = { 1: "Received", 2: "Understood", 3: "Will do", 4: "Unable" };
 
+// The status and task codes (chat-protocol.md §4.3), by number and by the API's names.
+const STATUS_WORDS = {
+  1: "Available",
+  2: "Busy",
+  3: "On assignment",
+  4: "Away",
+  5: "Needs assistance",
+  6: "Closing",
+};
+const TASK_WORDS = { 1: "Assigned", 2: "Accepted", 3: "Done", 4: "Cancelled", 5: "Unable" };
+
 // The message of this conversation an acknowledgement refers to: an incoming one refers to
 // this station's message by its counter (an outgoing message's counter is its number); an
 // outgoing one to the other station's counter.
@@ -252,7 +263,10 @@ async function open(callsign) {
   $("chat-text").disabled = false;
   $("btn-chat-send").disabled = false;
   $("btn-chat-form").disabled = false;
-  $("btn-chat-file").disabled = isAll(call);
+  $("btn-chat-file").disabled = false;
+  $("btn-chat-file").title = isAll(call)
+    ? "Send a file to every station that hears you, about 10 kB at most: coded pieces in datagrams, repaired when a station asks for more"
+    : "Offer this station a file: it goes in a session once the other station accepts it, and goes on after a dropped session from where it stopped";
   const to = isAll(call) ? "every station" : call;
   $("chat-text").placeholder = `Message to ${to}`;
   $("chat-text").setAttribute("aria-label", `Message to ${to}`);
@@ -412,6 +426,25 @@ function messageElement(m) {
     tag.title = "A check-in: the answer to a roll call, in its slot";
     head.append(tag);
     text.textContent = m.text ? `Checks in: ${m.text}` : "Checks in";
+  } else if (m.kind === "status") {
+    box.classList.add("status");
+    const tag = document.createElement("span");
+    tag.textContent = "status";
+    tag.title = "A station's status, as its operator set it";
+    head.append(tag);
+    const word = STATUS_WORDS[m.code] ?? "Status";
+    text.textContent = m.text ? `${word}: ${m.text}` : word;
+  } else if (m.kind === "task") {
+    box.classList.add("task");
+    const tag = document.createElement("span");
+    tag.textContent = m.refers ? `task #${referredId(m) ?? m.refers}` : "task";
+    tag.title = m.refers
+      ? "A change to a task: accepted, done, cancelled or unable"
+      : "A task assigned to one station";
+    head.append(tag);
+    const word = TASK_WORDS[m.code] ?? "Task";
+    text.textContent = m.text ? `${word}: ${m.text}` : word;
+    if (!m.refers && m.dir === "in") box.append(head, text, taskRow(m));
   } else if (m.kind === "file" && m.file) {
     box.classList.add("file");
     const tag = document.createElement("span");
@@ -429,7 +462,7 @@ function messageElement(m) {
     tag.title = "Sent as a datagram, outside any session: heard by every station on the channel";
     head.append(tag);
   }
-  box.append(head, text);
+  if (!box.contains(text)) box.append(head, text);
   if (m.roll) box.append(rollTable(m));
   if (m.kind === "form") {
     const print = document.createElement("button");
@@ -458,7 +491,7 @@ function messageElement(m) {
       cancel.addEventListener("click", () => cancelMessage(m));
       box.append(cancel);
     }
-  } else if (m.kind !== "ack" && m.via === "records") {
+  } else if (!["ack", "task", "status"].includes(m.kind) && m.via === "records") {
     if (m.answered) {
       const line = document.createElement("div");
       line.className = "chat-msg-state ok";
@@ -471,8 +504,45 @@ function messageElement(m) {
       box.append(line);
     }
     box.append(ackRow(m));
+  } else if (isAll(m.callsign) && m.from && ["text", "form", "file"].includes(m.kind)) {
+    // a bulletin: its acknowledgement goes to its sender at once, in a datagram (ADR-0161)
+    if (m.answered) {
+      const line = document.createElement("div");
+      line.className = "chat-msg-state ok";
+      line.textContent = `You answered ${m.from}: ${ACK_WORDS[m.answered] ?? "acknowledged"}`;
+      box.append(line);
+    } else {
+      box.append(ackRow(m));
+    }
   }
   return box;
+}
+
+// The answers to a task this station was given: each goes to the station that assigned it.
+function taskRow(m) {
+  const row = document.createElement("div");
+  row.className = "chat-ack-row";
+  for (const [state, word] of [["accepted", "Accept"], ["done", "Done"], ["unable", "Unable"]]) {
+    const button = document.createElement("button");
+    button.className = "small";
+    button.textContent = word;
+    button.title = `Tell ${m.callsign} this task is ${state.replace("_", " ")}`;
+    button.addEventListener("click", () => changeTask(m.callsign, m.id, "in", state));
+    row.append(button);
+  }
+  return row;
+}
+
+async function changeTask(callsign, id, dir, state) {
+  try {
+    const answer = await call("chat.task", { to: callsign, id, dir, state, words: "" });
+    if (answer.message) onChat(answer.message);
+    await loadHistory();
+    if (!$("net-view").hidden) await loadNet();
+    say("");
+  } catch (error) {
+    say(error.message);
+  }
 }
 
 // ── files (ADR-0159) ────────────────────────────────────────────────
@@ -506,6 +576,18 @@ function fileRow(m) {
   const f = m.file;
   const part = `${sizeWords(f.done ?? 0)} of ${sizeWords(f.size)}`;
   const out = [];
+  if (m.dir === "out" && isAll(m.callsign)) {
+    const cast = (chatStatus?.casting ?? []).find((c) => c.id === m.id);
+    if (cast) {
+      const words = `Sending to every station: round ${cast.round}, ${cast.sent} pieces` + (cast.window ? ", listening for repairs" : "");
+      out.push(fileLine(words, "wait"));
+    } else if (m.state === "sent") {
+      out.push(fileLine("On the air to every station; not confirmed", "ok"));
+    } else {
+      out.push(fileLine("Waiting to go to every station", "wait"));
+    }
+    return out;
+  }
   if (m.dir === "out") {
     const words = {
       offered: m.state === "queued" ? "Offered when a session is up" : `Offered, waiting for ${m.callsign} to accept`,
@@ -520,6 +602,14 @@ function fileRow(m) {
     if (f.state === "offered" || f.state === "accepted") {
       out.push(button("Cancel", "Take the file back: what has not gone stays here", () => fileAct("chat.file.cancel", m)));
     }
+    return out;
+  }
+  if (isAll(m.callsign) && f.state !== "complete" && f.state !== "corrupt") {
+    const catching = (chatStatus?.catching ?? []).find((c) => c.id === m.id);
+    const words = catching?.needed
+      ? `Catching: ${catching.held} of ${catching.needed} pieces` + (catching.repairs ? `, asked ${catching.repairs} times` : "")
+      : "Catching the pieces";
+    out.push(fileLine(words, "wait"));
     return out;
   }
   const words = {
@@ -616,6 +706,17 @@ function airWords(bytes) {
   return `about ${minutes(1000)} min at 1000 bit/s (a good 2300 Hz path), ${minutes(100)} min at 100 bit/s (a weak 500 Hz path)`;
 }
 
+// A file to every station goes as coded pieces, one datagram each (ADR-0160): its first round
+// is the pieces, a tenth more, the offer and the seal; repairs come after.
+function castAirWords(bytes) {
+  const piece = chatStatus?.cast_piece ?? 0;
+  const air = chatStatus?.cast_piece_air_s ?? 0;
+  if (!piece || !air) return "the station cannot send datagrams now";
+  const k = Math.ceil(bytes / piece);
+  const datagrams = k + Math.ceil(k / 10) + 2;
+  return `${k} pieces, first round about ${Math.max(1, Math.round((datagrams * air) / 60))} min, then repairs`;
+}
+
 async function renderPicked() {
   const original = $("file-pick").files?.[0] ?? null;
   $("file-size-row").hidden = !original || !SHOWN.includes(original.type) || original.type === "image/gif";
@@ -630,19 +731,21 @@ async function renderPicked() {
   } catch {
     picked = original;
   }
-  const max = chatStatus?.file_max ?? 1048576;
+  const toAll = isAll(current);
+  const max = toAll ? (chatStatus?.cast_max ?? 0) : (chatStatus?.file_max ?? 1048576);
   const over = picked.size > max;
   $("file-info").textContent = over
-    ? `${sizeWords(picked.size)}: over the ${sizeWords(max)} a file may be`
-    : `${picked.name} · ${sizeWords(picked.size)}: ${airWords(picked.size)}`;
+    ? `${sizeWords(picked.size)}: over the ${sizeWords(max)} a file ${toAll ? "to every station" : ""} may be`.replace("  ", " ")
+    : `${picked.name} · ${sizeWords(picked.size)}: ${toAll ? castAirWords(picked.size) : airWords(picked.size)}`;
   $("btn-file-send").disabled = over || picked.size === 0;
 }
 $("file-pick").addEventListener("change", renderPicked);
 $("file-scale").addEventListener("change", renderPicked);
 
 function openFile() {
-  if (!current || isAll(current)) return;
-  $("file-dialog-title").textContent = `File to ${current}`;
+  if (!current) return;
+  $("file-dialog-title").textContent = isAll(current) ? "File to every station" : `File to ${current}`;
+  $("btn-file-send").textContent = isAll(current) ? "Send to all" : "Offer file";
   $("file-said").textContent = "";
   $("file-pick").value = "";
   renderPicked();
@@ -772,7 +875,9 @@ function ackRow(m) {
     button.className = "small";
     button.textContent = word;
     button.dataset.code = code;
-    button.title = `${why}: sent to ${m.callsign} as an acknowledgement of message ${m.id}`;
+    button.title = isAll(m.callsign)
+      ? `${why}: sent to ${m.from} at once as an acknowledgement of its bulletin`
+      : `${why}: sent to ${m.callsign} as an acknowledgement of message ${m.id}`;
     button.addEventListener("click", () => acknowledge(m, code, comment.value));
     parts.append(button);
   }
@@ -801,6 +906,7 @@ async function cancelMessage(m) {
 
 // A chat event: a message changed or arrived.
 function onChat(message) {
+  if (!$("net-view").hidden) scheduleNet();
   const call = normalise(message.callsign);
   if (call === current) {
     const at = messages.findIndex((m) => m.dir === message.dir && m.id === message.id);
@@ -813,6 +919,12 @@ function onChat(message) {
 }
 
 let conversationsTimer = null;
+let netTimer = null;
+function scheduleNet() {
+  clearTimeout(netTimer);
+  netTimer = setTimeout(loadNet, 300);
+}
+
 function scheduleConversations() {
   clearTimeout(conversationsTimer);
   conversationsTimer = setTimeout(loadConversations, 250);
@@ -1279,6 +1391,213 @@ $("roll-form").addEventListener("submit", async (event) => {
     $("roll-dialog").close();
   } catch (error) {
     $("roll-said").textContent = error.message;
+  }
+});
+
+// ── net control (ADR-0161) ──────────────────────────────────────────
+// The table is the modem's `chat.net`: built from the journal and the stations heard each time
+// it is asked. Nothing in it goes on the air; the buttons send what they say.
+let netTable = null;
+
+function showNet(on) {
+  $("net-view").hidden = !on;
+  document.querySelector("main.chat-main").hidden = on;
+  $("btn-net").setAttribute("aria-pressed", String(on));
+  if (on) loadNet();
+}
+$("btn-net").addEventListener("click", () => showNet($("net-view").hidden));
+$("btn-net-close").addEventListener("click", () => showNet(false));
+
+async function loadNet() {
+  if (!connected()) return;
+  try {
+    netTable = (await call("chat.net")).net;
+  } catch (error) {
+    say(error.message);
+    return;
+  }
+  renderNet();
+}
+
+function netCell(text, title = "", kind = "") {
+  const cell = document.createElement("td");
+  cell.textContent = text;
+  if (title) cell.title = title;
+  if (kind) cell.className = kind;
+  return cell;
+}
+
+const STATUS_KIND = { 1: "ok", 2: "warn", 3: "ok", 4: "warn", 5: "bad", 6: "warn" };
+const TASK_KIND = { 1: "warn", 2: "ok", 3: "ok", 4: "", 5: "bad" };
+const ROLL_WORDS = { answered: ["Answered", "ok"], missing: ["No answer", "bad"], waiting: ["Waiting", "warn"] };
+
+function renderNet() {
+  const net = netTable;
+  if (!net) return;
+  $("net-name").textContent = net.name ? `Net: ${net.name}` : "Net";
+  const listed = net.stations.filter((r) => r.listed).length;
+  $("net-count").textContent = `${listed} on the list · ${net.stations.length - listed} more reported`;
+  $("net-bulletin-head").textContent = net.bulletin ? `Bulletin #${net.bulletin.id}` : "Bulletin";
+  const rows = $("net-rows");
+  rows.replaceChildren();
+  for (const r of net.stations) {
+    const tr = document.createElement("tr");
+    const station = netCell(r.callsign, `Open the conversation with ${r.callsign}`, "call");
+    station.tabIndex = 0;
+    station.addEventListener("click", () => {
+      showNet(false);
+      open(r.callsign);
+    });
+    tr.append(station);
+    tr.append(netCell(r.tactical ?? ""));
+    tr.append(
+      r.last_heard_ms
+        ? netCell(timeOf(r.last_heard_ms), new Date(r.last_heard_ms).toLocaleString())
+        : netCell(r.listed ? "not yet" : "", r.listed ? "On the net list, not heard yet" : ""),
+    );
+    tr.append(netCell(r.snr_db == null ? "" : `${Math.round(r.snr_db)} dB`));
+    if (r.status) {
+      const word = r.status.kind === "checkin" ? "Checked in" : (STATUS_WORDS[r.status.code] ?? "Status");
+      const text = r.status.words ? `${word}: ${r.status.words}` : word;
+      tr.append(netCell(text, `Since ${new Date(r.status.at_ms).toLocaleString()}`, r.status.kind === "checkin" ? "ok" : (STATUS_KIND[r.status.code] ?? "")));
+    } else {
+      tr.append(netCell(r.listed ? "Expected" : ""));
+    }
+    if (r.task) {
+      const cell = netCell(
+        `${r.task.words} · ${TASK_WORDS[r.task.state] ?? r.task.state}`,
+        `Since ${new Date(r.task.at_ms).toLocaleString()}`,
+        TASK_KIND[r.task.state] ?? "",
+      );
+      if (r.task.state === 1 || r.task.state === 2) {
+        const cancel = document.createElement("button");
+        cancel.className = "small ghost";
+        cancel.textContent = "Cancel";
+        cancel.title = `Cancel this task: ${r.callsign} is told`;
+        cancel.addEventListener("click", () => changeTask(r.callsign, r.task.id, "out", "cancelled"));
+        cell.append(" ", cancel);
+      }
+      tr.append(cell);
+    } else {
+      tr.append(netCell(""));
+    }
+    tr.append(
+      r.bulletin
+        ? netCell(ACK_WORDS[r.bulletin] ?? "Acknowledged", "Its acknowledgement of your last bulletin", r.bulletin === 4 ? "warn" : "ok")
+        : netCell(net.bulletin ? "No answer" : "", "", net.bulletin ? "warn" : ""),
+    );
+    const roll = r.roll ? ROLL_WORDS[r.roll] : null;
+    tr.append(roll ? netCell(roll[0], "", roll[1]) : netCell(""));
+    rows.append(tr);
+  }
+  $("net-empty").hidden = net.stations.length > 0;
+}
+
+function netList() {
+  return chatStatus?.incident?.net ?? [];
+}
+
+$("btn-net-list").addEventListener("click", () => {
+  $("netlist-stations").value = netList().join(" ");
+  $("netlist-said").textContent = "";
+  $("netlist-dialog").showModal();
+});
+$("netlist-form").addEventListener("submit", async (event) => {
+  if (event.submitter?.value !== "save") return;
+  event.preventDefault();
+  const net = $("netlist-stations").value.split(/[\s,;]+/).map(normalise).filter(Boolean);
+  const wrong = net.find((c) => !CALLSIGN.test(c));
+  if (wrong) {
+    $("netlist-said").textContent = `${wrong} is not a callsign`;
+    return;
+  }
+  try {
+    const answer = await call("chat.incident", { net: net.length ? net : null });
+    chatStatus = { ...(chatStatus ?? {}), incident: answer.incident };
+    $("netlist-dialog").close();
+    loadNet();
+  } catch (error) {
+    $("netlist-said").textContent = error.message;
+  }
+});
+
+$("btn-net-roll").addEventListener("click", async () => {
+  const stations = netList();
+  if (stations.length === 0) {
+    $("btn-net-list").click();
+    return;
+  }
+  try {
+    const answer = await call("chat.rollcall", { stations });
+    if (answer.message) onChat(answer.message);
+    loadNet();
+  } catch (error) {
+    say(error.message);
+  }
+});
+
+$("btn-net-bulletin").addEventListener("click", async () => {
+  showNet(false);
+  await open(ALL);
+});
+
+$("btn-net-export").addEventListener("click", async () => {
+  try {
+    const incident = chatStatus?.incident?.name;
+    const answer = await call("chat.export", incident ? { format: "csv", incident } : { format: "csv" });
+    say(`${answer.messages} message${answer.messages === 1 ? "" : "s"} written to ${answer.path}`);
+  } catch (error) {
+    say(error.message);
+  }
+});
+
+$("btn-net-task").addEventListener("click", () => {
+  $("task-to").value = current && !isAll(current) ? current : "";
+  $("task-words").value = "";
+  $("task-said").textContent = "";
+  $("task-dialog").showModal();
+});
+$("task-form").addEventListener("submit", async (event) => {
+  if (event.submitter?.value !== "send") return;
+  event.preventDefault();
+  const to = normalise($("task-to").value);
+  if (!CALLSIGN.test(to)) {
+    $("task-said").textContent = "A task goes to one station: type its callsign";
+    return;
+  }
+  try {
+    const answer = await call("chat.task", { to, words: $("task-words").value.trim(), via: $("task-via").value });
+    if (answer.message) onChat(answer.message);
+    $("task-dialog").close();
+    if (!$("net-view").hidden) loadNet();
+  } catch (error) {
+    $("task-said").textContent = error.message;
+  }
+});
+
+$("btn-my-status").addEventListener("click", () => {
+  $("status-said").textContent = "";
+  $("status-dialog").showModal();
+});
+$("status-form").addEventListener("submit", async (event) => {
+  if (event.submitter?.value !== "send") return;
+  event.preventDefault();
+  const to = normalise($("status-to").value) || ALL;
+  if (!isAll(to) && !CALLSIGN.test(to)) {
+    $("status-said").textContent = `${to} is not a callsign`;
+    return;
+  }
+  try {
+    const answer = await call("chat.send", {
+      to,
+      status: $("status-code").value,
+      text: $("status-words").value.trim(),
+      via: "datagram",
+    });
+    if (answer.message) onChat(answer.message);
+    $("status-dialog").close();
+  } catch (error) {
+    $("status-said").textContent = error.message;
   }
 });
 

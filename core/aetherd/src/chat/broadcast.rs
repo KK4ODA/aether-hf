@@ -181,6 +181,44 @@ impl Casts {
     }
 }
 
+impl Chat {
+    /// The files this station sends to every station, as `chat.status` shows them: the
+    /// message, the round, the pieces sent, and whether a seal's window is open.
+    #[must_use]
+    pub fn casts_status(&self) -> Vec<serde_json::Value> {
+        self.casts
+            .sending
+            .iter()
+            .map(|cast| {
+                serde_json::json!({
+                    "id": cast.id,
+                    "round": cast.round,
+                    "sent": cast.sent,
+                    "window": cast.window_until.is_some(),
+                })
+            })
+            .collect()
+    }
+
+    /// Files from other stations being caught: pieces held of those needed.
+    #[must_use]
+    pub fn catches_status(&self) -> Vec<serde_json::Value> {
+        self.casts
+            .catching
+            .values()
+            .filter(|c| !c.done)
+            .map(|c| {
+                serde_json::json!({
+                    "id": c.id,
+                    "held": c.decoder.as_ref().map(Decoder::rank),
+                    "needed": c.decoder.as_ref().map(Decoder::k),
+                    "repairs": c.repairs,
+                })
+            })
+            .collect()
+    }
+}
+
 fn reference(id: u32, tag: char) -> String {
     format!("chat-bf:{id}:{tag}")
 }

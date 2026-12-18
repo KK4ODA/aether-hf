@@ -9,6 +9,7 @@ pub mod export;
 pub mod files;
 pub mod forms;
 pub mod journal;
+pub mod net;
 pub mod service;
 pub mod transfer;
 
@@ -133,7 +134,99 @@ impl Chat {
         comment: &str,
         now_ms: u64,
     ) -> Result<Message, &'static str> {
+        if callsign == journal::ALL {
+            return self.answer_broadcast(station, id, code, comment, now_ms);
+        }
         let (message, outs) = self.acknowledge(callsign, id, code, comment, now_ms)?;
+        hand(station, self.pace(outs));
+        Ok(message)
+    }
+
+    /// The operator acknowledges a broadcast (ADR-0161): the acknowledgement goes to the
+    /// station that sent it, as a datagram whose receipt is waited for, naming the broadcast by
+    /// its counter among that station's broadcasts.
+    fn answer_broadcast<P: Ptt>(
+        &mut self,
+        station: &mut Station<P>,
+        id: u32,
+        code: u8,
+        comment: &str,
+        now_ms: u64,
+    ) -> Result<Message, &'static str> {
+        if !(1..=4).contains(&code) {
+            return Err("an acknowledgement is 1 received, 2 understood, 3 will do or 4 unable");
+        }
+        let of = self
+            .journal()
+            .conversation(journal::ALL)
+            .and_then(|c| c.message(Dir::In, id))
+            .cloned()
+            .ok_or("there is no such message")?;
+        let from = of
+            .from
+            .clone()
+            .ok_or("that broadcast does not say who sent it")?;
+        if of.counter == 0
+            || matches!(
+                of.kind,
+                MessageKind::Ack | MessageKind::CheckIn | MessageKind::RollCall
+            )
+        {
+            return Err("that broadcast is not one to acknowledge");
+        }
+        let (message, outs) = self.send_datagram_kind(
+            &from,
+            comment,
+            of.precedence,
+            false,
+            datagram::ANSWER_S,
+            journal::Written::Ack {
+                refers: of.counter,
+                code,
+                of_broadcast: true,
+            },
+            now_ms,
+        )?;
+        if let Some(answered) = self.journal_mut().set_answered(journal::ALL, id, code) {
+            self.changed.push(answered);
+        }
+        hand(station, self.pace(outs));
+        Ok(message)
+    }
+
+    /// The operator sends a status or a task (ADR-0161): in a session with `to`, or as a
+    /// datagram (`datagram`; a status to [`journal::ALL`] always goes as one).
+    ///
+    /// # Errors
+    /// When a datagram cannot carry it, or a task goes to every station.
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_kind<P: Ptt>(
+        &mut self,
+        station: &mut Station<P>,
+        to: &str,
+        text: &str,
+        precedence: u8,
+        what: journal::Written,
+        datagram: bool,
+        now_ms: u64,
+    ) -> Result<Message, &'static str> {
+        let broadcast = to == journal::ALL;
+        if broadcast && matches!(what, journal::Written::Task { .. }) {
+            return Err("a task is one station's: it does not go to every station");
+        }
+        let (message, outs) = if datagram || broadcast {
+            self.send_datagram_kind(
+                to,
+                text,
+                precedence,
+                false,
+                datagram::ANSWER_S,
+                what,
+                now_ms,
+            )?
+        } else {
+            self.send_kind(to, text, precedence, false, what, now_ms)
+        };
         hand(station, self.pace(outs));
         Ok(message)
     }
@@ -305,7 +398,8 @@ impl Chat {
 
 /// The largest piece of a file to every station whose datagram fits two fragments at the
 /// station's datagram rung (ADR-0160).
-fn broadcast_piece<P: Ptt>(station: &Station<P>) -> Option<usize> {
+#[must_use]
+pub fn broadcast_piece<P: Ptt>(station: &Station<P>) -> Option<usize> {
     let one = station.datagram_air_s(1, None)?;
     (16..=1024).rev().find(|&piece| {
         station

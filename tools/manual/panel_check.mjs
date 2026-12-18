@@ -1038,6 +1038,68 @@ const CHECKS = [
       return out;
     })()`,
   },
+  {
+    scene: "chat net",
+    define: {timeline: "idle", page: "chat.html",
+      chat: [{callsign: "WC4Y", messages: [{dir: "in", text: "", kind: "status", code: 2, at: -300, state: "received", via: "datagram"}]}],
+      chatNet: {name: "Ice storm", tactical: "NET", bulletin: {id: 7, at_ms: Date.now() - 600000}, stations: [
+        {callsign: "KK4ODA", listed: true, tactical: "SHELTER-2", last_heard_ms: Date.now() - 60000, snr_db: 6.2,
+         status: {kind: "checkin", code: null, words: "", at_ms: Date.now() - 60000}, task: null, bulletin: 1, roll: "answered"},
+        {callsign: "WC4Y", listed: true, tactical: null, last_heard_ms: Date.now() - 300000, snr_db: -2.4,
+         status: {kind: "status", code: 5, words: "flooded road", at_ms: Date.now() - 300000},
+         task: {id: 3, words: "check Route 12", state: 1, at_ms: Date.now() - 200000}, bulletin: null, roll: "missing"},
+        {callsign: "ND1J", listed: true, tactical: null, last_heard_ms: null, snr_db: null, status: null, task: null, bulletin: null, roll: null},
+      ]}},
+    what: "Net control lists each station with its status, assignment and answer to the bulletin in words, Cancel changes a task, and Task… gives one",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      if (!$("net-view").hidden) out.push("the net view shows before it is asked for");
+      $("btn-net").click();
+      await sleep(500);
+      if ($("net-view").hidden) return [...out, "Net control did not open the net view"];
+      if (!/Ice storm/.test($("net-name").textContent)) out.push("the net's name is not shown: " + $("net-name").textContent);
+      if (!/Bulletin #7/.test($("net-bulletin-head").textContent)) out.push("the bulletin's number is not in its column's head");
+      const rows = [...$("net-rows").querySelectorAll("tr")];
+      if (rows.length !== 3) return [...out, "the table has " + rows.length + " rows, not 3"];
+      const text = (i) => rows[i].textContent;
+      if (!/Checked in/.test(text(0))) out.push("a check-in is not said in words");
+      if (!/SHELTER-2/.test(text(0))) out.push("a tactical call is not shown");
+      if (!/Answered/.test(text(0))) out.push("a roll call answer is not shown");
+      if (!/Needs assistance: flooded road/.test(text(1))) out.push("a status is not said in words with its words: " + text(1));
+      if (!/check Route 12/.test(text(1))) out.push("the assignment is not shown");
+      if (!/No answer/.test(text(1))) out.push("a station silent to the bulletin or the roll is not said");
+      if (!/not yet/.test(text(2)) || !/Expected/.test(text(2))) out.push("a listed station not yet heard is not said: " + text(2));
+      for (const cell of rows[1].querySelectorAll("td")) {
+        if (cell.textContent && !/^(WC4Y|-2 dB)$/.test(cell.textContent) && !cell.title && !cell.className) out.push("a cell has neither a tooltip nor a state: " + cell.textContent);
+      }
+      const cancel = rows[1].querySelector("button");
+      if (!cancel) return [...out, "an assigned task has no Cancel"];
+      if (!cancel.title) out.push("Cancel has no tooltip");
+      cancel.click();
+      await sleep(600);
+      if (!/Cancelled/.test($("net-rows").querySelectorAll("tr")[1].textContent)) out.push("Cancel did not change the task: " + $("net-rows").querySelectorAll("tr")[1].textContent);
+      $("btn-net-task").click();
+      await sleep(300);
+      if (!$("task-dialog").open) return [...out, "Task… did not open"];
+      $("task-to").value = "";
+      $("task-words").value = "relay to EOC";
+      $("task-form").requestSubmit($("task-form").querySelector("button[value=send]") ?? undefined);
+      await sleep(300);
+      if (!$("task-dialog").open) out.push("a task with no station closed the dialog");
+      if (!/one station/.test($("task-said").textContent)) out.push("a task with no station was not refused in words");
+      $("task-to").value = "nd1j";
+      $("task-form").requestSubmit($("task-form").querySelector("button[value=send]") ?? undefined);
+      await sleep(600);
+      if ($("task-dialog").open) out.push("Task… did not close once sent: " + $("task-said").textContent);
+      if (!/relay to EOC/.test($("net-rows").querySelectorAll("tr")[2].textContent)) out.push("the task given is not in its station's row");
+      $("btn-my-status").click();
+      await sleep(300);
+      if (!$("status-dialog").open) out.push("Status… did not open");
+      else $("status-dialog").close();
+      return out;
+    })()`,
+  },
 ];
 
 async function main() {

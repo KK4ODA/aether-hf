@@ -7,7 +7,7 @@ the reference. Where this text and the vectors disagree, the reference is wrong.
 
 Decisions behind it: ADR-0154 (the records), ADR-0155 (the capability bits), ADR-0156 (datagram
 frame type 3), ADR-0157 (the service in the daemon), ADR-0158 (chat outside a session and the
-roll call), ADR-0159 (files in a session), ADR-0160 (files to every station). Companion documents: `air-interface.md`,
+roll call), ADR-0159 (files in a session), ADR-0160 (files to every station), ADR-0161 (net control). Companion documents: `air-interface.md`,
 `control-api.md`.
 
 Nothing in this protocol is encrypted, compressed or encoded to hide its meaning. Every byte on
@@ -151,6 +151,19 @@ without bytes.
 | | 6 closing (leaving the net) | |
 
 A reader keeps a code it does not name as the number that came.
+
+Two flags ride in the code byte's top bit; the code is the low seven bits.
+
+- **An acknowledgement of a broadcast** (0x80 in the ack kind): `refers` names a message the
+  receiver sent to every station (to ALL), by its counter in the receiver's broadcast series,
+  not one of its messages to the sender. It goes in a datagram to the broadcast's sender.
+- **A task change by the assigner** (0x80 in the task state): `refers` names a task the
+  *sender* assigned, by its counter in the sender's own series to the receiver. Without the
+  flag, a task record that refers names a task the *receiver* assigned to the sender. A task
+  record with no `refers` is a new task; its state is 1 (assigned).
+
+Status and task records go to one station in a session or in a datagram (§5.1). A status may
+also go to every station. A task to every station is refused: a task has one station to do it.
 
 ### 4.4 Forms
 
@@ -344,3 +357,4 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 | 1 (draft) | 2026-12-18 | Kind 13 roll call (§4.5); a receipt in a datagram names its message; §5.1 rules outside a session (ADR-0158) |
 | 1 (draft) | 2026-12-18 | §4.2 the want (file data with no bytes); §7.1 files in a session: pieces, resume, the SHA-256 check and one retry, the end said again (ADR-0159) |
 | 1 (draft) | 2026-12-18 | Kinds 8 seal, 9 repair and 14 piece (§4.6); §7.2 files to every station; §5.1 rule 8 datagrams wait for a frame arriving (ADR-0160) |
+| 1 (draft) | 2026-12-18 | §4.3 the flags: an acknowledgement of a broadcast, a task change by its assigner; status and task records sent (ADR-0161) |
