@@ -4936,12 +4936,14 @@ pub struct GpioInterfaceInfo {
 
 /// The CM108-class interfaces on this machine, for an operator choosing one.
 #[must_use]
+#[cfg(not(target_os = "android"))]
 pub fn list_gpio_interfaces() -> Vec<GpioInterfaceInfo> {
     hidapi::HidApi::new()
         .map(|api| gpio_interfaces_in(&api))
         .unwrap_or_default()
 }
 
+#[cfg(not(target_os = "android"))]
 fn gpio_interfaces_in(api: &hidapi::HidApi) -> Vec<GpioInterfaceInfo> {
     let mut out: Vec<GpioInterfaceInfo> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -4964,6 +4966,7 @@ fn gpio_interfaces_in(api: &hidapi::HidApi) -> Vec<GpioInterfaceInfo> {
     out
 }
 
+#[cfg(not(target_os = "android"))]
 fn interface_name(device: &hidapi::DeviceInfo) -> String {
     let product = device.product_string().unwrap_or("").trim();
     let maker = device.manufacturer_string().unwrap_or("").trim();
@@ -4988,6 +4991,7 @@ fn interface_name(device: &hidapi::DeviceInfo) -> String {
 /// What identifies the device behind a HID path. Windows gives each of a device's HID
 /// collections a path of its own, differing only in a `&colNN` field; the GPIO report is
 /// accepted by one of them, so the device is the unit and the collections are tried.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn instance_key(path: &str) -> String {
     let lower = path.to_ascii_lowercase();
     match lower.find("&col") {
@@ -5000,12 +5004,14 @@ fn instance_key(path: &str) -> String {
 /// and most "USB radio interface" boards built on a C-Media codec. The codec that carries
 /// the audio also holds the PTT transistor, so there is no serial port at all: one USB
 /// cable for both.
+#[cfg(not(target_os = "android"))]
 pub struct GpioPtt {
     name: String,
     pin: u8,
     device: hidapi::HidDevice,
 }
 
+#[cfg(not(target_os = "android"))]
 impl std::fmt::Debug for GpioPtt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GpioPtt")
@@ -5015,6 +5021,7 @@ impl std::fmt::Debug for GpioPtt {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl GpioPtt {
     /// Open the interface — the one named by path or by part of its name, or the first
     /// one on the machine — and put its pin into receive.
@@ -5086,6 +5093,7 @@ impl GpioPtt {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl Ptt for GpioPtt {
     fn key(&mut self) -> Result<(), PttError> {
         self.set(true)
@@ -5097,6 +5105,52 @@ impl Ptt for GpioPtt {
 
     fn describe(&self) -> String {
         format!("GPIO{} of {}", self.pin, self.name)
+    }
+}
+
+/// On Android an app holds the USB devices: it keys a CM108-class interface itself and hands
+/// the station a `Ptt` of its own, so there is no HID list here.
+#[must_use]
+#[cfg(target_os = "android")]
+pub fn list_gpio_interfaces() -> Vec<GpioInterfaceInfo> {
+    Vec::new()
+}
+
+/// On Android the app keys a CM108-class interface itself (`list_gpio_interfaces`).
+#[cfg(target_os = "android")]
+#[derive(Debug)]
+pub struct GpioPtt;
+
+#[cfg(target_os = "android")]
+impl GpioPtt {
+    /// Refused: on Android the app opens the interface and gives the station its own `Ptt`.
+    ///
+    /// # Errors
+    /// Always.
+    pub fn open(_which: Option<&str>, pin: u8) -> Result<Self, PttError> {
+        if !(1..=8).contains(&pin) {
+            return Err(PttError::Backend(format!(
+                "[ptt] gpio must be 1–8, not {pin}; the DRA and URI boards key on 3"
+            )));
+        }
+        Err(PttError::Backend(
+            "on Android the app keys a CM108-class interface itself".to_owned(),
+        ))
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Ptt for GpioPtt {
+    fn key(&mut self) -> Result<(), PttError> {
+        Err(PttError::Backend("no CM108-class interface".to_owned()))
+    }
+
+    fn unkey(&mut self) -> Result<(), PttError> {
+        Ok(())
+    }
+
+    fn describe(&self) -> String {
+        "no CM108-class interface".to_owned()
     }
 }
 

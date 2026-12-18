@@ -23,6 +23,7 @@ pub mod compress;
 pub mod config;
 pub mod control;
 pub mod cwid;
+pub mod daemon;
 pub mod debug;
 pub mod devices;
 pub mod elsewhere;

@@ -622,7 +622,15 @@ fn system_host() -> Result<cpal::Host, AudioError> {
         cpal::host_from_id(cpal::HostId::Alsa)
             .map_err(|e| AudioError::Stream(format!("cannot reach ALSA: {e}")))
     }
-    #[cfg(not(target_os = "linux"))]
+    // Android's audio host lists devices through the app's Java context, which a library in
+    // an app's process does not hold: the app runs the card itself (`ExternalCard`)
+    #[cfg(target_os = "android")]
+    {
+        Err(AudioError::Stream(
+            "on Android the app holds the sound card".to_owned(),
+        ))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         Ok(cpal::default_host())
     }
@@ -1478,6 +1486,180 @@ impl AudioIo for Loopback {
     }
 }
 
+/// A sound card another program runs: an app that holds the device itself (`RadioPost`'s
+/// Android app, whose USB audio only Android's own audio classes reach) and moves the samples
+/// through an [`ExternalFeed`] from its capture and playback threads.
+///
+/// It keeps the accounting [`SoundCard`] keeps, with the same code: the playback clock counts
+/// every frame the app hands the device, silence included, and a transmission held to its slot
+/// is dropped unplayed past its limit.
+#[derive(Debug)]
+pub struct ExternalCard {
+    captured: Queue,
+    capture_dropped: usize,
+    gap: usize,
+    to_play: Queue,
+    playback_limit: usize,
+    state: Arc<Mutex<crate::card::CardState>>,
+}
+
+/// The app's side of an [`ExternalCard`]: cloned onto its capture and playback threads.
+#[derive(Debug, Clone)]
+pub struct ExternalFeed {
+    captured: Queue,
+    to_play: Queue,
+    backlog_limit: usize,
+    rate: f64,
+    state: Arc<Mutex<crate::card::CardState>>,
+}
+
+impl ExternalCard {
+    /// A card and its feed, at the configuration's rate and queue bounds, described as
+    /// `description` while it runs.
+    #[must_use]
+    pub fn new(config: &AudioConfig, description: &str) -> (Self, ExternalFeed) {
+        let rate = f64::from(config.sample_rate);
+        let captured: Queue = Arc::new(Mutex::new(Shared::default()));
+        let to_play: Queue = Arc::new(Mutex::new(Shared::default()));
+        let state = Arc::new(Mutex::new(crate::card::CardState {
+            generation: 1,
+            description: description.to_owned(),
+            ..crate::card::CardState::default()
+        }));
+        let feed = ExternalFeed {
+            captured: Arc::clone(&captured),
+            to_play: Arc::clone(&to_play),
+            backlog_limit: (config.max_backlog_s * rate) as usize,
+            rate,
+            state: Arc::clone(&state),
+        };
+        let card = Self {
+            captured,
+            capture_dropped: 0,
+            gap: 0,
+            to_play,
+            playback_limit: (config.max_playback_s * rate) as usize,
+            state,
+        };
+        (card, feed)
+    }
+}
+
+impl ExternalFeed {
+    /// Mono samples the device captured, in order; `lost` frames the device says it skipped
+    /// just before them go in as silence, as a sound card's timestamps would put them back.
+    pub fn captured(&self, mono: &[f32], lost: usize) {
+        let Ok(mut shared) = self.captured.lock() else {
+            return;
+        };
+        if lost > 0 {
+            push_into(&mut shared, &vec![0.0; lost], self.backlog_limit);
+        }
+        push_into(&mut shared, mono, self.backlog_limit);
+    }
+
+    /// Fill `out` (mono) with what the device plays next, silence where nothing is queued.
+    /// `delay_s` is how long after now its first frame leaves the device.
+    pub fn fill(&self, out: &mut [f32], delay_s: f64) {
+        let Ok(mut shared) = self.to_play.lock() else {
+            out.fill(0.0);
+            return;
+        };
+        let delay = delay_s.max(0.0);
+        shared.latency_s = Some(shared.latency_s.map_or(delay, |s| s.max(delay)));
+        let first_leaves = Instant::now() + Duration::from_secs_f64(delay);
+        fill_playback(&mut shared, out, 1, first_leaves, self.rate);
+    }
+
+    /// The device went away (`Some`, why) or came back (`None`): the station keys nothing
+    /// while it is gone.
+    pub fn set_fault(&self, fault: Option<String>) {
+        if let Ok(mut state) = self.state.lock() {
+            if state.fault != fault {
+                state.fault = fault;
+                state.generation += 1;
+            }
+        }
+    }
+}
+
+impl AudioIo for ExternalCard {
+    fn capture(&mut self) -> Vec<f32> {
+        let Ok(mut shared) = self.captured.lock() else {
+            return Vec::new();
+        };
+        self.gap += shared.dropped - self.capture_dropped;
+        self.capture_dropped = shared.dropped;
+        shared.samples.drain(..).collect()
+    }
+
+    fn capture_gap(&mut self) -> usize {
+        std::mem::take(&mut self.gap)
+    }
+
+    fn playback(&mut self, samples: &[f32]) {
+        push_bounded(&self.to_play, samples, self.playback_limit);
+    }
+
+    fn queued(&self) -> usize {
+        self.to_play.lock().map_or(0, |shared| shared.samples.len())
+    }
+
+    fn dropped(&self) -> usize {
+        let captured = self.captured.lock().map_or(0, |shared| shared.dropped);
+        let played = self.to_play.lock().map_or(0, |shared| shared.dropped);
+        captured + played
+    }
+
+    fn played(&self) -> u64 {
+        self.to_play.lock().map_or(0, |shared| shared.played)
+    }
+
+    fn drains_at(&self) -> u64 {
+        self.to_play
+            .lock()
+            .map_or(0, |shared| shared.played + shared.samples.len() as u64)
+    }
+
+    fn output_latency_s(&self) -> Option<f64> {
+        self.to_play.lock().ok().and_then(|shared| shared.latency_s)
+    }
+
+    fn set_playing(&mut self, playing: bool) {
+        if let Ok(mut shared) = self.to_play.lock() {
+            shared.playing = playing;
+        }
+    }
+
+    fn starved(&self) -> usize {
+        self.to_play.lock().map_or(0, |shared| shared.starved)
+    }
+
+    fn clear(&mut self) {
+        if let Ok(mut shared) = self.to_play.lock() {
+            shared.samples.clear();
+            shared.onset = None;
+        }
+    }
+
+    fn guard_onset(&mut self, guard: OnsetGuard) {
+        if let Ok(mut shared) = self.to_play.lock() {
+            shared.onset = Some(guard);
+        }
+    }
+
+    fn take_onset_drop(&mut self) -> Option<f64> {
+        self.to_play
+            .lock()
+            .ok()
+            .and_then(|mut shared| shared.onset_late_s.take())
+    }
+
+    fn card_state(&self) -> Option<crate::card::CardState> {
+        self.state.lock().ok().map(|state| state.clone())
+    }
+}
+
 /// A sound card that could not be opened, kept so the daemon can start anyway.
 ///
 /// It delivers silence and discards what is played, but it does so *on the clock*: the
@@ -1927,6 +2109,28 @@ mod tests {
         let unexpected = audio.capture();
         assert!(unexpected.is_empty(), "{unexpected:?}");
         assert_eq!(audio.played(), 100, "cleared audio never played");
+    }
+
+    #[test]
+    fn an_external_card_counts_what_the_app_plays_and_hands_back_what_it_captured() {
+        let (mut card, feed) = ExternalCard::new(&AudioConfig::default(), "test");
+        feed.captured(&[0.1, 0.2], 3);
+        assert_eq!(card.capture(), vec![0.0, 0.0, 0.0, 0.1, 0.2]);
+        card.playback(&[0.5, 0.6]);
+        assert_eq!(card.drains_at(), 2);
+        let mut out = [9.0; 4];
+        feed.fill(&mut out, 0.05);
+        assert_eq!(
+            out.map(f32::to_bits),
+            [0.5f32, 0.6, 0.0, 0.0].map(f32::to_bits)
+        );
+        assert_eq!(card.played(), 4);
+        assert_eq!(card.output_latency_s(), Some(0.05));
+        let before = card.card_state().expect("a state").generation;
+        feed.set_fault(Some("unplugged".to_owned()));
+        let state = card.card_state().expect("a state");
+        assert_eq!(state.fault.as_deref(), Some("unplugged"));
+        assert!(state.generation > before);
     }
 
     #[test]
