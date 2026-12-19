@@ -41,8 +41,19 @@
 //! though the radio was keyed. A receiver passes the band's noise, tens of decibels over a
 //! 16-bit card's floor, so audio under [`SILENT_BELOW_DB`] is not the radio receiving and is not
 //! counted as heard.
+//!
+//! An FM radio with its squelch shut sends no noise of the channel to mute: the mountain's
+//! FTM-6000 on 2026-12-18 read -53 to -46 dBFS in the band while receiving (the sound card's and
+//! interface's own hiss) and -47 keyed, and the watch said "may not be transmitting" while the
+//! radio transmitted every frame. So on FM ([`KeyedAudio::for_fm`]) only receive audio that is
+//! the receiver's own noise, an open squelch's ([`ReceiverNoise`]), is counted as heard, and a
+//! transmission is judged only when such noise made up at least [`FM_NOISE_SHARE`] of what was
+//! received: a squelch tail after each signal is not an open squelch. A keying test on a
+//! receiver whose squelch is shut says that it cannot tell ([`Said::Squelched`]).
 
 use std::collections::VecDeque;
+
+use crate::air::fm::ReceiverNoise;
 
 use rustfft::{FftPlanner, num_complex::Complex64};
 
@@ -55,6 +66,9 @@ pub const KEY_SETTLE_S: f64 = 0.3;
 /// The least keyed audio, after [`KEY_SETTLE_S`], a transmission is judged on: a keying test
 /// of a second leaves 0.7 s, a 2 300 Hz acknowledgement less than this.
 pub const MIN_KEYED_S: f64 = 0.5;
+/// On FM, the least share of the receive time in the window that is the receiver's own noise for
+/// a transmission to be judged.
+pub const FM_NOISE_SHARE: f64 = 0.5;
 /// How far back the levels heard while receiving go.
 const HEARD_WINDOW_S: f64 = 60.0;
 /// The least receive audio in that window a judgement needs.
@@ -109,8 +123,11 @@ impl Reading {
 /// The levels heard and keyed, and how many transmissions in a row changed nothing.
 #[derive(Debug, Clone, Default)]
 pub struct KeyedAudio {
-    /// Blocks heard while receiving and not deaf: (when, seconds, level dBFS), oldest first.
-    heard: VecDeque<(f64, f64, f64)>,
+    /// Blocks heard while receiving and not deaf: (when, seconds, level dBFS, counted), oldest
+    /// first. On FM a block that is not the receiver's noise is kept uncounted, for the share.
+    heard: VecDeque<(f64, f64, f64, bool)>,
+    /// On FM, the test for an open squelch's noise.
+    fm: Option<ReceiverNoise>,
     /// When the key went up, for the transmission on the air.
     keyed_at: Option<f64>,
     /// Blocks while keyed, from [`KEY_SETTLE_S`] after the key: (seconds, level dBFS).
@@ -139,6 +156,42 @@ pub struct KeyedAudio {
 }
 
 impl KeyedAudio {
+    /// The watch for an FM radio, whose squelch may be shut: only its noise counts as heard.
+    #[must_use]
+    pub fn for_fm() -> Self {
+        Self {
+            fm: Some(ReceiverNoise::new()),
+            ..Self::default()
+        }
+    }
+
+    /// On FM, whether a block of receive audio is the receiver's own noise (the test's filters
+    /// run on, so every block goes through it); `None` on HF, where every block counts.
+    pub fn receiver_noise(&mut self, audio: &[f32]) -> Option<bool> {
+        self.fm.as_mut().map(|test| test.hear(audio).1)
+    }
+
+    /// On FM, a block of receive audio at `now`, `seconds` long, that is not the receiver's
+    /// noise: received, not counted.
+    pub fn not_noise(&mut self, now: f64, seconds: f64) {
+        if seconds > 0.0 {
+            self.heard
+                .push_back((now, seconds, f64::NEG_INFINITY, false));
+            self.forget(now);
+        }
+    }
+
+    /// Drop what is older than [`HEARD_WINDOW_S`].
+    fn forget(&mut self, now: f64) {
+        while self
+            .heard
+            .front()
+            .is_some_and(|&(at, _, _, _)| now - at > HEARD_WINDOW_S)
+        {
+            self.heard.pop_front();
+        }
+    }
+
     /// The level of a block of the radio's audio at `rate` samples a second, in [`BAND_HZ`],
     /// dBFS of a full-scale sine's power (a full-scale sine reads −3).
     pub fn level_db(&mut self, audio: &[f32], rate: usize) -> f64 {
@@ -181,14 +234,8 @@ impl KeyedAudio {
         if deaf || level_db < SILENT_BELOW_DB {
             return;
         }
-        self.heard.push_back((now, seconds, level_db));
-        while self
-            .heard
-            .front()
-            .is_some_and(|&(at, _, _)| now - at > HEARD_WINDOW_S)
-        {
-            self.heard.pop_front();
-        }
+        self.heard.push_back((now, seconds, level_db, true));
+        self.forget(now);
     }
 
     /// The next transmission is a keying test, judged on its own.
@@ -249,7 +296,15 @@ impl KeyedAudio {
     pub fn released(&mut self, now: f64) -> Option<Said> {
         self.keyed_at = None;
         let test = std::mem::take(&mut self.test);
-        let mut reading = self.reading()?;
+        let Some(mut reading) = self.reading() else {
+            self.played.clear();
+            self.heard_keyed.clear();
+            let keyed_s: f64 = self.keyed.iter().map(|&(s, _)| s).sum();
+            let squelched = self.fm.is_some()
+                && keyed_s >= MIN_KEYED_S
+                && self.heard.iter().any(|&(_, _, _, counted)| !counted);
+            return (test && squelched).then_some(Said::Squelched);
+        };
         // only a reading the level calls unchanged is checked for the station's own signal
         if reading.unchanged() {
             reading.monitored =
@@ -279,12 +334,26 @@ impl KeyedAudio {
     /// The reading of the transmission just keyed, when there is enough of both to judge.
     fn reading(&self) -> Option<Reading> {
         let keyed_s: f64 = self.keyed.iter().map(|&(s, _)| s).sum();
-        let heard_s: f64 = self.heard.iter().map(|&(_, s, _)| s).sum();
-        if keyed_s < MIN_KEYED_S || heard_s < MIN_HEARD_S {
+        let received_s: f64 = self.heard.iter().map(|&(_, s, _, _)| s).sum();
+        let heard_s: f64 = self
+            .heard
+            .iter()
+            .filter(|&&(_, _, _, counted)| counted)
+            .map(|&(_, s, _, _)| s)
+            .sum();
+        if keyed_s < MIN_KEYED_S
+            || heard_s < MIN_HEARD_S
+            || (self.fm.is_some() && heard_s < FM_NOISE_SHARE * received_s)
+        {
             return None;
         }
         let mut keyed: Vec<f64> = self.keyed.iter().map(|&(_, db)| db).collect();
-        let mut heard: Vec<f64> = self.heard.iter().map(|&(_, _, db)| db).collect();
+        let mut heard: Vec<f64> = self
+            .heard
+            .iter()
+            .filter(|&&(_, _, _, counted)| counted)
+            .map(|&(_, _, db, _)| db)
+            .collect();
         keyed.sort_by(f64::total_cmp);
         heard.sort_by(f64::total_cmp);
         let at = |v: &[f64], share: f64| v[((v.len() - 1) as f64 * share).round() as usize];
@@ -439,6 +508,8 @@ pub enum Said {
     Test(Reading),
     /// This many transmissions in a row changed nothing; the last one's reading.
     Unchanged(Reading, u32),
+    /// A keying test on an FM radio whose squelch is shut: nothing to judge it by.
+    Squelched,
 }
 
 impl Said {
@@ -477,6 +548,13 @@ impl Said {
                     reading.heard_low,
                     reading.heard_high
                 ),
+            ),
+            Self::Squelched => (
+                "keying",
+                "the keying test cannot be judged from the radio's receive audio: its squelch is \
+                 shut, so there is no receiver noise for a transmission to mute. Open the squelch \
+                 and press Key 1 s again, or watch the radio's transmit light"
+                    .to_string(),
             ),
         }
     }
@@ -732,6 +810,132 @@ mod tests {
             matches!(said_whole, Some(Said::Unchanged(_, 3))),
             "{said_whole:?}"
         );
+    }
+
+    /// An FM station's transmissions as the station feeds the watch: four rounds of 10 s of
+    /// receive audio, made by `receive(seed, t, seconds)`, then 5.6 s keyed of `keyed`'s; what
+    /// each release said. The first is a keying test when `test`.
+    fn fm_session(
+        receive: impl Fn(&mut u64, f64, f64) -> Vec<f32>,
+        keyed: impl Fn(&mut u64, f64, f64) -> Vec<f32>,
+        test: bool,
+    ) -> Vec<Option<Said>> {
+        let rate = 48_000_usize;
+        let block_s = 0.02;
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut ka = KeyedAudio::for_fm();
+        let mut t = 0.0;
+        let mut said = Vec::new();
+        for round in 0..4 {
+            for transmitting in [false, true] {
+                if transmitting {
+                    if test && round == 0 {
+                        ka.expect_test();
+                    }
+                    ka.keyed(t);
+                }
+                let span = if transmitting { 5.6 } else { 10.0 };
+                let end = t + span;
+                while t < end {
+                    let audio = if transmitting {
+                        keyed(&mut seed, t, block_s)
+                    } else {
+                        receive(&mut seed, t, block_s)
+                    };
+                    t += block_s;
+                    let level = ka.level_db(&audio, rate);
+                    let noise = ka.receiver_noise(&audio);
+                    if !transmitting && noise == Some(false) {
+                        ka.not_noise(t, block_s);
+                    } else {
+                        ka.block(t, block_s, level, transmitting, false);
+                    }
+                }
+            }
+            said.push(ka.released(t));
+        }
+        said
+    }
+
+    /// A shut squelch on the mountain's FTM-6000 (2026-12-18): no receiver noise, only the hum
+    /// of its interface and a harmonic of it at 1800 Hz, about −50 dBFS in the band, the same
+    /// whether keyed or not.
+    fn shut_squelch(seed: &mut u64, start: f64, seconds: f64) -> Vec<f32> {
+        let mut audio = noise_and_hum(seed, start, seconds, 0.0, 0.004);
+        for (i, x) in audio.iter_mut().enumerate() {
+            let t = start + i as f64 / 48_000.0;
+            *x += (0.0045 * (std::f64::consts::TAU * 1800.0 * t).sin()) as f32;
+        }
+        audio
+    }
+
+    /// An open squelch: the receiver's noise, white across the audio, above 10 kHz too.
+    fn open_squelch(seed: &mut u64, start: f64, seconds: f64) -> Vec<f32> {
+        noise_and_hum(seed, start, seconds, 0.1, 0.004)
+    }
+
+    #[test]
+    fn an_fm_radio_with_its_squelch_shut_is_not_said_to_be_off_the_air() {
+        // the mountain, 2026-12-18: "-47 dBFS keyed; -53 to -46 dBFS receiving" said three
+        // times in a row while it transmitted: with the squelch shut nothing mutes
+        let said = fm_session(shut_squelch, shut_squelch, false);
+        assert!(said.iter().all(Option::is_none), "{said:?}");
+        // the same audio on HF's watch is said, as before
+        let mut hf = KeyedAudio::default();
+        let mut seed = 1_u64;
+        let mut t = 0.0;
+        let mut said_hf = None;
+        for _ in 0..4 {
+            for keyed in [false, true] {
+                if keyed {
+                    hf.keyed(t);
+                }
+                let end = t + if keyed { 5.6 } else { 10.0 };
+                while t < end {
+                    let audio = shut_squelch(&mut seed, t, 0.02);
+                    t += 0.02;
+                    let level = hf.level_db(&audio, 48_000);
+                    hf.block(t, 0.02, level, keyed, false);
+                }
+            }
+            said_hf = said_hf.or(hf.released(t));
+        }
+        assert!(
+            matches!(said_hf, Some(Said::Unchanged(_, 3))),
+            "{said_hf:?}"
+        );
+    }
+
+    #[test]
+    fn a_keying_test_with_the_squelch_shut_says_it_cannot_tell() {
+        let said = fm_session(shut_squelch, shut_squelch, true);
+        assert!(matches!(said[0], Some(Said::Squelched)), "{said:?}");
+        assert!(said[1..].iter().all(Option::is_none), "{said:?}");
+    }
+
+    #[test]
+    fn an_fm_radio_with_its_squelch_open_is_judged_by_its_noise() {
+        // keyed, the receiver's noise goes: the radio transmits
+        let muted = fm_session(open_squelch, shut_squelch, false);
+        assert!(muted.iter().all(Option::is_none), "{muted:?}");
+        // keyed, the noise goes on: the key did nothing
+        let dead = fm_session(open_squelch, open_squelch, false);
+        assert!(matches!(dead[2], Some(Said::Unchanged(_, 3))), "{dead:?}");
+    }
+
+    #[test]
+    fn squelch_tails_alone_are_not_enough_to_judge() {
+        // a shut squelch that opens for 2 s in every 10 (another station's tail): too little
+        // noise to tell a dead key from a live one
+        let tails = |seed: &mut u64, t: f64, s: f64| {
+            if t % 10.0 < 2.0 {
+                open_squelch(seed, t, s)
+            } else {
+                shut_squelch(seed, t, s)
+            }
+        };
+        let said = fm_session(tails, shut_squelch, false);
+        assert!(said.iter().all(Option::is_none), "{said:?}");
     }
 
     /// A station's transmissions through a radio that sends the played signal back at `back`

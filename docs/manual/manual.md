@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.86.0 |
+| **Version** | 1.87.0 |
 | **Updated** | 2026-12-19 |
 | **Describes** | Aether 0.3.0-beta.17 |
 | **Licence** | CC BY 4.0 |
@@ -985,6 +985,9 @@ Click the box's heading to open it.
 - **Key 1 s**: keys the radio for one second with no audio, to check the keying. The Log then says
   whether the radio's receive audio changed while it was keyed. A radio that transmits goes quiet
   (or plays back its own signal); if the audio stayed the same as the band, the radio did not key.
+  On an FM radio only the receiver's own noise counts, which is heard only with the squelch open: with
+  the squelch shut the Log says the test cannot be judged. Open the squelch for the test, or watch
+  the radio's transmit light. Between tests, a radio whose squelch is shut is not warned about.
 - **Tuner tone**: a steady tone for ten seconds, for an antenna tuner. Do not set drive with it.
   Compact and Mini have it as **Tune** ([Full, Compact and Mini](#full-compact-and-mini)).
 - **Set drive**: four six-second bursts of Aether's real signal, five seconds apart.
@@ -2514,3 +2517,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.84.0 | 2026-12-18 | [The chat window](#the-chat-window): **Net control**, the table of the net; **Net list…**, **Call roll**, **Bulletin…**, **Task…**; **Status…**; **Acknowledge…** on a message to every station. |
 | 1.85.0 | 2026-12-19 | [The chat window](#the-chat-window): the button in the head of Send reads **Undock Aether Chat**, and **Show Aether Chat** while the window is open; it is a filled button, no longer a faint one. |
 | 1.86.0 | 2026-12-19 | [The chat window](#the-chat-window): a picture of the window during an exercise. [Aether Chat in a net or an incident](#aether-chat-in-a-net-or-an-incident): the steps, since there is no separate EmComm mode. |
+| 1.87.0 | 2026-12-19 | [Keying and drive level](#keying-and-drive-level): on an FM radio the keying check needs the squelch open, and a shut squelch no longer brings a warning that the radio may not be transmitting. |

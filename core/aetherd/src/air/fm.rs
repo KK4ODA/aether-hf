@@ -247,9 +247,9 @@ impl FrameDecoder for FmDecoder {
 /// quiets it, the floor learns the quiet, and the noise coming back read busy for 7 to 20 s
 /// after each of a gateway's bursts, holding Aether's KISS answers. FM noise keeps much of its
 /// power above the voice band, where a station's audio has little: on the recordings the
-/// open-squelch noise read -13 to -1 dB above [`FmSquelch::NOISE_FROM_HZ`] against the
+/// open-squelch noise read -13 to -1 dB above [`ReceiverNoise::FROM_HZ`] against the
 /// 300-2700 Hz band, the stations' signals -16 to -40. So a block whose share up there is over
-/// [`FmSquelch::NOISE_SHARE_DB`] is noise and is never busy. A radio whose audio is cut above
+/// [`ReceiverNoise::SHARE_DB`] is noise and is never busy. A radio whose audio is cut above
 /// the voice band never reads as noise, and is sensed by level alone, as before.
 pub struct FmSquelch {
     level_db: f64,
@@ -257,39 +257,40 @@ pub struct FmSquelch {
     heard_s: f64,
     busy_until: f64,
     reason: Option<BusyReason>,
-    /// Above [`FmSquelch::NOISE_FROM_HZ`].
+    /// Whether a block is a receiver's noise.
+    noise: ReceiverNoise,
+}
+
+/// Whether a block of an FM receiver's audio is its noise (an open squelch's), by the share of
+/// its power above [`ReceiverNoise::FROM_HZ`] against 300-2700 Hz: on the Phase E recordings
+/// open-squelch noise read -13 to -1 dB, the stations' signals -16 to -40. A shut squelch's
+/// audio, a sound card's hiss under a closed squelch, and a signal are not. The filters' state
+/// runs on from block to block, at [`AUDIO_RATE`].
+#[derive(Debug, Clone)]
+pub struct ReceiverNoise {
+    /// Above [`ReceiverNoise::FROM_HZ`].
     top: [Biquad; 2],
     /// 300-2700 Hz.
     voice: [Biquad; 4],
 }
 
-impl FmSquelch {
-    const HANG_S: f64 = 0.5;
-    /// How fast the floor follows the audio up.
-    const RISE_DB_S: f64 = 1.0;
-    /// Audio over the floor by this much is someone on the frequency.
-    const MARGIN_DB: f64 = 8.0;
-    /// The quietest floor counted: a shut squelch's digital silence.
-    const LOWEST_DB: f64 = -90.0;
+impl ReceiverNoise {
     /// Where a receiver's noise is measured, above every signal Aether FM and packet send.
-    const NOISE_FROM_HZ: f64 = 10_000.0;
-    /// The share above [`Self::NOISE_FROM_HZ`] against 300-2700 Hz, in dB, over which a block
-    /// is noise.
-    const NOISE_SHARE_DB: f64 = -14.0;
+    pub const FROM_HZ: f64 = 10_000.0;
+    /// The share above [`Self::FROM_HZ`] against 300-2700 Hz, in dB, over which a block is
+    /// noise.
+    pub const SHARE_DB: f64 = -14.0;
 
-    fn new() -> Self {
+    /// The filters, at [`AUDIO_RATE`].
+    #[must_use]
+    pub fn new() -> Self {
         // a second-order Butterworth section has the quality 1/sqrt(2)
         let q = std::f64::consts::FRAC_1_SQRT_2;
         let rate = AUDIO_RATE as f64;
         Self {
-            level_db: f64::NEG_INFINITY,
-            floor_db: f64::INFINITY,
-            heard_s: 0.0,
-            busy_until: f64::NEG_INFINITY,
-            reason: None,
             top: [
-                Biquad::new(rate, Self::NOISE_FROM_HZ, q, true),
-                Biquad::new(rate, Self::NOISE_FROM_HZ, q, true),
+                Biquad::new(rate, Self::FROM_HZ, q, true),
+                Biquad::new(rate, Self::FROM_HZ, q, true),
             ],
             voice: [
                 Biquad::new(rate, 300.0, q, true),
@@ -300,8 +301,8 @@ impl FmSquelch {
         }
     }
 
-    /// Hear a block of receive audio that ends at `now`.
-    fn hear(&mut self, audio: &[f32], now: f64) {
+    /// The block's power, and whether it is a receiver's noise.
+    pub fn hear(&mut self, audio: &[f32]) -> (f64, bool) {
         let n = audio.len().max(1) as f64;
         let (mut power, mut top, mut voice) = (0.0, 0.0, 0.0);
         for &s in audio {
@@ -312,13 +313,41 @@ impl FmSquelch {
             top += t * t;
             voice += v * v;
         }
-        let noise = voice > 0.0 && 10.0 * (top / voice).log10() > Self::NOISE_SHARE_DB;
-        self.heard(
-            power / n,
-            noise,
-            now,
-            audio.len() as f64 / AUDIO_RATE as f64,
-        );
+        let noise = voice > 0.0 && 10.0 * (top / voice).log10() > Self::SHARE_DB;
+        (power / n, noise)
+    }
+}
+
+impl Default for ReceiverNoise {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FmSquelch {
+    const HANG_S: f64 = 0.5;
+    /// How fast the floor follows the audio up.
+    const RISE_DB_S: f64 = 1.0;
+    /// Audio over the floor by this much is someone on the frequency.
+    const MARGIN_DB: f64 = 8.0;
+    /// The quietest floor counted: a shut squelch's digital silence.
+    const LOWEST_DB: f64 = -90.0;
+
+    fn new() -> Self {
+        Self {
+            level_db: f64::NEG_INFINITY,
+            floor_db: f64::INFINITY,
+            heard_s: 0.0,
+            busy_until: f64::NEG_INFINITY,
+            reason: None,
+            noise: ReceiverNoise::new(),
+        }
+    }
+
+    /// Hear a block of receive audio that ends at `now`.
+    fn hear(&mut self, audio: &[f32], now: f64) {
+        let (power, noise) = self.noise.hear(audio);
+        self.heard(power, noise, now, audio.len() as f64 / AUDIO_RATE as f64);
     }
 
     /// One block's power, and whether its spectrum is a receiver's noise.
