@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.84.0 |
-| **Updated** | 2026-12-18 |
+| **Version** | 1.85.0 |
+| **Updated** | 2026-12-19 |
 | **Describes** | Aether 0.3.0-beta.15 |
 | **Licence** | CC BY 4.0 |
 
@@ -1040,9 +1040,10 @@ the session.
 
 ### The chat window
 
-**Undock** in the head of Send opens Aether Chat in a window of its own; the Session tab then
-says the chat is in its window, with **Dock** to bring it back. Closing or docking the window
-never ends a session. The window has three parts:
+**Undock Aether Chat** in the head of Send opens Aether Chat in a window of its own; the Session tab then
+says the chat is in its window, with **Dock** to bring it back, and the button reads **Show
+Aether Chat**, which brings the window to the front. Closing or docking the window never ends a
+session. The window has three parts:
 
 - **Stations** on the left: **Find** filters the conversations, a callsign typed in the box with
   **Open** starts a new one, and each conversation shows its last line, **N new** for messages
@@ -2488,3 +2489,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.82.0 | 2026-12-18 | [Step 2](#step-2-radio-interface): a Yaesu that reads its dial in eight digits (FT-950, FT-2000, FTDX3000, FTDX5000) is tuned in eight; Aether had sent nine, which such a radio refuses, so the dial list and a program's band changes did not move it (K4NWX's FTDX3000). |
 | 1.83.0 | 2026-12-18 | [The chat window](#the-chat-window): **File…** in **ALL** sends a file to every station as coded pieces, repaired by request; *Catching* on a listener's message. |
 | 1.84.0 | 2026-12-18 | [The chat window](#the-chat-window): **Net control**, the table of the net; **Net list…**, **Call roll**, **Bulletin…**, **Task…**; **Status…**; **Acknowledge…** on a message to every station. |
+| 1.85.0 | 2026-12-19 | [The chat window](#the-chat-window): the button in the head of Send reads **Undock Aether Chat**, and **Show Aether Chat** while the window is open; it is a filled button, no longer a faint one. |
