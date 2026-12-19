@@ -2558,7 +2558,7 @@ let chatAnswerTimer = null;
 
 function setChatUndocked(out) {
   $("chat-away").hidden = !out;
-  $("btn-chat-undock").textContent = out ? "Show" : "Undock";
+  $("btn-chat-undock").textContent = out ? "Show Aether Chat" : "Undock Aether Chat";
   $("btn-chat-undock").title = out
     ? "Bring the chat window to the front"
     : "Open Aether Chat in a window of its own: every conversation, the stations heard, quick messages and the suspend switch. Sessions go on whatever the window does";
