@@ -7,7 +7,7 @@
 | **Status** | Current |
 | **Version** | 1.86.0 |
 | **Updated** | 2026-12-19 |
-| **Describes** | Aether 0.3.0-beta.15 |
+| **Describes** | Aether 0.3.0-beta.16 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
