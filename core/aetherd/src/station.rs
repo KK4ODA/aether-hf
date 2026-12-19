@@ -4380,8 +4380,14 @@ impl<P: Ptt> Station<P> {
     /// Watch whether the radio's audio changes when it is keyed (`keyed_audio.rs`). For a
     /// real radio only: the daemon calls it unless the channel is simulated or the run is dry.
     pub fn watch_keyed_audio(&mut self) {
-        self.keyed_audio
-            .get_or_insert_with(keyed_audio::KeyedAudio::default);
+        let fm = self.air.name() == "fm";
+        self.keyed_audio.get_or_insert_with(|| {
+            if fm {
+                keyed_audio::KeyedAudio::for_fm()
+            } else {
+                keyed_audio::KeyedAudio::default()
+            }
+        });
     }
 
     /// One captured block's level, for the keyed-audio watch.
@@ -4398,7 +4404,13 @@ impl<P: Ptt> Station<P> {
         };
         // in the band where a receiver's mute shows, not under an interface's hum
         let level = watch.level_db(audio, rate);
-        watch.block(now, seconds, level, transmitting, deaf);
+        // an FM receiver's audio counts only while it is the receiver's own noise
+        let noise = watch.receiver_noise(audio);
+        if !transmitting && !deaf && noise == Some(false) {
+            watch.not_noise(now, seconds);
+        } else {
+            watch.block(now, seconds, level, transmitting, deaf);
+        }
         if transmitting {
             // and the audio itself, for a radio that sends the station's signal back
             watch.sound(now, seconds, audio);
@@ -4425,6 +4437,7 @@ impl<P: Ptt> Station<P> {
                 r.heard_high,
                 u8::from(r.unchanged())
             ),
+            keyed_audio::Said::Squelched => "squelched".to_string(),
         };
         self.record_event("keyed_audio", &detail);
     }
