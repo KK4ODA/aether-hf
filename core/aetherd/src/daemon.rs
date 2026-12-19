@@ -719,6 +719,11 @@ fn open_log(config: &Config, path: &std::path::Path) -> Result<Log, String> {
     Ok(log)
 }
 
+/// Carrier before the audio on the FM air (ADR-0120 §6): a handheld whose squelch is closed, or
+/// that wakes from battery save, lost the first frame of every answer at HF's 0.1 s. Measured on
+/// a Baofeng AR-5RM: every 0.9 s answer lost with its squelch closed, none with it open.
+pub const FM_KEY_LEAD_S: f64 = 0.3;
+
 /// What the station is told from the configuration file.
 fn station_config(
     config: &Config,
@@ -780,6 +785,8 @@ fn station_config(
         // a host program keys the radio when it hears PTT ON, and the audio waits for it
         key_lead_s: match config.ptt {
             PttConfig::Host { lead_ms } => f64::from(lead_ms) / 1000.0,
+            // a handheld's squelch opens late: the far station's carrier comes first (ADR-0120 §6)
+            _ if config.radio.air == crate::config::AirKind::Fm => FM_KEY_LEAD_S,
             _ => StationConfig::default().key_lead_s,
         },
         ..StationConfig::default()
@@ -2868,6 +2875,21 @@ fn seed_from_callsign(call: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fm_air_keys_longer_before_its_audio() {
+        let path = std::path::Path::new("station.toml");
+        let hf = Config::parse("callsign = \"W4ODA\"").expect("parse");
+        assert!((station_config(&hf, path, true).key_lead_s - 0.1).abs() < 1e-9);
+        let fm = Config::parse("callsign = \"W4ODA\"\n[radio]\nair = \"fm\"").expect("parse");
+        assert!((station_config(&fm, path, true).key_lead_s - FM_KEY_LEAD_S).abs() < 1e-9);
+        // a host program that keys the radio keeps the lead it was given
+        let host = Config::parse(
+            "callsign = \"W4ODA\"\n[radio]\nair = \"fm\"\n[ptt]\nkind = \"host\"\nlead_ms = 150",
+        )
+        .expect("parse");
+        assert!((station_config(&host, path, true).key_lead_s - 0.15).abs() < 1e-9);
+    }
 
     #[test]
     fn the_heartbeat_says_how_late_the_machine_lets_a_sleeper_wake() {
