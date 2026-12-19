@@ -275,7 +275,7 @@ Seven steps, each a beta of its own, each gated on criteria written before its t
 
 **Step 5.** A 20 kB file over a session dropped twice resumes and arrives byte-identical (SHA-256); an image is never opened or run on arrival; broadcast files: 5 receivers at mixed SNR all complete with repair rounds whose air is under 30 % of the file's own.
 
-**Step 6.** A 4-hour exercise scenario with 7 stations (`bench/scenarios/long/`) runs without growth in memory, open files or threads beyond the harness's limits, and the net table agrees with the journal.
+**Step 6.** A 4-hour exercise scenario with 7 stations (`bench/scenarios/chat/80m-chat-net-4h-500.toml`) runs without growth in memory, open files or threads beyond the harness's limits, and the net table agrees with the journal.
 
 ### Tests on the air
 
