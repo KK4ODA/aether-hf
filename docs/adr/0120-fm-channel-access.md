@@ -73,3 +73,22 @@ FM capture often lets the stronger of two colliding calls through. No rule depen
   have hit.
 - **A4.** Voice on the channel (a recorded voice QSO on the harness) holds every call while it
   lasts.
+
+## 6. Amendment (2026-12-19): the key lead on FM
+
+Every FM transmission keys `FM_KEY_LEAD_S` (0.3 s) before its audio, where HF keys 0.1 s. A
+station keyed by a host program keeps the program's `lead_ms`.
+
+**Evidence.** RadioPost for Android on a Baofeng AR-5RM (K1 cable, a DigiRig Mobile keying by RTS)
+called KK4ODA-1 on 145.530 MHz on 2026-12-19. With the radio's squelch closed, the tablet read
+none of the gateway's 0.9 s control-only answers in two sessions (14:41Z, 14:43Z). Answers that
+carried data were read from their second frame on. The tablet sent each block five to six times
+and ended with a link timeout; the gateway had the mail after the first exchange. With the
+squelch open (15:08Z), every answer was read and the session closed in 22 s. An FT5D at the same
+timing read every answer (2026-12-18). The Baofeng's squelch, and battery save, open after the
+carrier arrives, and 0.1 s was too short for them.
+
+**What it costs.** 0.2 s more air per transmission, a few percent of a short FM session. The
+engine counts the lead in its latency (`tx_latency_s`), so slots and answer times move with it.
+Not measured: how long the AR-5RM's squelch takes to open. A tablet recording with the squelch
+closed would say; 0.3 s is a first choice, to be checked against it.

@@ -874,7 +874,7 @@ under `bench/baselines/`, as every performance claim is. Since 2026-11-13 step 1
 calibration to the proposal's E.7 (from −15 to +15 dB off, the call connects in 99 % of trials
 at 12 dB CNR or more, and a session started 10 dB off takes at most 1.15 times as long).
 
-### Phase 11 — Aether Chat (proposed 2026-12-18; nothing built until the author approves the design)
+### Phase 11 — Aether Chat (approved and built 2026-12-18/19: P11-0 to P11-6 on master, in 0.3.0-beta.14 to beta.16; on the air on FM since 2026-12-18)
 
 The design is [`docs/research/aether-chat/01-proposal.md`](research/aether-chat/01-proposal.md),
 answering the author's brief ([`00-brief.md`](research/aether-chat/00-brief.md)), with mockups
@@ -882,7 +882,10 @@ of the four views in [`mockups.html`](research/aether-chat/mockups.html). Aether
 service inside the daemon, its conversations and queue kept on disk, shown docked in the Session
 tab and undocked as a workspace window, speaking a small versioned record format (the chat
 protocol) inside the session stream and inside a new datagram type. Its steps, each a beta gated
-on criteria written before its tests run (the proposal's *Build order and gates*):
+on criteria written before its tests run (the proposal's *Build order and gates*). Every gate
+passed on the harness (`docs/research/aether-chat/02-step3-gate.md` to `04-gates-5b-6.md`); the
+four-hour net ran its first 75 minutes clean and was not run whole (the channel server's speed).
+Left: Aether Chat on HF on the air, and more on-air use before a stable release.
 
 | Step | What ships |
 |---|---|
