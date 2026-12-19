@@ -93,3 +93,13 @@ from RadioPost (the bridge and its RPMI types) and 400 new (the port).
   disconnected, and `status` names the port and its host.
 
 Not checked: Windows and macOS on a radio, and RadioPost Gateway on the air through the port.
+
+## Amendment, 2026-12-19: a call through a digipeater
+
+RP-4 1.12.0 gave `connect` a `via` and `caps` a `via`, the most digipeaters a call may name. The
+port answers `caps.via` 1 on the FM air, where a call goes through one digipeater (ADR-0152), and
+leaves it out on HF; a `connect` naming more than that is `unsupported` before the station is
+asked, and one naming one is the control API's `connect {via}`. The bridge and its test are kept
+as RadioPost's adapter has them (`rpmi_bridge.rs`'s
+`a_call_goes_through_one_digipeater_on_the_fm_air`). Asked for by RadioPost for Android, whose
+handheld calls reach a station through a digipeater on a hill.

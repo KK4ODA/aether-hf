@@ -75,6 +75,32 @@ and survives a restart. A message the operator sends by hand is never suspended.
 A file received is written under `chat/files/` with a name that cannot leave that folder, kept as
 data, never opened or run, and offered to the operator only after its SHA-256 matches the offer.
 
+### 2.8 Precedence pacing (amendment 2026-12-19)
+
+The chat hands the link at most one transmission's worth of records not yet sent, so a message
+of higher precedence written later goes before the rest. The first emergency draws found that
+one transmission's worth still went ahead of it: the master cuts its next transmission at its
+slot's end, and records staged earlier sat in the link's queue in front of an emergency written
+in between. The link engine now says how long until a master's next cut (`proceed_in`, model and
+port), and the chat hands records over only in the last 1.5 s before it (several passes of the
+run loop). A slave, and a session the link reports no cut for, are paced as before.
+
+The second run of the gate (20 draws, a hand-over window of 0.5 s) passed 17. In two of the three
+misses the chat had handed a transmission's worth while frames lost earlier were still to go
+again: they took part of the next transmission, the rest of the routine records went in the one
+after, and the emergency with them. The engine now says how much new data its next transmission
+carries (`transmission_new_bytes`, port only like `transmission_bytes`: the transmission's frames
+less every block sent and not yet acknowledged, held to the sequence window, none while a block in
+pieces is out), and the chat hands no more than that. The third miss had been written 0.33 s
+before the key, after the transmission was cut.
+
+The gate counts the transmission the emergency's last byte was framed in. The sender's recording
+marks it: a `framed` event, with the message's reference, when the link puts that byte into a
+frame. The harness counts only the sender's transmissions that carried new blocks and were keyed
+more than 0.5 s after the emergency was written (a transmission is cut about 0.35 s before its
+key). The link delivers in order, so an emergency sent at once can still arrive after resends of
+frames lost before it; the gate is on the sending.
+
 ## 3. Consequences
 
 - The panel's `aether.sent` copy in `localStorage` goes; both views read the daemon.

@@ -139,6 +139,13 @@ impl Room {
         link_empty: true,
     };
 
+    /// No room yet: the link cuts its next transmission later, and what waits here until just
+    /// before then can still be put in precedence order.
+    pub const HELD: Self = Self {
+        left: 0,
+        link_empty: false,
+    };
+
     /// Room in a link that carries `transmission` bytes a transmission and holds `unsent`.
     #[must_use]
     pub const fn of(transmission: usize, unsent: usize) -> Self {

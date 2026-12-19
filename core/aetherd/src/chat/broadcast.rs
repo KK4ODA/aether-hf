@@ -43,8 +43,20 @@ pub const ROUNDS: u8 = 4;
 /// station's queue of 16 keeps room for everything else.
 const IN_FLIGHT: usize = 2;
 
-/// How long a listener that heard pieces and no seal waits before it asks anyway.
+/// How long past the first round's end (from the pieces' own pace) a listener that heard
+/// pieces and no seal waits before it asks anyway.
 const UNSEALED_MS: u64 = 60_000;
+
+/// How long a listener waits for anything of the file after a repair it sent before it asks
+/// again: the window, the sender's slack, a filler's quiet, and 30 s for the answer's first
+/// datagram.
+const REPAIR_UNANSWERED_MS: u64 = WINDOW_DS_MS + WINDOW_SLACK_MS + FILL_QUIET_MS + 30_000;
+
+/// [`WINDOW_DS`] in milliseconds.
+const WINDOW_DS_MS: u64 = 30_000;
+
+/// The span a repair asked again is spread over: listeners whose repairs collided ask apart.
+const AGAIN_SPREAD_MS: u64 = 21_000;
 
 /// How long past a repair's window a station holding the file waits for the sender before it
 /// fills the repair itself.
@@ -132,7 +144,45 @@ struct Catch {
     repairs: u8,
     /// When a seal was last heard.
     sealed_ms: Option<u64>,
+    /// When this station's last repair went, until something of the file answers it.
+    asked_ms: Option<u64>,
+    /// The first and the latest piece of the first round heard: index and time, the round's
+    /// pace.
+    first_piece: Option<(u32, u64)>,
+    last_piece: Option<(u32, u64)>,
     done: bool,
+}
+
+impl Catch {
+    /// A piece heard: it answers any repair this station asked, and one of the first round's
+    /// times the round's pace.
+    fn heard_piece(&mut self, index: u32, timer: u64) {
+        self.heard_ms = timer;
+        self.asked_ms = None;
+        if self.sealed_ms.is_none() && index < FILL_FROM {
+            if self.first_piece.is_none_or(|(i, _)| index < i) {
+                self.first_piece = Some((index, timer));
+            }
+            if self.last_piece.is_none_or(|(i, _)| index > i) {
+                self.last_piece = Some((index, timer));
+            }
+        }
+    }
+
+    /// When the first round's seal should have come, from the pieces' own pace: the round is
+    /// `k + ceil(k/10)` pieces. `None` while the pace or `k` is unknown.
+    fn round_end(&self) -> Option<u64> {
+        let (i0, t0) = self.first_piece?;
+        let (i1, t1) = self.last_piece?;
+        if i1 <= i0 {
+            return None;
+        }
+        let k = u64::try_from(self.decoder.as_ref()?.k()).ok()?;
+        let count = k + k.div_ceil(10);
+        let pace = (t1 - t0) / u64::from(i1 - i0);
+        let left = count.saturating_sub(u64::from(i1));
+        Some(t1 + left.min(coding::MAX_PIECES as u64) * pace)
+    }
 }
 
 /// A whole file this station holds, to fill another's repair with.
@@ -168,6 +218,13 @@ impl Casts {
             held: BTreeMap::new(),
             rng: 0,
         }
+    }
+
+    /// Stir this station's own into the draws: its journal's store number, drawn at random,
+    /// and the time. Without it every listener drew the same moments and their repairs
+    /// collided.
+    fn stir(&mut self, store: u32, now_ms: u64) {
+        self.rng ^= u64::from(store) << 32 ^ now_ms;
     }
 
     /// A draw in `0..n` (`SplitMix64`).
@@ -344,7 +401,7 @@ impl Chat {
             need: 0,
             sent: 0,
         };
-        self.casts.rng ^= u64::from(store) << 32 ^ now_ms;
+        self.casts.stir(store, now_ms);
         self.round(&mut cast, first);
         self.set(
             ALL,
@@ -521,17 +578,50 @@ impl Chat {
     /// Repairs whose moment came, unless another station asked as many.
     fn due_repairs(&mut self, timer: u64) -> Vec<Out> {
         let store = self.journal().store();
+        // a repair that nothing of the file answered: asked again, at a moment of its own
+        let unanswered: Vec<[u8; FILE_ID_BYTES]> = self
+            .casts
+            .catching
+            .iter()
+            .filter(|(_, c)| {
+                !c.done
+                    && c.repair_due.is_none()
+                    && c.repairs < REPAIRS_MOST
+                    && c.asked_ms
+                        .is_some_and(|at| timer >= at + REPAIR_UNANSWERED_MS)
+            })
+            .map(|(file, _)| *file)
+            .collect();
+        if !unanswered.is_empty() {
+            self.casts.stir(store, timer);
+        }
+        for file in unanswered {
+            let jitter = self.casts.draw(AGAIN_SPREAD_MS);
+            if let Some(catch) = self.casts.catching.get_mut(&file) {
+                catch.asked_ms = None;
+                let need = catch
+                    .decoder
+                    .as_ref()
+                    .map_or(1, |d| u16::try_from(d.needs()).unwrap_or(u16::MAX));
+                catch.heard_need = 0;
+                catch.repair_due = Some((timer + jitter, need.max(1)));
+            }
+        }
         let mut outs = Vec::new();
         for (file, catch) in &mut self.casts.catching {
             if catch.done {
                 continue;
             }
-            // pieces and no seal for a minute: ask anyway, once
+            // pieces and no seal a minute past the first round's end (or the last piece, while
+            // the round's pace is unknown): ask anyway, once
             if catch.repair_due.is_none()
                 && catch.sealed_ms.is_none()
                 && catch.repairs == 0
                 && catch.heard_ms > 0
                 && timer >= catch.heard_ms + UNSEALED_MS
+                && catch
+                    .round_end()
+                    .is_none_or(|end| timer >= end + UNSEALED_MS)
             {
                 let need = catch
                     .decoder
@@ -551,6 +641,7 @@ impl Chat {
                 continue;
             }
             catch.repairs += 1;
+            catch.asked_ms = Some(timer);
             if let Some(frame) = records::repair(*file, need)
                 .ok()
                 .and_then(|r| frame_of(store, vec![r]))
@@ -644,7 +735,7 @@ impl Chat {
                     held.heard_ms = timer;
                 }
                 let catch = self.casts.catching.entry(file).or_default();
-                catch.heard_ms = timer;
+                catch.heard_piece(index, timer);
                 if catch.done {
                     return;
                 }
@@ -677,9 +768,12 @@ impl Chat {
                     return;
                 }
                 let window = ms_of_ds(seal.window_ds);
+                let store = self.journal().store();
+                self.casts.stir(store, now_ms);
                 let jitter = self.casts.draw(window * 7 / 10);
                 let catch = self.casts.catching.entry(seal.file).or_default();
                 catch.heard_ms = timer;
+                catch.asked_ms = None;
                 catch.sealed_ms = Some(timer);
                 catch.heard_need = 0;
                 if catch.done {
@@ -1030,6 +1124,113 @@ mod tests {
             let more = listener.tick_broadcast(&station("N0"), now + t * 1_000);
             assert!(frames(more).is_empty(), "a repair went while suspended");
         }
+    }
+
+    /// The sender's first round, as frames in order: offer, pieces, seal.
+    fn first_round(bytes: &[u8]) -> Vec<Outgoing> {
+        let mut sender = Chat::new(Journal::in_memory(1));
+        let (_, outs) = sender
+            .send_broadcast_file("a.bin", "", bytes, 0, PIECE, 0)
+            .unwrap();
+        let mut queue: VecDeque<Outgoing> = frames(outs).into();
+        let mut all = Vec::new();
+        while let Some(out) = queue.pop_front() {
+            if let Some(reference) = &out.reference {
+                queue.extend(frames(sender.broadcast_report(reference, true, 0)));
+            }
+            all.push(out);
+        }
+        all
+    }
+
+    fn is(out: &Outgoing, tag: char) -> bool {
+        out.reference
+            .as_deref()
+            .and_then(reference_of)
+            .is_some_and(|(_, t)| t == tag)
+    }
+
+    #[test]
+    fn the_windows_milliseconds_are_its_tenths() {
+        assert_eq!(WINDOW_DS_MS, ms_of_ds(WINDOW_DS));
+    }
+
+    #[test]
+    fn listeners_hearing_one_seal_ask_at_moments_of_their_own() {
+        // every listener had drawn from the same start, so their repairs keyed together
+        let round = first_round(&file(600));
+        let mut moments = Vec::new();
+        for store in [10, 11, 12, 13] {
+            let mut listener = Chat::new(Journal::in_memory(store));
+            let mut now = 0;
+            let mut asked = None;
+            for out in round.iter().filter(|o| !is(o, 'p')) {
+                now += 6_000;
+                let _ = listener.heard_datagram(&heard("W4EOC", out), &station("N0"), now);
+            }
+            for t in 0..40 {
+                if !frames(listener.tick_broadcast(&station("N0"), now + t * 1_000)).is_empty() {
+                    asked = Some(t);
+                    break;
+                }
+            }
+            moments.push(asked.expect("a listener short at the seal asks"));
+        }
+        moments.sort_unstable();
+        moments.dedup();
+        assert!(moments.len() >= 3, "four listeners asked at {moments:?}");
+    }
+
+    #[test]
+    fn a_repair_nothing_answers_is_asked_again() {
+        let round = first_round(&file(600));
+        let mut listener = Chat::new(Journal::in_memory(10));
+        let mut now = 0;
+        for out in round.iter().filter(|o| !is(o, 'p')) {
+            now += 6_000;
+            let _ = listener.heard_datagram(&heard("W4EOC", out), &station("N0"), now);
+        }
+        let mut asks = Vec::new();
+        for t in 0..600 {
+            if !frames(listener.tick_broadcast(&station("N0"), now + t * 1_000)).is_empty() {
+                asks.push(t);
+            }
+        }
+        assert_eq!(asks.len(), usize::from(REPAIRS_MOST), "asked at {asks:?}");
+        for pair in asks.windows(2) {
+            assert!(
+                pair[1] - pair[0] >= REPAIR_UNANSWERED_MS / 1_000,
+                "asked at {asks:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_listener_short_of_the_seal_waits_out_the_round() {
+        // a listener that hears the round's first pieces, then nothing, keys no repair over
+        // the sender's round: it waits for the round's end at the pieces' pace
+        let round = first_round(&file(1_000));
+        let pieces = round.iter().filter(|o| is(o, 'p')).count();
+        let mut listener = Chat::new(Journal::in_memory(10));
+        let mut now = 0;
+        for out in round.iter().take(6) {
+            now += 6_000;
+            let _ = listener.heard_datagram(&heard("W4EOC", out), &station("N0"), now);
+        }
+        let end = 6_000 * u64::try_from(pieces + 2).unwrap();
+        let mut asked = None;
+        for t in 0..1_200 {
+            let at = now + t * 1_000;
+            if !frames(listener.tick_broadcast(&station("N0"), at)).is_empty() {
+                asked = Some(at);
+                break;
+            }
+        }
+        let asked = asked.expect("it asks once the round is over");
+        assert!(
+            asked >= end + UNSEALED_MS - 12_000,
+            "asked at {asked} ms, round ends near {end}"
+        );
     }
 
     #[test]

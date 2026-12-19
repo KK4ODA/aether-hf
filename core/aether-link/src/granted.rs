@@ -1756,6 +1756,30 @@ impl GrantedEngine {
             * data_capacity(self.timing.capacity(mode))
     }
 
+    /// Payload bytes of new data the next transmission can carry: [`Self::transmission_bytes`]
+    /// less the frames that go again (every sent block not yet acknowledged) and held to the
+    /// sequence window; none while a block in pieces is out, since such a transmission carries
+    /// pieces alone. What an application hands over beyond it waits a transmission more, so
+    /// Aether Chat hands no more (ADR-0157 §2.8): handed by the whole transmission, routine
+    /// lines had gone ahead of an emergency for two transmissions while resends took the room.
+    #[must_use]
+    pub fn transmission_new_bytes(&self) -> usize {
+        if self
+            .records
+            .values()
+            .any(|r| !r.acked && r.pieces.is_some())
+        {
+            return 0;
+        }
+        let mode = self.burst_mode();
+        let frames = self.burst_capacity(self.timing.data_frame_s_for(mode));
+        let again = self.unacked().len();
+        let window = self
+            .seq_window()
+            .saturating_sub(seq_distance(self.tx_next, self.tx_base));
+        frames.saturating_sub(again).min(window) * data_capacity(self.timing.capacity(mode))
+    }
+
     /// Payload bytes the other station does not hold in order yet: the queue and every frame
     /// from the lowest unacknowledged one up.
     #[must_use]
@@ -1829,6 +1853,21 @@ impl GrantedEngine {
     #[must_use]
     pub fn connect_due(&self) -> Option<f64> {
         self.deadlines.get(Timer::Connect)
+    }
+
+    /// Seconds until a master in a session cuts its next transmission from the queue: what an
+    /// application hands over before then goes in it (Aether Chat's precedence, ADR-0157 §2.8).
+    /// `None` for a slave or outside a session.
+    #[must_use]
+    pub fn proceed_in(&self) -> Option<f64> {
+        if self.role != Role::Master
+            || !matches!(self.state, State::Connected | State::Disconnecting)
+        {
+            return None;
+        }
+        self.deadlines
+            .get(Timer::Proceed)
+            .map(|due| (due - self.now).max(0.0))
     }
 
     /// The earliest timer.
@@ -6467,6 +6506,41 @@ mod tests {
             17,
             "a pinned rung is kept"
         );
+    }
+
+    #[test]
+    fn the_new_room_is_the_transmission_less_what_goes_again() {
+        // ADR-0157 §2.8: frames sent and not yet acknowledged go again first, so the next
+        // transmission's new data is the rest of its frames; a block in pieces takes it all
+        let mut engine = seeded(0);
+        let mode = engine.burst_mode();
+        let frame = data_capacity(engine.timing.capacity(mode));
+        let frames = engine.burst_capacity(engine.timing.data_frame_s_for(mode));
+        assert!(frames > 2, "a wide transmission holds several frames");
+        assert_eq!(engine.transmission_new_bytes(), engine.transmission_bytes());
+        let record = |seq: u8| TxRecord {
+            seq,
+            body: vec![0; 10],
+            mode,
+            origin: mode,
+            tx_count: 1,
+            acked: false,
+            reencoded: 0,
+            unknown: false,
+            pieces: None,
+            piece_sends: Vec::new(),
+            level_qdb: 0,
+            tried: false,
+        };
+        engine.records.insert(0, record(0));
+        engine.records.insert(1, record(1));
+        engine.tx_next = 2;
+        assert_eq!(engine.transmission_new_bytes(), (frames - 2) * frame);
+        engine.records.get_mut(&1).expect("held").acked = true;
+        assert_eq!(engine.transmission_new_bytes(), (frames - 1) * frame);
+        engine.records.get_mut(&0).expect("held").pieces =
+            Some(pieces(&[0; 40], 24).expect("pieces"));
+        assert_eq!(engine.transmission_new_bytes(), 0);
     }
 
     #[test]

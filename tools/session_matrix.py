@@ -297,6 +297,7 @@ class Run:
     urgent: tuple[str, str, str] | None = None
     urgent_at: float | None = None
     urgent_heard: float | None = None
+    urgent_id: int | None = None
     # `chat-export`: what was wrong with each export read back (step 3's gate)
     export_faults: list[str] | None = None
     # step 4: a roll call (who called, the station keys named, when) and how it ended
@@ -1556,6 +1557,8 @@ def step(run: Run, text: str) -> bool:
             return False
         run.urgent = (who, other, text)
         run.urgent_at = run.air_s()
+        message = (got.get("result") or {}).get("message") or {}
+        run.urgent_id = message.get("id")
         return True
     if word == "chat-incident":
         # `chat-incident a Ice-storm exercise tactical=EOC`: a's incident (dashes read as
@@ -2122,6 +2125,87 @@ def cast_repair_share(run: Run, report: dict) -> float | None:
     return repair / first if first > 0 else None
 
 
+def _sidecars(run: Run, who: str) -> list[dict]:
+    """The recordings' sidecars of station `who` (its key in the scenario), oldest first."""
+    out = []
+    for path in sorted((run.dir / who / "recordings").glob("*.json")):
+        with contextlib.suppress(OSError, ValueError):
+            out.append(json.loads(path.read_text(encoding="utf-8")))
+    return out
+
+
+def _air_offset(sidecar: dict, keyed: list) -> float | None:
+    """What to add to a sidecar's times to put them on the channel's air clock: the median gap
+    between the station's keyings in the channel's report and in its own sidecar."""
+    mine = [
+        e["t_s"]
+        for e in sidecar.get("events", [])
+        if e.get("event") == "ptt" and e.get("detail") == "keyed"
+    ]
+    gaps = []
+    for t in mine:
+        near = min((iv[0] for iv in keyed), key=lambda s: abs(s - t), default=None)
+        if near is not None and abs(near - t) < 2.0:
+            gaps.append(near - t)
+    if not gaps:
+        return None
+    gaps.sort()
+    return gaps[len(gaps) // 2]
+
+
+DECIDED_S = 0.5
+"""Seconds before its key at which a master's transmission is already decided."""
+
+
+def urgent_transmission(run: Run, report: dict) -> tuple[int, int, int] | None:
+    """Which of its sender's transmissions begun after the emergency was written carried it,
+    counted among those that carried new blocks and among all, and how many began before it
+    arrived. The link delivers in order, so a lost frame resent holds the emergency back however
+    soon it went: the gate (step 3) is on the sending, among transmissions with new blocks,
+    since a transmission the link fills with resends takes nothing new. The sender's recording
+    says when the message's last byte went into a frame (its `framed` event, ADR-0157 §2.8).
+    ``None`` when the recording does not say."""
+    if run.urgent is None or run.urgent_at is None or run.urgent_heard is None:
+        return None
+    if run.urgent_id is None:
+        return None
+    sender = run.urgent[0]
+    reference = f"chat:{run.urgent_id}"
+    keyed = report.get("stations", {}).get(run.stations[sender].callsign, {}).get("keyed", [])
+    # a transmission keyed within DECIDED_S of the writing was cut before it (the engine renders
+    # ahead and keys about 0.35 s after the cut): it could not carry the emergency
+    starts = sorted(iv[0] for iv in keyed if iv[0] > run.urgent_at + DECIDED_S)
+    for sc in _sidecars(run, sender):
+        off = _air_offset(sc, keyed)
+        if off is None:
+            continue
+        framed = [
+            e["t_s"] + off
+            for e in sc.get("events", [])
+            if e.get("event") == "framed" and e.get("detail") == reference
+        ]
+        if not framed:
+            continue
+        # a transmission is framed just before it is keyed
+        went = min((s for s in starts if s >= framed[0] - 0.05), default=None)
+        if went is None:
+            return None
+        first_sent: set[float] = set()
+        seen: set[int] = set()
+        for f in sc.get("sent", []):
+            new_block = f.get("kind") == "data" and f.get("seq") is not None
+            if new_block and not f.get("measure") and int(f["seq"]) not in seen:
+                seen.add(int(f["seq"]))
+                first_sent.add(f["t_s"] + off)
+        fresh = [s for s in starts if any(abs(t - s) < 0.5 for t in first_sent)]
+        return (
+            sum(1 for s in fresh if s <= went),
+            sum(1 for s in starts if s <= went),
+            sum(1 for s in starts if s < run.urgent_heard),
+        )
+    return None
+
+
 def judge(run: Run, ends: list[str]) -> dict:
     sc = run.scenario
     expect = sc.get("expect", {})
@@ -2200,17 +2284,17 @@ def judge(run: Run, ends: list[str]) -> dict:
         if run.urgent is None or run.urgent_at is None or run.urgent_heard is None:
             failures.append("emergency never heard")
         else:
-            # the channel's report names stations by callsign
-            who = run.stations[run.urgent[0]].callsign
-            starts = [
-                iv[0]
-                for iv in report.get("stations", {}).get(who, {}).get("keyed", [])
-                if run.urgent_at < iv[0] < run.urgent_heard
-            ]
-            if len(starts) > 1:
-                failures.append(
-                    f"emergency went in transmission {len(starts)} after it was written"
+            went = urgent_transmission(run, report)
+            if went is None:
+                failures.append("emergency's transmission not found in the sidecars")
+            else:
+                nth, nth_all, before_heard = went
+                run.transfers.append(
+                    f"emergency written at {run.urgent_at:.1f} s, sent in transmission {nth} "
+                    f"with new blocks ({nth_all} of all), heard after {before_heard}"
                 )
+                if nth > 1:
+                    failures.append(f"emergency went in transmission {nth} after it was written")
     if "roll_answered" in expect:
         got = len(run.roll_answered or [])
         if got < int(expect["roll_answered"]):

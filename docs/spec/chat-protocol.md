@@ -283,8 +283,11 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
    delivered but no receipt confirmed sends nothing new in a later session until the other
    station's greeting has said what it holds. A sender keeps at most one of its transmissions'
    worth of records handed to the link and not yet sent, so a message of higher precedence
-   written later goes before every record not yet handed over. A record is not cut: one
-   transmission's worth at most goes before it.
+   written later goes before every record not yet handed over. A master hands records over only
+   in the last 1.5 s before it cuts its next transmission, so what is handed goes in that
+   transmission and a message written before the cut goes in it too. What it hands is the new
+   data that transmission carries: its frames less those that go again (sent and not yet
+   acknowledged). A record is not cut: one transmission's worth at most goes before it.
 6. A greeting from another store than the one last heard (a journal started afresh) holds
    nothing yet: the receiver's "up to" for that station starts again from 0.
 7. A stream that does not start with a greeting, from a station whose session did not set the
@@ -333,8 +336,10 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 2. A listener keeps every piece of the file it hears, from any station.
 3. A listener short of pieces at a seal sends a repair with the number it needs, at a random
    moment in the first 70 % of the seal's window, unless it heard a repair asking as many or more
-   since the seal. One that heard pieces and no seal for 60 s sends one repair. A listener sends
-   at most 4 repairs a file.
+   since the seal. Listeners draw their moments independently. One that heard pieces and no
+   seal sends one repair 60 s after the first round should have ended (`k + ceil(k/10)` pieces
+   at the pace of those it heard). A repair nothing answers within 102 s is sent again, at a
+   random moment in the next 21 s. A listener sends at most 4 repairs a file.
 4. After the window and 12 s more, the sender sends `n + ceil(n/4) + 1` new pieces (`n` the
    largest need heard) and a seal. A file goes in at most 4 rounds.
 5. A listener that holds the file checks its SHA-256 against the offer and keeps it. It is never
@@ -358,3 +363,4 @@ offers the bit only while no program holds a claim on it (ADR-0157 §2.3).
 | 1 (draft) | 2026-12-18 | §4.2 the want (file data with no bytes); §7.1 files in a session: pieces, resume, the SHA-256 check and one retry, the end said again (ADR-0159) |
 | 1 (draft) | 2026-12-18 | Kinds 8 seal, 9 repair and 14 piece (§4.6); §7.2 files to every station; §5.1 rule 8 datagrams wait for a frame arriving (ADR-0160) |
 | 1 (draft) | 2026-12-18 | §4.3 the flags: an acknowledgement of a broadcast, a task change by its assigner; status and task records sent (ADR-0162) |
+| 1 (draft) | 2026-12-19 | §7.1 rule 5 a master hands records over in the last 1.5 s before its cut, only the new data that transmission carries; §7.2 rule 3 listeners draw their own moments, the no-seal repair waits out the first round, an unanswered repair goes again (ADR-0157 §7, ADR-0160 §3.1) |

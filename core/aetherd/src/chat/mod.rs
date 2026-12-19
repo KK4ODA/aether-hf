@@ -26,6 +26,10 @@ use crate::{
 };
 use aether_link::State;
 
+/// How long before a master cuts its next transmission chat tops the link up: several passes
+/// of the run loop, so a slow pass does not leave the transmission without chat's records.
+const TOP_UP_S: f64 = 1.5;
+
 impl Chat {
     /// One pass of the run loop: the chat bit brought to what the station offers, the link's
     /// word on chat's messages, the station's own session followed, and what it delivered
@@ -42,10 +46,15 @@ impl Chat {
     ) -> bool {
         station.sync_chat_offer();
         let engine = station.engine();
-        self.set_room(Room::of(
-            engine.transmission_bytes(),
-            engine.tx_unsent_bytes(),
-        ));
+        // a master cuts its next transmission at the slot's end: records handed over earlier
+        // would sit in the link's queue ahead of an emergency written meanwhile, so chat tops
+        // the link up only in the last moments before the cut, and only with what that
+        // transmission carries new: the frames that go again take their part of it
+        let room = match engine.proceed_in() {
+            Some(left_s) if left_s > TOP_UP_S => Room::HELD,
+            _ => Room::of(engine.transmission_new_bytes(), engine.tx_unsent_bytes()),
+        };
+        self.set_room(room);
         for delivery in deliveries {
             if service::reference_id(&delivery.reference).is_some() {
                 self.delivered(&delivery.reference, delivery.delivered, now_ms);
