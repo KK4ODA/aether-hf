@@ -1458,6 +1458,29 @@ const SCENES = {
   mini: {storage: {"aether.view": "mini"}, view: "mini"},
   light: {storage: {"aether.theme": "light"}, after: [tab("session")]},
   signal: {page: "signal.html", width: 860, height: 640, settle: 52000, hold: "rx"},
+  // the undocked chat in an exercise: an incident named, a priority message acknowledged by
+  // the other station's operator, its question answered here, a form and one still waiting
+  chat: {page: "chat.html", timeline: "idle", width: 1280, height: 940, settle: 3000,
+    chat: [
+      {callsign: "W4ARES", tactical: "EOC", incident: "Ice storm", exercise: "Ice storm", messages: [
+        {dir: "in", text: "Shelter 2, report your status and generator fuel.", at: -900,
+         state: "received", via: "records", precedence: 2, ack: true, answered: 2},
+        {dir: "out", text: "Open, 42 cots in use. Generator fuel for about 9 hours.", at: -840,
+         state: "acknowledged", reason: "Received", via: "records", precedence: 2, ack: true},
+        {dir: "out", kind: "form", text: "ICS 213 General Message\nTo: EOC Logistics\nFrom: Shelter 2\nSubject: Diesel for the generator\nMessage: 200 gallons of diesel needed by 0600.",
+         at: -600, state: "received", via: "records", precedence: 2},
+        {dir: "in", text: "Fuel truck leaves at 0400.", at: -300, state: "received", via: "records"},
+        {dir: "out", text: "Thank you. Next report at 2100.", at: -60, state: "queued"}]},
+      {callsign: "WC4Y", tactical: "SHELTER-1", messages: [
+        {dir: "in", text: "", kind: "status", code: 2, at: -1200, state: "received", via: "datagram"}]},
+      {callsign: "ALL", messages: [
+        {dir: "in", from: "W4ARES", text: "Net at 2100 on 145.530.", at: -1500, state: "received", via: "datagram"}]}],
+    after: [
+      `document.getElementById("btn-incident").click()`,
+      `document.getElementById("incident-name-in").value = "Ice storm"`,
+      `document.getElementById("incident-tactical-in").value = "SHELTER-2"`,
+      `document.getElementById("incident-exercise").checked = true`,
+      `document.getElementById("btn-incident-save").click()`]},
   scanning: {timeline: "idle", scan: true, after: [tab("session")], clip: ["#op-card"]},
   banners: {timeline: "idle", bandwidth: 500, mismatch: true, signal: false, held: true,
             clipping: {share: 0.0042, clips: true},

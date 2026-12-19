@@ -28,8 +28,8 @@ one-step setup of the program, the drive, and what to do when something is wrong
 > Silicon not signed by Apple, and the standalone `aetherd` daemon for gateways, with in-place updates on a
 > stable and a beta channel. Aether has been on the air with other stations on 80 m, 40 m and 20 m since
 > 2026-09-23: conversations, Test sessions, Winlink through an Aether gateway since
-> 2026-10-25, RadioPost mail since 2026-11-12, VarAC, and Winlink Express peer to peer since
-> 2026-11-24. Each problem the air turns up becomes a
+> 2026-10-25, RadioPost mail since 2026-11-12, VarAC, Winlink Express peer to peer since
+> 2026-11-24, and Aether Chat on FM since 2026-12-18. Each problem the air turns up becomes a
 > scenario in the test harness before it becomes a fix ([`field/LOG.md`](field/LOG.md),
 > [`docs/research/link-architecture/`](docs/research/link-architecture/README.md)).
 >
@@ -132,6 +132,37 @@ drive by hand at both ends doubled its rate; Aether FM, which sets its own level
 two stations, one day and one direction: an observation, not a benchmark. VARA FM is read from its own window and
 from Winlink Express's log at home; its signal was not recorded. The conditions and the limits are in
 [the notes](docs/research/aether-fm/11-vara-fm-side-by-side.md).</sub>
+
+### Aether Chat
+
+Aether Chat is the chat built into Aether, for a conversation with another station and for the
+traffic of a net or an incident (in the 0.3.0 betas). It needs no second program and no
+second sound card, and it runs over Aether's own link, on HF or FM. **Undock Aether Chat**, in the
+head of the Session tab's Send box, opens it in a window of its own.
+
+* Every message says what became of it: waiting for a session, delivered, received by the other
+  station's chat, or acknowledged by its operator. Conversations are kept on disk, and a message
+  written while no session is up waits for the next one.
+* Precedence: routine, welfare, priority and emergency. An emergency leaves in the next
+  transmission, ahead of everything not yet sent; priority and emergency messages ask the other
+  operator for an acknowledgement (received, understood, will do, unable).
+* RadioPost's forms, the ICS-213 first, sent as their values and printed as the paper form.
+* Incidents and exercises: a name, tactical calls, a striped **EXERCISE** bar for drills, and the
+  log exported as CSV or text with no Internet service.
+* Short messages to one station or to every station outside a session, roll calls answered in
+  slots of their own, bulletins, statuses and tasks in a net control table.
+* Files up to 1 MiB in a session, resumed across sessions and checked by SHA-256; small files to
+  every station at once, repaired by request. Nothing received is opened or run.
+* **Suspend chat transmissions** stops everything chat sends by itself.
+
+On the evening of 2026-12-18 (US Eastern) the author's two stations chatted through it on
+145.530 MHz with Aether FM: home (KK4ODA-2) and the Stone Mountain station (WD5EMA-12). The
+chapter [The chat window](docs/manual/manual.md#the-chat-window) is the whole of it, and the
+design and the measurements are in [`docs/research/aether-chat/`](docs/research/aether-chat/).
+
+![The chat window during an exercise: the striped EXERCISE bar, the conversations, and a conversation with W4ARES (EOC) with a priority request, its acknowledgement, an ICS 213 form and a message waiting for a session](docs/manual/screens/chat.png)
+
+<sub>The chat window, from the operator's manual, made with sample data.</sub>
 
 ## Works with Winlink apps
 
