@@ -5,7 +5,9 @@ bulletin, each station acknowledges it, two report a status, one is given a task
 accepted and then done, net control calls the roll of the net list, checks its net table against
 its own history, and exports the log. Judged on no collision, the net table agreeing with the
 journal at every check, every export holding the journal, and the daemons' memory, open files and
-threads flat from the first round's end to the last. Runs by hand or weekly: it is in `long/`."""
+threads flat from the first round's end to the last. Runs by hand only: the channel server takes
+all seven stations on one core and runs at about 0.6 times real time, 7.5 hours for this net,
+over the weekly's 5-hour limit, so it is kept out of `long/`."""
 tags = ["80m", "chat", "datagram", "multi", "long"]
 bandwidth = 500
 seconds = 15600

@@ -4,7 +4,7 @@
 
 ## Result
 
-All three pass on the build of 2026-12-19. A file sent to five listeners reached all five in 3 of 3 draws, with repair air at 3.4 % of the first round's (bar 30 %). An emergency written behind 5 kB of routine lines went in the sender's next transmission with new data in 20 of 20 draws. A one-hour net with seven stations called three rolls, each 6 of 6, with no collision. The four-hour net in `bench/scenarios/long/` is not run yet: it belongs to the weekly workflow, which runs only on the author's say.
+All three pass on the build of 2026-12-19. A file sent to five listeners reached all five in 3 of 3 draws, with repair air at 3.4 % of the first round's (bar 30 %). An emergency written behind 5 kB of routine lines went in the sender's next transmission with new data in 20 of 20 draws. A one-hour net with seven stations called three rolls, each 6 of 6, with no collision. The four-hour net (`bench/scenarios/chat/80m-chat-net-4h-500.toml`) ran 75 minutes of its air before the container's two-hour limit on a job stopped it; those five rounds were clean.
 
 ## Broadcast file to five listeners
 
@@ -42,7 +42,7 @@ The cost to the backlog was small: the 120 routine lines took 14 to 40 s after t
 
 ## One-hour net
 
-A one-hour copy of `bench/scenarios/long/80m-chat-net-4h-500.toml`: net control and six stations on 80 m at 500 Hz. Each round net control calls the roll, sends a bulletin that asks for an acknowledgement, assigns a task, and exports the net table.
+A one-hour copy of `bench/scenarios/chat/80m-chat-net-4h-500.toml`: net control and six stations on 80 m at 500 Hz. Each round net control calls the roll, sends a bulletin that asks for an acknowledgement, assigns a task, and exports the net table.
 
 | Measure | Result |
 |---|---|
@@ -53,6 +53,22 @@ A one-hour copy of `bench/scenarios/long/80m-chat-net-4h-500.toml`: net control 
 | Exports | 19, 38 and 57 rows |
 | Memory, files, threads | flat at every station (30 to 40 MB, 7 files, 5 threads) |
 
+## Four-hour net, first 75 minutes
+
+Run on 2026-12-19 with aetherd 0.3.0-beta.16 in the cloud container. The channel server carries all seven stations on one core (100 % of it, the daemons about 10 % each), so the air moved at 0.6 times real time. The container stops a background job after two hours, which ended the run at 4497 s of its 15600 s of air, with the harness's own end-of-run judgement not made. What the files left show:
+
+| Measure | Result |
+|---|---|
+| Air | 4497 s of 15600 |
+| Collisions | 0 (no radiated, VOX or guard overlap, no dial fault) |
+| Roll calls | 5, each 6 of 6 acknowledged and checked in at net control |
+| Bulletins | 5 sent, 5 acknowledged by each of the six stations |
+| Tasks | 5 to WC4Y, each answered |
+| Exports | 4 written (the fifth round's was due after the stop) |
+| Memory, threads | 29 to 39 MB and 5 threads a daemon at 64 minutes of air |
+
+At this speed the whole net takes about 7.5 hours of wall time, over both this container's two-hour job limit and the weekly's 5-hour `long` job, so the scenario moved from `long/` to `chat/`, where neither the nightly nor the weekly picks it up. Running it whole needs a faster channel server (one process per receiving station) or a machine that can keep a job alive 8 hours.
+
 ## Verdict
 
-Broadcast files reach every listener with little repair air, an emergency now goes in the next transmission that can carry it at both bandwidths, and an hour of net control leaves the table, the exports and the daemons as they should be. The four-hour net waits for the weekly run.
+Broadcast files reach every listener with little repair air, an emergency now goes in the next transmission that can carry it at both bandwidths, and an hour of net control leaves the table, the exports and the daemons as they should be. Five rounds of the four-hour net ran clean; its last three hours have not been run.
