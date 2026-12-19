@@ -1549,6 +1549,18 @@ class GrantedEngine:
     def connect_due(self) -> float | None:
         return self._deadlines.get("connect")
 
+    def proceed_in(self) -> float | None:
+        """Seconds until a master in a session cuts its next transmission from the queue: what an
+        application hands over before then goes in it (Aether Chat's precedence, ADR-0157 §2.8).
+        ``None`` for a slave or outside a session."""
+        if self.role is not Role.MASTER or self.state not in (
+            State.CONNECTED,
+            State.DISCONNECTING,
+        ):
+            return None
+        due = self._deadlines.get("proceed")
+        return None if due is None else max(0.0, due - self.now)
+
     # ── inputs ────────────────────────────────────────────────────────
 
     def on_tx_done(self, now: float, frames_end: float | None = None) -> None:

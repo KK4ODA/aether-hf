@@ -4,13 +4,15 @@
 
 ## Result
 
-The gate passes. An emergency written behind 5 kB of routine lines went in the sender's next transmission in 20 of 20 draws, and the two-hour exercise ran 7221 s of air with no collision, seventeen rounds, and every export holding the journal.
+*Correction, 2026-12-19:* the emergency result below was not measured. The judge did not find the transmission the emergency went in, so its 20 of 20 said nothing. Measured on the sending (`04-gates-5b-6.md`), the build of this gate did not hold precedence; the build of 2026-12-19 passes 20 of 20.
+
+The two-hour exercise passes: it ran 7221 s of air with no collision, seventeen rounds, and every export holding the journal.
 
 ## Emergency behind a backlog
 
 `bench/scenarios/chat/80m-chat-emergency-500.toml` and `40m-chat-emergency-2300.toml`: station a calls b and writes 120 routine lines (about 5 kB); 20 s later it writes one emergency. The bar, set before the runs: the emergency in the first transmission a begins after it was written, every routine line delivered once and in order, in at least 19 of 20 draws.
 
-All 20 draws (ten at each bandwidth) passed. The emergency went first in every one, because the service hands the engine one transmission's worth at a time in precedence order (ADR-0157), so nothing queued ahead of it is already committed to the link.
+All 20 draws (ten at each bandwidth) were reported passing, but the judge could not fail (see the correction above). The emergency gate was run again with a judge that reads the sender's recording (`04-gates-5b-6.md`).
 
 ## The two-hour exercise
 
@@ -34,4 +36,4 @@ The overhead is the ACP records' own framing, the greeting at the session's star
 
 ## Verdict
 
-Precedence holds an emergency ahead of a backlog at both bandwidths, and two hours of exercise traffic leave the journal, the export and the daemons' resources as they should be. Step 4 was built on this build.
+Two hours of exercise traffic leave the journal, the export and the daemons' resources as they should be. Step 4 was built on this build.

@@ -2613,3 +2613,25 @@ def test_offering_chat_sets_and_clears_only_its_bit() -> None:
     assert a.cfg.capabilities == before | CAP_CHAT
     a.offer_chat(False)
     assert a.cfg.capabilities == before & ~CAP_CHAT & 0xFF
+
+
+def test_proceed_in_counts_down_to_the_masters_next_cut_and_is_none_for_the_slave() -> None:
+    """Aether Chat tops the link up only in the last moments before the master cuts its next
+    transmission (ADR-0157 §2.8): `proceed_in` says when that is. A slave cuts nothing on a
+    deadline of its own, and outside a session there is no cut."""
+    a, b = _pair(WIDE)
+    assert a.proceed_in() is None
+    sim = TwoStationSim(a, b, snr_db=12.0, seed=1)
+    a.connect(b.my_call)
+    a.send(b"routine line " * 40)
+    _step_until(sim, lambda: a.state is State.CONNECTED and b.state is State.CONNECTED, 120.0)
+    seen: list[float] = []
+    for _ in range(300):
+        assert b.proceed_in() is None
+        left = a.proceed_in()
+        if left is not None:
+            assert left >= 0.0
+            seen.append(left)
+        _step_until(sim, lambda: False, sim.t + 0.1)
+    assert seen, "a master in a session has a next cut"
+    assert min(seen) < 0.5 < max(seen)

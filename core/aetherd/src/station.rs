@@ -844,6 +844,8 @@ struct SentMark {
     reference: String,
     bytes: usize,
     end: usize,
+    /// Its last byte has gone into a frame, and the recording said so.
+    framed: bool,
 }
 
 /// One flush of the application's bytes into the link: how many of its own bytes went in, and
@@ -2311,6 +2313,7 @@ impl<P: Ptt> Station<P> {
             reference: reference.to_owned(),
             bytes: data.len(),
             end: self.link_sent,
+            framed: false,
         });
         self.pump();
     }
@@ -6396,6 +6399,17 @@ impl<P: Ptt> Station<P> {
         };
         for frame in frames {
             recording.sent(crate::record::SentRecord::of(frame, now));
+        }
+        // each tracked message the first time its last byte is in a frame: the transmission
+        // that carried it, which arrival cannot say when frames before it were lost (Aether
+        // Chat's precedence gate, ADR-0157 §2.8). A reference names a message, never its text
+        let framed = self.link_sent.saturating_sub(self.engine.tx_unsent_bytes());
+        let state = format!("{:?}", self.engine.state());
+        for mark in &mut self.sent_marks {
+            if !mark.framed && mark.end <= framed {
+                mark.framed = true;
+                recording.event(now, "framed", &mark.reference, &state);
+            }
         }
     }
 

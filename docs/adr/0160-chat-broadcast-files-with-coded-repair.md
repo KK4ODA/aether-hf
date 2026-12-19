@@ -61,9 +61,13 @@ about 10 kB. Larger files go to each station in a session (ADR-0159).
    each is reported sent, so the datagram queue keeps room.
 2. A listener keeps every piece it hears, from any station, in a decoder.
 3. A listener short at a seal sends a repair at a random moment in the first 70 % of the
-   window, and none if it heard another repair asking as many or more. A listener that heard
-   pieces and no seal for 60 s sends one repair anyway. A listener sends at most 4 repairs a
-   file.
+   window, and none if it heard another repair asking as many or more. Each listener draws its
+   moment from a generator stirred with its own journal's store number and the time, so two
+   listeners that heard one seal draw different moments. A listener that heard pieces and no
+   seal sends one repair 60 s after the first round should have ended, reckoned from the pace
+   of the pieces it heard, never during that round. A repair that no piece, seal or fill
+   answers within the window, 12 s, 30 s and 30 s more (102 s) is asked again, at a random
+   moment in the next 21 s. A listener sends at most 4 repairs a file.
 4. After the window and 12 s more, the sender sends `n + ceil(n/4) + 1` new pieces, where `n`
    is the largest need it heard, then seals again. A file goes in at most 4 rounds.
 5. A listener that holds `k` independent pieces rebuilds the file, checks its SHA-256 against
@@ -93,8 +97,18 @@ detector unchanged.
   listener's loss, not with the number of listeners.
 - A file to every station is limited to about 10 kB.
 - A filler sends at most 12 pieces a repair, so a listener far behind needs the sender.
-- Repairs from several listeners can collide. The random moment and the suppression rule make it
-  rare, and a lost repair is asked again after the next seal.
+- Repairs from several listeners can collide. The moments each listener draws, the suppression
+  rule and the unanswered repair asked again make it rare and recoverable.
+
+### 3.1 Amendment 2026-12-19: the first gate's two collisions
+
+The first draws of `80m-chat-castfile-500` (draw s1515) held the file at 2 of 5 listeners. Two
+faults: the listener at -8 dB used the 60 s rule while the sender was still sending its first
+round back to back, and keyed over it; and three listeners keyed their repairs within 11 ms of
+each other, since every listener's generator started from 0 and drew the same moment. The
+sender heard none, so it ended after one round, and nobody asked again. Now the generator is
+stirred with the store and the time, the 60 s rule counts from the round's reckoned end, and
+an unanswered repair is asked again (§2.4 rule 3).
 
 ## 4. What it removes
 
