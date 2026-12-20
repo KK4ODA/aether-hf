@@ -144,3 +144,13 @@ once, including those that had only the banner.
   (`ask` is false): its sessions never go.
 * Tests: `nothing_goes_before_the_notice_is_answered` (`debug.rs`),
   `the_operator_is_asked_once_and_the_answer_sets_debug_mode` (`control/methods.rs`).
+
+## 8. Amended 2026-12-20: placeholder callsigns stay here
+
+On 2026-12-19 a station uploaded 25 sessions of a bench: two Aethers joined by virtual audio
+cables, under the callsigns N0CALL and N1CALL, each a 19-byte exchange. None was on the air, and
+each counted against the script's day. The author's decision: a session in which the remote or the
+station's own callsign is a placeholder (`debug::PLACEHOLDERS`: NOCALL, N0CALL, N1CALL, MYCALL,
+whatever the SSID, portable part or case; `debug::placeholder`) is recorded as before and not
+queued, and the log says so once a session. No sound-card rule: the author's own benches run on
+virtual cables. Test: `a_placeholder_callsign_is_known_whatever_its_ssid_or_case` (`debug.rs`).

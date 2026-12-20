@@ -216,6 +216,10 @@ pub const OPEN_WINDOW_S: [f64; 2] = [4.0, 10.0];
 /// session's rate to say what is queued cannot go within the drain (ADR-0135): sooner, the drain
 /// runs as ADR-0072 has it.
 pub const RATE_KNOWN_AFTER_S: f64 = 30.0;
+/// How close two ends of a call's try must be to be one try (ADR-0126 §13): a both-ways try's
+/// tone part ends a few milliseconds from where its OFDM part said it would, and two tries end
+/// seconds apart.
+pub const SAME_TRY_S: f64 = 0.5;
 /// The most tries a call makes: Setup's largest choice (ADR-0126 §7.4), and the most a call asked
 /// to last (`call_s`, ADR-0129) is given.
 pub const MAX_CALL_TRIES: usize = 15;
@@ -1105,9 +1109,9 @@ pub struct GrantedEngine {
     connect_tries: usize,
     /// The call's tries, one a letter: `C` quick, `S` floor, `H` both ways (ADR-0126).
     call_plan: Vec<u8>,
-    /// The try of a call this station has answered: its session and where it ends, in
-    /// hundredths of a second — a both-ways try's two parts are answered once.
-    call_answered: Option<(u8, i64)>,
+    /// The try of a call this station has answered: its session and where it ends — a
+    /// both-ways try's two parts are answered once (ends within [`SAME_TRY_S`]).
+    call_answered: Option<(u8, f64)>,
     /// The caller code of the session's caller, for its acceptance.
     peer_caller_code: u8,
     /// The digipeater this station calls through (ADR-0152).
@@ -3821,12 +3825,13 @@ impl GrantedEngine {
         end: f64,
         floor: bool,
     ) {
-        #[allow(clippy::cast_possible_truncation)]
-        let key = (session, (end * 100.0).round() as i64);
-        if self.call_answered == Some(key) {
+        if self
+            .call_answered
+            .is_some_and(|(s, e)| s == session && (e - end).abs() <= SAME_TRY_S)
+        {
             return; // the other part of a both-ways try already answered
         }
-        self.call_answered = Some(key);
+        self.call_answered = Some((session, end));
         let mut answer = Answer::new(
             AnswerKind::ConnectAck,
             start,
@@ -6435,6 +6440,40 @@ mod tests {
         // 8 and 9, three at rung 7; below rung 0, nowhere
         assert_eq!(engine.split_rung(100, 12, 9), Some(8));
         assert_eq!(engine.split_rung(10, 0, 0), None);
+    }
+
+    #[test]
+    fn a_both_ways_try_is_answered_once_though_its_parts_end_apart() {
+        // ADR-0126 §13, as test_call.py has it: the tone part ends a millisecond or two from
+        // where the OFDM part said it would, across a hundredth of a second here (KK4ODA-1's
+        // drops of 2026-12-19); one acceptance, and the next try is answered again
+        let mut engine = GrantedEngine::new("W4ODA", wide(), GrantConfig::default(), 1);
+        let heard = Heard {
+            mode: 0,
+            floor: true,
+            snr_db: -5.0,
+            trusted: true,
+            follows: None,
+            echo: None,
+            relay: false,
+            t_start: 4.885,
+            t_end: 10.2449,
+        };
+        engine.role = Role::Slave;
+        engine.session = 7;
+        let sent = |engine: &mut GrantedEngine| {
+            engine
+                .drain()
+                .iter()
+                .filter(|a| matches!(a, Action::Transmit { .. }))
+                .count()
+        };
+        engine.schedule_acceptance(7, &heard, 11.0, 10.2449, true);
+        assert_eq!(sent(&mut engine), 1);
+        engine.schedule_acceptance(7, &heard, 11.0, 10.2468, true);
+        assert_eq!(sent(&mut engine), 0, "the tone part of the try answered");
+        engine.schedule_acceptance(7, &heard, 20.0, 19.5, true);
+        assert_eq!(sent(&mut engine), 1, "the next try");
     }
 
     /// The wide engine with a reading of 15 dB, as the model's tests seed it: C1 chooses rung 17

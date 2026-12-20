@@ -553,3 +553,20 @@ program that never sends it is not affected. A node whose configuration copied `
 VARA port now calls for about three minutes before its last try (179 to 195 s at either bandwidth,
 by `call_offsets`), where Setup's two tries take about half a minute: the node's operator set that
 count, and it is theirs to lower. No wire change and no configuration key.
+
+## 13. Amendment: one acceptance for a both-ways try (2026-12-20)
+
+KK4ODA-1 keyed a second acceptance for one both-ways try three times on 2026-12-19 (calls from
+KV5R at 05:34:13 and 05:34:40, from W8BOC at 14:14:11), and the keying gate dropped each 3.4 s past
+its slot as the first one ended (*dropped: an answer … past its slot: not sent*). Nothing extra
+went on the air, but `dropped_late`, which exists to show answers the station could not start in
+time, counted them. The cause: the called station knows a try by its session and where it ends.
+The OFDM part says where the try ends (its own end plus the tone part's length), and the tone part
+reports its real end. The two differed by 1.1 to 1.9 ms in the recordings (the tone part starts
+that much after the OFDM part ends), and the key compared them rounded to a hundredth of a second,
+so an end that fell across a hundredth was a new try, answered again.
+
+Now two ends within `SAME_TRY_S` (0.5 s) of the same session are one try (`_schedule_acceptance`,
+`schedule_acceptance`). Two tries of a call end seconds apart, so a try heard again (§9) is still
+answered. No wire change: only the called station's build changes, and the granted vectors are
+unchanged.

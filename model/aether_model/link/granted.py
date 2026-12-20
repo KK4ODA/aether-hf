@@ -258,6 +258,11 @@ RATE_KNOWN_AFTER_S = 30.0
 session's rate to say what is queued cannot go within the drain (ADR-0135): sooner, the drain
 runs as ADR-0072 has it."""
 
+SAME_TRY_S = 0.5
+"""How close two ends of a call's try must be to be one try (ADR-0126 §13): a both-ways try's
+tone part ends a few milliseconds from where its OFDM part said it would, and two tries end
+seconds apart."""
+
 MAX_CALL_TRIES = 15
 """The most tries a call makes: Setup's largest choice (ADR-0126 §7.4), and the most a call asked
 to last (``call_s``, ADR-0129) is given."""
@@ -863,7 +868,7 @@ class GrantedEngine:
         (ADR-0126 §2.2); empty for today's call."""
         self._call_answered: tuple[int, float] | None = None
         """The try of a call this station has answered: its session and where it ends — a
-        both-ways try's two parts are answered once."""
+        both-ways try's two parts are answered once (ends within ``SAME_TRY_S``)."""
         self._peer_caller_code = -1
         """The caller code of the session's caller, for its acceptance."""
         self._via: str | None = None
@@ -2529,10 +2534,10 @@ class GrantedEngine:
     def _schedule_acceptance(
         self, session: int, frame: SoftFrame, start: float, end: float, floor: bool
     ) -> None:
-        key = (session, round(end, 2))
-        if self._call_answered == key:
+        answered = self._call_answered
+        if answered is not None and answered[0] == session and abs(answered[1] - end) <= SAME_TRY_S:
             return  # the other part of a both-ways try already answered
-        self._call_answered = key
+        self._call_answered = (session, end)
         self._schedule(
             _Answer(
                 what="connect_ack",

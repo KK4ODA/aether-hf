@@ -2528,11 +2528,33 @@ fn note_sessions(
                 serde_json::to_value(&session).unwrap_or(serde_json::Value::Null),
             ));
         }
-        // debug mode (ADR-0050): a program's session, recorded, goes to the project
+        // debug mode (ADR-0050): a program's session, recorded, goes to the project; a
+        // session under a placeholder callsign is a bench's, and stays here (§8)
+        let placeholder = crate::debug::placeholder(&session.remote)
+            || crate::debug::placeholder(&station.station_callsign());
         if daemon.config.record.send_to_project
             && !daemon.simulated
             && session.program
             && !session.test
+            && session.recording.is_some()
+            && placeholder
+        {
+            daemon.log.record(
+                Level::Info,
+                "debug",
+                &format!(
+                    "the session with {} stays on this computer: a placeholder callsign is a \
+                     bench's, not the air's",
+                    session.remote
+                ),
+                &state_name(station),
+            );
+        }
+        if daemon.config.record.send_to_project
+            && !daemon.simulated
+            && session.program
+            && !session.test
+            && !placeholder
             && let Some(recording) = session.recording.clone()
         {
             let pending = crate::debug::Pending {

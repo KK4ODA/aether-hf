@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.87.0 |
-| **Updated** | 2026-12-19 |
+| **Version** | 1.87.1 |
+| **Updated** | 2026-12-20 |
 | **Describes** | Aether 0.3.0-beta.18 |
 | **Licence** | CC BY 4.0 |
 
@@ -795,7 +795,9 @@ quiet leaves the signal inside the sound card's own noise.
   from the window, and Tests, are not sent this way. Nothing is sent until you have answered the
   window that asks about it ([Figure 5](#5-your-first-contact-in-brief)); sessions recorded before
   then wait, and go only if you keep it on. With no internet they wait and go once there is a
-  connection, tried every 10 minutes, kept through a restart.
+  connection, tried every 10 minutes, kept through a restart. A session in which either station
+  uses a placeholder callsign (N0CALL, N1CALL, NOCALL or MYCALL) is a bench's and stays on this
+  computer.
 - **Recording notes**: written into every recording that starts by itself.
 - **External programs**: lets a program written for VARA HF (Winlink Express, Pat, VarAC, RMS
   Trimode) use this station on the VARA-compatible port. Leave it unchecked for RadioPost, as the
@@ -2518,3 +2520,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.85.0 | 2026-12-19 | [The chat window](#the-chat-window): the button in the head of Send reads **Undock Aether Chat**, and **Show Aether Chat** while the window is open; it is a filled button, no longer a faint one. |
 | 1.86.0 | 2026-12-19 | [The chat window](#the-chat-window): a picture of the window during an exercise. [Aether Chat in a net or an incident](#aether-chat-in-a-net-or-an-incident): the steps, since there is no separate EmComm mode. |
 | 1.87.0 | 2026-12-19 | [Keying and drive level](#keying-and-drive-level): on an FM radio the keying check needs the squelch open, and a shut squelch no longer brings a warning that the radio may not be transmitting. |
+| 1.87.1 | 2026-12-20 | [Step 5](#step-5-application-settings): **debug mode** does not send a session in which either station uses a placeholder callsign (N0CALL, N1CALL, NOCALL, MYCALL). |
