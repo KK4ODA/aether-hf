@@ -70,6 +70,23 @@ pub const MAX_PER_ZIP: usize = 6;
 /// The most sessions waiting: past it the oldest is left on this computer.
 pub const MAX_WAITING: usize = 24;
 
+/// Callsigns that stand in for a real one: a bench's, or a program not yet set up. No such
+/// station is on the air, so its sessions are not sent (2026-12-20: 25 zips of a bench under
+/// N0CALL and N1CALL in one day).
+pub const PLACEHOLDERS: [&str; 4] = ["NOCALL", "N0CALL", "N1CALL", "MYCALL"];
+
+/// Whether `callsign` is a placeholder, whatever its SSID, portable part or case.
+#[must_use]
+pub fn placeholder(callsign: &str) -> bool {
+    let call = callsign.trim();
+    let call = call.split('-').next().unwrap_or(call);
+    let base = call
+        .split('/')
+        .max_by_key(|part| part.len())
+        .unwrap_or(call);
+    PLACEHOLDERS.iter().any(|p| p.eq_ignore_ascii_case(base))
+}
+
 /// A session whose files are to go.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pending {
@@ -318,6 +335,16 @@ mod tests {
             recording: format!("rec-{call}-{at}"),
             remote: call.into(),
             started_ms: at,
+        }
+    }
+
+    #[test]
+    fn a_placeholder_callsign_is_known_whatever_its_ssid_or_case() {
+        for call in ["N0CALL", "n1call-2", "NOCALL/P", "MYCALL-1-T", "W4/N0CALL"] {
+            assert!(placeholder(call), "{call}");
+        }
+        for call in ["KK4ODA", "N0CALLS", "KN0CAL", "", "W8BOC-1"] {
+            assert!(!placeholder(call), "{call}");
         }
     }
 

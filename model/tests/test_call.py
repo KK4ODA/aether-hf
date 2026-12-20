@@ -4,6 +4,8 @@ acceptance."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from aether_model.frame.modes import NARROW, WIDE, AirInterface
@@ -200,6 +202,21 @@ def test_a_both_ways_try_heard_again_is_answered_on_the_floor() -> None:
     assert answers[0][1] - answers[0][0] == pytest.approx(ofdm, abs=1e-6)
     assert answers[1][1] - answers[1][0] == pytest.approx(floor, abs=1e-6)
     assert a._connect_tries == 2
+
+
+def test_a_both_ways_try_is_answered_once_though_its_parts_end_apart() -> None:
+    """ADR-0126 §13: the tone part ends a millisecond or two from where the OFDM part said it
+    would, across a hundredth of a second here (KK4ODA-1's drops of 2026-12-19); one
+    acceptance, and the next try is answered again."""
+    _, b, _ = _pair(WIDE, 15.0)
+    scheduled = []
+    b._schedule = scheduled.append  # type: ignore[method-assign]
+    frame = SimpleNamespace(snr_db=-5.0)
+    b._schedule_acceptance(7, frame, 11.0, 10.2449, True)  # type: ignore[arg-type]
+    b._schedule_acceptance(7, frame, 11.0, 10.2468, True)  # type: ignore[arg-type]
+    assert len(scheduled) == 1
+    b._schedule_acceptance(7, frame, 20.0, 19.5, True)  # type: ignore[arg-type]
+    assert len(scheduled) == 2
 
 
 def test_a_quick_try_heard_again_is_still_answered_in_ofdm() -> None:
