@@ -4441,11 +4441,45 @@ fn describe_kenwood(identity: Identity, input: CatInput) -> String {
     )
 }
 
+/// The byte stream a radio's CAT commands travel on: a serial port on a computer, or a USB
+/// serial chip an app drives itself (Android's app holds the USB devices, so the daemon opens
+/// no port there). A read that waits longer than about 300 ms with nothing ends with
+/// `TimedOut`, as a serial port's does.
+pub trait CatLink: std::io::Read + std::io::Write + Send {
+    /// Drop what the radio has sent and nobody has read yet.
+    fn clear_input(&mut self);
+}
+
+/// A serial port as a [`CatLink`].
+struct SerialLink(Box<dyn serialport::SerialPort>);
+
+impl std::io::Read for SerialLink {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buffer)
+    }
+}
+
+impl std::io::Write for SerialLink {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+impl CatLink for SerialLink {
+    fn clear_input(&mut self) {
+        let _ = self.0.clear(serialport::ClearBuffer::Input);
+    }
+}
+
 /// Keying a radio with its own commands over its CAT port.
 pub struct CatPtt {
     path: String,
     protocol: CatProtocol,
-    port: Box<dyn serialport::SerialPort>,
+    port: Box<dyn CatLink>,
     /// The input a Kenwood is keyed to transmit.
     input: CatInput,
     /// What a Kenwood said it is.
@@ -4498,10 +4532,25 @@ impl CatPtt {
         // already. Best effort: a virtual port may have no lines to set.
         let _ = port.write_request_to_send(false);
         let _ = port.write_data_terminal_ready(false);
+        Self::over(path, Box::new(SerialLink(port)), protocol, input)
+    }
+
+    /// Speak to the radio over a link the caller has opened (an app's USB serial chip), named
+    /// `name` in messages: make sure the radio is receiving, and ask a Kenwood what it is. The
+    /// caller leaves the link's RTS and DTR down, as [`CatPtt::open`] does.
+    ///
+    /// # Errors
+    /// If the radio refuses the first command.
+    pub fn over(
+        name: &str,
+        link: Box<dyn CatLink>,
+        protocol: CatProtocol,
+        input: CatInput,
+    ) -> Result<Self, PttError> {
         let mut ptt = Self {
-            path: path.to_owned(),
+            path: name.to_owned(),
             protocol,
-            port,
+            port: link,
             input,
             identity: Identity::Silent(0),
             no_data_mode: false,
@@ -4551,7 +4600,7 @@ impl CatPtt {
         // what the radio said on its own since the last exchange is not this answer: read
         // first, a transceive broadcast from a turn of the dial was taken for it, the key
         // was reported refused and the burst dropped
-        let _ = self.port.clear(serialport::ClearBuffer::Input);
+        self.port.clear_input();
         self.port
             .write_all(&command)
             .and_then(|()| self.port.flush())
@@ -4615,7 +4664,7 @@ impl CatPtt {
     fn ask(&mut self, query: &[u8]) -> Option<Vec<u8>> {
         use std::io::{Read as _, Write as _};
 
-        let _ = self.port.clear(serialport::ClearBuffer::Input);
+        self.port.clear_input();
         self.port.write_all(query).ok()?;
         self.port.flush().ok()?;
         let protocol = self.protocol;
@@ -5494,5 +5543,66 @@ mod release_tests {
             "{said:?}"
         );
         assert!(said.iter().any(|n| n.contains("at last")), "{said:?}");
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// A Yaesu on a link of the test's own: it keeps what it was sent, answers `FA;` with
+    /// its dial, and says nothing else.
+    struct Yaesu {
+        sent: Arc<Mutex<Vec<u8>>>,
+        answer: Vec<u8>,
+    }
+
+    impl std::io::Read for Yaesu {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            if self.answer.is_empty() {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            let n = buffer.len().min(self.answer.len());
+            buffer[..n].copy_from_slice(&self.answer[..n]);
+            self.answer.drain(..n);
+            Ok(n)
+        }
+    }
+
+    impl std::io::Write for Yaesu {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.sent.lock().unwrap().extend_from_slice(bytes);
+            if bytes == b"FA;" {
+                self.answer = b"FA014101000;".to_vec();
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl CatLink for Yaesu {
+        fn clear_input(&mut self) {
+            self.answer.clear();
+        }
+    }
+
+    #[test]
+    fn a_radio_on_a_link_the_caller_opened_is_keyed_and_read() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let link = Yaesu {
+            sent: Arc::clone(&sent),
+            answer: Vec::new(),
+        };
+        let mut ptt =
+            CatPtt::over("usb", Box::new(link), CatProtocol::Yaesu, CatInput::Data).unwrap();
+        ptt.key().unwrap();
+        ptt.unkey().unwrap();
+        assert_eq!(ptt.frequency_hz(), Some(14_101_000));
+        let sent = String::from_utf8(sent.lock().unwrap().clone()).unwrap();
+        assert!(sent.starts_with("TX0;TX1;TX0;"), "sent {sent}");
     }
 }
