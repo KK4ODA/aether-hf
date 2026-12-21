@@ -70,6 +70,15 @@ pub const MAX_PER_ZIP: usize = 6;
 /// The most sessions waiting: past it the oldest is left on this computer.
 pub const MAX_WAITING: usize = 24;
 
+/// The most audio debug mode sends in a UTC day, in bytes. Past it a zip carries the logs and
+/// the session files without the recordings' audio: K3JSJ's bench sent 488 MB in 90 minutes
+/// (2026-12-20), and a station on a bench all day would fill the project's folder. The
+/// author's choice, 2026-12-21.
+pub const AUDIO_PER_DAY: u64 = 250_000_000;
+
+/// Milliseconds in a day: the audio is counted from UTC midnight.
+const DAY_MS: u64 = 86_400_000;
+
 /// Callsigns that stand in for a real one: a bench's, or a program not yet set up. No such
 /// station is on the air, so its sessions are not sent (2026-12-20: 25 zips of a bench under
 /// N0CALL and N1CALL in one day).
@@ -135,12 +144,29 @@ pub struct DebugUploads {
     /// The file could not be written once already: the log has said so.
     #[serde(skip)]
     save_failed: bool,
+    /// The UTC day, counted from the Unix epoch, that `audio_sent` counts.
+    #[serde(skip)]
+    audio_day: u64,
+    /// Audio sent that day, in bytes.
+    pub audio_sent: u64,
+    /// Audio in the upload under way, in bytes.
+    #[serde(skip)]
+    sending_audio: u64,
+    /// Audio the upload under way left out for the day's limit, in bytes (0: none).
+    #[serde(skip)]
+    pub audio_left_out: u64,
 }
 
 /// The queue's file.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Kept {
     waiting: Vec<Pending>,
+    /// The UTC day `audio_sent` counts, and the audio sent that day: kept, so a restart does
+    /// not open the day's limit again.
+    #[serde(default)]
+    audio_day: u64,
+    #[serde(default)]
+    audio_sent: u64,
 }
 
 impl DebugUploads {
@@ -149,18 +175,20 @@ impl DebugUploads {
     /// beside it.
     #[must_use]
     pub fn open(path: Option<PathBuf>, now_ms: u64) -> Self {
-        let waiting = path
+        let kept = path
             .as_deref()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|text| serde_json::from_str::<Kept>(&text).ok())
-            .map_or_else(Vec::new, |kept| kept.waiting);
+            .unwrap_or_default();
         let answer_path = path.as_deref().map(|p| p.with_file_name(ANSWER_FILE));
         let answered = answer_path
             .as_deref()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .is_some_and(|text| serde_json::from_str::<Answer>(&text).is_ok());
         Self {
-            waiting,
+            waiting: kept.waiting,
+            audio_day: kept.audio_day,
+            audio_sent: kept.audio_sent,
             answered,
             last_session_ms: now_ms,
             path,
@@ -210,6 +238,8 @@ impl DebugUploads {
         };
         let kept = Kept {
             waiting: self.sending.iter().chain(&self.waiting).cloned().collect(),
+            audio_day: self.audio_day,
+            audio_sent: self.audio_sent,
         };
         let text = serde_json::to_string_pretty(&kept).map_err(std::io::Error::other)?;
         let partial = path.with_extension("json.tmp");
@@ -261,6 +291,10 @@ impl DebugUploads {
         self.offline_since_ms = None;
         match error {
             None => {
+                self.roll_day(now_ms);
+                self.audio_sent = self
+                    .audio_sent
+                    .saturating_add(std::mem::take(&mut self.sending_audio));
                 self.sent += u32::try_from(sending.len()).unwrap_or(u32::MAX);
                 self.tries = 0;
                 self.retry_at_ms = None;
@@ -269,6 +303,7 @@ impl DebugUploads {
                 Vec::new()
             }
             Some(error) => {
+                self.sending_audio = 0;
                 self.tries += 1;
                 if self.tries >= MAX_TRIES {
                     self.tries = 0;
@@ -291,6 +326,7 @@ impl DebugUploads {
     /// it answered. No try is counted; the sessions wait at the front and go again after
     /// [`OFFLINE_RETRY_MS`]. Whether this begins a spell offline, for the log to say once.
     pub fn unreached(&mut self, error: String, now_ms: u64) -> bool {
+        self.sending_audio = 0;
         let mut waiting = std::mem::take(&mut self.sending);
         waiting.append(&mut self.waiting);
         self.waiting = waiting;
@@ -299,6 +335,34 @@ impl DebugUploads {
         let began = self.offline_since_ms.is_none();
         self.offline_since_ms.get_or_insert(now_ms);
         began
+    }
+
+    /// Whether `bytes` of audio may go in the next zip: the day's audio and it within
+    /// [`AUDIO_PER_DAY`].
+    #[must_use]
+    pub fn audio_fits(&self, bytes: u64, now_ms: u64) -> bool {
+        let sent = if now_ms / DAY_MS == self.audio_day {
+            self.audio_sent
+        } else {
+            0
+        };
+        sent.saturating_add(bytes) <= AUDIO_PER_DAY
+    }
+
+    /// The upload just started carries `bytes` of audio and left `left_out` bytes out for
+    /// the limit.
+    pub fn sending_with_audio(&mut self, bytes: u64, left_out: u64) {
+        self.sending_audio = bytes;
+        self.audio_left_out = left_out;
+    }
+
+    /// A new UTC day starts the count again.
+    fn roll_day(&mut self, now_ms: u64) {
+        let day = now_ms / DAY_MS;
+        if day != self.audio_day {
+            self.audio_day = day;
+            self.audio_sent = 0;
+        }
     }
 
     /// Whether an upload of the queue's is under way.
@@ -532,5 +596,45 @@ mod tests {
         assert_eq!(dropped, [session("N0CALL", 0), session("N0CALL", 1)]);
         assert_eq!(queue.take().len(), MAX_PER_ZIP);
         assert_eq!(queue.waiting.len(), MAX_WAITING - MAX_PER_ZIP);
+    }
+
+    #[test]
+    fn audio_past_the_days_limit_is_left_out_until_the_next_utc_day() {
+        let mut uploads = answered();
+        let noon = 20_000 * DAY_MS + DAY_MS / 2;
+        assert!(uploads.audio_fits(AUDIO_PER_DAY, noon));
+        uploads.session_ended(session("KK4ODA", noon), noon);
+        uploads.take();
+        uploads.sending_with_audio(200_000_000, 0);
+        uploads.finished(None, noon);
+        assert_eq!(uploads.audio_sent, 200_000_000);
+        assert!(uploads.audio_fits(50_000_000, noon + 1));
+        assert!(!uploads.audio_fits(50_000_001, noon + 1));
+        // a failed upload counts nothing
+        uploads.session_ended(session("KK4ODA", noon), noon);
+        uploads.take();
+        uploads.sending_with_audio(40_000_000, 0);
+        uploads.finished(Some("refused".into()), noon + 2);
+        assert_eq!(uploads.audio_sent, 200_000_000);
+        // the next day starts again
+        assert!(uploads.audio_fits(AUDIO_PER_DAY, noon + DAY_MS));
+    }
+
+    #[test]
+    fn the_days_audio_outlives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("aether-debug-audio-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join(QUEUE_FILE);
+        let noon = 20_000 * DAY_MS + DAY_MS / 2;
+        let mut uploads = DebugUploads::open(Some(path.clone()), noon);
+        uploads.answer(true, noon).expect("answer");
+        uploads.session_ended(session("KK4ODA", noon), noon);
+        uploads.take();
+        uploads.sending_with_audio(240_000_000, 0);
+        uploads.finished(None, noon);
+        uploads.save_if_changed().expect("save");
+        let again = DebugUploads::open(Some(path), noon + 60_000);
+        assert!(!again.audio_fits(20_000_000, noon + 60_000));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
