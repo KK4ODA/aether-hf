@@ -128,3 +128,26 @@ read the dial can also tune it, so item 5 is reached when a tune is refused. Tes
 `station/scan.rs`: `a_setup_identifier_goes_on_each_dial_its_call_went_on`,
 `a_tune_to_the_identifiers_dial_is_not_refused_for_it` and
 `an_identifier_the_radio_cannot_be_tuned_for_says_where_it_goes`.
+
+## 7. Amendment, 2026-12-21: a call that is over is identified at once
+
+K3JSJ's bench (VarAC through his Modem Multiplexer, 2026-12-20) saw the identifier of a call nobody
+answered key 16.7 s after the host port's `DISCONNECTED`, and of a call VarAC cancelled 24.4 s
+after. A program told `DISCONNECTED` takes the channel to be free, and its next CQ, beacon or call
+can start on top of the identifier at another station. The 30 s of §2 are there for the call a probe
+is the prelude to. A call that has ended leads to nothing more, so the wait has no purpose there.
+
+Now a setup whose last transmission was the station's own call, and whose call ended with no
+session (no answer, aborted, withdrawn), is identified [`SETUP_OVER_WAIT_S`] (2 s) after the call
+ended (`IdentifierState::setup_over`, `Station::setup_due_at`). The two seconds let an acceptance
+already on the air be heard first, and answered by ADR-0126 §14. The identifier still waits for a
+clear channel as before. A probe, a probe answer and an acceptance keep the 30 s. A new setup
+transmission (the program calls again) puts the wait back to the 30 s rule. The status's
+`setup.in_s` and the banner count the new wait. The manual is 1.89.0. Test:
+`the_identifier_of_a_call_nobody_answered_is_said_before_it_goes_and_when_it_does`.
+
+The shorter wait let the identifier be queued while another station's call was arriving: the
+station accepted it, and the identifier, ahead of the acceptance in the queue, pushed the answer
+4.2 s past its slot (`a_station_calling_out_does_not_take_another_stations_call`). A session that
+comes up is identified at its end, so a setup identifier still queued and not yet on the air is
+now dropped once the engine is connected (`advance_identifier_dial`).

@@ -91,6 +91,16 @@ impl core::error::Error for HostError {}
 /// How often to tell a quiet host that the modem is still there.
 const KEEPALIVE: Duration = Duration::from_secs(10);
 
+/// A tone floor frame's SNR reading is a lower bound, about 17.5 dB at most on a clean path
+/// (ADR-0016). In a session a floor frame that reads at least this, and under the session's last
+/// OFDM reading, is not said as `SN`: K3JSJ's `VarAC` showed 28-32 on data and 14-19 on the
+/// control frames between, on a steady bench (2026-12-20). Under it the floor's reading is
+/// sound and goes out as it is.
+const FLOOR_READING_CAPPED_DB: f64 = 10.0;
+
+/// How long the session's last OFDM reading stands against a floor frame's.
+const ORDINARY_READING_STANDS: Duration = Duration::from_secs(60);
+
 /// The longest a count of bytes still to send goes unsaid in a program's session (ADR-0109).
 /// Pat (its VARA driver, Pat-Vara 1.2.0, `vara/conn.go`) waits for room in the buffer, and for the
 /// last bytes to go, on `BUFFER` lines alone, and gives up after a minute with none: "write:
@@ -791,6 +801,8 @@ fn serve_commands(
     let mut last_keepalive = std::time::Instant::now();
     // when a BUFFER line last went, whatever said it (ADR-0109)
     let mut buffer_said = Instant::now();
+    // the session's last OFDM frame's SNR, and when: what a capped floor reading is held to
+    let mut ordinary_snr: Option<(f64, Instant)> = None;
     let mut connected_to: Option<String> = None;
     // a call this host placed that has neither come up nor been said to have ended: a host
     // waits for CONNECTED or DISCONNECTED after its CONNECT, and would wait for ever on neither
@@ -1402,8 +1414,34 @@ fn serve_commands(
                         }
                         continue;
                     }
+                    // The session's last BUFFER, before its DISCONNECTED: what the other
+                    // station did not have all of, its last frame's acknowledgement counted (a
+                    // slave reads the master's DISC, the acknowledgement it carries and the end
+                    // in one frame). Then the count goes back to none, as VARA clears its queue
+                    // at DISCONNECTED: VarAC had asked BUFFER at its next CONNECTED and been
+                    // told of an old session's bytes (K3JSJ's bench, 2026-12-20)
+                    if name == "disconnected" && connected_to.is_some() {
+                        let left = event.data["queued_bytes"]
+                            .as_u64()
+                            .map_or(host.buffer, |n| n as usize);
+                        if left != host.buffer {
+                            buffer_said = Instant::now();
+                            if !say(&mut writer, &Notification::Buffer(left).line()) {
+                                return;
+                            }
+                        }
+                        host.buffer = 0;
+                    }
+                    // A link timeout is told at once: the identifier after it waits until the
+                    // other station can have given up and identified, an exchange and more
+                    // (ADR-0075), and the program had heard of the lost link 75 s late (K3JSJ's
+                    // bench). The identifier still comes first on the air: a call the program
+                    // places meanwhile to another station sends it ahead of the call (one back to
+                    // the same station carries the communication on), and a beacon or a datagram
+                    // waits for it.
                     if name == "disconnected"
                         && event.data["identifier_pending"].as_bool() == Some(true)
+                        && detail != "link timeout"
                         && (connected_to.is_some() || calling)
                     {
                         if trace {
@@ -1444,11 +1482,24 @@ fn serve_commands(
                 // the call that brings a session up arrives before CONNECTED, which is
                 // when VarAC builds its opening signal report
                 "frame" => {
+                    let floor = event.data["floor"].as_bool() == Some(true);
+                    if connected_to.is_none() {
+                        ordinary_snr = None;
+                    }
                     if event.data["decoded"].as_bool() == Some(true)
                         && let Some(snr) = event.data["snr_db"].as_f64()
-                        && !say(&mut writer, &Notification::SignalToNoise(snr).line())
                     {
-                        return;
+                        let capped = floor
+                            && snr >= FLOOR_READING_CAPPED_DB
+                            && ordinary_snr.is_some_and(|(db, at)| {
+                                snr < db && at.elapsed() < ORDINARY_READING_STANDS
+                            });
+                        if !floor && connected_to.is_some() {
+                            ordinary_snr = Some((snr, Instant::now()));
+                        }
+                        if !capped && !say(&mut writer, &Notification::SignalToNoise(snr).line()) {
+                            return;
+                        }
                     }
                     // A beacon heard is a CQ frame to a VARA host, which lists who is on from
                     // these lines — VarAC's heard list of beacons and CQs — after the SN line
@@ -3282,6 +3333,115 @@ mod tests {
         assert_eq!(client.expect(|l| l == "DISCONNECTED"), "DISCONNECTED");
         // and told once
         assert!(!told_disconnected_before_version(&mut client));
+    }
+
+    #[test]
+    fn a_lost_link_is_told_at_once_and_a_closed_one_after_its_identifier() {
+        // K3JSJ's bench (2026-12-20): VarAC heard DISCONNECTED 75 s after the link was lost,
+        // held for an identifier that waits out the other station's own
+        let (modem, server) = Modem::start(|_, _| json!({}));
+        let mut client = Client::connect(&server);
+        client.send("CONNECT W4ODA KK4XYZ");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
+        let session = |detail: &str| {
+            modem.publish(
+                "state",
+                json!({"name": "connected", "detail": "KK4XYZ (master)", "callsign": "W4ODA"}),
+            );
+            let mut ended = ended(detail);
+            ended["identifier_pending"] = json!(true);
+            modem.publish("state", ended);
+        };
+        session("link timeout");
+        assert_eq!(
+            client.expect(|l| l.starts_with("CONNECTED")),
+            "CONNECTED W4ODA KK4XYZ 2300"
+        );
+        assert!(told_disconnected_before_version(&mut client), "at once");
+
+        client.send("CONNECT W4ODA KK4XYZ");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
+        session("closed");
+        assert!(
+            client
+                .expect(|l| l.starts_with("CONNECTED"))
+                .starts_with("CONNECTED")
+        );
+        assert!(
+            !told_disconnected_before_version(&mut client),
+            "a closed session waits for its identifier"
+        );
+        modem.publish("state", json!({"name": "identified", "detail": ""}));
+        assert_eq!(client.expect(|l| l == "DISCONNECTED"), "DISCONNECTED");
+    }
+
+    #[test]
+    fn the_buffer_is_told_at_the_end_and_none_carries_into_the_next_session() {
+        // K3JSJ's bench (2026-12-20): bytes left from a session were still counted at the next
+        // CONNECTED, and a BUFFER asked after DISCONNECTED gave the old count
+        let (modem, server) = Modem::start(|_, _| json!({"accepted": 3000}));
+        let mut client = Client::connect(&server);
+        assert_eq!(client.expect(|l| l.starts_with("BUFFER")), "BUFFER 0");
+        client.send("CONNECT W4ODA KK4XYZ");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
+        modem.publish(
+            "state",
+            json!({"name": "connected", "detail": "KK4XYZ (master)", "callsign": "W4ODA"}),
+        );
+        assert!(
+            client
+                .expect(|l| l.starts_with("CONNECTED"))
+                .starts_with("CONNECTED")
+        );
+        modem.publish("metrics", json!({"queued_bytes": 3000}));
+        assert_eq!(client.expect(|l| l.starts_with("BUFFER")), "BUFFER 3000");
+        // the other station had 1000 of them when the session ended
+        let mut ended = ended("closed");
+        ended["queued_bytes"] = json!(2000);
+        modem.publish("state", ended);
+        assert_eq!(client.expect(|l| l.starts_with("BUFFER")), "BUFFER 2000");
+        assert_eq!(client.expect(|l| l == "DISCONNECTED"), "DISCONNECTED");
+        client.send("BUFFER");
+        assert_eq!(client.expect(|l| l.starts_with("BUFFER")), "BUFFER 0");
+    }
+
+    #[test]
+    fn a_floor_frames_capped_reading_is_not_said_in_a_session() {
+        // K3JSJ's bench (2026-12-20): SN 28-32 on data frames and 14-19 on the tone floor's
+        // control frames between them, on a steady channel; VarAC's report jumped with them
+        let (modem, server) = Modem::start(|_, _| json!({}));
+        let mut client = Client::connect(&server);
+        let frame = |floor: bool, snr: f64| {
+            json!({"kind": if floor { "control" } else { "data" }, "decoded": true,
+                   "from": "KK4XYZ", "snr_db": snr, "floor": floor})
+        };
+        assert_eq!(client.expect(|l| l.starts_with("BUFFER")), "BUFFER 0");
+        // outside a session every reading is said
+        modem.publish("frame", frame(true, 16.0));
+        assert_eq!(client.expect(|l| l.starts_with("SN")), "SN 16");
+        client.send("CONNECT W4ODA KK4XYZ");
+        assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
+        modem.publish(
+            "state",
+            json!({"name": "connected", "detail": "KK4XYZ (master)", "callsign": "W4ODA"}),
+        );
+        assert!(
+            client
+                .expect(|l| l.starts_with("CONNECTED"))
+                .starts_with("CONNECTED")
+        );
+        modem.publish("frame", frame(false, 30.0));
+        assert_eq!(client.expect(|l| l.starts_with("SN")), "SN 30");
+        modem.publish("frame", frame(true, 16.0));
+        modem.publish("frame", frame(false, 29.0));
+        assert_eq!(
+            client.expect(|l| l.starts_with("SN")),
+            "SN 29",
+            "16 was not said"
+        );
+        // a weak floor reading is no cap: it is said
+        modem.publish("frame", frame(true, 4.0));
+        assert_eq!(client.expect(|l| l.starts_with("SN")), "SN 4");
     }
 
     #[test]

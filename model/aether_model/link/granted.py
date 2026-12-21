@@ -819,6 +819,11 @@ class GrantedEngine:
         DISC_ACK; otherwise a header is answered with a DISC — ADR-0052), and whether this
         station was its slave (only a master sends headers: to a station that was the master, a
         header with the number is another session's — ADR-0098)."""
+        self._withdrawn: tuple[int, float] | None = None
+        """A call this station withdrew after a try of it had gone out: its session number, and
+        until when an acceptance of it is answered with a DISC. The station called may have
+        answered already, and would sit in a session with nobody until its link timeout; it is
+        told the call is over instead (K3JSJ's bench, 2026-12-20: 141 s)."""
         self._leave_repeats = 0
         self._call_jitter = 0.0
         self._my_ident_s = 0.0
@@ -1121,6 +1126,7 @@ class GrantedEngine:
         self._connect_tries = 0
         self._call_plan = self._plan_for(heard_db, self.tries_lasting(call_s, heard_db, tries))
         self._left = None
+        self._withdrawn = None
         self._disarm("leave")
         self._reset_session()
         self._via = None if via is None else via.upper()
@@ -1238,8 +1244,13 @@ class GrantedEngine:
         if self.state is State.IDLE:
             return
         was_master = self.role is Role.MASTER
+        withdrawn = (
+            self.session if self.state is State.CONNECTING and self._connect_tries > 0 else None
+        )
         self._cause = "abort"
         self._end_session("aborted")
+        if withdrawn is not None:
+            self._withdrawn = (withdrawn, self.now + self._link_timeout())
         if was_master and self._left is not None:
             self._leave_repeats = self.cfg.leave_repeats
             self._arm_at("leave", max(self.now, self._hold_until))
@@ -2499,6 +2510,7 @@ class GrantedEngine:
         self.remote_call = req.src
         self.session = header.session
         self._left = None
+        self._withdrawn = None
         self._disarm("leave")
         self._reset_session()
         self._via = None
@@ -2573,6 +2585,9 @@ class GrantedEngine:
         )
 
     def _on_acceptance(self, acc: AcceptFrame, frame: SoftFrame) -> None:
+        if self.state is State.IDLE and self._withdrawn is not None:
+            self._answer_withdrawn(acc)
+            return
         if self.state is not State.CONNECTING or acc.session != self.session:
             return
         if acc.caller != caller_code(self.my_call):
@@ -4246,6 +4261,30 @@ class GrantedEngine:
             # header with the number only from another pair's session — seven bits, one in 127:
             # its DISC, in that header's slot, ended a gateway's next session (ADR-0098)
             self._answer_disc(ctl, frame, GrantKind.DISC)
+
+    def _answer_withdrawn(self, acc: AcceptFrame) -> None:
+        """An acceptance of a call this station withdrew: the station called is in a session
+        with nobody. It is told the call is over as an aborting master tells its slave, by
+        DISCs from idle until one is answered; its closing identifier follows its DISC_ACK."""
+        assert self._withdrawn is not None
+        session, until = self._withdrawn
+        if self.now > until:
+            self._withdrawn = None
+            return
+        if acc.session != session or acc.caller != caller_code(self.my_call):
+            return
+        self._withdrawn = None
+        self._peer_turnaround_s = acc.turnaround_s
+        self._peer_identifier_s = acc.identifier_s
+        self._left = (session, self.now + self._link_timeout(), False, False)
+        self._leave_repeats = self.cfg.leave_repeats
+        self._arm_at("leave", max(self.now, self._hold_until))
+        self.actions.append(
+            Event(
+                "disconnect",
+                f"{self.remote_call} answered the call withdrawn: telling it the call is over",
+            )
+        )
 
     def _repeat_leave(self) -> None:
         """An aborting master's DISC, from idle: on the floor, granting the DISC_ACK's slot, up

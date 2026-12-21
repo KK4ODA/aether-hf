@@ -199,7 +199,8 @@ locally controlled station's: somebody is at the radio when they are pressed.
     for a clear channel for up to 15 s.
   * Nothing during a session sends one, and neither do calls, acceptances, probes, probe answers,
     beacons or KISS frames.
-  * A call or probe that leads to no session is identified on its own, 30 s after. When the program
+  * A call that leads to no session is identified on its own 2 s after it ends, and a probe that
+    leads to none 30 s after it. When the program
     that answers for the station has stopped answering calls since, the identifier waits for it to
     answer again, and goes nine minutes after the first transmission at the latest (ADR-0055 §5).
 * **Who sends it.** A US callsign always does, whatever the *On* box beside *Identify by* says

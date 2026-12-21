@@ -790,6 +790,9 @@ pub struct FrameReport {
     /// What of the path's echo a tone frame of the floor's own kinds showed (ADR-0087); none
     /// for every other frame.
     pub echo: Option<f64>,
+    /// Sent in the air's robust second family (HF's tone floor), whose SNR reading is a lower
+    /// bound: about 17.5 dB at most on a clean path, less with an echo (ADR-0016).
+    pub floor: bool,
     /// A beacon's word on calls to its callsign being answered now (ADR-0140); none for every
     /// other frame and for a beacon that does not say.
     pub answering: Option<bool>,
@@ -925,6 +928,11 @@ struct IdentifierState {
     /// or `acceptance`. An operator whose radio keyed half a minute after a call nobody
     /// answered took it for a fault (2026-11-23, the portable's TX-500).
     setup_what: &'static str,
+    /// When this station's own call ended with no session, if the setup was one: nothing follows
+    /// it, so its identifier goes [`SETUP_OVER_WAIT_S`] after, not [`SETUP_ID_WAIT_S`] after the
+    /// last try. K3JSJ's `VarAC` heard `DISCONNECTED` and then the radio keyed 16-24 s later, when
+    /// it took the channel to be free (2026-12-20).
+    setup_over: Option<f64>,
     /// When the contact's first setup transmission went: what the identifier held for a
     /// program that stood the station aside must not outlast (§97.119(a), ADR-0055 §5).
     setup_first: Option<f64>,
@@ -948,6 +956,11 @@ struct IdentifierState {
 /// prelude to — the Test calls at once, an operator within seconds — so the identifier goes at
 /// the end of the session instead.
 pub const SETUP_ID_WAIT_S: f64 = 30.0;
+
+/// How long after its own call ended with no session the station waits, idle, before the
+/// call's identifier goes: a call that is over is the prelude to nothing, and two seconds let an
+/// acceptance already on the air be heard first (and answered, ADR-0126 §14).
+pub const SETUP_OVER_WAIT_S: f64 = 2.0;
 
 /// The longest the identifier of a contact that went no further than its setup waits, from the
 /// contact's first transmission, for a program that stood the station aside to answer calls
@@ -1322,6 +1335,8 @@ pub struct Station<P: Ptt> {
     /// The application's bytes in the link stream this session, not yet all acknowledged,
     /// oldest first.
     payload_marks: VecDeque<PayloadMark>,
+    /// See [`Self::ended_queued_bytes`].
+    ended_queued: usize,
     /// The operator's probe and its tries ([`PROBE_TRIES`]).
     probe_try: Option<ProbeTry>,
     /// Deliveries resolved since the daemon last took them.
@@ -1549,6 +1564,7 @@ impl<P: Ptt> Station<P> {
             link_sent: 0,
             sent_marks: VecDeque::new(),
             payload_marks: VecDeque::new(),
+            ended_queued: 0,
             probe_try: None,
             deliveries: Vec::new(),
             recent_deliveries: VecDeque::new(),
@@ -1766,7 +1782,22 @@ impl<P: Ptt> Station<P> {
     /// only once all of it is acknowledged.
     #[must_use]
     pub fn queued_bytes(&self) -> usize {
-        let acked = self.acknowledged_position();
+        self.queued_after(self.acknowledged_position())
+    }
+
+    /// What [`Self::queued_bytes`] said when the last session ended: the application's bytes
+    /// the other station did not have all of, the acknowledgement the session's last frame
+    /// carried counted. A host program hears it as the session's last `BUFFER`, before its
+    /// `DISCONNECTED`: a slave reads the master's DISC, its acknowledgement and the end in one
+    /// frame, and `VarAC` had kept `BUFFER 8` for a reply the other station had read (K3JSJ's
+    /// bench, 2026-12-20).
+    #[must_use]
+    pub const fn ended_queued_bytes(&self) -> usize {
+        self.ended_queued
+    }
+
+    /// The application's bytes still to send with the link acknowledged up to `acked`.
+    fn queued_after(&self, acked: usize) -> usize {
         let in_link: usize = self
             .payload_marks
             .iter()
@@ -2962,7 +2993,7 @@ impl<P: Ptt> Station<P> {
             return serde_json::Value::Null;
         }
         let now = self.now();
-        let in_s = owed.map_or(0.0, |at| (SETUP_ID_WAIT_S - (now - at)).max(0.0));
+        let in_s = owed.map_or(0.0, |at| (self.setup_due_at(at) - now).max(0.0));
         // a program that stood the station aside holds it (ADR-0055 §5): who, and for how long
         // at most
         let held = owed.and_then(|at| self.setup_stood_aside(at));
@@ -4823,6 +4854,7 @@ impl<P: Ptt> Station<P> {
             follows: frame.follows,
             capture_skip: false,
             echo: frame.echo,
+            floor: frame.floor,
             answering: None,
             chat: None,
             position: None,
@@ -5072,6 +5104,8 @@ impl<P: Ptt> Station<P> {
         // `SETUP_ID_WAIT_S` idle (ADR-0055 §4).
         if self.link.is_some() {
             self.identifier.setup_at = None;
+        } else if self.identifier.setup_at.is_some() && self.identifier.setup_what == "call" {
+            self.identifier.setup_over = Some(self.now());
         }
         if detail == "no answer" {
             let called = self.engine.remote_call.clone();
@@ -5090,6 +5124,10 @@ impl<P: Ptt> Station<P> {
             });
         }
         self.link = None;
+        // what the session handed the link is over with it: the next session's stream starts
+        // from nothing, and nothing of this one counts in its BUFFER (K3JSJ's bench)
+        self.payload_marks.clear();
+        self.link_sent = 0;
         self.moved.clear();
         self.compressor = Compressor::new(false);
         self.decompressor = Decompressor::new(false);
@@ -5129,6 +5167,18 @@ impl<P: Ptt> Station<P> {
             self.note("identified", &outcome);
         }
         self.identifier.closing = pending;
+    }
+
+    /// What the session's end says of the sends: those the other station had all of are
+    /// delivered, and what it did not have is kept for the host program's last `BUFFER`.
+    fn settle_ended_session(&mut self) {
+        if self.link.is_some() {
+            let undelivered = self.engine.ended_undelivered_bytes();
+            self.resolve_arrived(undelivered);
+            self.ended_queued = self.queued_after(self.link_sent.saturating_sub(undelivered));
+        } else {
+            self.ended_queued = 0;
+        }
     }
 
     /// Take what the engine has decided and act on it.
@@ -5199,9 +5249,7 @@ impl<P: Ptt> Station<P> {
                         // swept away: a slave reads the master's DISC, the acknowledgement it
                         // carries and the end in one frame, and KK4ODA-1 had logged 20 bytes
                         // KG9NI had decoded as not delivered (2026-12-05, ADR-0135 §7)
-                        if self.link.is_some() {
-                            self.resolve_arrived(self.engine.ended_undelivered_bytes());
-                        }
+                        self.settle_ended_session();
                         self.session_ended(&detail);
                     }
                     let detail = self.probe_outcome(name, detail);
@@ -5323,8 +5371,11 @@ impl<P: Ptt> Station<P> {
         if matches!(next, Outgoing::Identifier) && self.identifier.dials.waiting_to_tune {
             return true;
         }
+        // ... and a closing identifier the engine still owes: it is the session's last word,
+        // and after a link timeout it waits an exchange and more for the other station's
+        // (ADR-0075), while a host program, told of the end at once, may beacon meanwhile
         if matches!(next, Outgoing::Frames(..) | Outgoing::Datagram { .. })
-            && now < self.engine.hold_until() - 1e-9
+            && (now < self.engine.hold_until() - 1e-9 || self.engine.identifier_owed())
         {
             return true;
         }
@@ -5453,6 +5504,7 @@ impl<P: Ptt> Station<P> {
                 self.identifier.dials.went_on(hz);
             }
             self.identifier.setup_at = Some(now);
+            self.identifier.setup_over = None;
             self.identifier.setup_call.clone_from(&self.engine.my_call);
             self.identifier.setup_what = setup_kind(frames);
         }
@@ -6553,7 +6605,7 @@ impl<P: Ptt> Station<P> {
             || self.transmitting
             || !self.pending.is_empty()
             || self.closing_identifier_pending()
-            || now - at < SETUP_ID_WAIT_S
+            || now < self.setup_due_at(at)
         {
             return;
         }
@@ -6586,6 +6638,13 @@ impl<P: Ptt> Station<P> {
         }
         self.identifier.setup_at = None;
         self.queue_setup_identifier();
+    }
+
+    /// When the identifier of a setup whose last transmission went at `at` falls due.
+    fn setup_due_at(&self, at: f64) -> f64 {
+        self.identifier
+            .setup_over
+            .map_or(at + SETUP_ID_WAIT_S, |over| over + SETUP_OVER_WAIT_S)
     }
 
     /// The program that stood the station aside after the setup transmission at `at`, when one
@@ -11405,12 +11464,14 @@ mod tests {
             assert_eq!(setup["after"], "call", "{identify_by:?}: {setup}");
             assert_eq!(setup["waiting"], false, "{identify_by:?}: {setup}");
             let in_s = setup["in_s"].as_f64().expect("seconds");
+            // the call is over: its identifier goes at once, not half a minute later, when a
+            // program told DISCONNECTED takes the channel to be free (K3JSJ, 2026-12-20)
             assert!(
-                in_s > 0.0 && in_s <= SETUP_ID_WAIT_S,
+                in_s > 0.0 && in_s <= SETUP_OVER_WAIT_S,
                 "{identify_by:?}: {setup}"
             );
             let _ = us.take_events();
-            run_alone(&mut us, SETUP_ID_WAIT_S + 30.0, |s| s.stats.cw_ids > 0);
+            run_alone(&mut us, SETUP_OVER_WAIT_S + 10.0, |s| s.stats.cw_ids > 0);
             assert_eq!(us.stats.cw_ids, 1, "{identify_by:?}: it went out");
             assert!(
                 us.identifier_status()["setup"].is_null(),
@@ -15517,6 +15578,36 @@ mod tests {
                 reason: None
             }]
         );
+    }
+
+    #[test]
+    fn a_long_kiss_frame_is_keyed_as_several_transmissions_each_inside_the_key() {
+        // K3JSJ's bench (2026-12-20): VarAC's 168-byte broadcast went out as one 32.8 s keying
+        // by the host port's PTT lines, and VarAC cuts its PTT at 25 s
+        let mut station = lone_station(crate::regulatory::Settings::unchecked());
+        let queued = station
+            .send_datagram(datagram(vec![0x42; 168], Some("r1")))
+            .expect("queued");
+        assert!(queued.bursts >= 2, "{queued:?}");
+        let mut keyings: Vec<(f64, Option<f64>)> = Vec::new();
+        run_alone(&mut station, 200.0, |s| {
+            let now = s.now();
+            match (s.transmitting(), keyings.last_mut()) {
+                (true, Some((_, None))) | (false, None | Some((_, Some(_)))) => {}
+                (true, _) => keyings.push((now, None)),
+                (false, Some((_, end))) => *end = Some(now),
+            }
+            s.datagram_status()["sent"] == 1 && !s.transmitting()
+        });
+        assert_eq!(keyings.len(), queued.bursts, "{keyings:?}");
+        for (from, to) in &keyings {
+            let to = to.expect("released");
+            assert!(
+                to - from < datagrams::DATAGRAM_KEYING_S,
+                "a keying of {:.1} s",
+                to - from
+            );
+        }
     }
 
     #[test]

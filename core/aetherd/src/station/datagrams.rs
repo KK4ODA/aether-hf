@@ -15,7 +15,20 @@ use aether_link::datagram::{
     DatagramError, Reassembler, body, fragments, max_payload, parse_body, read_fragment,
 };
 
-use super::{Outgoing, State, Station, burst_limit_s};
+use super::{KEY_TIME_MARGIN_S, Outgoing, State, Station, StationConfig, burst_limit_s};
+
+/// The longest keying a datagram burst makes, lead and tail included. `VarAC` turns its PTT off
+/// after 25 s ("PTT is ON for too long (25 seconds)"), and its broadcasts come through the KISS
+/// port: K3JSJ's bench of 2026-12-20 keyed a 168-byte one for 27 s, and on a radio `VarAC` keys
+/// the end of it would have been lost. VARA HF sends the same broadcast in 19 s.
+pub(super) const DATAGRAM_KEYING_S: f64 = 25.0;
+
+/// The air a datagram burst's frames may take: the station's own key limit, and `VarAC`'s.
+pub(super) fn datagram_burst_limit_s(config: &StationConfig) -> f64 {
+    burst_limit_s(config).min(
+        (DATAGRAM_KEYING_S - config.key_lead_s - config.key_tail_s - KEY_TIME_MARGIN_S).max(1.1),
+    )
+}
 use crate::ptt::Ptt;
 
 /// The most datagrams waiting to go; a client past it is told to wait (TCP backpressure).
@@ -332,7 +345,7 @@ impl<P: Ptt> Station<P> {
         let number = self.datagrams.next_number();
         let pieces = fragments(&carried, number, capacity).map_err(invalid)?;
         let frame_s = timing.data_frame_s_for(rung);
-        let per_burst = ((burst_limit_s(&self.config) / frame_s).floor() as usize).max(1);
+        let per_burst = ((datagram_burst_limit_s(&self.config) / frame_s).floor() as usize).max(1);
         let frames: Vec<aether_link::TxFrame> = pieces
             .into_iter()
             .map(|payload| aether_link::TxFrame {

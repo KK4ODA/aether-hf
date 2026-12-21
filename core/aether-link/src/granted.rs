@@ -1067,6 +1067,11 @@ pub struct GrantedEngine {
     /// slave (only a master sends headers: to a station that was the master, a header with the
     /// number is another session's — ADR-0098).
     left: Option<(u8, f64, bool, bool)>,
+    /// A call this station withdrew after a try of it had gone out: its session number, and
+    /// until when an acceptance of it is answered with a DISC. The station called may have
+    /// answered already, and would sit in a session with nobody until its link timeout; it is
+    /// told the call is over instead (K3JSJ's bench, 2026-12-20: 141 s).
+    withdrawn: Option<(u8, f64)>,
     leave_repeats: usize,
     call_jitter: f64,
     /// This station's closing identifier's length for the session under way or just ended:
@@ -1382,6 +1387,7 @@ impl GrantedEngine {
             in_flight: VecDeque::new(),
             hold_until: 0.0,
             left: None,
+            withdrawn: None,
             leave_repeats: 0,
             call_jitter: 0.0,
             my_ident_s: 0.0,
@@ -2056,6 +2062,7 @@ impl GrantedEngine {
         self.connect_tries = 0;
         self.call_plan = self.plan_for(heard_db, Some(self.tries_lasting(call_s, heard_db, tries)));
         self.left = None;
+        self.withdrawn = None;
         self.deadlines.remove(Timer::Leave);
         self.reset_session();
         self.relayed = via.is_some();
@@ -2193,8 +2200,13 @@ impl GrantedEngine {
             return;
         }
         let was_master = self.role == Role::Master;
+        let withdrawn =
+            (self.state == State::Connecting && self.connect_tries > 0).then_some(self.session);
         self.cause = "abort";
         self.end_session("aborted", false);
+        if let Some(session) = withdrawn {
+            self.withdrawn = Some((session, self.now + self.link_timeout()));
+        }
         if was_master && self.left.is_some() {
             self.leave_repeats = self.config.leave_repeats;
             self.deadlines
@@ -3779,6 +3791,7 @@ impl GrantedEngine {
         self.remote_call.clone_from(&req.src);
         self.session = header.session;
         self.left = None;
+        self.withdrawn = None;
         self.deadlines.remove(Timer::Leave);
         self.reset_session();
         self.via = None;
@@ -3878,6 +3891,10 @@ impl GrantedEngine {
     }
 
     fn on_acceptance(&mut self, acc: &AcceptFrame, frame: &Heard) {
+        if self.state == State::Idle && self.withdrawn.is_some() {
+            self.answer_withdrawn(acc);
+            return;
+        }
         if self.state != State::Connecting || acc.session != self.session {
             return;
         }
@@ -6151,6 +6168,34 @@ impl GrantedEngine {
             // its DISC, in that header's slot, ended a gateway's next session (ADR-0098)
             self.answer_disc(ctl, frame, GrantKind::Disc);
         }
+    }
+
+    /// An acceptance of a call this station withdrew: the station called is in a session with
+    /// nobody. It is told the call is over as an aborting master tells its slave, by DISCs from
+    /// idle until one is answered; its closing identifier follows its `DISC_ACK`.
+    fn answer_withdrawn(&mut self, acc: &AcceptFrame) {
+        let Some((session, until)) = self.withdrawn else {
+            return;
+        };
+        if self.now > until {
+            self.withdrawn = None;
+            return;
+        }
+        if acc.session != session || caller_code(&self.my_call).ok() != Some(acc.caller) {
+            return;
+        }
+        self.withdrawn = None;
+        self.peer_turnaround_s = acc.turnaround_s;
+        self.peer_identifier_s = acc.identifier_s;
+        self.left = Some((session, self.now + self.link_timeout(), false, false));
+        self.leave_repeats = self.config.leave_repeats;
+        self.deadlines
+            .set(Timer::Leave, self.now.max(self.hold_until));
+        let remote = self.remote_call.clone();
+        self.event(
+            "disconnect",
+            format!("{remote} answered the call withdrawn: telling it the call is over"),
+        );
     }
 
     /// An aborting master's DISC, from idle: on the floor, granting the `DISC_ACK`'s slot, up

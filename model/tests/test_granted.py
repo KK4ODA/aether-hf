@@ -2510,7 +2510,9 @@ def test_a_called_station_whose_caller_stopped_leaves_after_unheard_caller_s(
 
     def stopped(**cfg: object) -> float:
         a, b = _pair(air, **cfg)
-        sim = TwoStationSim(a, b, snr_db=-4.0, seed=3)
+        # the caller never hears the acceptance: one that does tells the called station the
+        # call is over (the next test)
+        sim = TwoStationSim(a, b, snr_db=-4.0, seed=3, hears=lambda rx, _tx: rx != 0)
         a.connect("KK4XYZ")
         _step_until(sim, lambda: b.state is State.CONNECTED, 120.0)
         assert b.state is State.CONNECTED, "the call was answered"
@@ -2525,6 +2527,31 @@ def test_a_called_station_whose_caller_stopped_leaves_after_unheard_caller_s(
     assert 55.0 <= stopped() <= 61.5
     # the whole link timeout before (ADR-0146 §1)
     assert stopped(unheard_caller_s=math.inf) > 100.0
+
+
+@pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
+@pytest.mark.parametrize("snr", [-4.0, 12.0])
+def test_a_call_withdrawn_after_it_was_answered_is_closed_at_once(
+    air: AirInterface, snr: float
+) -> None:
+    """K3JSJ's bench, 2026-12-20: VarAC withdrew a call as its first try went out, and the
+    station called, which had answered, sat in a session with nobody for 141 s. The caller
+    that hears the acceptance of a call it withdrew tells the called station the call is over,
+    as an aborting master does; the called station closes and identifies after its DISC_ACK."""
+    a, b = _pair(air)
+    sim = TwoStationSim(a, b, snr_db=snr, seed=3)
+    a.connect("KK4XYZ")
+    _step_until(sim, lambda: b.state is State.CONNECTED, 120.0)
+    assert b.state is State.CONNECTED, "the call was answered"
+    a.abort()
+    stopped = sim.t
+    _step_until(sim, lambda: b.state is State.IDLE, stopped + 120.0)
+    assert _ended(sim, 1) == "disconnected:peer disconnected", sim.events(1)
+    assert sim.t - stopped < 30.0
+    assert any(e.startswith("disconnect:KK4XYZ answered the call withdrawn") for e in sim.events(0))
+    assert sim.overlaps() == []
+    # a new call is a new call: an old acceptance no longer counts
+    assert a._withdrawn is None
 
 
 @pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
