@@ -2519,9 +2519,14 @@ fn debug_uploads(
                 daemon,
                 Level::Info,
                 &format!(
-                    "sending the session{} with {} to the Aether project as {name}",
+                    "sending the session{} with {} to the Aether project as {name}{}",
                     if pending.len() == 1 { "" } else { "s" },
-                    with.join(", ")
+                    with.join(", "),
+                    if daemon.debug.audio_left_out > 0 {
+                        ", without the audio: today's audio has reached debug mode's daily limit"
+                    } else {
+                        ""
+                    }
                 ),
             );
         }

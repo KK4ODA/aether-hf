@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.89.0 |
+| **Version** | 1.90.0 |
 | **Updated** | 2026-12-21 |
 | **Describes** | Aether 0.3.0-beta.21 |
 | **Licence** | CC BY 4.0 |
@@ -798,7 +798,8 @@ quiet leaves the signal inside the sound card's own noise.
   then wait, and go only if you keep it on. With no internet they wait and go once there is a
   connection, tried every 10 minutes, kept through a restart. A session in which either station
   uses a placeholder callsign (N0CALL, N1CALL, NOCALL or MYCALL) is a bench's and stays on this
-  computer.
+  computer. At most 250 MB of audio goes in a day (UTC); past that, sessions go without their
+  audio until the next day, and the log says so.
 - **Recording notes**: written into every recording that starts by itself.
 - **External programs**: lets a program written for VARA HF (Winlink Express, Pat, VarAC, RMS
   Trimode) use this station on the VARA-compatible port. Leave it unchecked for RadioPost, as the
@@ -2543,3 +2544,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.87.1 | 2026-12-20 | [Step 5](#step-5-application-settings): **debug mode** does not send a session in which either station uses a placeholder callsign (N0CALL, N1CALL, NOCALL, MYCALL). |
 | 1.88.0 | 2026-12-21 | [Help and updates](#13-help-and-updates): **Report a problem…** and **Suggest a feature…**, on the Help tab and in the Help menu, open a GitHub issue filled in with the station's version and setup. |
 | 1.89.0 | 2026-12-21 | [Step 4](#step-4-modem-settings) and [Troubleshooting](#28-troubleshooting): a call that leads to no session (no answer, or cancelled) is identified 2 s after it ends, not 30 s after its last try. An external program told the call is over had taken the channel to be free (K3JSJ's bench). |
+| 1.90.0 | 2026-12-21 | [Step 5](#step-5-application-settings): **Debug mode** sends at most 250 MB of audio a day (UTC); past that, sessions go without their audio until the next day. |

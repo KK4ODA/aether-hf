@@ -1035,6 +1035,37 @@ pub fn start_debug_upload<P: Ptt>(
         recordings: Some(pending.iter().map(|p| p.recording.clone()).collect()),
     };
     let mut gathered = crate::share::gather(&places, &request);
+    // the day's audio limit (`debug::AUDIO_PER_DAY`): past it the recordings go without it
+    let is_audio = |name: &str| {
+        std::path::Path::new(name)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+    };
+    let audio: u64 = gathered
+        .entries
+        .iter()
+        .filter(|(name, _)| is_audio(name))
+        .map(|(_, entry)| match entry {
+            crate::share::Entry::File(path) => std::fs::metadata(path).map_or(0, |m| m.len()),
+            crate::share::Entry::Bytes(bytes) => bytes.len() as u64,
+        })
+        .sum();
+    let left_out = audio > 0 && !daemon.debug.audio_fits(audio, now);
+    if left_out {
+        gathered.entries.retain(|(name, _)| !is_audio(name));
+    }
+    daemon.debug.sending_with_audio(
+        if left_out { 0 } else { audio },
+        if left_out { audio } else { 0 },
+    );
+    let audio_line = if left_out {
+        format!(
+            "left out: {} MB of audio is debug mode's most in a UTC day",
+            crate::debug::AUDIO_PER_DAY / 1_000_000
+        )
+    } else {
+        "included".to_owned()
+    };
     let callsign = station.station_callsign();
     let bundle = diagnostics(station, Some(&mut *daemon), None)
         .result
@@ -1046,7 +1077,7 @@ pub fn start_debug_upload<P: Ptt>(
     let remotes: Vec<&str> = pending.iter().map(|p| p.remote.as_str()).collect();
     let readme = format!(
         "Aether HF {} at {callsign}\nSent by debug mode {} UTC\nSessions a host program ran: {} \
-         ({} recorded)\nAudio: included\n",
+         ({} recorded)\nAudio: {audio_line}\n",
         env!("CARGO_PKG_VERSION"),
         crate::share::stamp(now),
         remotes.join(", "),

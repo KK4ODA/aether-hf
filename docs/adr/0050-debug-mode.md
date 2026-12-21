@@ -154,3 +154,14 @@ station's own callsign is a placeholder (`debug::PLACEHOLDERS`: NOCALL, N0CALL, 
 whatever the SSID, portable part or case; `debug::placeholder`) is recorded as before and not
 queued, and the log says so once a session. No sound-card rule: the author's own benches run on
 virtual cables. Test: `a_placeholder_callsign_is_known_whatever_its_ssid_or_case` (`debug.rs`).
+
+## 9. Amended 2026-12-21: 250 MB of audio a day
+
+K3JSJ's bench of 2026-12-19/20 uploaded 488 MB in 90 minutes, nearly all of it audio. The
+author's decision: the audio a station sends in debug mode is capped at 250 MB a UTC day
+(`debug::AUDIO_PER_DAY`). Before a zip is written, the size of its `.wav` files is added to what
+went that day; past the cap the zip goes without them, its `README.txt` says so, and the log line
+says "without the audio". The logs, sidecars and bundle still go. The day's count is kept in the
+queue's file (`audio_day`, `audio_sent`), so a restart does not reset it, and only an upload that
+finished counts. Tests: `audio_past_the_days_limit_is_left_out_until_the_next_utc_day` and
+`the_days_audio_outlives_a_restart` (`debug.rs`).
