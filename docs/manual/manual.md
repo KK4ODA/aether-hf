@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.88.0 |
+| **Version** | 1.89.0 |
 | **Updated** | 2026-12-21 |
 | **Describes** | Aether 0.3.0-beta.20 |
 | **Licence** | CC BY 4.0 |
@@ -765,8 +765,9 @@ quiet leaves the signal inside the sound card's own noise.
     For any other callsign it is your choice, off by default; an external program's `CWID ON` turns it
     on for the program's sessions. The program cannot choose Morse: it identifies the way you
     chose here.
-  - A call or probe that leads to no session is identified 30 s later, on its own (up to 15 s
-    more if the channel is busy). The banner counts it down, *Identifying as N1CALL in 15 s, after
+  - A call that leads to no session (nobody answered, or the call was cancelled) is identified
+    on its own 2 s after it ends; a probe that leads to none, 30 s after (up to 15 s more if the
+    channel is busy). The banner counts it down, *Identifying as N1CALL in 15 s, after
     a call nobody answered*, and the Log says when it goes. If the program that answers for the
     station stopped answering calls after Aether answered (linbpq does that when another of its
     modems has the radio), the identifier waits until the program answers calls again, nine
@@ -2189,9 +2190,9 @@ but the audio it heard stayed the same as the band, so the radio probably did no
 radio control in step 2, and the radio's own setting for it (on many radios RTS or DTR keying works only on one
 of its two USB ports, or after a menu setting). Then press **Key 1 s** and watch the radio and the Log.
 
-**The radio keys by itself about half a minute after a call.** That is your identifier. A call or
-probe that led to no session is identified 30 s later, on its own, and up to 15 s more if the
-channel is busy. The banner counts it down, and the Log's *identifier* line names it when it goes. A
+**The radio keys by itself just after a call, or half a minute after a probe.** That is your
+identifier. A call that led to no session is identified on its own 2 s after it ends, and a probe
+that led to none 30 s later; either waits up to 15 s more if the channel is busy. The banner counts it down, and the Log's *identifier* line names it when it goes. A
 US callsign always identifies. While the program that answers for the station has stopped answering
 calls since, the identifier waits for it, nine minutes at most.
 
@@ -2541,3 +2542,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.87.0 | 2026-12-19 | [Keying and drive level](#keying-and-drive-level): on an FM radio the keying check needs the squelch open, and a shut squelch no longer brings a warning that the radio may not be transmitting. |
 | 1.87.1 | 2026-12-20 | [Step 5](#step-5-application-settings): **debug mode** does not send a session in which either station uses a placeholder callsign (N0CALL, N1CALL, NOCALL, MYCALL). |
 | 1.88.0 | 2026-12-21 | [Help and updates](#13-help-and-updates): **Report a problem…** and **Suggest a feature…**, on the Help tab and in the Help menu, open a GitHub issue filled in with the station's version and setup. |
+| 1.89.0 | 2026-12-21 | [Step 4](#step-4-modem-settings) and [Troubleshooting](#28-troubleshooting): a call that leads to no session (no answer, or cancelled) is identified 2 s after it ends, not 30 s after its last try. An external program told the call is over had taken the channel to be free (K3JSJ's bench). |

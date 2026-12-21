@@ -281,3 +281,18 @@ Morse paths (`link_identifier`, `render_link_identifier`, the gate's account of 
 render that one. ADR-0127's identification frames already used it; §8 there has the gate's side.
 Test: `a_programs_session_is_identified_as_its_callsign_after_the_program_left`, in Morse and in the
 data signal. No wire change; the replay vectors do not move (the engine's actions are unchanged).
+
+## 8. Amendment (2026-12-21): a lost link is told at once
+
+K3JSJ's bench (2026-12-20) heard `DISCONNECTED` 75 s after a link was lost. The host port held it for
+the closing identifier (§2.6), and a station whose link timed out waits an exchange and the other
+station's declared identifier before its own (§2.4). A program learns of the lost link that much
+late, and VarAC sat in a session the modem had ended.
+
+Now the host port says `DISCONNECTED` at once when the session ended by a link timeout
+(`detail` `link timeout`). Every other end still waits for `identified`. The identifier keeps its
+place on the air. A call the program places meanwhile to another station sends it ahead of the call
+(the engine's `connect`); a call back to the same station carries the communication on. A beacon and
+a datagram wait while the identifier is owed (`held_for_busy`, `GrantedEngine::identifier_owed`):
+before this they waited only for the engine's closing hold. Test:
+`a_lost_link_is_told_at_once_and_a_closed_one_after_its_identifier`.

@@ -1634,6 +1634,47 @@ fn level_of(name: &str) -> Level {
     }
 }
 
+/// Tell the log and the control API each key and release since the last pass.
+///
+/// `ptt` reports the transmitter, not the session: a host uses it to know when the radio is
+/// keyed, and a state change is a different thing entirely. A release and the next key inside
+/// one pass (a long datagram's bursts, one after the other) are told as both: K3JSJ's `VarAC`
+/// heard one PTT ON and one PTT OFF around two keyings, 32.8 s in all, and took it for a keying
+/// past its 25 s limit (2026-12-20).
+fn report_keying(
+    station: &Station<Box<dyn Ptt>>,
+    last_keyed: &mut bool,
+    last_keyings: &mut usize,
+    daemon: &mut DaemonState,
+    control: &crate::control::ControlChannel,
+) {
+    let keyed = station.transmitting();
+    let keyings = station.stats.transmissions;
+    let changes: &[bool] = if keyed != *last_keyed {
+        if keyed { &[true] } else { &[false] }
+    } else if keyed && keyings > *last_keyings {
+        &[false, true]
+    } else {
+        &[]
+    };
+    *last_keyed = keyed;
+    *last_keyings = keyings;
+    for &on in changes {
+        daemon.log.record(
+            Level::Info,
+            "ptt",
+            if on { "keyed" } else { "released" },
+            &state_name(station),
+        );
+        // and whether the host program keys it: one that does not hears the keyings of its
+        // own business only (ADR-0096)
+        control.publish(&Event::new(
+            "ptt",
+            json!({ "on": on, "host_keys": station.config().keyed_by_host }),
+        ));
+    }
+}
+
 /// The run loop: audio in, audio out, control requests answered between blocks.
 ///
 /// Never returns; the daemon is stopped from outside.
@@ -1653,6 +1694,7 @@ fn serve(
     let mut reported = AudioLosses::default();
     let mut last_metrics = std::time::Instant::now();
     let mut last_keyed = false;
+    let mut last_keyings = station.stats.transmissions;
     let mut last_dial: Option<u64> = None;
     let mut last_stall_logged: Option<std::time::Instant> = None;
     let heartbeat = Heartbeat::start();
@@ -1751,24 +1793,7 @@ fn serve(
                 control.publish(&Event::new("dial", json!({ "frequency_hz": dial })));
             }
         }
-        // `ptt` reports the transmitter, not the session: a host uses it to know when the
-        // radio is keyed, and a state change is a different thing entirely
-        let keyed = station.transmitting();
-        if keyed != last_keyed {
-            last_keyed = keyed;
-            daemon.log.record(
-                Level::Info,
-                "ptt",
-                if keyed { "keyed" } else { "released" },
-                &state_name(station),
-            );
-            // and whether the host program keys it: one that does not hears the keyings of its
-            // own business only (ADR-0096)
-            control.publish(&Event::new(
-                "ptt",
-                json!({ "on": keyed, "host_keys": station.config().keyed_by_host }),
-            ));
-        }
+        report_keying(station, &mut last_keyed, &mut last_keyings, daemon, control);
 
         note_audio_losses(
             daemon,
@@ -1955,6 +1980,9 @@ fn publish_station(
                 // null for the station's own (ADR-0106) — how a program knows its own
                 "owner": station.owner().map(|owner| owner.id),
                 "identifier_pending": station.closing_identifier_pending(),
+                // the application's bytes the other station did not have all of when the
+                // session ended: a host program's last BUFFER before its DISCONNECTED
+                "queued_bytes": (name == "disconnected").then(|| station.ended_queued_bytes()),
             }),
         ));
     }

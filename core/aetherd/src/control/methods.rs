@@ -2942,6 +2942,8 @@ pub fn frame_json(frame: &crate::station::FrameReport) -> Value {
         "follows": frame.follows,
         "capture_skip": frame.capture_skip,
         "echo": frame.echo,
+        // the tone floor's reading is a lower bound (ADR-0016)
+        "floor": frame.floor,
     })
 }
 

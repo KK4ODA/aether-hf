@@ -1561,6 +1561,7 @@ mod tests {
             follows: None,
             capture_skip: false,
             echo: None,
+            floor: false,
             answering: None,
             chat: None,
             position: None,

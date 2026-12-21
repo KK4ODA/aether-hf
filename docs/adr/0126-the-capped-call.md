@@ -570,3 +570,20 @@ Now two ends within `SAME_TRY_S` (0.5 s) of the same session are one try (`_sche
 `schedule_acceptance`). Two tries of a call end seconds apart, so a try heard again (§9) is still
 answered. No wire change: only the called station's build changes, and the granted vectors are
 unchanged.
+
+## 14. Amendment: a call withdrawn after it was answered (2026-12-21)
+
+K3JSJ's bench (2026-12-20): VarAC cancelled a call (`ABORT`) after the called station had accepted
+it. The caller went idle, and the called station sat connected to nobody for 141 s, until its link
+timeout. VARA closes such a call.
+
+Now a caller that aborts while calling, with a try on the air, remembers the call it withdrew for a
+link timeout (`GrantedEngine._withdrawn` / `withdrawn`). An acceptance of that call heard meanwhile
+(the session number and the caller's code match) is answered as a session left (ADR-0052): the
+DISC on the floor in the acceptance's grant, repeated up to `leave_repeats`, the event `disconnect`
+"<call> answered the call withdrawn: telling it the call is over". The called station closes at
+once. A new call or an answered call clears the memory. Model first (`_answer_withdrawn`), then the
+port (`answer_withdrawn`). The granted vectors' `caller-stops` session now has a caller deaf to its
+first call (ADR-0146's case); `call-withdrawn` is new, appended last. Tests:
+`test_a_call_withdrawn_after_it_was_answered_is_closed_at_once` (both airs, −4 and 12 dB). No wire
+change.

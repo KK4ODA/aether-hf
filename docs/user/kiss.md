@@ -182,7 +182,8 @@ priority (below) holds every frame it writes here: use one door at a time.
 * A frame from a program is joined, as a **datagram**, by the sending station's callsign — so
   every transmission identifies the station, whatever the program's frame holds — and its type,
   split into fragments of the chosen rung (33 bytes each at tone-36, at most sixteen), and sent in
-  bursts that each fit the key limit.
+  bursts that each fit the key limit and key the radio for 25 s at most, since VarAC turns its
+  PTT off after 25 s. A 168-byte broadcast goes as two keyings.
 * It waits while a session is up (the session's turn-taking has no room for it), then for a clear
   channel, then for its p-persistence slot.
 * It goes through the same **regulatory gate** as everything else (`fcc-regulatory-controls.md`):

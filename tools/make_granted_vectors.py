@@ -1721,6 +1721,22 @@ def hand_overs() -> list[Recorder]:
     return [ra, rb]
 
 
+def call_withdrawn() -> list[Recorder]:
+    """A call aborted after the called station accepted it (K3JSJ's report, 2026-12-20): the
+    caller hears the acceptance of the call it withdrew and tells the called station at once, which
+    closes rather than waiting out its caller."""
+    a, b, ra, rb = _pair(WIDE)
+    sim = TwoStationSim(a, b, snr_db=12.0, seed=95)
+    a.connect("KK4XYZ")
+    t = sim.t
+    while b.state is not State.CONNECTED and t < 200.0:
+        t += 0.1
+        sim.run(until=t)
+    a.abort()
+    _until_idle(sim, a, b, limit=sim.t + 200.0)
+    return [ra, rb]
+
+
 def caller_stops() -> list[Recorder]:
     """A caller that stops as its call is answered, and one whose first transmission the called
     station reads none of (ADR-0146): the first called station leaves one exchange after the last
@@ -1730,6 +1746,10 @@ def caller_stops() -> list[Recorder]:
     lose_from: list[float] = []
 
     def unheard(rx: int, container: Container, t0: float) -> bool:
+        # the caller hears nothing of its first call (a caller that heard the acceptance after its
+        # abort would close the session at once, the call-withdrawn session's case)
+        if rx == 0 and not lose_from:
+            return True
         # the called station misses the caller's first transmission after the second acceptance
         if rx != 1 or not lose_from:
             return False
@@ -2051,6 +2071,8 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     # the chat capability (ADR-0155); last, for the same reason
     "chat-called-only": chat_capability(False, True, 91),
     "chat-both": chat_capability(True, True, 93),
+    # a call withdrawn after it was answered (K3JSJ); last, for the same reason
+    "call-withdrawn": call_withdrawn,
 }
 
 

@@ -20,7 +20,7 @@
 use std::collections::VecDeque;
 
 use super::scan::KNOB_TOLERANCE_HZ;
-use super::{Outgoing, Station};
+use super::{Outgoing, State, Station};
 use crate::ptt::Ptt;
 
 /// The most dials a setup's identifier goes on: a call's tries on more dials than that were
@@ -89,6 +89,14 @@ impl<P: Ptt> Station<P> {
     /// between passes.
     pub(super) fn advance_identifier_dial(&mut self, now: f64) {
         if self.in_contact() {
+            // a session that came up is identified at its end (ADR-0075), so an identifier
+            // queued for the setup before it and not yet on the air is dropped: keyed first, it
+            // pushed the acceptance of a call that came in the same moment past its slot, 2 s
+            // after the station gave up its own call
+            if self.engine.state() == State::Connected {
+                self.pending
+                    .retain(|next| !matches!(next, Outgoing::Identifier));
+            }
             let dials = &mut self.identifier.dials;
             dials.left.clear();
             dials.on = None;
