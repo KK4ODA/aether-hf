@@ -1,36 +1,57 @@
 name: Bug report
-description: Something is wrong in the model, the modem or the app
+description: Something in Aether does not work as it should
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. **Help › Report a problem…** in Aether fills in the version, the computer, the radio and the sound card for you. Please do not paste passwords, tokens or email addresses.
   - type: input
     id: version
     attributes:
-      label: Version / commit
-      placeholder: 0.2.0-beta.85 (Help / About) or git SHA
+      label: Aether version
+      description: Help › About shows it.
+      placeholder: 0.3.0-beta.19
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Computer
+      description: Operating system and its version.
+      placeholder: Windows 11, macOS 15, Ubuntu 24.04, Raspberry Pi OS
+    validations:
+      required: true
+  - type: textarea
+    id: radio
+    attributes:
+      label: Radio and interface
+      description: Radio, sound card or interface, and how Aether keys it (CAT, serial line, VOX, rigctld, FLRig, an external program). Bandwidth, and any program attached (Winlink Express, VarAC, RadioPost).
+      placeholder: FTDX10, its USB sound card, keyed by CAT on COM6; 2300 Hz; Winlink Express attached
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did and what Aether did. The time (with your time zone) helps us find it in the log.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
     validations:
       required: true
   - type: dropdown
     id: area
     attributes:
       label: Area
-      options: [model / simulator, DSP / waveform, FEC, ARQ / protocol, host interface (VARA-compatible TCP), KISS port, regulatory rules, audio / PTT / CAT / FLRig / host keying, file sharing (Send files / Send to), scenario harness / bench, desktop app, installer / updater, docs]
-    validations:
-      required: true
+      description: Optional. Pick the closest.
+      options: [connecting and sessions, speed and modes, the panel (windows and buttons), Setup and profiles, radio keying and tuning (CAT / serial / VOX / rigctld / FLRig), sound card and audio levels, external programs (Winlink Express / Pat / VarAC / linbpq), RadioPost, KISS port, beacons and stations heard, rules (regulatory), file sharing and uploads, installer and updates, Aether FM, the manual, the model / simulator / bench]
   - type: textarea
-    id: steps
+    id: logs
     attributes:
-      label: Steps to reproduce
-      description: Exact commands, settings, radio and interface if on the air.
-    validations:
-      required: true
-  - type: textarea
-    id: expected
-    attributes:
-      label: Expected vs actual
-    validations:
-      required: true
-  - type: textarea
-    id: bundle
-    attributes:
-      label: Diagnostics
-      description: Attach the zip from the panel's Log tab → Send files… (logs, diagnostic bundle, sessions), or test/benchmark output (model). Logs and a 48 kHz WAV of received audio are gold.
+      label: Log
+      description: The lines from the Log tab around the problem. For the full logs and recordings, use Log › Send files… › Send my files to the Aether project, and say here that you sent them.
+      render: text

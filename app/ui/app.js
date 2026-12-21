@@ -8187,6 +8187,7 @@ function wire() {
   wireKeying();
   wireLog();
   wireAbout();
+  wireReport();
   loadHistory();
   renderFrames(); // what was kept shows before the first new frame does
   drawStatusChart(); // the axes are there from the start, frames or none
@@ -8331,6 +8332,168 @@ function contributeUrl(results, status, operator) {
     outcome,
   });
   return `https://github.com/KK4ODA/aether-hf/issues/new?${params}`;
+}
+
+// A bug report or a feature request (the About card's two buttons, the Help menu's two items): a
+// GitHub issue form opened in the browser, filled in with what this station runs. The operator
+// sees every line first, in a box they can edit, and the Log tab's last lines go only when the
+// box is ticked. Nothing secret is read: no token, password, email address or message text; the
+// configuration goes in as a handful of named values, never whole.
+const ISSUES_NEW = "https://github.com/KK4ODA/aether-hf/issues/new";
+// GitHub refuses a link past about 8 kB: the log is cut from its oldest line to fit
+const REPORT_URL_MAX = 7600;
+const REPORT_LOG_LINES = 40;
+let reportKind = "bug";
+
+const OS_NAMES = { windows: "Windows", macos: "macOS", linux: "Linux" };
+
+// The station's facts, one "name: value" line each, as the issue's fields take them.
+async function reportFacts() {
+  const [status, diagnostics] = await Promise.all([
+    call("status").catch(() => ({})),
+    call("diagnostics").catch(() => ({})),
+  ]);
+  const platform = diagnostics.platform ?? {};
+  const os = platform.os
+    ? `${OS_NAMES[platform.os] ?? platform.os} ${platform.arch ?? ""}`.trim()
+    : navigator.userAgent;
+  const operator = liveConfig?.operator ?? {};
+  const audio = liveConfig?.audio ?? {};
+  const desktop = $("about-version").textContent;
+  const version = status.version ?? "unknown";
+  const programs = (status.claims ?? []).map(programName);
+  const radio = [
+    operator.rig ? `Radio: ${operator.rig}${operator.power_w != null ? `, ${operator.power_w} W` : ""}` : "Radio: (not set in Setup)",
+    `Keying: ${status.ptt ?? "unknown"}`,
+    `Sound card: in ${audio.input ?? "system default"}, out ${audio.output ?? "system default"}`,
+    `Air: ${status.air ?? "hf"}, ${status.bandwidth?.bandwidth_hz ?? "?"} Hz`,
+    `Programs attached: ${programs.length ? [...new Set(programs)].join(", ") : "none"}`,
+  ];
+  if (status.callsign) radio.push(`Callsign: ${status.callsign}`);
+  return {
+    version: desktop && desktop !== "—" && desktop !== version ? `${version} (desktop ${desktop})` : version,
+    os: `${os}${platform.cpus ? `, ${platform.cpus} cores` : ""}`,
+    radio,
+  };
+}
+
+// A line made fit for a public page: email addresses (a file share names them) and the user's
+// own folder name in a path are taken out.
+function scrubReportLine(line) {
+  return line
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
+    .replace(/([\\/](?:Users|home)[\\/])[^\\/\s]+/gi, "$1<user>");
+}
+
+// The Log tab's last lines, as the operator reads them: time, where from, text.
+function reportLogLines() {
+  return [...$("log").children]
+    .slice(-REPORT_LOG_LINES)
+    .map((entry) => scrubReportLine([...entry.children].map((part) => part.textContent).join("  ")));
+}
+
+// The station box's text, split back into the issue's fields: the first two lines are the
+// version and the computer, the rest the radio's.
+function reportFields(text) {
+  const lines = text.split("\n").map((line) => line.trimEnd());
+  const take = (name) => {
+    const at = lines.findIndex((line) => line.toLowerCase().startsWith(`${name}:`));
+    if (at < 0) return "";
+    const [line] = lines.splice(at, 1);
+    return line.slice(name.length + 1).trim();
+  };
+  const version = take("aether");
+  const os = take("computer");
+  return { version, os, radio: lines.filter(Boolean).join("\n") };
+}
+
+// The issue's link, its log cut from the oldest line until the link fits.
+function reportUrl(kind, text, logLines) {
+  const fields = reportFields(text);
+  const build = (lines) => {
+    const params = new URLSearchParams(
+      kind === "bug"
+        ? { template: "bug_report.yml", version: fields.version, os: fields.os, radio: fields.radio }
+        : {
+            template: "feature_request.yml",
+            version: fields.version,
+            setup: [fields.os && `Computer: ${fields.os}`, fields.radio].filter(Boolean).join("\n"),
+          },
+    );
+    if (lines.length) params.set("logs", lines.join("\n"));
+    return `${ISSUES_NEW}?${params}`;
+  };
+  let lines = [...logLines];
+  let url = build(lines);
+  while (url.length > REPORT_URL_MAX && lines.length) {
+    lines = lines.slice(1);
+    url = build(lines);
+  }
+  return { url, logKept: lines.length };
+}
+
+async function openReport(kind) {
+  reportKind = kind === "feature" ? "feature" : "bug";
+  const bug = reportKind === "bug";
+  const dialog = $("report-dialog");
+  $("report-dialog-title").textContent = bug ? "Report a problem" : "Suggest a feature";
+  $("report-dialog-error").hidden = true;
+  $("report-log-block").hidden = !bug;
+  $("report-dialog-note").hidden = !bug;
+  const box = $("report-station");
+  box.value = "Reading this station's setup…";
+  const lines = bug ? reportLogLines() : [];
+  $("report-log-text").textContent = lines.length
+    ? `Add the last ${lines.length} lines of the Log tab`
+    : "Add the last lines of the Log tab (it is empty)";
+  $("report-log").checked = lines.length > 0;
+  $("report-log").disabled = lines.length === 0;
+  $("report-log-lines").textContent = lines.join("\n");
+  $("report-log-lines").dataset.off = "false";
+  if (!dialog.open) dialog.showModal();
+  try {
+    const facts = await reportFacts();
+    box.value = [`Aether: ${facts.version}`, `Computer: ${facts.os}`, ...facts.radio].join("\n");
+  } catch (error) {
+    box.value = "Aether: \nComputer: \n";
+    $("report-dialog-error").textContent = `Could not read the station's setup: ${error.message ?? error}. Fill it in by hand.`;
+    $("report-dialog-error").hidden = false;
+  }
+}
+
+async function sendReport() {
+  const lines = reportKind === "bug" && $("report-log").checked ? reportLogLines() : [];
+  const { url, logKept } = reportUrl(reportKind, $("report-station").value, lines);
+  const opener = window.__TAURI__?.opener;
+  try {
+    if (opener?.openUrl) await opener.openUrl(url);
+    else if (!window.open(url, "_blank", "noopener")) throw new Error("blocked");
+    $("report-dialog").close();
+    const cut = logKept < lines.length ? ` (the last ${logKept} log lines fit in the link)` : "";
+    log(`${reportKind === "bug" ? "Bug report" : "Feature request"} opened on GitHub in your browser${cut}: write what happened, then Submit there.`, "info", "panel");
+  } catch {
+    try {
+      await navigator.clipboard.writeText(url);
+      $("report-dialog-error").textContent = "The browser could not be opened from here. The link is on the clipboard: paste it into your browser.";
+    } catch {
+      $("report-dialog-error").textContent = `Open this in your browser: ${url}`;
+    }
+    $("report-dialog-error").hidden = false;
+  }
+}
+
+function wireReport() {
+  $("btn-report-bug").addEventListener("click", () => openReport("bug"));
+  $("btn-suggest").addEventListener("click", () => openReport("feature"));
+  $("report-dialog-go").addEventListener("click", sendReport);
+  $("report-dialog-cancel").addEventListener("click", () => $("report-dialog").close());
+  $("report-log").addEventListener("change", () => {
+    $("report-log-lines").dataset.off = String(!$("report-log").checked);
+  });
+  // the desktop application's Help menu asks the window in front to open it
+  shellEvents()
+    ?.listen?.("report", (event) => openReport(event.payload?.kind))
+    .catch(() => {});
 }
 
 // *Report my last test as a GitHub issue* (Log › Send files…): the last Test session's numbers

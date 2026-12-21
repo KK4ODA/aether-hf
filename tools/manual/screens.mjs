@@ -1312,6 +1312,8 @@ function pageWorld(D) {
         return {message: {callsign: params.callsign, id: chatId, counter: chatId, precedence: 0,
                           ack: false, state_ms: nowMs(), ...message, at_ms: nowMs()}};
       }
+      case "diagnostics":
+        return {platform: {os: "windows", arch: "x86_64", cpus: 8}};
       default:
         return {};
     }
@@ -1452,6 +1454,9 @@ const SCENES = {
   share: {timeline: "ended", after: [tab("log"), "hideEndedBanner()",
     `document.getElementById("btn-share-open").click()`]},
   help: {timeline: "ended", after: [tab("help"), "hideEndedBanner()"]},
+  // Report a problem: what the GitHub issue carries, before the browser opens it
+  report: {timeline: "ended", after: [tab("help"), "hideEndedBanner()",
+    `document.getElementById("btn-report-bug").click()`], height: 900},
   compact: {storage: {"aether.view": "compact"}, view: "compact"},
   // the Link card while this station sends and the other only answers with control frames
   answering: {answering: true, clip: ["#readings-link"]},

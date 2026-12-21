@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.87.1 |
-| **Updated** | 2026-12-20 |
+| **Version** | 1.88.0 |
+| **Updated** | 2026-12-21 |
 | **Describes** | Aether 0.3.0-beta.19 |
 | **Licence** | CC BY 4.0 |
 
@@ -1408,13 +1408,32 @@ that offer them: RadioPost and RadioPost Gateway do (`radiopost.log`, `gateway.l
   what it finds and installs it when you say. On Windows the installer waits for Aether to close,
   closes it if it must (the modem stops first, ending any session properly), and puts aside a file
   something else still holds.
+- **Report a problem…** and **Suggest a feature…** open a report for the Aether project on
+  GitHub (below).
 - The desktop application's **Help** menu has *Operator's manual* (the installed PDF, in your
-  PDF viewer, even with the modem stopped), *Check for updates…*, *Restore the previous
-  version…*, *Open the configuration folder* and *Releases on GitHub*. Restoring an older version
+  PDF viewer, even with the modem stopped), *Report a problem…*, *Suggest a feature…*, *Check
+  for updates…*, *Restore the previous version…*, *Open the configuration folder* and *Releases on GitHub*. Restoring an older version
   puts back the settings file that version can read, and keeps the newer one beside it. Restore
   works on Windows and with the Linux AppImage.
 - The other boxes are short guides: getting on the air, Test sessions, beacons and reading the
   window, with links to the guides and this manual.
+
+**Reporting a problem or an idea.** **Report a problem…** opens a window with what the report
+will carry: the Aether version, the computer, the radio and its power from Setup step 1, how the
+radio is keyed, the sound card, the bandwidth, the programs attached and the callsign. Edit or
+delete any line. Tick the box to add the Log tab's last 40 lines; email addresses and your user
+folder's name are taken out of them. **Open on GitHub** opens the project's bug report form in your
+browser with all of it filled in. Write what happened and what you expected there, then press
+**Submit new issue**. Nothing is sent before that. **Suggest a feature…** does the same for an idea,
+without the log.
+
+![Report a problem: the station's setup and the Log tab's last lines, before GitHub opens](screens/report.png)
+
+*Figure 31. Report a problem.*
+
+A report on GitHub is public, and sending it needs a free GitHub account. A link cannot carry a
+recording or the full logs: send those with **Log › Send files… › Send my files to the Aether
+project**, and say in the report that you did.
 
 **Update required.** Two stations connect only when they run the same *link protocol*. Most
 releases keep it. When a release changes it, the update offer is titled **Update required**, and
@@ -1456,7 +1475,7 @@ You do not need this to operate, but it explains what you see on the lamps and i
 
 ![Two lanes over time: N1CALL calls on the tone floor, N2CALL accepts; N1CALL sends a header and data, N2CALL answers in its slot; at the end each says goodbye and the Morse IDs come last](fig/session.svg)
 
-*Figure 31. A session, transmission by transmission.*
+*Figure 32. A session, transmission by transmission.*
 
 - **The call** goes on the tone floor, which gets through the weakest paths. If it is not
   answered, Aether calls again. The called station accepts it.
@@ -1478,7 +1497,7 @@ the fast ones need a clean path.
 
 ![A chart of data rate against the signal each rung needs, for both bandwidths: the tone rungs on the left under the noise, the OFDM rungs climbing to the right](fig/ladder.svg)
 
-*Figure 32. Every rung's data rate against the signal it needs.*
+*Figure 33. Every rung's data rate against the signal it needs.*
 
 - The **SNR it needs** is where nine frames in ten get through on a steady path, in a 3 kHz noise
   bandwidth. A fading path needs several decibels more.
@@ -1546,7 +1565,7 @@ The tables below are made from the modem's own figures every time the manual is 
 
 ![Two strips over the radio's audio from 0 to 3500 Hz: the 2300 Hz signal fills most of a 2.4 kHz SSB filter, the 500 Hz signal sits in its middle](fig/bandwidth.svg)
 
-*Figure 33. Where Aether's two signals sit in the radio's audio.*
+*Figure 34. Where Aether's two signals sit in the radio's audio.*
 
 - **2300 Hz** carries the most data: use it for Winlink and Pat, and whenever both stations can.
   It needs a receive filter 2.4 kHz or wider, centred.
@@ -1592,7 +1611,7 @@ press **Test session**. The other station only has to be listening.
 
 ![Six steps in a row: probe, call, message, file, ladder, disconnect, over a time bar of about five minutes](fig/test.svg)
 
-*Figure 34. The six steps of a Test session.*
+*Figure 35. The six steps of a Test session.*
 
 1. **Probe.** If you probed the same station on the same dial in the last minute and were answered,
    that probe counts and no new one goes.
@@ -1607,7 +1626,7 @@ press **Test session**. The other station only has to be listening.
 
 ![The Session tab during a Test session: the progress bar, the step, and the rung under test](screens/session-test.png)
 
-*Figure 35. A Test session in progress.*
+*Figure 36. A Test session in progress.*
 
 The message and file go first, so the speeds the Test reports are the speeds you would get. It
 takes about five minutes and stops itself at ten. If you wait for a clear channel, the probe and the
@@ -1620,7 +1639,7 @@ bandwidths: the Test then runs at 500 Hz. The result is saved as two files endin
 
 ![A transmission goes to the rules check (licence class, band segment, both edges of the signal, control, its width); legal, the radio is keyed; not allowed, nothing goes out and the badge says why](fig/rules.svg)
 
-*Figure 36. Every transmission is judged against the rules before the radio is keyed.*
+*Figure 37. Every transmission is judged against the rules before the radio is keyed.*
 
 With *United States — FCC Part 97* chosen in Setup step 1, Aether judges every transmission before
 it keys the radio: your licence class, the band segment at the dial, both edges of the signal, the
@@ -1649,7 +1668,7 @@ Programs reach Aether through ports on the same computer. Each kind has its own.
 
 ![Aether's window and RadioPost on the control port 8515; Winlink Express, Pat, VarAC and RMS Trimode on the external programs port 8300 and 8301; packet programs on the KISS port 8100; all into the modem, then the radio](fig/programs.svg)
 
-*Figure 37. The programs that use Aether and the ports they connect to.*
+*Figure 38. The programs that use Aether and the ports they connect to.*
 
 | Port | What it is | Who uses it |
 |---|---|---|
@@ -1736,7 +1755,7 @@ stay as they are, and VARA HF stays one click away.
 
 ![Setup with the offer under the header, VarAC is on this computer, with Set up and ×; step 5 ends with the VarAC row (its folder, the profile to copy and Set up) and the VarAC profile row, not set up](screens/varac.png)
 
-*Figure 38. The offer to set VarAC up, and Setup step 5's VarAC rows.*
+*Figure 39. The offer to set VarAC up, and Setup step 5's VarAC rows.*
 
 1. Install Aether and do Setup steps 1 to 3 as usual: callsign, sound card, receive level.
 2. A banner says VarAC is on this computer. Press **Set up** (or use Setup step 5, **VarAC**).
@@ -1796,11 +1815,11 @@ says what will change before anything does. Untick the row to go back to VARA.
 
 ![Setup step 5's Winlink programs: Find, Add folder, and a table of four installs. Winlink Express in C:\RMS Express, set up for N1CALL and N2CALL, is ticked: set up for Aether, keyed by Winlink Express. A test copy of Winlink Express in D:\Radio\WLE test pointing at port 8310, and the RMS Trimode gateway N1CALL-1 are not ticked, each with a Keying list naming the program. RMS Packet's VARA FM channel and packet port for N1CALL-10 cannot be ticked](screens/hostapps.png)
 
-*Figure 39. Winlink's programs found. Winlink Express in C:\RMS Express is set up for Aether.*
+*Figure 40. Winlink's programs found. Winlink Express in C:\RMS Express is set up for Aether.*
 
 ![The window for the test copy of Winlink Express in D:\Radio\WLE test: an amber warning that Winlink Express's settings in that folder will change and the file is kept as RMS Express.ini.aether.bak; In Winlink Express, Auto Launch Vara True to False; the Aether profile Winlink Express WLE test with its callsign N1CALL, External programs on, bandwidth 2300 Hz, external programs port 8310, keyed by Winlink Express, sideband USB, and two notes; Switch to it now and set the dial to 7.082 MHz, ticked; the buttons Set up, Make a copy first and Cancel; and a line saying a copy goes to D:\Radio\WLE test Aether](screens/hostapps-setup.png)
 
-*Figure 40. What setting up the test copy will change.*
+*Figure 41. What setting up the test copy will change.*
 
 1. Setup step 5, **Winlink programs**. The list fills by itself when the window opens: one row per
    install, with the program, its callsigns (the one in use first), the version, whether it is
@@ -1819,7 +1838,7 @@ says what will change before anything does. Untick the row to go back to VARA.
      its radio is set to *Manual* too, because only one program can hold a port. The program then
      no longer tunes the radio, and a Trimode gateway no longer scans.
    - **as it is**: the program keys by VOX or controls no radio, and Aether's keying is left alone.
-3. Tick the row. A window shows what will happen ([Figure 40](#finding-winlinks-programs)):
+3. Tick the row. A window shows what will happen ([Figure 41](#finding-winlinks-programs)):
    - **In** *the program*: each of its settings Aether will change, as it is and as it will be.
      *Nothing to change* means it reaches Aether as it is.
    - **Aether profile** *name*: what the profile holds. It is named for the program and the
@@ -1863,7 +1882,7 @@ screen by screen.
 
 ![Two rows. Winlink: your station with Winlink Express and Aether, by radio to a gateway with RMS Trimode and Aether, then the Internet to Winlink's servers. RadioPost: your station with RadioPost and Aether, by radio to RadioPost Gateway and Aether, then the Internet to your post office](fig/mail.svg)
 
-*Figure 41. Mail by radio, through a gateway: Winlink above, RadioPost below.*
+*Figure 42. Mail by radio, through a gateway: Winlink above, RadioPost below.*
 
 An Aether gateway runs RMS Trimode beside Aether; a station in the field runs Winlink Express with
 Aether. Set the gateway's Aether to *Automatic* control (Setup step 1) when nobody is at its radio.
@@ -2077,7 +2096,7 @@ the two stations setting their own levels. This is one path on one evening, not 
 
 ![Aether FM as planned: simplex between two FM radios through the voice path or a 9600 data port; the far station measuring your level and telling you; through a repeater, off by default; and packet radio](fig/fm.svg)
 
-*Figure 42. Aether FM as planned.*
+*Figure 43. Aether FM as planned.*
 
 What has been decided:
 
@@ -2211,7 +2230,7 @@ frames at a good SNR, check the receive level, the drive and the receive filter.
 
 ![Three panels: the radio's filter passing all of Aether's signal; a filter moved down that cuts the top; a filter moved up that cuts the bottom, with the knob to turn for each](fig/filter.svg)
 
-*Figure 43. When the radio's receive filter cuts the signal.*
+*Figure 44. When the radio's receive filter cuts the signal.*
 
 **Checking the radio's receive filter.** Open the Diagnostics tab and look at the waterfall. The red lines
 are the edges of Aether's signal, and the band's noise should look even between them. Aether does not
@@ -2521,3 +2540,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.86.0 | 2026-12-19 | [The chat window](#the-chat-window): a picture of the window during an exercise. [Aether Chat in a net or an incident](#aether-chat-in-a-net-or-an-incident): the steps, since there is no separate EmComm mode. |
 | 1.87.0 | 2026-12-19 | [Keying and drive level](#keying-and-drive-level): on an FM radio the keying check needs the squelch open, and a shut squelch no longer brings a warning that the radio may not be transmitting. |
 | 1.87.1 | 2026-12-20 | [Step 5](#step-5-application-settings): **debug mode** does not send a session in which either station uses a placeholder callsign (N0CALL, N1CALL, NOCALL, MYCALL). |
+| 1.88.0 | 2026-12-21 | [Help and updates](#13-help-and-updates): **Report a problem…** and **Suggest a feature…**, on the Help tab and in the Help menu, open a GitHub issue filled in with the station's version and setup. |

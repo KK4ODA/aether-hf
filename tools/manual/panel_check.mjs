@@ -560,6 +560,54 @@ const CHECKS = [
     })()`,
   },
   {
+    // 2026-12-21: Report a problem shows what the issue carries, editable, and opens GitHub's
+    // bug form filled in from it; the log's lines go only when ticked, without email addresses
+    scene: "report",
+    what: "Report a problem: the station's facts and the Log tab's last lines, then a filled-in GitHub form",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const dialog = $("report-dialog");
+      if (!dialog.open) return ["Report a problem did not open its window"];
+      await sleep(1500);
+      const facts = $("report-station").value;
+      for (const want of ["Aether: ", "Computer: Windows x86_64", "Keying: ", "Sound card: "])
+        if (!facts.includes(want)) out.push("the station box has no '" + want + "' line: " + JSON.stringify(facts));
+      if ($("report-log-block").hidden) out.push("a bug report offers no log lines");
+      const opened = [];
+      window.__TAURI__ = undefined;
+      window.open = (url) => { opened.push(url); return {}; };
+      const pane = $("log"), line = document.createElement("div");
+      line.className = "log-entry";
+      line.innerHTML = '<span>12:00</span><span>share</span><span>files for kk4oda@example.org in /home/Facundo/aether</span>';
+      pane.append(line);
+      $("report-dialog-go").click();
+      await sleep(300);
+      if (opened.length !== 1) return out.concat(["Open on GitHub opened " + opened.length + " links"]);
+      const url = new URL(opened[0]);
+      if (url.origin + url.pathname !== "https://github.com/KK4ODA/aether-hf/issues/new") out.push("it opened " + url.origin + url.pathname);
+      if (url.searchParams.get("template") !== "bug_report.yml") out.push("the template is " + url.searchParams.get("template"));
+      if (!url.searchParams.get("version")) out.push("no version in the link");
+      if (!(url.searchParams.get("os") ?? "").startsWith("Windows")) out.push("the computer reads " + url.searchParams.get("os"));
+      if (!(url.searchParams.get("radio") ?? "").includes("Keying:")) out.push("the radio field lacks the keying");
+      const logs = url.searchParams.get("logs") ?? "";
+      if (!logs.includes("<email>") || logs.includes("example.org")) out.push("an email address went into the log: " + logs.slice(-120));
+      if (logs.includes("Facundo")) out.push("the user's folder name went into the log");
+      if (opened[0].length > 7600) out.push("the link is " + opened[0].length + " characters");
+      if (dialog.open) out.push("the window stayed open after GitHub opened");
+      $("btn-suggest").click();
+      await sleep(1500);
+      if ($("report-dialog-title").textContent !== "Suggest a feature") out.push("Suggest a feature is titled " + $("report-dialog-title").textContent);
+      if (!$("report-log-block").hidden) out.push("a feature request offers the log");
+      $("report-dialog-go").click();
+      await sleep(300);
+      const feature = new URL(opened[1] ?? "https://x/");
+      if (feature.searchParams.get("template") !== "feature_request.yml") out.push("the feature link's template is " + feature.searchParams.get("template"));
+      if (feature.searchParams.get("logs")) out.push("the feature link carries log lines");
+      return out;
+    })()`,
+  },
+  {
     // a scene of the check's own, not a screenshot (ADR-0137)
     scene: "sound card in another port",
     define: {timeline: "idle", audioCard: {

@@ -4914,6 +4914,50 @@ dialog.confirm-dialog::backdrop {
   margin: var(--s2) 0 0;
 }
 
+/* a bug report or feature request (the Help tab's About card): what goes, editable */
+.about-report {
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
+.report-intro {
+  margin: 0 0 var(--s3);
+}
+
+.report-label {
+  display: block;
+  margin: 0 0 var(--s1);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.report-text {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  height: auto;
+  min-height: 8rem;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  resize: vertical;
+}
+
+.report-log {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0 0 var(--s2);
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+}
+
+.report-log[data-off="true"] {
+  opacity: 0.4;
+}
+
 /* a radio added (ADR-0112 §2.5): label and field in two columns */
 .radio-form {
   display: grid;

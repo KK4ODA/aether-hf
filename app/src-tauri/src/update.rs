@@ -354,7 +354,7 @@ fn tell_panels(app: &AppHandle, view: &View) {
 }
 
 /// A radio's window: the first radio's, or one added in Setup (`radio-<id>`).
-fn is_panel(label: &str) -> bool {
+pub(crate) fn is_panel(label: &str) -> bool {
     label == PANEL || label.starts_with("radio-")
 }
 

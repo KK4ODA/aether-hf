@@ -1310,6 +1310,10 @@
             <dt>Configuration</dt><dd class="numerals" id="help-config" title="Where the configuration file is">—</dd>
             <dt>Log and recordings</dt><dd class="numerals" id="help-dir" title="Where the log and recordings are">—</dd>
           </dl>
+          <div class="row about-report" title="Tell the Aether project about a problem or an idea: a GitHub issue opens in your browser, filled in with this station's version and setup">
+            <button id="btn-report-bug" title="Open a bug report on GitHub, filled in with this station's version, computer, radio and sound card. You see everything before it goes, and you need a GitHub account to send it">Report a problem…</button>
+            <button id="btn-suggest" title="Open a feature request on GitHub, filled in with this station's version and setup. You see everything before it goes, and you need a GitHub account to send it">Suggest a feature…</button>
+          </div>
         </section>
 
         <div class="help-grid">
@@ -1421,6 +1425,25 @@
         <button type="button" class="quiet" id="hostapps-dialog-cancel" title="Close this window: nothing changes">Cancel</button>
       </div>
       <p class="sub" id="hostapps-dialog-copy-note" hidden></p>
+    </dialog>
+
+    <!-- a bug report or a feature request: what goes into the GitHub issue, shown and editable
+         before the browser opens it -->
+    <dialog class="confirm-dialog" id="report-dialog" aria-labelledby="report-dialog-title" title="What goes into the GitHub issue: change or delete anything before it opens">
+      <h3 id="report-dialog-title">Report a problem</h3>
+      <p class="sub report-intro" id="report-dialog-intro" title="Where the report goes and who sees it">The report opens on GitHub in your browser, where anyone can read it. Check what goes with it, change anything, then send it there. You need a free GitHub account.</p>
+      <label class="report-label" for="report-station" title="This station's version and setup, read from the modem: edit or delete any line">This station</label>
+      <textarea id="report-station" class="report-text" rows="7" spellcheck="false" title="This station's version and setup, read from the modem: edit or delete any line"></textarea>
+      <div id="report-log-block">
+        <label class="confirm-switch" title="Add the last lines of the Log tab to the report. They name callsigns, frequencies and devices, never what was said"><input type="checkbox" id="report-log" checked /> <span id="report-log-text">Add the last lines of the Log tab</span></label>
+        <pre id="report-log-lines" class="report-log" title="The lines that go with the report when the box is ticked"></pre>
+      </div>
+      <p class="sub" id="report-dialog-note" title="What the report cannot carry">Recordings and full logs cannot ride in a link: Log › Send files… sends them to the project.</p>
+      <p class="confirm-error" id="report-dialog-error" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button type="button" class="primary" id="report-dialog-go" title="Open the filled-in issue in your browser; nothing is sent until you press Submit there">Open on GitHub</button>
+        <button type="button" class="quiet" id="report-dialog-cancel" title="Close this window: nothing is sent">Cancel</button>
+      </div>
     </dialog>
 
     <!-- debug mode (ADR-0050 §7): asked over every tab until it is answered; nothing goes to

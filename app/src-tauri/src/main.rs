@@ -46,7 +46,7 @@ use std::{
 };
 
 use tauri::{
-    Listener as _, Manager as _,
+    Emitter as _, Listener as _, Manager as _,
     menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder},
 };
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons, MessageDialogKind};
@@ -486,8 +486,13 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
         MenuItemBuilder::with_id("restore-previous", "Restore the previous version…").build(app)?;
     let logs = MenuItemBuilder::with_id("open-logs", "Open the configuration folder").build(app)?;
     let releases = MenuItemBuilder::with_id("open-releases", "Releases on GitHub").build(app)?;
+    let report = MenuItemBuilder::with_id("report-bug", "Report a problem…").build(app)?;
+    let suggest = MenuItemBuilder::with_id("report-feature", "Suggest a feature…").build(app)?;
     let help = SubmenuBuilder::new(app, "Help")
         .item(&manual)
+        .separator()
+        .item(&report)
+        .item(&suggest)
         .separator()
         .item(&check)
         .item(&restore)
@@ -525,6 +530,10 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
                     .open_path(dir.display().to_string(), None::<&str>);
             }
         }
+        // the panel in front shows what the report carries and opens it (its About card has
+        // the same two buttons); with no panel loaded, GitHub's own form
+        "report-bug" => ask_for_report(app, "bug"),
+        "report-feature" => ask_for_report(app, "feature"),
         "open-releases" => {
             let _ = app
                 .opener()
@@ -533,6 +542,38 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
         _ => {}
     });
     Ok(())
+}
+
+/// Ask the radio window in front (else the first radio's) to open its report: the panel reads the
+/// station's version and setup and shows them before the browser opens the issue. A shell with no
+/// radio window opens GitHub's form as it stands.
+fn ask_for_report(app: &tauri::AppHandle, kind: &str) {
+    let windows = app.webview_windows();
+    let label = windows
+        .iter()
+        .find(|(label, window)| update::is_panel(label) && window.is_focused().unwrap_or(false))
+        .or_else(|| windows.iter().find(|(label, _)| update::is_panel(label)))
+        .map(|(label, _)| label.clone());
+    if let Some(label) = label {
+        if let Some(window) = windows.get(&label) {
+            let _ = window.set_focus();
+        }
+        let _ = app.emit_to(
+            label.as_str(),
+            "report",
+            serde_json::json!({ "kind": kind }),
+        );
+    } else {
+        let template = if kind == "bug" {
+            "bug_report.yml"
+        } else {
+            "feature_request.yml"
+        };
+        let _ = app.opener().open_url(
+            format!("{}/issues/new?template={template}", update::REPOSITORY),
+            None::<&str>,
+        );
+    }
 }
 
 /// Start the daemon unless one is already listening.
