@@ -4272,7 +4272,9 @@ mod tests {
         // the 240 s after which a quiet program's DISCONNECT is taken for its timer (ADR-0134).
         let (modem, server, mut client) =
             session_with_data_going(Duration::from_millis(300), 43_665);
-        std::thread::sleep(Duration::from_millis(400));
+        // well past the 300 ms: the quiet starts when the session's CONNECTED is handled,
+        // which a loaded runner can do 100 ms or more after the client reads it
+        std::thread::sleep(Duration::from_millis(900));
         client.send("DISCONNECT");
         assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
         assert!(
@@ -4300,7 +4302,9 @@ mod tests {
         // through.
         let (modem, server, mut client) =
             session_with_data_going(Duration::from_millis(300), 158_812);
-        std::thread::sleep(Duration::from_millis(400));
+        // well past the 300 ms: the quiet starts when the session's CONNECTED is handled,
+        // which a loaded runner can do 100 ms or more after the client reads it
+        std::thread::sleep(Duration::from_millis(900));
         client.send("DISCONNECT");
         assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
@@ -4378,7 +4382,9 @@ mod tests {
                 _ => json!({}),
             },
         );
-        std::thread::sleep(Duration::from_millis(400));
+        // well past the 300 ms: the quiet starts when the session's CONNECTED is handled,
+        // which a loaded runner can do 100 ms or more after the client reads it
+        std::thread::sleep(Duration::from_millis(900));
         client.send("DISCONNECT");
         assert_eq!(client.expect(|l| l == "OK" || l == "WRONG"), "OK");
         assert!(
