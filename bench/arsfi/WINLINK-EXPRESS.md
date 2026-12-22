@@ -59,6 +59,113 @@ Each trial's scenario, channel report, ports and arrival record are in `wle/<poi
 `wle/figures.py` reads the figures out of a whole run folder, logs and recordings included. Those
 folders are on HAM-MiniPC in `C:\Dev\AetherBench\arsfi-wle\runs24\wle`.
 
+## Running the trials unattended
+
+`wle/batch.py` runs the trials with nobody at the PC. It drives the two scratch copies of Winlink
+Express through window messages and Windows' accessibility interface, not the mouse, so no window
+has to be in front. It starts the daemons and the channel through `wle/drive.py` as before.
+
+The full screen, in Windows PowerShell:
+
+```powershell
+Start-Process -WindowStyle Minimized -WorkingDirectory C:\Dev\aether-hf python -ArgumentList '-m','uv','run','python','bench/arsfi/wle/batch.py','run','A','--batch','path-a'
+```
+
+```powershell
+Start-Process -WindowStyle Minimized -WorkingDirectory C:\Dev\aether-hf python -ArgumentList '-m','uv','run','python','bench/arsfi/wle/batch.py','run','B','--batch','path-b'
+```
+
+`Start-Process` gives the batch a window of its own, so closing the terminal does not stop it. Run
+one batch at a time: both use the same two copies and the same ports.
+
+- **Path A**: WGN, MPG and MPP at +20, +25 and +30 dB, 120,000 B, five trials a point, 600 s a
+  trial. 45 trials.
+- **Path B**: MPG and MPP at 0 dB, 32,000 B, twenty trials each, 2,400 s a trial. 40 trials.
+- `run WGN+30,MPG+20 --trials 3` runs chosen points.
+
+A trial takes its transfer plus about 90 s: in the two WGN +30 trials below, 227 and 238 s from
+start to row for transfers of 142 s. Most of the rest is starting the two copies (each waits 20 s
+for an update prompt) and the closing identifiers. Path A should take about 3.7 hours at the
+transfer times of the beta.24 table. Path B's length depends on the 0 dB transfers; at the
+target's 1,500 B/min it is about 17 hours.
+
+Tested on HAM-MiniPC on 2026-12-22 with the live gateway stopped: two WGN +30 trials in a row,
+unattended, delivered in 142.3 and 142.4 s (50,585 and 50,566 B/min), SHA-256 matching, S:N
+30.42 and 30.41 dB the data's way, no clipping, overlap or collision. The hand run gave 142.4 s.
+A trial whose sender's outbox was empty stopped before any program started, twice (the retry),
+and was recorded `automation`. Not tested: Path B at 0 dB, a whole batch, a batch resumed after
+an interruption on real trials, and the screen locked.
+
+### What a trial does
+
+1. Checks that no scratch copy is running that the batch did not start, and that the live
+   gateway (Aether HF, RadioPost Gateway) is not running. Either stops the batch.
+2. Puts both copies back from their templates with `robocopy /MIR`, logs left in place. Checks
+   that the sender's outbox holds exactly one message with an attachment of the point's size and
+   that the receiver's is empty. An empty outbox stops the trial here, before any call.
+3. Writes a fresh attachment, drawn from the trial's seed, into the outbox message, keeping the
+   file's size and every other byte.
+4. Starts `drive.py` with the trial's seed and waits for `ports.json`.
+5. Starts both copies, answers an update prompt with **Remind Me Later**, checks the window says
+   1.8.5.0, opens each **Vara HF P2P** session and waits for **Start** to be available and for the
+   copy's VARA log to show its `MYCALL` and `LISTEN ON`.
+6. Sets the sender's remote callsign and bandwidth, presses **Start**, and waits for
+   `CONNECT KK4ODA WD5EMA` in its VARA log.
+7. Watches the receiver's `Messages` folder until the point's limit after the `CONNECT`, and
+   checks the attachment's SHA-256 against the one written.
+8. Waits for both daemons' `identified:` lines, checks both copies still show 1.8.5.0 and made no
+   update, closes them as a person would, and stops the daemons.
+
+Every wait has a limit.
+
+### Outcomes
+
+| Outcome | Meaning | Counted | Run again |
+|---|---|---|---|
+| `delivered` | the whole attachment within the limit | yes | no |
+| `late` | the whole attachment, after the limit | yes, as a failure | no |
+| `corrupt` | a message arrived with another SHA-256 | yes, as a failure | no |
+| `failed` | the call went out and no message came in time | yes, as a failure | no |
+| `automation` | the script or a program did not do its part | no | once |
+
+Anything that breaks before the `CONNECT` is the automation's: no window, a dialog the script did
+not expect, a wrong version, an empty outbox, daemons that did not start. After the `CONNECT`, a
+missing message is the modem's. A fault after delivery does not undo it.
+
+### Files
+
+Under `bench/arsfi/runs/wle-auto/<batch>/` (git-ignored):
+
+- `results.csv`: one row a trial and attempt. The point, trial, attempt and seed; the `CONNECT`
+  and arrival times; seconds; B/min; the SHA-256 and its verdict; the S:N each way; clipping at
+  each station; radiated overlap; collisions; the outcome and reason; the run folder.
+- `progress.txt`: one line, rewritten before each trial.
+- `batch.log`: every step with its time.
+- One folder a trial (`WGN+30-1-1`) with the daemons' logs and recordings, the channel report,
+  `drive.out` and the copies' VARA logs.
+
+A batch started again with the same `--batch` skips finished trials and continues. A stop file
+(`--stop-file PATH`) ends a batch after the trial during which it appears.
+
+### The copies and their templates
+
+The templates are in `C:\Dev\AetherBench\arsfi-wle\auto\templates`: `a-120000` and `a-32000`
+(KK4ODA, one Peer-to-Peer message to WD5EMA with a random `.dat` attachment), `a-base` (KK4ODA,
+empty outbox) and `b` (WD5EMA). `batch.py compose SIZE` makes `a-SIZE` again from `a-base`
+through the program's own message form. `batch.py check-ui` starts both copies against a
+stand-in host port (`wle/standin.py`, no daemon, no audio) and places a call, to check the window
+side alone. `--copy-a`, `--copy-b`, `--templates`, `--ports` and `--calls` let a second pair run
+beside the first, on other ports set in that pair's ini files.
+
+Each copy's `RMS Express.ini` holds `Enable Autoupdate=False` under `[Main]`. Without it, on
+2026-12-22 both copies updated themselves to 1.8.6.0 at a start, with no prompt, after answering
+**Remind Me Later** once. The batch refuses a copy whose ini lacks the key, and restores the
+program files from the template before every trial.
+
+`wle/ui.ps1` and `wle/ui.py` are the window side, `wle/wle.py` drives one copy, `wle/wlbox.py`
+reads and sets the mailbox files, and `wle/trials.py` holds the points, outcomes, CSV and resume.
+None of them print a header, an ini section or a mailbox's text.
+
 ## 0.3.0-beta.22, WGN at +30 dB
 
 0.3.0-beta.22 with Winlink Express 1.8.5.0 as the client delivered 120,000 B within 10 minutes
