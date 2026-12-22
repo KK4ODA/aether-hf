@@ -57,12 +57,27 @@ had a radiated overlap. The details are in `docs/research/rate-control-5/01-resu
 | seven everyday 2300 Hz paths | 10 each | | | nothing slower; 40 m Good mail ×0.983, 20 m DX file 922 to 952 bit/s |
 
 Three of the five stuck draws were freed (190 to 169 s, 209 to 168 s, 198 to 181 s). The other
-two stayed at rung 11. The survival scenarios and the 500 Hz air are reported in §4.
+two stayed at rung 11. The survival scenarios and the 500 Hz air are in §4.
 
 ## 4. The survival set and the 500 Hz air
 
-Filled in from the runs made for this ADR (`01-results.md`, *P on the 500 Hz air and the
-survival set*).
+The rule applies on both airs, so the 500 Hz air was run too: eight scenarios, four draws each,
+paired (`80m-steady-mail`, `-strong-moderate`, `-weak`, `-qsb-dropout`, `-nvis-evening`,
+`-winlink-exchange`, `-agc-carrier-outside` and `20m-dx`, all at 500 Hz). The mean air was
+300.3 s before and 300.2 s after, the paired median ×1.000, and no run had a radiated overlap.
+The 20 m DX file was faster in three draws of four (209 to 162 s at best). One draw of
+`80m-agc-carrier-outside-500`, the scenario that sits at its budget's edge, failed with this
+change. It passed both reruns at 276.6 s, against 271.1 and 285.9 s for the build before. A
+second draw failed on both builds.
+
+The seven hostile 2300 Hz scenarios, three draws each, are a survival test: each completes, no
+overlap, no scenario's median more than 25 % longer. All 21 runs passed on both builds, with no
+overlap, and the total air was 3795.6 s before and 3794.7 s after. Five scenarios ran the same.
+On the VARA-class QRM two draws of three were 11 % and 17 % longer, the scenario's median
+257.7 to 284.9 s. On the RTTY contest one draw was 20 % longer and two were 17 % and 18 %
+shorter, its median 268.5 to 320.9 s. Both stay inside the bound. Under QRM that comes and goes,
+a rung's own offset follows the QRM's bursts more closely than the family's did, and that can
+cut either way.
 
 ## 5. Limits
 
