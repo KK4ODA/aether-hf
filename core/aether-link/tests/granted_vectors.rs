@@ -121,7 +121,6 @@ fn config(doc: &Value) -> GrantConfig {
         disc_patience_s: num(&doc["disc_patience_s"]),
         disc_drain_s: num(&doc["disc_drain_s"]),
         leave_repeats: int(&doc["leave_repeats"]),
-        ident_again_after_s: num(&doc["ident_again_after_s"]),
         reply_wait_s: num(&doc["reply_wait_s"]),
         reply_quiet_s: num(&doc["reply_quiet_s"]),
         answer_floor_margin_db: num(&doc["answer_floor_margin_db"]),
