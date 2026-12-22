@@ -138,3 +138,25 @@ No change to the controller.
 * The 40 m session at 22:52Z showed K2MO's data carriers 5.5 to 7 dB worse than his pilots. That
   is an impairment of the signal itself, outside the controller, and no harness path has it. It
   is the next thing to read in new sessions.
+
+## A threshold learned for each rung (2026-12-22, Facundo's question)
+
+Candidate P (`scratch/candidate-p.patch`) keeps the family's offset and adds one for each rung.
+A rung's own offset starts at its family's the first time the rung is sent at. After that it moves
+by `gain × (p − decoded)` on that rung's own frames alone, and the rung's prior reads it. A rung
+never sent at still reads the family's. The family's offset is updated as before, from the AWGN
+curve at its own value.
+
+| path | draws | base | P | paired median | P better / worse |
+|---|---|---|---|---|---|
+| quick fades | 20 | mean 178.9 s | mean 170.8 s | ×0.987 | 10 / 4 |
+| slow fades | 20 | mean 177.5 s | mean 176.9 s | ×1.006 | 6 / 8 |
+
+The seven everyday paths, ten draws each: nothing slower. 40 m strong mail on the Good path was
+×0.983, 20 m DX file rate 922 to 952 bit/s, and the rest exactly the base. No run had a radiated
+overlap. On the quick-fade path P freed the stuck draws 12205 (190 to 169 s), 9205 (209 to
+168 s) and 5205 (198 to 181 s); 14205 and 6205 stayed at rung 11.
+
+P is the first candidate of this review with a gain on the field-matched path and no loss
+elsewhere: 4.5 % in the mean on quick fades, nothing measurable on slow fades or the everyday
+paths.
