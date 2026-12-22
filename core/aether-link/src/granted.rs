@@ -2350,8 +2350,9 @@ impl GrantedEngine {
     }
 
     /// Whether both stations of this session offer the dense rungs and the longer transmissions
-    /// (ADR-0165).
-    const fn fast(&self) -> bool {
+    /// (ADR-0165): its control frames count otherwise ([`GrantFrame::decode_fast`]).
+    #[must_use]
+    pub const fn fast(&self) -> bool {
         self.config.capabilities & self.peer_capabilities & CAP_FAST != 0
     }
 

@@ -1,0 +1,25 @@
+# A 2300 Hz station as 0.3.0-beta.23 wrote it: schema 20, the last before the dense rungs
+# (ADR-0164). Its fastest mode, 19, was the default and meant every rung.
+schema_version = 20
+callsign = "KK4ODA"
+
+[operator]
+grid = "EM73"
+rig = "FTDX10"
+power_w = 50.0
+
+[ptt]
+kind = "cat"
+port = "COM6"
+protocol = "yaesu"
+baud = 38400
+
+[radio]
+air = "hf"
+bandwidth = 2300
+max_mode = 19
+call_tries = 2
+rig_mode = "data"
+
+[digipeater]
+enabled = false

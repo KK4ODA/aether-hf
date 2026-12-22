@@ -4779,7 +4779,7 @@ impl<P: Ptt> Station<P> {
     /// its session and the caller's code (protocol 13, ADR-0126); a session's control frame
     /// carries the session's low seven bits (protocol 8).
     fn report_control(&mut self, report: &mut FrameReport, payload: &[u8], span: (f64, f64)) {
-        report.control = crate::record::describe_control(payload);
+        report.control = crate::record::describe_control(payload, self.engine.fast());
         if is_identification(payload) {
             // another station's identifier in its data signal (ADR-0127): who sent it, once its
             // last frame is in — a two-frame callsign joined, back to back
@@ -5834,16 +5834,18 @@ impl<P: Ptt> Station<P> {
                     "kind": "Ident",
                     "floor": frame.floor,
                 }),
-                Container::Control => match GrantFrame::decode(&frame.payload) {
-                    Ok(control) => serde_json::json!({
-                        "c": "control",
-                        "kind": format!("{:?}", control.kind),
-                        "count": control.count,
-                        "level": control.level,
-                        "floor": frame.floor,
-                    }),
-                    Err(_) => serde_json::json!({"c": "control", "kind": "?"}),
-                },
+                Container::Control => {
+                    match crate::record::decode_control(&frame.payload, self.engine.fast()) {
+                        Ok(control) => serde_json::json!({
+                            "c": "control",
+                            "kind": format!("{:?}", control.kind),
+                            "count": control.count,
+                            "level": control.level,
+                            "floor": frame.floor,
+                        }),
+                        Err(_) => serde_json::json!({"c": "control", "kind": "?"}),
+                    }
+                }
                 Container::Data => {
                     let kind = decode_data(&frame.payload)
                         .map_or_else(|_| "?".to_owned(), |(h, _)| format!("{:?}", h.kind));
@@ -5917,10 +5919,9 @@ impl<P: Ptt> Station<P> {
             decoded: decoded.ok(),
             bytes: decoded.payload.as_ref().map_or(0, Vec::len),
             control: if control {
-                decoded
-                    .payload
-                    .as_deref()
-                    .and_then(crate::record::describe_control)
+                decoded.payload.as_deref().and_then(|payload| {
+                    crate::record::describe_control(payload, self.engine.fast())
+                })
             } else {
                 None
             },
@@ -9822,7 +9823,9 @@ mod tests {
         // it keyed the answer to frames it had read before the stall — on its own clock, 1.84 s
         // behind the air — over the caller's next transmission. The gate judges a slot on the
         // air's clock: the station's, plus what it has captured and not yet processed
-        let message: Vec<u8> = (0..4000u32)
+        // more than one transmission carries (ADR-0165: twelve dense frames, 16 kB at most), so
+        // that the slot is an ordinary answer's and not the reply room's half second later
+        let message: Vec<u8> = (0..20_000u32)
             .map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8)
             .collect();
         let mut air = Air::new(1.0, 0.0005);
@@ -12646,9 +12649,12 @@ mod tests {
         assert_eq!(air.b.bandwidth_status()["mismatch"]["what"], "call");
         let warned = events.iter().filter(|e| e.starts_with("mismatch:")).count();
         assert_eq!(warned, 1, "{events:?}");
-        // and whatever the narrow station heard was the floor's, never the wide OFDM
+        // and whatever the narrow station heard was the floor's, never the wide OFDM: a weak
+        // detection of its own kind of preamble inside the wide signal, at the noise's
+        // confidence and undecoded, is no frame heard
         let floor = 2;
-        let reports = air.b.take_frame_reports();
+        let mut reports = air.b.take_frame_reports();
+        reports.retain(|r| r.decoded || r.detect_confidence >= DETECT_CONFIDENCE_TRUSTED);
         assert!(!reports.is_empty(), "reports is empty");
         assert!(
             reports.iter().all(|r| r.mode < floor && r.decoded),

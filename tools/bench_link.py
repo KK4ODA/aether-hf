@@ -155,6 +155,13 @@ def channel_thresholds(
             prev = (snr, fer)
         return None
 
+    def family(rung: int) -> str:
+        if air.is_floor(rung):
+            return "floor"
+        # the dense rungs' penalties grow past 9 dB (ADR-0164): in the ordinary rungs' mean they
+        # would move every unmeasured one's fill
+        return "ordinary" if rung < air.common_rungs else "dense"
+
     measured: dict[str, dict[int, float]] = defaultdict(dict)
     for (channel, mode), pts in points.items():
         x = crossing(pts)
@@ -164,10 +171,10 @@ def channel_thresholds(
     out: dict[str, dict[int, float]] = {}
     for channel, table in measured.items():
         shift = {
-            family: mean_penalty(table, awgn, [m for m in awgn if air.is_floor(m) == family])
-            for family in (False, True)
+            f: mean_penalty(table, awgn, [m for m in awgn if family(m) == f])
+            for f in {family(m) for m in awgn}
         }
-        out[channel] = {m: table.get(m, awgn[m] + shift[air.is_floor(m)]) for m in awgn}
+        out[channel] = {m: table.get(m, awgn[m] + shift[family(m)]) for m in awgn}
     return out
 
 

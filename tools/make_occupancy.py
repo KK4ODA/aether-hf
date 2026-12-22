@@ -100,7 +100,7 @@ def _air(params: WaveformParams, seed: int) -> dict[str, Any]:
         rungs.append(
             {
                 "rung": index,
-                "name": tone.name if tone is not None else rung.mode.name,  # type: ignore[union-attr]
+                "name": rung.name,
                 "family": "tone" if tone is not None else "ofdm",
                 **_measure(bursts, params),
             }

@@ -253,9 +253,16 @@ pub trait Air {
     fn link_protocol(&self) -> Option<u8> {
         None
     }
-    /// The capability byte the station states: what it offers, with this air's bandwidth.
+    /// The capability byte the station states: what it offers, with this air's bandwidth and, on
+    /// the 2 300 Hz air, the dense rungs and the longer transmissions (ADR-0165).
     fn capabilities(&self, offered: u8) -> u8 {
-        aether_link::frames::with_bandwidth(offered, self.info().bandwidth_hz)
+        let bandwidth = self.info().bandwidth_hz;
+        let fast = if bandwidth == 2300 {
+            aether_link::frames::CAP_FAST
+        } else {
+            0
+        };
+        aether_link::frames::with_bandwidth(offered, bandwidth) | fast
     }
     /// The level the engine's data frames go at, in quarter decibels, on an air that sets its
     /// own (FM's level loop, ADR-0117); `None` where the level is the station's drive.

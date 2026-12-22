@@ -386,6 +386,8 @@ impl Rung {
     pub fn name(&self) -> String {
         match self {
             Self::Tone(kind) => kind.name.to_string(),
+            // some dense rungs carry a modulation and rate the ordinary ones have too (ADR-0164)
+            Self::Ofdm(mode, layout) if layout.dense => format!("{} dense", mode.name()),
             Self::Ofdm(mode, _) => mode.name(),
         }
     }

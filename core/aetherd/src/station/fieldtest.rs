@@ -253,20 +253,24 @@ pub fn skipped_rungs(modes: &[usize], rung: usize) -> usize {
 /// (`usable_modes_by_rate`, ADR-0073). WC4Y's Test of 2026-10-17 pinned the 500 Hz rungs 4 and
 /// 8, which the link never recommends; rung 8's slot went silent and its four frames were
 /// re-encoded and delivered as filler, about 35 s of the Test (13-wc4y-beta111.md §10).
-pub fn ladder_rungs(timing: &aether_link::PhyTiming) -> Vec<usize> {
-    let rungs = timing.data_capacity.len();
-    if timing.mode_threshold_db.is_empty() {
-        // the wide air's table, which a timing leaves empty (`PhyTiming::mode_threshold_db`)
-        let wide = aether_link::rate::usable_modes();
-        return (0..rungs).filter(|m| wide.contains(m)).collect();
-    }
-    if timing.mode_threshold_db.len() != rungs {
+///
+/// Of the ladder's first `rungs`: a session with a station that does not have the dense rungs
+/// ends where that station's ladder does (ADR-0165).
+pub fn ladder_rungs(timing: &aether_link::PhyTiming, rungs: usize) -> Vec<usize> {
+    let rungs = rungs.min(timing.data_capacity.len());
+    // the wide air's table, which a timing leaves empty (`PhyTiming::mode_threshold_db`)
+    let thresholds: &[f64] = if timing.mode_threshold_db.is_empty() {
+        &aether_link::AWGN_THRESHOLD_DB
+    } else {
+        &timing.mode_threshold_db
+    };
+    if thresholds.len() < rungs {
         return (0..rungs).collect();
     }
     let frame_s: Vec<f64> = (0..rungs).map(|m| timing.data_frame_s_for(m)).collect();
     aether_link::rate::usable_modes_by_rate(
-        &timing.mode_threshold_db,
-        &timing.data_capacity,
+        &thresholds[..rungs],
+        &timing.data_capacity[..rungs],
         &frame_s,
     )
 }
@@ -592,18 +596,7 @@ impl<P: Ptt> Station<P> {
         {
             return Err(format!("{call} is not one of this station's callsigns"));
         }
-        // the ladder climbs only as far as the rules allow here (ADR-0018), and only the rungs
-        // the link uses (ADR-0076)
-        let ceiling = self.engine.ceiling().map_or(usize::MAX, |c| c + 1);
-        let timing = self.engine.timing();
-        let usable = ladder_rungs(timing);
-        let modes: Vec<usize> = (0..timing
-            .data_capacity
-            .len()
-            .min(self.config.link.max_mode + 1)
-            .min(ceiling))
-            .filter(|m| usable.contains(m))
-            .collect();
+        let modes = self.test_ladder(self.engine.timing().data_capacity.len());
         let now = self.now();
         // the callsign the Test calls as: the one asked for, or the station's own — not the
         // last session's (ADR-0108)
@@ -1077,13 +1070,30 @@ impl<P: Ptt> Station<P> {
         }
     }
 
+    /// The rungs a Test's ladder climbs, of the air's first `rungs`: as far as the rules allow
+    /// here (ADR-0018), and only the rungs the link uses (ADR-0076).
+    fn test_ladder(&self, rungs: usize) -> Vec<usize> {
+        let top = self
+            .config
+            .link
+            .max_mode
+            .min(self.engine.ceiling().unwrap_or(usize::MAX));
+        let mut modes = ladder_rungs(self.engine.timing(), rungs);
+        modes.retain(|&m| m <= top);
+        modes
+    }
+
     /// Where the ladder starts: a rung under the fastest the transfers were acknowledged at. The
     /// rungs below have just carried the message and the file, and climbing them again cost
     /// WC4Y's Test of 2026-10-10 four tone rungs of 26 s each, a sixth of its budget, before the
     /// ladder learned anything new. The fastest acknowledged, not the recommendation at the end:
     /// two lost retries at the end of WC4Y's message of 2026-10-11 had stepped that down from 3
     /// to 1, and the ladder climbed rungs 0-3 again for 105 s.
+    ///
+    /// The rungs are the session's: a Test starts before the other station has said which it
+    /// has (ADR-0165).
     fn start_ladder(&mut self, run: &mut TestRun) {
+        run.modes = self.test_ladder(self.engine.session_rungs());
         let rung = self
             .engine
             .top_acked_mode()
@@ -1318,8 +1328,9 @@ mod tests {
         );
         // the ladder's first rung is the one the transfers ran at — on this clean wire well up
         // the ladder — and the rungs under it count as done on the panel; it climbs only the
-        // rungs the link uses, the 2 300 Hz air's twenty less rungs 6 and 13 (ADR-0076)
-        assert_eq!(during_ladder["ladder"]["total"], 18, "{during_ladder}");
+        // rungs the link uses, the 2 300 Hz air's twenty-six less rungs 6 and 13 (ADR-0076) and
+        // the three ordinary 64-QAM rungs a dense one beats on both counts (ADR-0164)
+        assert_eq!(during_ladder["ladder"]["total"], 21, "{during_ladder}");
         let first = during_ladder["ladder"]["testing"]
             .as_u64()
             .expect("a rung under test");
@@ -1327,7 +1338,7 @@ mod tests {
             first > 0,
             "the message ran above the floor: {during_ladder}"
         );
-        let under = ladder_rungs(air.a.engine.timing())
+        let under = ladder_rungs(air.a.engine.timing(), air.a.engine.session_rungs())
             .iter()
             .filter(|&&m| (m as u64) < first)
             .count();
@@ -1368,16 +1379,17 @@ mod tests {
             results["file"]["bps"].as_f64().is_some_and(|b| b > 0.0),
             "{results}"
         );
-        // every rung of the ladder — the tone floor's six (ADR-0013, ADR-0014), then the OFDM
-        // modes — and every rung whole, except the two top 64-QAM modes (OFDM modes 12 and
-        // 13, rungs 18 and 19), which decode short of their frames on this wire at a
-        // reported 24–26 dB: the open question of ADR-0008 (a 64-QAM burst on the clean
-        // loopback), which the ladder is built to show and P9-1 is to settle. Not hidden
-        // here: it is the reason the top two rungs are excused, and the excuse goes when the
-        // modem does.
+        // every rung the link uses from the first to the top, and every rung whole. The two
+        // top ordinary 64-QAM modes (rungs 18 and 19), once excused here for decoding short of
+        // their frames on this wire (ADR-0008's open question), are no longer climbed
         let ladder = results["ladder"].as_array().expect("rungs");
         let modes: Vec<u64> = ladder.iter().filter_map(|r| r["mode"].as_u64()).collect();
-        assert_eq!(modes, (first..20).collect::<Vec<u64>>(), "{results}");
+        let used: Vec<u64> = ladder_rungs(air.a.engine.timing(), usize::MAX)
+            .into_iter()
+            .map(|rung| rung as u64)
+            .filter(|&rung| rung >= first)
+            .collect();
+        assert_eq!(modes, used, "{results}");
         assert!(
             results["adjustments"]
                 .as_array()
@@ -1388,7 +1400,7 @@ mod tests {
         );
         let short: Vec<&Value> = ladder
             .iter()
-            .filter(|r| r["decoded"] != r["frames"] && r["mode"].as_u64().is_some_and(|m| m < 18))
+            .filter(|r| r["decoded"] != r["frames"])
             .collect();
         assert!(
             short.is_empty(),
@@ -1481,6 +1493,9 @@ mod tests {
         // every session recorded, as the harness's stations and many operators' are: the
         // session's end is what closes such a recording
         air.a.set_recording(Some(dir.clone()), true, "");
+        // a path slow enough that the file outlasts the run: twelve dense frames carry most of
+        // it in one transmission (ADR-0165)
+        air.a.engine.set_max_mode(12);
         let plan = TestPlan {
             remote: "KK4XYZ".to_owned(),
             message_bytes: 300,

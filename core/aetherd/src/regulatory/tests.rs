@@ -364,7 +364,7 @@ fn an_automatic_answer_never_climbs_past_500_hz() {
         Direction::Respond,
         &is_floor(2300),
     );
-    assert_eq!(inside.rung, Some(19));
+    assert_eq!(inside.rung, Some(25));
     // an operator's station near a segment edge: the rungs that fit, and no more
     let edge = us().ceiling(
         &local(7_122_500.0),

@@ -344,6 +344,7 @@ receiver. (The tone floor's frames are §2.4's.)
 |---|---|---|---|---|---|
 | LONG | 2 + 32 = 34 | 1054 ms | 8432 | 0, 8, 16, 24 | 1176 |
 | SHORT | 2 + 12 = 14 | 434 ms | 3472 | 0, 8 | 420 |
+| DENSE | 2 + 32 = 34 | 1054 ms | 8432 | 0 | 1503 |
 <!-- END:layouts -->
 
 LONG carries every DATA-container frame sent at an OFDM rung: user data, a connection
@@ -432,6 +433,12 @@ which is not its rung: on the 2 300 Hz ladder OFDM mode *m* is rung *m* + 6.
 | 17 | QAM64-2/3 (OFDM mode 11) | LONG | 6 | 2/3 | BG1 | 224 | 4704 | 7056 | 585 | 4440 | +13.9 |
 | 18 | QAM64-3/4 (OFDM mode 12) | LONG | 6 | 3/4 | BG1 | 256 | 5288 | 7056 | 658 | 4994 | +15.6 |
 | 19 | QAM64-5/6 (OFDM mode 13) | LONG | 6 | 5/6 | BG1 | 288 | 5880 | 7056 | 732 | 5556 | +16.9 |
+| 20 | QAM64-2/3 (OFDM mode 14) | DENSE | 6 | 2/3 | BG1 | 288 | 6008 | 9018 | 748 | 5677 | +13.8 |
+| 21 | QAM64-3/4 (OFDM mode 15) | DENSE | 6 | 3/4 | BG1 | 320 | 6760 | 9018 | 842 | 6391 | +14.9 |
+| 22 | QAM256-2/3 (OFDM mode 16) | DENSE | 8 | 2/3 | BG1 | 384 | 8016 | 12024 | 999 | 7583 | +17.9 |
+| 23 | QAM256-3/4 (OFDM mode 17) | DENSE | 8 | 3/4 | BG1 | 208 | 4504 | 12024 | 1120 | 8501 | +19.9 |
+| 24 | QAM256-5/6 (OFDM mode 18) | DENSE | 8 | 5/6 | BG1 | 240 | 5008 | 12024 | 1246 | 9457 | +21.9 |
+| 25 | QAM256-7/8 (OFDM mode 19) | DENSE | 8 | 7/8 | BG1 | 240 | 5256 | 12024 | 1308 | 9928 | +22.9 |
 <!-- END:modes -->
 
 `K'` is the information block including CRC, `E` the coded bits after rate matching, and the

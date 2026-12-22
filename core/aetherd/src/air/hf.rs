@@ -499,6 +499,8 @@ pub fn phy_timing(params: WaveformParams) -> PhyTiming {
         } else {
             aether_link::rate::ECHO_LIMIT.to_vec()
         },
+        // the dense rungs go only between two stations that offer them (ADR-0165)
+        common_modes: (air.common_rungs() < air.n_rungs()).then(|| air.common_rungs()),
     }
 }
 

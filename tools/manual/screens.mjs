@@ -131,7 +131,7 @@ function config({callsign = ME, configured = true, bandwidth = 2300} = {}) {
          source: "data"}
       : {kind: "none"},
     radio: {max_key_s: 30, wait_for_clear: true, busy_threshold_db: 6, bandwidth,
-            answer_only: false, answer_gap_ms: 0, turnaround_ms: 0, max_mode: 19,
+            answer_only: false, answer_gap_ms: 0, turnaround_ms: 0, max_mode: 25,
             compress: false, cw_id: false, cw_id_wpm: 20, identify_by: "morse",
             rig_mode: "data"},
     control: {enabled: true, bind: "127.0.0.1:8515", token: null, ui_dir: null},

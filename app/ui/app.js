@@ -3744,10 +3744,10 @@ document.addEventListener("visibilitychange", scopesWanted);
 
 // ── capabilities and devices ────────────────────────────────────────
 
-/// What a configured `max_mode` of 19 is: the wide ladder's top, which the modem holds to the
+/// What a configured `max_mode` of 25 is: the wide ladder's top, which the modem holds to the
 /// top of whichever ladder it runs (`RadioSection::fastest_mode`) — so "the fastest" at either
 /// bandwidth.
-const FASTEST_MODE = 19;
+const FASTEST_MODE = 25;
 
 /// The fastest-mode list's entries the chosen bandwidth has: the bandwidth handler hides the
 /// rest.
@@ -3762,7 +3762,7 @@ function maxModeAtTop() {
 }
 
 /// Show a configured `max_mode`: that rung, or the list's last entry when the mode is past
-/// this ladder (19 while the modem runs 500 Hz).
+/// this ladder (25 while the modem runs 500 Hz).
 function selectMaxMode(value) {
   const options = maxModeOptions();
   if (options.length === 0) return;
@@ -3771,7 +3771,7 @@ function selectMaxMode(value) {
     : options[options.length - 1].value;
 }
 
-/// What the fastest-mode list says to save: the rung chosen, or 19 for its last entry, which
+/// What the fastest-mode list says to save: the rung chosen, or 25 for its last entry, which
 /// then stays the fastest when the bandwidth changes. Saving the rung itself wrote 14 into every
 /// file saved while the station ran 500 Hz — the list holds the running ladder only — and
 /// KQ4SAX, WC4Y and KK4ODA-1 ran 2300 Hz five rungs under their top (report 17 §3).
@@ -3781,7 +3781,7 @@ function maxModeToSave() {
 }
 
 /// The fastest-mode list, from the mode table the modem reports. The table is the running
-/// waveform's ladder: fifteen rungs at 500 Hz, twenty at 2300. Picking the other bandwidth in
+/// waveform's ladder: fifteen rungs at 500 Hz, twenty-six at 2300. Picking the other bandwidth in
 /// Setup hides the rungs a narrower ladder lacks and cannot add the ones a wider ladder has, so
 /// the list's last entry stands for the fastest (`maxModeToSave`); the modem reports the real
 /// names once it runs the bandwidth.

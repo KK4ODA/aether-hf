@@ -1339,7 +1339,7 @@ mod tests {
             .expect("settings")
             .remove("update");
         let applied = profile.apply(&running, None).expect("apply");
-        assert_eq!(applied.config.radio.max_mode, 19);
+        assert_eq!(applied.config.radio.max_mode, 25);
         assert!(!applied.config.radio.cw_id);
         assert_eq!(
             applied.config.update,
@@ -1422,7 +1422,7 @@ mod tests {
         assert_eq!(applied.config.radio.bandwidth, 2300);
         assert!(applied.config.radio.wait_for_clear);
         assert!((applied.config.audio.tx_level - 0.25).abs() < 1e-9);
-        assert_eq!(applied.config.radio.max_mode, 19);
+        assert_eq!(applied.config.radio.max_mode, 25);
         // and what was fine arrived
         assert_eq!(applied.config.callsign, "KK4ODA");
         assert!((applied.config.radio.busy_threshold_db - 7.5).abs() < 1e-9);
@@ -1669,7 +1669,7 @@ mod tests {
         profile.settings_schema = crate::config::first_schema();
         profile.migrate_settings().expect("migrates");
         assert_eq!(profile.settings_schema, crate::config::SCHEMA_VERSION);
-        assert_eq!(profile.settings["radio"]["max_mode"], 19);
+        assert_eq!(profile.settings["radio"]["max_mode"], 25);
         assert!(
             profile.settings["audio"].get("input").is_none(),
             "a null is an absent setting"
@@ -1777,7 +1777,7 @@ mod tests {
             truck.settings["ptt"]["kind"], "none",
             "everything else is the default"
         );
-        assert_eq!(truck.settings["radio"]["max_mode"], 19);
+        assert_eq!(truck.settings["radio"]["max_mode"], 25);
         let entry = store.write(&truck, None).expect("write");
         assert_eq!(
             entry.id, "Truck - IC-705",

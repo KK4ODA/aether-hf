@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn the_measured_table_describes_both_airs_rung_by_rung() {
-        for (bandwidth, rungs) in [(2300, 20), (500, 15)] {
+        for (bandwidth, rungs) in [(2300, 26), (500, 15)] {
             let air = air(bandwidth).expect("measured");
             assert_eq!(air.rungs.len(), rungs);
             assert!((air.centre_hz - 1500.0).abs() < 1e-9);

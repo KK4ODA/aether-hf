@@ -646,7 +646,9 @@ class Rung:
         if self.tone is not None:
             return self.tone.name
         assert self.mode is not None
-        return self.mode.name
+        # some dense rungs carry a modulation and rate the ordinary ones have too (ADR-0164)
+        dense = self.layout is not None and self.layout.dense
+        return f"{self.mode.name} dense" if dense else self.mode.name
 
     @property
     def payload_bytes(self) -> int:

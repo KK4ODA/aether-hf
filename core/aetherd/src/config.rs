@@ -429,7 +429,7 @@ pub struct RadioSection {
     /// Fastest mode this station will use; lower it for a rig that cannot manage the dense
     /// constellations, or a band where they never work. Indexes the ladder of the bandwidth
     /// in use — the tone floor's kinds, then the OFDM modes (ADR-0013, ADR-0014, ADR-0015):
-    /// twenty rungs at 2300 Hz, fifteen at 500 Hz.
+    /// twenty-six rungs at 2300 Hz, fifteen at 500 Hz.
     #[serde(default = "default_max_mode")]
     pub max_mode: usize,
     /// Offer payload compression in the connect handshake. Used only if the peer offers it
@@ -482,7 +482,7 @@ const fn default_call_tries() -> u32 {
 }
 
 fn default_max_mode() -> usize {
-    19
+    25
 }
 
 fn default_bandwidth() -> u32 {
@@ -491,8 +491,8 @@ fn default_bandwidth() -> u32 {
 
 impl RadioSection {
     /// The fastest rung the station will use, within the ladder of its bandwidth: the
-    /// configured `max_mode`, clamped to the ladder's last rung. The default, 19, is the
-    /// wide ladder's last; at 500 Hz it means the narrow ladder's last, rung 12, so a station
+    /// configured `max_mode`, clamped to the ladder's last rung. The default, 25, is the
+    /// wide ladder's last; at 500 Hz it means the narrow ladder's last, rung 14, so a station
     /// switched to 500 Hz with nothing else touched runs every rung it has.
     #[must_use]
     pub fn fastest_mode(&self) -> usize {
@@ -1100,7 +1100,7 @@ pub struct Config {
 /// step that changes nothing) so that version starts from the copy kept before the file was
 /// brought forward, and the shell's restore puts that copy back (beta.57), rather than the
 /// station refusing to start.
-pub const SCHEMA_VERSION: u32 = 20;
+pub const SCHEMA_VERSION: u32 = 21;
 
 /// The version a file is when it does not say: the first one shipped.
 pub(crate) const fn first_schema() -> u32 {
@@ -1132,6 +1132,7 @@ pub const MIGRATIONS: &[Migration] = &[
     packet_format,
     radio_air,
     digipeater,
+    dense_rungs,
 ];
 
 /// Schema 1 → 2, the tone floor (ADR-0013): `radio.max_mode` numbers the rungs of the air's
@@ -1319,6 +1320,18 @@ fn radio_air(_table: &mut toml::Table) {}
 /// Schema 19 → 20, the FM digipeater (ADR-0152): nothing moves — `[digipeater]` is a new table,
 /// off by default, and the step is for going back (`<name>.bak-v19`).
 fn digipeater(_table: &mut toml::Table) {}
+
+/// Schema 20 → 21, the dense rungs (ADR-0164): the 2 300 Hz ladder has six more rungs above its
+/// old last one, 19, which a file names because it was the default and meant "every rung". It
+/// goes on meaning that; a lower number, somebody's choice, keeps its rung.
+fn dense_rungs(table: &mut toml::Table) {
+    if let Some(toml::Value::Table(radio)) = table.get_mut("radio")
+        && let Some(toml::Value::Integer(mode)) = radio.get_mut("max_mode")
+        && *mode == 19
+    {
+        *mode = 25;
+    }
+}
 
 /// Whether a callsign is one the FCC assigns: a prefix of one or two letters (K, N, W, or
 /// AA–AL), a digit, and one to three letters; an SSID or a `/` indicator after it is ignored.
@@ -2037,7 +2050,7 @@ pub const EXAMPLE: &str = r#"# Aether HF station configuration.
 # station on the default sound card, which is a good way to listen before transmitting.
 
 # The shape of this file. Leave it: a newer aetherd uses it to bring the file forward.
-schema_version = 20
+schema_version = 21
 
 # Up to nine characters of letters, digits, - and /: an SSID (KK4ODA-1) or a suffix
 # (KK4ODA/P) is part of it. A host program that names its own callsign is answered to too.
@@ -2118,9 +2131,10 @@ call_tries = 2
 # a SignaLink. 0 waits for nothing more than the other station says it needs.
 answer_gap_ms = 0
 # The fastest mode this station will use: a rung of the ladder — the tone floor's kinds (six
-# at 2300 Hz, four at 500), then the OFDM modes — 0 to 19 at 2300 Hz; at 500 Hz the ladder has
-# fifteen rungs and anything past 14 means 14.
-max_mode = 19
+# at 2300 Hz, four at 500), then the OFDM modes — 0 to 25 at 2300 Hz; at 500 Hz the ladder has
+# fifteen rungs and anything past 14 means 14. Rungs 20 to 25 need a strong, steady path and a
+# station at the other end that has them too.
+max_mode = 25
 # Offer payload compression. Used only if the other station offers it too. Off by default:
 # it is deflate over the whole session, so on a weak path one corrupted frame can desync the
 # stream and spoil the rest.
@@ -2399,7 +2413,7 @@ mod tests {
     fn limits_that_would_do_nothing_are_refused() {
         for text in [
             "callsign = \"W4ODA\"\n[radio]\nmax_key_s = 0.0\n",
-            "callsign = \"W4ODA\"\n[radio]\nmax_mode = 14\n",
+            "callsign = \"W4ODA\"\n[radio]\nmax_mode = 20\n",
             // 2750 Hz is not a waveform yet
             "callsign = \"W4ODA\"\n[radio]\nbandwidth = 2750\n",
             "callsign = \"W4ODA\"\n[audio]\ntx_level = 0.0\n",
@@ -2668,7 +2682,7 @@ mod tests {
             narrow.radio.params(),
             Some(aether_phy::waveform::NARROW_500)
         );
-        assert_eq!(narrow.radio.max_mode, 19);
+        assert_eq!(narrow.radio.max_mode, 25);
         assert_eq!(narrow.radio.fastest_mode(), 14);
         let wide =
             Config::parse("schema_version = 3\ncallsign = \"W4ODA\"\n[radio]\nmax_mode = 8\n")
@@ -2755,7 +2769,8 @@ mod tests {
         };
         assert_eq!(
             migrated("[radio]\nmax_mode = 13\n", 1),
-            Some(toml::Value::Integer(19))
+            Some(toml::Value::Integer(25)),
+            "every rung there was, so every rung there is"
         );
         assert_eq!(
             migrated("[radio]\nbandwidth = 2300\nmax_mode = 0\n", 1),
@@ -2771,7 +2786,7 @@ mod tests {
             "the default applies"
         );
         // from schema 2: the floor's two rungs keep their numbers, the rest move four
-        for (from, to) in [(0, 0), (1, 1), (2, 6), (15, 19)] {
+        for (from, to) in [(0, 0), (1, 1), (2, 6), (14, 18), (15, 25)] {
             assert_eq!(
                 migrated(&format!("[radio]\nmax_mode = {from}\n"), 2),
                 Some(toml::Value::Integer(to))
@@ -2789,10 +2804,11 @@ mod tests {
                 Some(toml::Value::Integer(to))
             );
         }
-        for rung in [0, 2, 19] {
+        // (ADR-0164: the last rung of the twenty meant every rung, and goes on meaning it)
+        for (from, to) in [(0, 0), (2, 2), (18, 18), (19, 25)] {
             assert_eq!(
-                migrated(&format!("[radio]\nmax_mode = {rung}\n"), 3),
-                Some(toml::Value::Integer(rung))
+                migrated(&format!("[radio]\nmax_mode = {from}\n"), 3),
+                Some(toml::Value::Integer(to))
             );
         }
         // a file with no [radio] at all is left alone
