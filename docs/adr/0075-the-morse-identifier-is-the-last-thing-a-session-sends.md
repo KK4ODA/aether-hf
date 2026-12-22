@@ -312,9 +312,10 @@ transmission is reported done (`on_tx_done`), so a DISC_ACK the gate dropped or 
 owes it again as before (`_owe_again`). Past the 60 s, or in a new session, the DISC_ACK carries the
 identifier as §2 says.
 
-Regulatory: the identifier is then no longer the last frame of the session. It went at most 60 s
-before the DISC_ACK that follows it, inside the same communication's ten minutes (§97.119(a)). The
-author, as licensee, takes that reading. Model and port (`identified_at`), the replay vectors
+Regulatory, open: the identifier is then no longer the last frame of the session. It went at most
+60 s before the DISC_ACK that follows it, inside the same communication's ten minutes, but §97.119(a)
+asks for identification at the end of each communication. Whether that is acceptable is the
+author's decision as licensee, not yet made; this amendment is not merged until it is. Model and port (`identified_at`), the replay vectors
 (`ident_again_after_s` in each session's configuration; sessions with a lost DISC_ACK change), the
 harness's identifier check (`IDENT_AGAIN_AFTER_S` in `session_matrix.py`). Tests:
 `test_a_lost_disc_ack_is_answered_again_without_a_second_identifier` and
