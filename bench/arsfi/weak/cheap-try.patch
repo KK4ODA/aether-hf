@@ -1,0 +1,44 @@
+diff --git a/core/aether-link/src/granted.rs b/core/aether-link/src/granted.rs
+index 45e19ac2..42ccee66 100644
+--- a/core/aether-link/src/granted.rs
++++ b/core/aether-link/src/granted.rs
+@@ -5378,7 +5378,10 @@ impl GrantedEngine {
+             // a try in a wide room that failed is resent at the choice, not at its rung: lost
+             // there again, it held the window's base, and the next room of 22 carried 5 frames
+             // (F4, run 2; ADR-0151 §2.8)
+-            let try_lost = self.wide() && tried;
++            let try_lost = tried
++                && (self.wide()
++                    || (scratch_across() > 0
++                        && self.timing.is_floor(rec_mode) != self.timing.is_floor(chosen)));
+             let due = if refused || try_lost {
+                 1
+             } else if hopeless {
+@@ -5469,6 +5472,9 @@ impl GrantedEngine {
+         if room_s.is_finite() {
+             room = room.min(whole(room_s / frame_s));
+         }
++        if across && scratch_across() > 0 {
++            room = room.min(scratch_across());
++        }
+         if room == 0 {
+             return Vec::new();
+         }
+@@ -5527,7 +5533,7 @@ impl GrantedEngine {
+                     pieces: None,
+                     piece_sends: Vec::new(),
+                     level_qdb: self.data_level_qdb,
+-                    tried: at != mode,
++                    tried: at != mode || (across && scratch_across() > 0),
+                 },
+             );
+             self.tx_next = seq_after(self.tx_next, 1);
+@@ -6729,3 +6735,8 @@ mod tests {
+         assert_eq!(draws.next_u64(), 0x6E78_9E6A_A1B9_65F4);
+     }
+ }
++
++/// SCRATCH: the most frames a try across the floor's edge carries (0: as before).
++fn scratch_across() -> usize {
++    std::env::var("AETHER_ACROSS_TRY").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
++}
