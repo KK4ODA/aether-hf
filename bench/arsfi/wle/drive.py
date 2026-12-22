@@ -1,8 +1,9 @@
 """One Winlink Express trial of ARSFI's Appendix A screen: two `aetherd` over the IONOS channel
-(WGN, +30 dB against the OFDM frames), held to the wall clock, until ``NAME/stop`` appears or an
-hour passes. Winlink Express is driven by hand (``WINLINK-EXPRESS.md``).
+(WGN at +30 dB unless another point is named, against the OFDM frames), held to the wall clock,
+until ``NAME/stop`` appears or an hour passes. Winlink Express is driven by hand
+(``WINLINK-EXPRESS.md``).
 
-    python -m uv run python bench/arsfi/wle/drive.py NAME
+    python -m uv run python bench/arsfi/wle/drive.py NAME [WGN|MPG|MPP [20|25|30]]
 
 The run goes to ``bench/arsfi/runs/wle/NAME`` (or under ``$AETHER_ARSFI_RUNS``), with
 ``ports.json`` once the daemons answer. Winlink Express takes a TNC port of 32000 at most, so the
@@ -32,13 +33,17 @@ DAEMON = Path(os.environ.get("AETHER_DAEMON", ROOT / "core" / "target" / "releas
 LIFE_S = 60 * 60
 
 name = sys.argv[1]
+mode = sys.argv[2] if len(sys.argv) > 2 else "WGN"
+snr = int(sys.argv[3]) if len(sys.argv) > 3 else 30
+if mode not in screen.SPEED_TARGET or snr not in screen.SPEED_SNRS:
+    sys.exit(f"no such point: {mode} {snr}")
 run_dir = RUNS / name
 run_dir.mkdir(parents=True, exist_ok=True)
-seed = int.from_bytes(hashlib.sha256(f"wle/WGN/30/{name}".encode()).digest()[:3], "big")
-noise = screen.noise_power("WGN", 30, "ofdm")
+seed = int.from_bytes(hashlib.sha256(f"wle/{mode}/{snr}/{name}".encode()).digest()[:3], "big")
+noise = screen.noise_power(mode, snr, "ofdm")
 scenario = (
     f'name = "arsfi-wle-{name}"\nseed = {seed}\nbandwidth = 2300\nrealtime = true\n'
-    f'\n[path]\nionos = "WGN"\nnoise_power = {noise!r}\n'
+    f'\n[path]\nionos = "{mode}"\nnoise_power = {noise!r}\n'
     f'\n[stations.a]\ncallsign = "KK4ODA"\nhost = true\ntx_level = {screen.TX_LEVEL}\n'
     f'\n[stations.b]\ncallsign = "WD5EMA"\nhost = true\ntx_level = {screen.TX_LEVEL}\n'
 )
