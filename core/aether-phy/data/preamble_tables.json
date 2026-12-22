@@ -5,7 +5,8 @@
    "0": 4649,
    "1": 7919
   },
-  "mode_chips": 20260913
+  "mode_chips": 20260913,
+  "dense_chips": 20261222
  },
  "n_rv": 4,
  "pilot_root": 7,
@@ -112,6 +113,33 @@
     "3_12": "3dcb5d6789c131ecc20b51e3eb02a551dcce7b8b6b",
     "3_13": "70828a1a46d9227cd73183a43eb21ce4983f273147"
    },
+   "dense_modes": 6,
+   "dense_chips": [
+    "39a17c7c83c0",
+    "0c330cf3b7c0",
+    "0edb80f60040",
+    "d82451899a80",
+    "eb83dff33280",
+    "4c89c0cf0e80",
+    "8c8a5babdf80",
+    "3999359e2800",
+    "feea5409c9c0",
+    "cba117beff40",
+    "3036bee62240",
+    "9b812e047140",
+    "544a738233c0",
+    "99be9e4c64c0",
+    "ede765262e80",
+    "18e9851abb40",
+    "e1c196724d40",
+    "c7080e1f8800",
+    "ed7b28d41b80",
+    "34087293c4c0",
+    "8d32a2fa6c80",
+    "1a4807d24740",
+    "c04728d2b840",
+    "f6ff063cdb80"
+   ],
    "control_mode_index": 0,
    "tone_data": [
     "tone-24",
@@ -142,13 +170,22 @@
      "name": "long",
      "data_symbols": 32,
      "preamble_symbols": 2,
-     "pilot_smoothing": 1
+     "pilot_smoothing": 1,
+     "dense": false
     },
     {
      "name": "short",
      "data_symbols": 12,
      "preamble_symbols": 2,
-     "pilot_smoothing": 1
+     "pilot_smoothing": 1,
+     "dense": false
+    },
+    {
+     "name": "dense",
+     "data_symbols": 32,
+     "preamble_symbols": 2,
+     "pilot_smoothing": 1,
+     "dense": true
     }
    ],
    "pilot_sequence": [
@@ -162,7 +199,7 @@
     ],
     [
      -0.6772815716257409,
-     -0.7357239106731317
+     -0.7357239106731318
     ],
     [
      -0.08257934547233274,
@@ -202,7 +239,7 @@
     ],
     [
      -0.8794737512064904,
-     0.4759473930370711
+     0.4759473930370712
     ],
     [
      0.45153335831089325,
@@ -273,7 +310,7 @@
      -0.4759473930370972
     ],
     [
-     0.7891405093964186,
+     0.7891405093964184,
      -0.6142127126896358
     ],
     [
@@ -293,7 +330,7 @@
      -0.42677643549631367
     ],
     [
-     -0.6772815716256979,
+     -0.677281571625698,
      -0.7357239106731713
     ],
     [
@@ -457,6 +494,8 @@
     "3_11": "071fb7ea",
     "3_12": "c0a9ee80"
    },
+   "dense_modes": 0,
+   "dense_chips": [],
    "control_mode_index": 3,
    "tone_data": [
     "tone-24",
@@ -482,13 +521,15 @@
      "name": "long",
      "data_symbols": 32,
      "preamble_symbols": 2,
-     "pilot_smoothing": 1
+     "pilot_smoothing": 1,
+     "dense": false
     },
     {
      "name": "short",
      "data_symbols": 12,
      "preamble_symbols": 2,
-     "pilot_smoothing": 1
+     "pilot_smoothing": 1,
+     "dense": false
     }
    ],
    "pilot_sequence": [
@@ -501,7 +542,7 @@
      -0.9659258262890683
     ],
     [
-     0.5000000000000004,
+     0.5000000000000006,
      -0.8660254037844384
     ],
     [

@@ -75,6 +75,17 @@ fn points_for(modulation: Modulation) -> Vec<Complex> {
                 })
                 .collect()
         }
+        // TS 38.211 §5.1.6
+        Modulation::Qam256 => {
+            let scale = 1.0 / 170.0_f64.sqrt();
+            let axis = |k: usize, first: usize| {
+                let inner = 4.0 - sign(k, first + 4) * (2.0 - sign(k, first + 6));
+                sign(k, first) * (8.0 - sign(k, first + 2) * inner)
+            };
+            (0..order)
+                .map(|k| (axis(k, 0) * scale, axis(k, 1) * scale))
+                .collect()
+        }
     }
 }
 
@@ -248,12 +259,13 @@ pub enum NoiseVar<'a> {
 mod tests {
     use super::*;
 
-    const ALL: [Modulation; 5] = [
+    const ALL: [Modulation; 6] = [
         Modulation::Bpsk,
         Modulation::Qpsk,
         Modulation::Psk8,
         Modulation::Qam16,
         Modulation::Qam64,
+        Modulation::Qam256,
     ];
 
     #[test]

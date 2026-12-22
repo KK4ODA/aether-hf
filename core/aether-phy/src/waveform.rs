@@ -17,6 +17,8 @@ pub enum Modulation {
     Qam16,
     /// 64-QAM, 6 bits per symbol.
     Qam64,
+    /// 256-QAM, 8 bits per symbol (ADR-0164).
+    Qam256,
 }
 
 impl Modulation {
@@ -29,6 +31,7 @@ impl Modulation {
             Self::Psk8 => 3,
             Self::Qam16 => 4,
             Self::Qam64 => 6,
+            Self::Qam256 => 8,
         }
     }
 
@@ -47,6 +50,7 @@ impl Modulation {
             Self::Psk8 => "PSK8",
             Self::Qam16 => "QAM16",
             Self::Qam64 => "QAM64",
+            Self::Qam256 => "QAM256",
         }
     }
 }
@@ -251,6 +255,7 @@ mod tests {
             Modulation::Psk8,
             Modulation::Qam16,
             Modulation::Qam64,
+            Modulation::Qam256,
         ] {
             assert_eq!(m.order(), 1 << m.bits_per_symbol());
         }

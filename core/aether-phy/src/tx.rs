@@ -120,6 +120,13 @@ impl FrameTransmitter {
                     self.modulator
                         .pilot_symbol_turned(chips.as_deref(), follows_turn(header.follows)),
                 );
+            } else if layout.dense {
+                let mut values = self.modulator.map().pilot_sequence().to_vec();
+                for carrier in layout.data_carriers(index) {
+                    values[carrier] = qam[position];
+                    position += 1;
+                }
+                symbols.push(values);
             } else {
                 let slice = &qam[position..position + self.n_data_carriers];
                 position += self.n_data_carriers;
@@ -153,7 +160,7 @@ impl FrameTransmitter {
         }
         let bits = match header.frame_type {
             FrameType::Control => self.air.control_mode().modulation.bits_per_symbol(),
-            FrameType::Data => self.air.modes[header.mode].modulation.bits_per_symbol(),
+            FrameType::Data => self.air.mode(header.mode).modulation.bits_per_symbol(),
         };
         ClipAndFilter::new(self.params, clip_target_db(bits)).process(waveform)
     }

@@ -36,10 +36,10 @@ pub const SC_SEPARATION: f64 = 0.3;
 
 /// Redundancy versions signalled per frame.
 pub const N_RV: usize = tables::N_RV;
-/// Most modes any air interface may signal: the wide table's fourteen. The narrow table
-/// has ten, and each air interface's chip set is indexed by its own count
+/// Most modes any air interface may signal: the wide table's fourteen and the dense layout's
+/// six (ADR-0164). Each air interface's chip set is indexed by its own count
 /// ([`Preamble::chip_index`]).
-pub const N_MODES: usize = 14;
+pub const MODE_INDICES: usize = 20;
 /// Chips carried across the full pilot symbols of a wide frame; a preamble knows its own
 /// ([`Preamble::n_chips`]).
 pub const CHIP_LENGTH: usize = 168;
@@ -98,7 +98,7 @@ impl FrameHeader {
     /// # Errors
     /// If the mode or redundancy version is out of range.
     pub fn new(frame_type: FrameType, mode: usize, rv: u8) -> Result<Self, HeaderError> {
-        if mode >= N_MODES {
+        if mode >= MODE_INDICES {
             return Err(HeaderError::BadMode(mode));
         }
         if usize::from(rv) >= N_RV {
@@ -149,7 +149,7 @@ pub enum HeaderError {
 impl core::fmt::Display for HeaderError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::BadMode(m) => write!(f, "mode index must be 0..{N_MODES}, got {m}"),
+            Self::BadMode(m) => write!(f, "mode index must be 0..{MODE_INDICES}, got {m}"),
             Self::BadRedundancyVersion(rv) => {
                 write!(f, "redundancy version must be 0..{N_RV}, got {rv}")
             }
@@ -219,6 +219,11 @@ impl Preamble {
             air.n_modes(),
             "the chip set covers the mode table"
         );
+        assert_eq!(
+            tables.dense_modes,
+            air.dense_modes.len(),
+            "the dense chip set covers the dense modes"
+        );
         // the model exports the bound and the threshold with the sequences; the air
         // interface here states them too, and the two must not drift apart
         assert!(
@@ -280,25 +285,51 @@ impl Preamble {
         self.n_modes
     }
 
-    /// (mode, RV) chip sequences in all: [`N_RV`] × [`Self::n_modes`].
+    /// (mode, RV) chip sequences of the ordinary layouts: [`N_RV`] × [`Self::n_modes`]. The
+    /// dense layout's hypotheses come after them.
     #[must_use]
     pub const fn n_sequences(&self) -> usize {
         N_RV * self.n_modes
     }
 
-    /// Index of the chip sequence carrying `(mode, rv)` on this air interface.
+    /// (mode, RV) chip sequences of the dense layout (ADR-0164): none on an air without it.
+    #[must_use]
+    pub const fn n_dense_sequences(&self) -> usize {
+        N_RV * self.tables.dense_modes
+    }
+
+    /// One dense chip sequence, a pilot symbol long, by its place among them.
+    ///
+    /// # Panics
+    /// If there is no such sequence.
+    #[must_use]
+    pub fn dense_sequence(&self, index: usize) -> &'static [f64] {
+        let length = self.tables.dense_length;
+        &self.tables.dense_chips[index * length..(index + 1) * length]
+    }
+
+    /// Index of the chip hypothesis `(mode, rv)` on this air interface: the ordinary sequences
+    /// first, then the dense layout's.
     #[must_use]
     pub const fn chip_index(&self, mode: usize, rv: u8) -> usize {
+        if mode >= self.n_modes && mode - self.n_modes < self.tables.dense_modes {
+            return self.n_sequences()
+                + chip_index(mode - self.n_modes, rv, self.tables.dense_modes);
+        }
         chip_index(mode, rv, self.n_modes)
     }
 
     /// The `(mode, rv)` a chip-sequence index means on this air interface.
     #[must_use]
     pub const fn chip_hypothesis(&self, index: usize) -> (usize, u8) {
+        if index >= self.n_sequences() {
+            let (mode, rv) = chip_hypothesis(index - self.n_sequences(), self.tables.dense_modes);
+            return (self.n_modes + mode, rv);
+        }
         chip_hypothesis(index, self.n_modes)
     }
 
-    /// The whole chip sequence with this index, all pilot symbols end to end.
+    /// An ordinary layout's whole chip sequence with this index, all pilot symbols end to end.
     ///
     /// # Panics
     /// If the index is past the last sequence.
@@ -347,7 +378,11 @@ impl Preamble {
     /// If the pilot symbol index runs past the chip sequence.
     #[must_use]
     pub fn mode_chips(&self, mode: usize, pilot_symbol_index: usize, rv: u8) -> Vec<f64> {
-        let sequence = self.chip_sequence(self.chip_index(mode, rv));
+        let index = self.chip_index(mode, rv);
+        let sequence = match index.checked_sub(self.n_sequences()) {
+            Some(dense) => self.dense_sequence(dense),
+            None => self.chip_sequence(index),
+        };
         let start = pilot_symbol_index * self.n_data_carriers;
         assert!(
             start + self.n_data_carriers <= sequence.len(),
@@ -476,16 +511,16 @@ mod tests {
                 }
             }
         }
-        // RV 0 occupies the first N_MODES slots, keeping earlier frames unchanged
-        assert_eq!(chip_index(5, 0, N_MODES), 5);
+        // RV 0 occupies the first slots, keeping earlier frames unchanged
+        assert_eq!(chip_index(5, 0, 14), 5);
         assert_eq!(chip_index(5, 1, 10), 15);
     }
 
     #[test]
     fn out_of_range_headers_are_rejected() {
-        assert!(FrameHeader::new(FrameType::Data, N_MODES, 0).is_err());
+        assert!(FrameHeader::new(FrameType::Data, MODE_INDICES, 0).is_err());
         assert!(FrameHeader::new(FrameType::Data, 0, N_RV as u8).is_err());
-        assert!(FrameHeader::new(FrameType::Data, N_MODES - 1, N_RV as u8 - 1).is_ok());
+        assert!(FrameHeader::new(FrameType::Data, MODE_INDICES - 1, N_RV as u8 - 1).is_ok());
         assert_eq!(FrameHeader::control().frame_type, FrameType::Control);
     }
 }

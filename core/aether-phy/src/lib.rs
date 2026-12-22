@@ -24,6 +24,7 @@
 pub mod blanker;
 pub mod codec;
 pub mod constellation;
+pub mod dense;
 pub mod fir;
 pub mod modem;
 pub mod modes;

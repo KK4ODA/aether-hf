@@ -44,6 +44,10 @@ pub const CLIP_TARGET_DB: f64 = 5.0;
 /// again, and the modes still gain +0.25 … +0.50 dB.
 pub const CLIP_TARGET_DENSE_DB: f64 = 7.0;
 
+/// Clip target for 256-QAM (ADR-0164). Its points are half as far apart as 64-QAM's: at the
+/// 7 dB target 256-QAM 7/8 decoded no frame of 12 at +25 dB on AWGN and at 9 dB all 12.
+pub const CLIP_TARGET_256_DB: f64 = 9.0;
+
 /// How many clip-and-filter passes to run. Each one undoes part of the previous pass's peak
 /// reduction, so the gain per pass falls away; four reaches the target on every mode.
 pub const DEFAULT_ITERATIONS: usize = 4;
@@ -54,7 +58,9 @@ pub const DEFAULT_ITERATIONS: usize = 4;
 /// works hardest and its decisions depend on amplitude.
 #[must_use]
 pub fn clip_target_db(bits_per_symbol: usize) -> f64 {
-    if bits_per_symbol >= 4 {
+    if bits_per_symbol >= 8 {
+        CLIP_TARGET_256_DB
+    } else if bits_per_symbol >= 4 {
         CLIP_TARGET_DENSE_DB
     } else {
         CLIP_TARGET_DB

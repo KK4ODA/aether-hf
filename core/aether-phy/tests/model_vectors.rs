@@ -19,7 +19,7 @@ use aether_phy::{
     blanker::{NoiseBlanker, StreamingBlanker},
     codec::{FrameCodec, coprime_stride},
     constellation::{Constellation, NoiseVar},
-    modes::{CONTROL_MODE, LONG, MODES, NARROW, SHORT, WIDE},
+    modes::{CONTROL_MODE, DENSE, DENSE_MODES, LONG, MODES, NARROW, SHORT, WIDE},
     ofdm::OfdmDemodulator,
     passband::{AudioToBaseband, BasebandToAudio, band_limit_taps, resample_taps},
     preamble::{FrameHeader, FrameType},
@@ -75,6 +75,7 @@ fn modulation_by_name(name: &str) -> Modulation {
         "PSK8" => Modulation::Psk8,
         "QAM16" => Modulation::Qam16,
         "QAM64" => Modulation::Qam64,
+        "QAM256" => Modulation::Qam256,
         other => panic!("unknown modulation {other}"),
     }
 }
@@ -120,6 +121,7 @@ fn frame_layouts_match_the_model() {
         let layout = match name {
             "long" => LONG,
             "short" => SHORT,
+            "dense" => DENSE,
             other => panic!("unknown layout {other}"),
         };
         assert_eq!(layout.data_symbols, int(case, "data_symbols"), "{name}");
@@ -149,8 +151,10 @@ fn frame_layouts_match_the_model() {
 fn the_mode_table_matches_the_model() {
     let doc = vectors();
     let cases = doc["modes"].as_array().expect("modes");
-    assert_eq!(cases.len(), MODES.len());
-    for (case, mode) in cases.iter().zip(&MODES) {
+    assert_eq!(cases.len(), MODES.len() + DENSE_MODES.len());
+    let modes = MODES.iter().map(|mode| (mode, LONG));
+    let dense = DENSE_MODES.iter().map(|mode| (mode, DENSE));
+    for (case, (mode, layout)) in cases.iter().zip(modes.chain(dense)) {
         let name = case["name"].as_str().expect("name");
         assert_eq!(mode.index, int(case, "index"), "{name}");
         assert_eq!(mode.name(), name);
@@ -161,25 +165,26 @@ fn the_mode_table_matches_the_model() {
         );
         assert_eq!(mode.rate_num, int(case, "rate_num"), "{name}");
         assert_eq!(mode.rate_den, int(case, "rate_den"), "{name}");
-        assert_eq!(mode.coded_bits(&LONG), int(case, "coded_bits"), "{name}");
-        assert_eq!(mode.info_bits(&LONG), int(case, "info_bits"), "{name}");
+        assert_eq!(mode.coded_bits(&layout), int(case, "coded_bits"), "{name}");
+        assert_eq!(mode.info_bits(&layout), int(case, "info_bits"), "{name}");
+        assert_eq!(mode.blocks(&layout), int(case, "blocks"), "{name}");
         assert_eq!(
-            mode.payload_bytes(&LONG),
+            mode.payload_bytes(&layout),
             int(case, "payload_bytes"),
             "{name}"
         );
         assert_eq!(
-            usize::from(mode.base_graph(&LONG)),
+            usize::from(mode.base_graph(&layout)),
             int(case, "base_graph"),
             "{name}"
         );
         assert_eq!(
-            mode.lifting_size(&LONG),
+            mode.lifting_size(&layout),
             int(case, "lifting_size"),
             "{name}"
         );
         assert!(
-            (mode.net_bit_rate(&LONG) - float(case, "net_bit_rate")).abs() < 1e-9,
+            (mode.net_bit_rate(&layout) - float(case, "net_bit_rate")).abs() < 1e-9,
             "{name}: net bit rate"
         );
     }
@@ -278,12 +283,13 @@ fn the_interleaver_matches_the_model() {
 #[test]
 fn coded_bits_match_the_model_for_every_mode_and_redundancy_version() {
     // The strongest exact check in this file: it exercises CRC, LDPC encoding, rate matching
-    // and interleaving together, for all fourteen modes and all four redundancy versions.
+    // and interleaving together, for every mode of both layouts and all four redundancy
+    // versions.
     let doc = vectors();
     let cases = doc["codec"].as_array().expect("codec cases");
     assert_eq!(
         cases.len(),
-        MODES.len() * 4 + 1,
+        (MODES.len() + DENSE_MODES.len()) * 4 + 1,
         "expected every mode at every RV, plus control"
     );
 
@@ -297,6 +303,7 @@ fn coded_bits_match_the_model_for_every_mode_and_redundancy_version() {
         let (mode, layout) = match case["layout"].as_str().expect("layout") {
             "long" => (MODES[int(case, "mode")], LONG),
             "short" => (CONTROL_MODE, SHORT),
+            "dense" => (DENSE_MODES[int(case, "mode") - MODES.len()], DENSE),
             other => panic!("unknown layout {other}"),
         };
         let codec = FrameCodec::new(mode, layout).expect("codec");
@@ -343,8 +350,10 @@ fn coded_bits_match_the_model_for_every_mode_and_redundancy_version() {
 
 #[test]
 fn a_frame_survives_the_full_round_trip_for_every_mode() {
-    for &mode in &MODES {
-        let codec = FrameCodec::new(mode, LONG).expect("codec");
+    let ordinary = MODES.iter().map(|&mode| (mode, LONG));
+    let dense = DENSE_MODES.iter().map(|&mode| (mode, DENSE));
+    for (mode, layout) in ordinary.chain(dense) {
+        let codec = FrameCodec::new(mode, layout).expect("codec");
         let payload: Vec<u8> = (0..codec.payload_bytes)
             .map(|i| ((i * 61) % 256) as u8)
             .collect();
@@ -363,6 +372,7 @@ fn mode_and_layout(
 ) -> (aether_phy::modes::Mode, aether_phy::modes::FrameLayout) {
     match case["layout"].as_str().expect("layout") {
         "long" => (air.modes[int(case, "mode")], air.long),
+        "dense" => (air.mode(int(case, "mode")), DENSE),
         "short" => (air.control_mode(), air.short),
         other => panic!("unknown layout {other}"),
     }
@@ -989,7 +999,8 @@ fn ofdm_receive_input(case: &Value) -> OfdmInput {
     let (mode, layout) = if control {
         (air.control_mode(), air.short)
     } else {
-        (air.modes[int(case, "mode")], air.long)
+        let mode = int(case, "mode");
+        (air.mode(mode), air.mode_layout(mode))
     };
     let rv = int(case, "rv") as u8;
     let header = if control {

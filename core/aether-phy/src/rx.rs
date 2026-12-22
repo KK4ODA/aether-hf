@@ -26,6 +26,7 @@
 
 use crate::{
     constellation::{Complex, Constellation},
+    dense::DenseReceiver,
     modes::{AirInterface, FrameLayout, LONG, SHORT, air_interface},
     noise::{interp, shaped_levels},
     ofdm::{DemodError, OfdmDemodulator},
@@ -34,7 +35,7 @@ use crate::{
 };
 
 /// Complex helpers, kept local so the crate has no numeric dependency of its own.
-mod c {
+pub(crate) mod c {
     use super::Complex;
 
     pub fn add(a: Complex, b: Complex) -> Complex {
@@ -277,6 +278,8 @@ pub struct FrameReceiver {
     air: AirInterface,
     demodulator: OfdmDemodulator,
     preamble: Preamble,
+    /// Reads the frames on the dense layout (ADR-0164), where the air has one.
+    dense: Option<DenseReceiver>,
     /// How far each per-symbol noise estimate is pulled back toward the frame-wide one.
     /// Zero trusts fifteen pilots completely, one ignores them; a half flags a damaged symbol
     /// without letting pilot noise alone condemn a clean one.
@@ -325,10 +328,15 @@ impl FrameReceiver {
     /// Build it.
     #[must_use]
     pub fn new(params: WaveformParams) -> Self {
+        let air = air_interface(params);
+        let demodulator = OfdmDemodulator::new(params);
         Self {
             params,
-            air: air_interface(params),
-            demodulator: OfdmDemodulator::new(params),
+            air,
+            dense: air
+                .dense
+                .map(|layout| DenseReceiver::new(params, layout, &demodulator)),
+            demodulator,
             preamble: Preamble::new(params),
             noise_shrinkage: 0.5,
             noise_floor_fraction: 0.25,
@@ -495,6 +503,20 @@ impl FrameReceiver {
         };
 
         let raw = demodulate(sync.cfo_hz)?;
+        if let Some(dense) = &self.dense
+            && sync.frame_type == FrameType::Data
+        {
+            let first = &raw[pre];
+            let named = match hypothesis {
+                None => dense.named(&self.preamble, first),
+                Some(index) => index
+                    .checked_sub(self.preamble.n_sequences())
+                    .map(|i| dense.hypothesis(&self.preamble, first, i)),
+            };
+            if let Some(named) = named {
+                return dense.receive(&self.preamble, sync, named, &demodulate);
+            }
+        }
         let pilot_reference: Vec<Complex> = pilot_carriers
             .iter()
             .map(|&p| map.pilot_sequence()[p])

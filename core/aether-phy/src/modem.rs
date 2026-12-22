@@ -379,7 +379,7 @@ impl Modem {
 
     // ── transmit ──────────────────────────────────────────────────────
 
-    /// Baseband for one OFDM data frame at `mode`, on the LONG layout.
+    /// Baseband for one OFDM data frame at `mode`, on the layout the mode goes on.
     ///
     /// # Errors
     /// If the payload is the wrong length for the mode.
@@ -404,7 +404,7 @@ impl Modem {
         rv: u8,
         follows: u8,
     ) -> Result<Vec<Complex>, ModemError> {
-        let layout = self.air.long;
+        let layout = self.air.mode_layout(mode.index);
         let qam = self.codec(mode, layout)?.encode(payload, rv)?;
         let header = FrameHeader::new(FrameType::Data, mode.index, rv)?
             .with_follows(follows.min(MAX_FOLLOWS))?;
@@ -493,13 +493,13 @@ impl Modem {
         Ok(self.tx.baseband(&header, &layout, &qam)?)
     }
 
-    /// Payload bytes one OFDM data frame of a mode carries on the LONG layout; the control
+    /// Payload bytes one OFDM data frame of a mode carries on its own layout; the control
     /// mode's SHORT frame when `mode` is `None`.
     #[must_use]
     pub fn payload_bytes(&self, mode: Option<Mode>) -> usize {
         mode.map_or_else(
             || self.air.control_mode().payload_bytes(&self.air.short),
-            |m| m.payload_bytes(&self.air.long),
+            |m| m.payload_bytes(&self.air.mode_layout(m.index)),
         )
     }
 
@@ -555,12 +555,11 @@ impl Modem {
         buffer: Option<&[f64]>,
     ) -> Result<(Option<Vec<u8>>, Vec<f64>), ModemError> {
         let control = frame.sync.frame_type == FrameType::Control;
-        let mode = if control {
-            self.air.control_mode()
+        let (mode, layout) = if control {
+            (self.air.control_mode(), self.air.layout_for(false))
         } else {
-            self.air.modes[frame.mode]
+            (self.air.mode(frame.mode), self.air.mode_layout(frame.mode))
         };
-        let layout = self.air.layout_for(!control);
         Ok(self.codec(mode, layout)?.decode(
             &frame.symbols,
             NoiseVar::PerSymbol(&frame.noise_var),
@@ -754,6 +753,31 @@ mod tests {
             buffer.extend(std::iter::repeat_n((0.0, 0.0), 1200));
             let decoded = modem.decode_buffer(&buffer, 2);
             assert_eq!(decoded[0].frame.follows(), None);
+        }
+    }
+
+    #[test]
+    fn a_dense_frame_survives_the_round_trip() {
+        // 256-QAM needs the whole chain clean: the peak reduction, the window and the estimate
+        let mut modem = Modem::default();
+        for mode in modem.air().dense_modes {
+            let payload: Vec<u8> = (0..modem.payload_bytes(Some(*mode)))
+                .map(|i| (i * 37 + 11) as u8)
+                .collect();
+            let burst = modem
+                .data_burst_following(&payload, *mode, 3, 2)
+                .expect("burst");
+            let mut buffer = vec![(0.0, 0.0); 700];
+            buffer.extend(burst);
+            buffer.extend(std::iter::repeat_n((0.0, 0.0), 1200));
+            let frames = modem.decode_buffer(&buffer, 1);
+            assert_eq!(frames.len(), 1, "{}", mode.name());
+            assert_eq!(mode_of(&frames[0]), mode.index);
+            assert_eq!(frames[0].frame.rv(), 3);
+            assert_eq!(frames[0].frame.follows(), Some(2));
+            if mode.code_rate() < 0.7 {
+                assert_eq!(frames[0].payload.as_deref(), Some(payload.as_slice()));
+            }
         }
     }
 

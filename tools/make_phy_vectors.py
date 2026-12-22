@@ -31,6 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 from aether_model.frame.codec import FrameCodec, coprime_stride, tone_codec
 from aether_model.frame.modes import (
     CONTROL_MODE,
+    DENSE,
+    DENSE_MODES,
     LONG,
     MODES,
     NARROW,
@@ -44,6 +46,8 @@ from aether_model.frame.modes import (
     TONE_FAST,
     TONE_NARROW,
     WIDE,
+    FrameLayout,
+    Mode,
     ToneKind,
 )
 from aether_model.phy import tone
@@ -61,6 +65,7 @@ MODULATIONS = [
     Modulation.PSK8,
     Modulation.QAM16,
     Modulation.QAM64,
+    Modulation.QAM256,
 ]
 
 
@@ -110,7 +115,7 @@ def layout_cases() -> list[dict]:  # type: ignore[type-arg]
             "pilot_symbol_indices": list(layout.pilot_symbol_indices),
             "n_payload_symbols": layout.n_payload_symbols,
         }
-        for layout in (LONG, SHORT)
+        for layout in (LONG, SHORT, DENSE)
     ]
 
 
@@ -122,14 +127,16 @@ def mode_cases() -> list[dict]:  # type: ignore[type-arg]
             "bits_per_symbol": m.modulation.bits_per_symbol,
             "rate_num": m.code_rate.numerator,
             "rate_den": m.code_rate.denominator,
-            "coded_bits": m.coded_bits(LONG),
-            "info_bits": m.info_bits(LONG),
-            "payload_bytes": m.payload_bytes(LONG),
-            "base_graph": m.base_graph(LONG),
-            "lifting_size": m.lifting_size(LONG),
-            "net_bit_rate": m.net_bit_rate(LONG),
+            "coded_bits": m.coded_bits(layout),
+            "info_bits": m.info_bits(layout),
+            "payload_bytes": m.payload_bytes(layout),
+            "blocks": m.blocks(layout),
+            "base_graph": m.base_graph(layout),
+            "lifting_size": m.lifting_size(layout),
+            "net_bit_rate": m.net_bit_rate(layout),
         }
-        for m in MODES
+        for modes, layout in ((MODES, LONG), (DENSE_MODES, DENSE))
+        for m in modes
     ]
 
 
@@ -176,25 +183,29 @@ def codec_cases() -> list[dict]:  # type: ignore[type-arg]
     since it exercises CRC, LDPC, rate matching, interleaving and mapping together."""
     out = []
     rng = np.random.default_rng(4242)
-    for m in MODES:
-        codec = FrameCodec(m, LONG)
-        mapper = constellation(m.modulation)
-        payload = rng.integers(0, 256, codec.payload_bytes, dtype=np.uint8).tobytes()
-        for rv in range(4):
-            symbols = codec.encode(payload, rv)
-            out.append(
-                {
-                    "mode": m.index,
-                    "mode_name": m.name,
-                    "layout": "long",
-                    "rv": rv,
-                    "payload": payload.hex(),
-                    "n_symbols": len(symbols),
-                    "coded_bits": int(m.coded_bits(LONG)),
-                    "interleaved_bits": pack(mapper.hard(symbols)),
-                    "symbols_head": complex_list(symbols[:8]),
-                }
-            )
+
+    def data_frames(modes: tuple[Mode, ...], layout: FrameLayout) -> None:
+        for m in modes:
+            codec = FrameCodec(m, layout)
+            mapper = constellation(m.modulation)
+            payload = rng.integers(0, 256, codec.payload_bytes, dtype=np.uint8).tobytes()
+            for rv in range(4):
+                symbols = codec.encode(payload, rv)
+                out.append(
+                    {
+                        "mode": m.index,
+                        "mode_name": m.name,
+                        "layout": layout.name,
+                        "rv": rv,
+                        "payload": payload.hex(),
+                        "n_symbols": len(symbols),
+                        "coded_bits": int(m.coded_bits(layout)),
+                        "interleaved_bits": pack(mapper.hard(symbols)),
+                        "symbols_head": complex_list(symbols[:8]),
+                    }
+                )
+
+    data_frames(MODES, LONG)
     control = FrameCodec(CONTROL_MODE, SHORT)
     mapper = constellation(CONTROL_MODE.modulation)
     payload = bytes(range(control.payload_bytes))
@@ -212,6 +223,8 @@ def codec_cases() -> list[dict]:  # type: ignore[type-arg]
             "symbols_head": complex_list(symbols[:8]),
         }
     )
+    # the dense layout's (ADR-0164), last so the cases before keep their payloads
+    data_frames(DENSE_MODES, DENSE)
     return out
 
 
@@ -247,6 +260,9 @@ def waveform_cases() -> list[dict]:  # type: ignore[type-arg]
         (MODES[4], LONG, FrameType.DATA, 2, 3),
         (NARROW_MODES[7], NARROW_LONG, FrameType.DATA, 0, 1),
         (NARROW_MODES[3], NARROW_LONG, FrameType.DATA, 3, 2),
+        # the dense layout (ADR-0164): one code block, and two at the clipper's 256-QAM target
+        (DENSE_MODES[0], DENSE, FrameType.DATA, 1, 0),
+        (DENSE_MODES[5], DENSE, FrameType.DATA, 3, 2),
     ]
     transmitters_by_params: dict = {}
     for mode, layout, frame_type, rv, follows in [(*c, 0) for c in cases] + counted:
@@ -776,6 +792,14 @@ OFDM_SLOPE_CASES = (
 """Frames whose channel is centred about a millisecond (eight samples) after the receiver's
 timing, so its phase turns across the carriers and the slope is taken out before the pilots are
 interpolated (ADR-0131). Last in the list, so the cases before keep their noise."""
+OFDM_DENSE_CASES = (
+    (WIDE_2300, 14, 0, 3, [[1.0, 0.0, 0.0, 0]], 0.02),
+    (WIDE_2300, 16, 2, 0, [[0.8, 0.0, 0.0, 0], [0.6, 0.6, 0.5, 9]], 0.008),
+    (WIDE_2300, 17, 0, 1, [[0.8, -0.3, 0.0, 4], [0.5, 0.3, 1.5, 28]], 0.004),
+    (WIDE_2300, 19, 3, 0, [[1.0, 0.0, 0.0, 6]], 0.003),
+)
+"""Dense frames (ADR-0164) on one ray and on two that beat slowly, their echoes short and long,
+so the receiver settles on more than one delay window. After the slope's, for the same reason."""
 OFDM_FILTERED_CASES = (
     # (waveform, mode index, rv, follows, rays, noise, filter, floor)
     (
@@ -819,12 +843,13 @@ def ofdm_receive_cases() -> list[dict[str, object]]:
         [(*case, None, 0.0) for case in OFDM_RECEIVE_CASES]
         + list(OFDM_FILTERED_CASES)
         + [(*case, None, 0.0) for case in OFDM_SLOPE_CASES]
+        + [(*case, None, 0.0) for case in OFDM_DENSE_CASES]
     )
     for i, (params, mode_index, rv, follows, rays, noise, shaping, floor) in enumerate(cases):
         air = NARROW if params is NARROW_500 else WIDE
         control = mode_index is None
-        mode = air.control_mode if control else air.modes[mode_index]
-        layout = air.short if control else air.long
+        mode = air.control_mode if control else air.mode(mode_index)
+        layout = air.short if control else air.mode_layout(mode)
         codec = FrameCodec(mode, layout)
         payload = rng.integers(0, 256, codec.payload_bytes, dtype=np.uint8).tobytes()
         header = (

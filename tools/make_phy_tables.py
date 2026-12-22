@@ -42,6 +42,7 @@ from aether_model.frame.modes import (
 from aether_model.phy import tone
 from aether_model.phy.ofdm import PILOT_ROOT, carrier_map, zadoff_chu
 from aether_model.phy.preamble import (
+    DENSE_CHIP_SEED,
     MODE_CHIP_SEED,
     N_RV,
     SC_SEEDS,
@@ -74,6 +75,9 @@ def waveform_block(air: AirInterface) -> dict[str, object]:
         for mode in range(air.n_modes):
             chip_table[f"{rv}_{mode}"] = pack_signs(pre.sequences[pre.chip_index(mode, rv)])
 
+    # the dense layout's (ADR-0164): one pilot symbol long, by rv * modes + mode
+    dense = [pack_signs(s) for s in pre.dense_sequences]
+
     return {
         "bandwidth_hz": params.bandwidth.hz,
         "n_carriers": int(cmap.n_carriers),
@@ -86,6 +90,8 @@ def waveform_block(air: AirInterface) -> dict[str, object]:
         "chip_correlation_bound": air.chip_correlation_bound,
         "acquisition_threshold": air.acquisition_threshold,
         "mode_chips": chip_table,
+        "dense_modes": len(air.dense_modes),
+        "dense_chips": dense,
         "control_mode_index": air.control_mode_index,
         # the ladder (ADR-0013, ADR-0014, ADR-0015): the tone kinds, then these OFDM modes
         "tone_data": [k.name for k in air.tone_data],
@@ -96,6 +102,7 @@ def waveform_block(air: AirInterface) -> dict[str, object]:
                 "data_symbols": layout.data_symbols,
                 "preamble_symbols": layout.preamble_symbols,
                 "pilot_smoothing": layout.pilot_smoothing,
+                "dense": layout.dense,
             }
             for layout in air.layouts
         ],
@@ -174,6 +181,7 @@ def main() -> int:
                 k.name if hasattr(k, "name") else str(k): v for k, v in SC_SEEDS.items()
             },
             "mode_chips": MODE_CHIP_SEED,
+            "dense_chips": DENSE_CHIP_SEED,
         },
         "n_rv": N_RV,
         "pilot_root": PILOT_ROOT,

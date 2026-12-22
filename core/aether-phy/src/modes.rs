@@ -42,7 +42,7 @@ pub const PREAMBLE_SYMBOLS: usize = 2;
 /// How many OFDM symbols a frame carries, and which of them are full pilot symbols.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameLayout {
-    /// `"long"` or `"short"`.
+    /// `"long"`, `"short"` or `"dense"`.
     pub name: &'static str,
     /// Symbols after the preamble.
     pub data_symbols: usize,
@@ -54,6 +54,11 @@ pub struct FrameLayout {
     /// Symbols either side over which the receiver averages its comb-pilot channel
     /// estimate: ±1.
     pub pilot_smoothing: usize,
+    /// The dense layout (ADR-0164): one full pilot symbol, the first, and on the others a
+    /// pilot every [`comb`](Self::comb)-th carrier, moved by half of that from one symbol to
+    /// the next, both band edges always pilots. Over two symbols the pilots sit where the
+    /// ordinary comb's do.
+    pub dense: bool,
 }
 
 /// Data frames: 34 symbols, about 1.05 s.
@@ -63,6 +68,7 @@ pub const LONG: FrameLayout = FrameLayout {
     waveform: WIDE_2300,
     preamble_symbols: PREAMBLE_SYMBOLS,
     pilot_smoothing: 1,
+    dense: false,
 };
 /// Control frames (ACK, connect, ping): 14 symbols, about 0.43 s.
 pub const SHORT: FrameLayout = FrameLayout {
@@ -71,12 +77,58 @@ pub const SHORT: FrameLayout = FrameLayout {
     waveform: WIDE_2300,
     preamble_symbols: PREAMBLE_SYMBOLS,
     pilot_smoothing: 1,
+    dense: false,
 };
 
+/// The fast rungs' data frames (ADR-0164): as long as [`LONG`], with 1 503 QAM symbols.
+pub const DENSE: FrameLayout = FrameLayout {
+    name: "dense",
+    data_symbols: 32,
+    waveform: WIDE_2300,
+    preamble_symbols: PREAMBLE_SYMBOLS,
+    pilot_smoothing: 1,
+    dense: true,
+};
+
+/// The largest LDPC information block, CRC included (TS 38.212 §5.2.2, base graph 1).
+pub const MAX_BLOCK_BITS: usize = 8448;
+
 impl FrameLayout {
+    /// Carriers between two pilots of one symbol.
+    #[must_use]
+    pub const fn comb(&self) -> usize {
+        self.waveform.pilot_carrier_spacing * if self.dense { 2 } else { 1 }
+    }
+
+    /// The pilot carriers of data symbol `symbol` when it is not a full pilot symbol.
+    #[must_use]
+    pub fn pilot_carriers(&self, symbol: usize) -> Vec<usize> {
+        let n = self.waveform.n_carriers();
+        let first = if self.dense && symbol % 2 == 1 {
+            self.comb() / 2
+        } else {
+            0
+        };
+        (0..n)
+            .filter(|&k| k == 0 || k == n - 1 || (k >= first && (k - first) % self.comb() == 0))
+            .collect()
+    }
+
+    /// The carriers of data symbol `symbol` that carry coded bits.
+    #[must_use]
+    pub fn data_carriers(&self, symbol: usize) -> Vec<usize> {
+        let held = self.pilot_carriers(symbol);
+        (0..self.waveform.n_carriers())
+            .filter(|k| held.binary_search(k).is_err())
+            .collect()
+    }
+
     /// Indices, within the data symbols, that are full pilot symbols.
     #[must_use]
     pub fn pilot_symbol_indices(&self) -> Vec<usize> {
+        if self.dense {
+            return vec![0];
+        }
         let period = self.waveform.pilot_symbol_period;
         if period == 0 {
             return Vec::new();
@@ -99,6 +151,11 @@ impl FrameLayout {
     /// Data-carrier slots available for coded bits in one frame.
     #[must_use]
     pub fn qam_symbols(&self) -> usize {
+        if self.dense {
+            return (1..self.data_symbols)
+                .map(|i| self.data_carriers(i).len())
+                .sum();
+        }
         self.n_payload_symbols() * self.waveform.n_data_carriers()
     }
 
@@ -124,7 +181,8 @@ impl FrameLayout {
 /// One (modulation, code rate) pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mode {
-    /// Position in [`MODES`], and the value signalled in the pilot chips.
+    /// Position in [`MODES`] (the dense layout's modes follow them), and the value signalled
+    /// in the pilot chips.
     pub index: usize,
     /// Constellation.
     pub modulation: Modulation,
@@ -158,10 +216,22 @@ impl Mode {
         layout.qam_symbols() * self.modulation.bits_per_symbol()
     }
 
-    /// `K'` — payload plus CRC, rounded down to a whole number of payload bytes.
+    /// LDPC blocks a frame carries: one, but for the fastest dense modes (ADR-0164).
+    #[must_use]
+    pub fn blocks(&self, layout: &FrameLayout) -> usize {
+        (self.coded_bits(layout) * self.rate_num / self.rate_den).div_ceil(MAX_BLOCK_BITS)
+    }
+
+    /// Coded bits a block; a frame's blocks are equal.
+    #[must_use]
+    pub fn block_bits(&self, layout: &FrameLayout) -> usize {
+        self.coded_bits(layout) / self.blocks(layout)
+    }
+
+    /// `K'` of one block — payload plus CRC, rounded down to a whole number of payload bytes.
     #[must_use]
     pub fn info_bits(&self, layout: &FrameLayout) -> usize {
-        let raw = self.coded_bits(layout) * self.rate_num / self.rate_den;
+        let raw = self.block_bits(layout) * self.rate_num / self.rate_den;
         let payload_bytes = (raw - CRC24A.width as usize) / 8;
         payload_bytes * 8 + CRC24A.width as usize
     }
@@ -169,13 +239,16 @@ impl Mode {
     /// Payload bytes carried by one frame.
     #[must_use]
     pub fn payload_bytes(&self, layout: &FrameLayout) -> usize {
-        (self.info_bits(layout) - CRC24A.width as usize) / 8
+        self.blocks(layout) * ((self.info_bits(layout) - CRC24A.width as usize) / 8)
     }
 
     /// Base graph chosen by TS 38.212 §7.2.2.
     #[must_use]
     pub fn base_graph(&self, layout: &FrameLayout) -> u8 {
-        select_base_graph(self.payload_bytes(layout) * 8, self.code_rate())
+        select_base_graph(
+            self.info_bits(layout) - CRC24A.width as usize,
+            self.code_rate(),
+        )
     }
 
     /// Lifting size for this mode's information block.
@@ -223,6 +296,17 @@ pub const MODES: [Mode; 14] = [
     mode(13, Modulation::Qam64, 5, 6),
 ];
 
+/// The modes of the [`DENSE`] layout (ADR-0164), indexed after [`MODES`]. Two stations use them
+/// only once both have said they can.
+pub const DENSE_MODES: [Mode; 6] = [
+    mode(14, Modulation::Qam64, 2, 3),
+    mode(15, Modulation::Qam64, 3, 4),
+    mode(16, Modulation::Qam256, 2, 3),
+    mode(17, Modulation::Qam256, 3, 4),
+    mode(18, Modulation::Qam256, 5, 6),
+    mode(19, Modulation::Qam256, 7, 8),
+];
+
 /// Every control frame (ACK, connect, ping) uses the most robust mode on the SHORT layout.
 pub const CONTROL_MODE: Mode = MODES[0];
 
@@ -233,6 +317,7 @@ pub const NARROW_LONG: FrameLayout = FrameLayout {
     waveform: NARROW_500,
     preamble_symbols: PREAMBLE_SYMBOLS,
     pilot_smoothing: 1,
+    dense: false,
 };
 /// 500 Hz control frames: the same 14 symbols; 10 × 8 = 80 slots → 7 payload bytes at QPSK ½.
 pub const NARROW_SHORT: FrameLayout = FrameLayout {
@@ -241,6 +326,7 @@ pub const NARROW_SHORT: FrameLayout = FrameLayout {
     waveform: NARROW_500,
     preamble_symbols: PREAMBLE_SYMBOLS,
     pilot_smoothing: 1,
+    dense: false,
 };
 
 /// The 500 Hz OFDM mode table, most robust first. Modes 0 and 1 were the OFDM floor family's
@@ -402,6 +488,10 @@ pub struct AirInterface {
     /// (ADR-0014) on the 2 300 Hz air — their 800 and 1 600 Hz do not fit in 500 — and the
     /// four-tone ones (ADR-0015) on the 500 Hz air.
     pub middle_tones: MiddleTones,
+    /// The dense layout, where the air has one (ADR-0164).
+    pub dense: Option<FrameLayout>,
+    /// The dense layout's modes: the ladder's last rungs.
+    pub dense_modes: &'static [Mode],
 }
 
 impl AirInterface {
@@ -444,18 +534,42 @@ impl AirInterface {
         tone::data_kinds().len() + self.middle_tones.kinds().len()
     }
 
-    /// Every rung, most robust first: the tone floor's data kinds, then the OFDM modes of
-    /// [`ofdm_ladder`](Self::ofdm_ladder) on the LONG layout.
+    /// The OFDM mode a frame's chips name, on whichever layout.
+    ///
+    /// # Panics
+    /// If the air has no such mode.
+    #[must_use]
+    pub fn mode(&self, index: usize) -> Mode {
+        *self
+            .modes
+            .get(index)
+            .or_else(|| self.dense_modes.get(index.wrapping_sub(self.modes.len())))
+            .unwrap_or_else(|| panic!("no OFDM mode {index}"))
+    }
+
+    /// The layout a DATA frame at `mode` goes out on.
+    #[must_use]
+    pub fn mode_layout(&self, mode: usize) -> FrameLayout {
+        match self.dense {
+            Some(dense) if mode >= self.modes.len() => dense,
+            _ => self.long,
+        }
+    }
+
+    /// The rungs every station of this air has: those under the dense ones.
+    #[must_use]
+    pub fn common_rungs(&self) -> usize {
+        self.floor_modes() + self.ofdm_ladder.len()
+    }
+
+    /// Every rung, most robust first: the tone floor's data kinds, the OFDM modes of
+    /// [`ofdm_ladder`](Self::ofdm_ladder) on the LONG layout, then the dense ones.
     #[must_use]
     pub fn ladder(&self) -> Vec<Rung> {
         self.tone_data()
             .into_iter()
             .map(Rung::Tone)
-            .chain(
-                self.ofdm_ladder
-                    .iter()
-                    .map(|&m| Rung::Ofdm(self.modes[m], self.long)),
-            )
+            .chain((self.floor_modes()..self.n_rungs()).map(|i| self.rung(i)))
             .collect()
     }
 
@@ -469,20 +583,23 @@ impl AirInterface {
         if index < floor {
             return Rung::Tone(self.tone_data()[index]);
         }
-        let mode = *self
+        let mode = self
             .ofdm_ladder
-            .get(index - floor)
+            .iter()
+            .map(|&m| self.modes[m])
+            .chain(self.dense_modes.iter().copied())
+            .nth(index - floor)
             .unwrap_or_else(|| panic!("the ladder has no rung {index}"));
-        Rung::Ofdm(self.modes[mode], self.long)
+        Rung::Ofdm(mode, self.mode_layout(mode.index))
     }
 
     /// Rungs on the ladder — the link layer's mode count.
     #[must_use]
     pub fn n_rungs(&self) -> usize {
-        self.floor_modes() + self.ofdm_ladder.len()
+        self.common_rungs() + self.dense_modes.len()
     }
 
-    /// OFDM modes in the table — what the chip sequences are indexed by.
+    /// OFDM modes of the ordinary layouts — what their chip sequences are indexed by.
     #[must_use]
     pub const fn n_modes(&self) -> usize {
         self.modes.len()
@@ -497,6 +614,9 @@ impl AirInterface {
     /// The rung an OFDM mode sits on, if it sits on one.
     #[must_use]
     pub fn rung_of(&self, ofdm_mode: usize) -> Option<usize> {
+        if let Some(dense) = ofdm_mode.checked_sub(self.modes.len()) {
+            return (dense < self.dense_modes.len()).then(|| self.common_rungs() + dense);
+        }
         self.ofdm_ladder
             .iter()
             .position(|&m| m == ofdm_mode)
@@ -513,7 +633,7 @@ impl AirInterface {
             .expect("the control mode is on the ladder")
     }
 
-    /// The layout an OFDM frame of this kind has.
+    /// The ordinary layout an OFDM frame of this kind has: every layout of a kind is as long.
     #[must_use]
     pub const fn layout_for(&self, data: bool) -> FrameLayout {
         if data { self.long } else { self.short }
@@ -521,8 +641,11 @@ impl AirInterface {
 
     /// Every OFDM layout of this air.
     #[must_use]
-    pub const fn layouts(&self) -> [FrameLayout; 2] {
+    pub fn layouts(&self) -> Vec<FrameLayout> {
         [self.long, self.short]
+            .into_iter()
+            .chain(self.dense)
+            .collect()
     }
 
     /// The nominal bandwidth in hertz.
@@ -543,6 +666,8 @@ pub const WIDE: AirInterface = AirInterface {
     ofdm_ladder: &WIDE_OFDM_LADDER,
     control_mode_index: 0,
     middle_tones: MiddleTones::Fast,
+    dense: Some(DENSE),
+    dense_modes: &DENSE_MODES,
 };
 
 /// The 500 Hz air interface.
@@ -556,6 +681,8 @@ pub const NARROW: AirInterface = AirInterface {
     ofdm_ladder: &NARROW_OFDM_LADDER,
     control_mode_index: NARROW_CONTROL_MODE_INDEX,
     middle_tones: MiddleTones::Quad,
+    dense: None,
+    dense_modes: &[],
 };
 
 /// The air interface a waveform belongs to, by bandwidth.
@@ -595,6 +722,27 @@ mod tests {
         assert_eq!(SHORT.qam_symbols(), 420);
         assert_eq!(SHORT.pilot_symbol_indices(), vec![0, 8]);
         assert!((LONG.duration_s() - 1.054).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_dense_layout_has_one_full_pilot_symbol_and_a_moving_comb() {
+        assert_eq!(DENSE.samples(), LONG.samples());
+        assert_eq!(DENSE.pilot_symbol_indices(), vec![0]);
+        assert_eq!(DENSE.qam_symbols(), 1503);
+        assert_eq!(DENSE.pilot_carriers(2), vec![0, 8, 16, 24, 32, 40, 48, 56]);
+        assert_eq!(
+            DENSE.pilot_carriers(3),
+            vec![0, 4, 12, 20, 28, 36, 44, 52, 56]
+        );
+        assert_eq!(
+            LONG.pilot_carriers(3),
+            (0..57).step_by(4).collect::<Vec<_>>()
+        );
+        for (m, blocks) in DENSE_MODES.iter().zip([1, 1, 1, 2, 2, 2]) {
+            assert_eq!(m.blocks(&DENSE), blocks, "{}", m.name());
+            assert_eq!(m.block_bits(&DENSE) * blocks, m.coded_bits(&DENSE));
+            assert!(m.info_bits(&DENSE) <= MAX_BLOCK_BITS);
+        }
     }
 
     #[test]
@@ -690,14 +838,21 @@ mod tests {
             .iter()
             .map(|r| (r.name(), r.payload_bytes()))
             .collect();
-        assert_eq!(wide.len(), 20);
-        assert_eq!(WIDE.n_rungs(), 20);
+        assert_eq!(wide.len(), 26);
+        assert_eq!((WIDE.common_rungs(), WIDE.n_rungs()), (20, 26));
+        assert_eq!(NARROW.common_rungs(), NARROW.n_rungs());
         assert_eq!(wide[0], ("tone-24".to_string(), 24));
         assert_eq!(wide[1], ("tone-36".to_string(), 36));
         assert_eq!(wide[2], ("tone50-51".to_string(), 51));
         assert_eq!(wide[5], ("tone100-153".to_string(), 153));
         assert_eq!(wide[6], ("BPSK-1/5".to_string(), 26));
         assert_eq!(wide[19], ("QAM64-5/6".to_string(), 732));
+        // ADR-0164: the dense layout's rungs
+        let dense: Vec<usize> = wide[20..].iter().map(|(_, bytes)| *bytes).collect();
+        assert_eq!(dense, vec![748, 842, 999, 1120, 1246, 1308]);
+        assert_eq!(wide[25].0, "QAM256-7/8");
+        assert_eq!((WIDE.rung_of(14), WIDE.rung_of(19)), (Some(20), Some(25)));
+        assert_eq!((WIDE.rung_of(20), NARROW.rung_of(13)), (None, None));
         assert_eq!(
             NARROW
                 .ladder()

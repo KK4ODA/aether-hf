@@ -45,6 +45,31 @@ fn usizes(value: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+/// The dense layout's chips (ADR-0164), one pilot symbol long each, laid out as the ordinary
+/// ones are; how many modes they name and how long each is.
+fn dense_chips(
+    out: &mut String,
+    prefix: &str,
+    doc: &serde_json::Value,
+    n_rv: usize,
+) -> (usize, usize) {
+    let dense = doc["dense_chips"].as_array().expect("dense_chips");
+    let dense_modes = doc["dense_modes"].as_u64().expect("dense_modes") as usize;
+    let dense_len = doc["chips_per_symbol"].as_u64().expect("chips_per_symbol") as usize;
+    assert_eq!(dense.len(), n_rv * dense_modes, "a sequence a mode and RV");
+    let _ = writeln!(
+        out,
+        "static {prefix}_DENSE_CHIPS: [f64; {}] = [",
+        dense.len() * dense_len
+    );
+    for hex in dense {
+        let hex = hex.as_str().expect("dense chip sequence");
+        let _ = writeln!(out, "    {}", literal(&unpack_signs(hex, dense_len)));
+    }
+    out.push_str("];\n");
+    (dense_modes, dense_len)
+}
+
 /// One waveform's block of the JSON as Rust statics under `prefix`, plus its `Tables`.
 fn waveform(out: &mut String, prefix: &str, doc: &serde_json::Value, n_rv: usize) {
     let sc_len = doc["sc_length"].as_u64().expect("sc_length") as usize;
@@ -102,6 +127,7 @@ fn waveform(out: &mut String, prefix: &str, doc: &serde_json::Value, n_rv: usize
         }
     }
     out.push_str("];\n");
+    let (dense_modes, dense_len) = dense_chips(out, prefix, doc, n_rv);
     let pilots = doc["pilot_sequence"].as_array().expect("pilot_sequence");
     let _ = writeln!(
         out,
@@ -123,6 +149,8 @@ fn waveform(out: &mut String, prefix: &str, doc: &serde_json::Value, n_rv: usize
          chip_correlation_bound: {:?},\n    acquisition_threshold: {:?},\n    \
          even_carriers: &{prefix}_EVEN_CARRIERS,\n    sc_data: &{prefix}_SC_DATA,\n    \
          sc_control: &{prefix}_SC_CONTROL,\n    mode_chips: &{prefix}_MODE_CHIPS,\n    \
+         dense_modes: {dense_modes},\n    dense_length: {dense_len},\n    \
+         dense_chips: &{prefix}_DENSE_CHIPS,\n    \
          pilot_sequence: &{prefix}_PILOT_SEQUENCE,\n    \
          control_mode_index: {control_mode_index},\n    \
          ofdm_ladder: &{prefix}_OFDM_LADDER,\n    \
@@ -243,7 +271,8 @@ fn tone(out: &mut String, doc: &serde_json::Value) {
     );
 }
 
-fn main() {
+/// The tables the reference model exported.
+fn tables() -> serde_json::Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/preamble_tables.json");
     println!("cargo:rerun-if-changed={}", path.display());
     println!("cargo:rerun-if-changed=build.rs");
@@ -254,7 +283,11 @@ fn main() {
             path.display()
         )
     });
-    let doc: serde_json::Value = serde_json::from_str(&text).expect("preamble table is not JSON");
+    serde_json::from_str(&text).expect("preamble table is not JSON")
+}
+
+fn main() {
+    let doc = tables();
     let n_rv = doc["n_rv"].as_u64().expect("n_rv") as usize;
 
     let mut out = String::new();
@@ -275,6 +308,11 @@ fn main() {
              pub sc_control: &'static [f64],\n    \
              /// Row-major: sequence `i` is `[i * chip_length .. (i + 1) * chip_length]`.\n    \
              pub mode_chips: &'static [f64],\n    \
+             /// Modes of the dense layout (ADR-0164), after the ordinary ones.\n    \
+             pub dense_modes: usize,\n    \
+             pub dense_length: usize,\n    \
+             /// Row-major, as `mode_chips`: `dense_length` chips each.\n    \
+             pub dense_chips: &'static [f64],\n    \
              pub pilot_sequence: &'static [(f64, f64)],\n    \
              pub control_mode_index: usize,\n    \
              /// The OFDM modes on the ladder, ascending, above the tone floor's rungs.\n    \

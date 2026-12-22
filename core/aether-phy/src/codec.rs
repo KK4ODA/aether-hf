@@ -61,8 +61,12 @@ pub struct FrameCodec {
     layout: FrameLayout,
     /// Payload bytes carried per frame.
     pub payload_bytes: usize,
-    /// `K'`, payload plus CRC.
+    /// `K'` of one block, payload plus CRC.
     pub info_bits: usize,
+    /// LDPC blocks a frame, each with its own CRC, interleaved together (ADR-0164).
+    pub blocks: usize,
+    /// Coded bits of one block.
+    pub block_bits: usize,
     /// `E`, coded bits after rate matching.
     pub coded_bits: usize,
     code: NrLdpcCode,
@@ -104,6 +108,8 @@ impl FrameCodec {
             layout,
             payload_bytes,
             info_bits,
+            blocks: mode.blocks(&layout),
+            block_bits: mode.block_bits(&layout),
             coded_bits,
             code,
             constellation: Constellation::new(mode.modulation),
@@ -159,14 +165,14 @@ impl FrameCodec {
                 bits.push((byte >> shift) & 1);
             }
         }
-        let with_crc = CRC24A.attach(&bits);
-        debug_assert_eq!(with_crc.len(), self.info_bits);
-
-        let mut info = with_crc;
-        info.resize(self.code.k, 0); // fillers
-        let codeword = self.code.encode(&info)?;
-        let matcher = RateMatcher::new(&self.code, self.info_bits, self.coded_bits, rv)?;
-        let selected = matcher.match_bits(&codeword)?;
+        let matcher = RateMatcher::new(&self.code, self.info_bits, self.block_bits, rv)?;
+        let mut selected = Vec::with_capacity(self.coded_bits);
+        for part in bits.chunks_exact(bits.len() / self.blocks) {
+            let mut info = CRC24A.attach(part);
+            debug_assert_eq!(info.len(), self.info_bits);
+            info.resize(self.code.k, 0); // fillers
+            selected.extend(matcher.match_bits(&self.code.encode(&info)?)?);
+        }
 
         let mut interleaved = vec![0u8; self.coded_bits];
         for (k, &bit) in selected.iter().enumerate() {
@@ -178,7 +184,8 @@ impl FrameCodec {
     /// Constellation symbols → payload, or `None` if the CRC fails.
     ///
     /// `buffer` carries the full-codeword LLRs of an earlier transmission of the same block;
-    /// pass the returned buffer back with the next redundancy version to combine them.
+    /// pass the returned buffer back with the next redundancy version to combine them. It holds
+    /// the frame's blocks end to end, and the frame is read when every block of it is.
     ///
     /// # Errors
     /// If `symbols` is not the layout's slot count.
@@ -201,22 +208,31 @@ impl FrameCodec {
         for (k, slot) in llr_e.iter_mut().enumerate() {
             *slot = interleaved[self.permutation[k]];
         }
-        let matcher = RateMatcher::new(&self.code, self.info_bits, self.coded_bits, rv)?;
-        let full = matcher.recover(&llr_e, buffer)?;
-        let decoded = self.code.decode(&full, 25, 0.8)?;
-
-        let block = &decoded.bits[..self.info_bits];
-        if !CRC24A.check(block) {
-            return Ok((None, full));
+        let matcher = RateMatcher::new(&self.code, self.info_bits, self.block_bits, rv)?;
+        let mut full = Vec::new();
+        for (i, part) in llr_e.chunks_exact(self.block_bits).enumerate() {
+            let held = buffer.map(|b| {
+                let size = b.len() / self.blocks;
+                &b[i * size..(i + 1) * size]
+            });
+            full.extend(matcher.recover(part, held)?);
+        }
+        let mut payload_bits = Vec::with_capacity(self.payload_bytes * 8);
+        for part in full.chunks_exact(full.len() / self.blocks) {
+            let decoded = self.code.decode(part, 25, 0.8)?;
+            let block = &decoded.bits[..self.info_bits];
+            if !CRC24A.check(block) {
+                return Ok((None, full));
+            }
+            payload_bits.extend_from_slice(&block[..self.info_bits - CRC24A.width as usize]);
         }
         // The all-zero word is a codeword of every linear code and its CRC is zero, so a
         // decoder fed noise (a false detection, a frame read at the wrong start) converges to
         // it and "passes". No frame of ours is all zeros — the link layer never assigns
         // session 0 and its other frames have a non-zero kind — so the block is refused.
-        if block.iter().all(|&bit| bit == 0) {
+        if payload_bits.iter().all(|&bit| bit == 0) {
             return Ok((None, full));
         }
-        let payload_bits = &block[..block.len() - CRC24A.width as usize];
         let payload = payload_bits
             .chunks_exact(8)
             .map(|chunk| chunk.iter().fold(0u8, |acc, &b| (acc << 1) | (b & 1)))
@@ -234,7 +250,7 @@ impl FrameCodec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modes::{CONTROL_MODE, LONG, MODES, SHORT};
+    use crate::modes::{CONTROL_MODE, DENSE, DENSE_MODES, LONG, MODES, SHORT, WIDE};
 
     #[test]
     fn the_stride_is_coprime_and_near_the_golden_ratio() {
@@ -265,18 +281,44 @@ mod tests {
 
     #[test]
     fn every_mode_round_trips_a_payload() {
-        for &m in &MODES {
-            let codec = FrameCodec::new(m, LONG).unwrap();
+        for &m in MODES.iter().chain(&DENSE_MODES) {
+            let layout = WIDE.mode_layout(m.index);
+            let codec = FrameCodec::new(m, layout).unwrap();
             let payload: Vec<u8> = (0..codec.payload_bytes)
                 .map(|i| ((i * 37) % 256) as u8)
                 .collect();
             let symbols = codec.encode(&payload, 0).unwrap();
-            assert_eq!(symbols.len(), LONG.qam_symbols(), "{}", m.name());
+            assert_eq!(symbols.len(), layout.qam_symbols(), "{}", m.name());
             let (decoded, _) = codec
-                .decode(&symbols, NoiseVar::Uniform(0.005), 0, None)
+                .decode(&symbols, NoiseVar::Uniform(0.001), 0, None)
                 .unwrap();
             assert_eq!(decoded.as_deref(), Some(&payload[..]), "{}", m.name());
         }
+    }
+
+    #[test]
+    fn two_blocks_combine_each_with_its_own_copy() {
+        let codec = FrameCodec::new(DENSE_MODES[5], DENSE).unwrap();
+        assert_eq!(codec.blocks, 2);
+        let payload: Vec<u8> = (0..codec.payload_bytes).map(|i| (i % 253) as u8).collect();
+        let hidden = |rv: u8| {
+            let mut symbols = codec.encode(&payload, rv).unwrap();
+            symbols.iter_mut().step_by(4).for_each(|s| *s = (0.0, 0.0));
+            let noise: Vec<f64> = (0..symbols.len())
+                .map(|i| if i % 4 == 0 { 1e6 } else { 1e-3 })
+                .collect();
+            (symbols, noise)
+        };
+        let (symbols, noise) = hidden(0);
+        let (alone, buffer) = codec
+            .decode(&symbols, NoiseVar::PerSymbol(&noise), 0, None)
+            .unwrap();
+        assert!(alone.is_none(), "a quarter of a rate 7/8 frame is missing");
+        let (symbols, noise) = hidden(2);
+        let (both, _) = codec
+            .decode(&symbols, NoiseVar::PerSymbol(&noise), 2, Some(&buffer))
+            .unwrap();
+        assert_eq!(both.as_deref(), Some(&payload[..]));
     }
 
     #[test]
