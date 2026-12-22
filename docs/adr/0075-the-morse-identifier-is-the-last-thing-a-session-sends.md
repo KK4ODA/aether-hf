@@ -296,3 +296,11 @@ place on the air. A call the program places meanwhile to another station sends i
 a datagram wait while the identifier is owed (`held_for_busy`, `GrantedEngine::identifier_owed`):
 before this they waited only for the engine's closing hold. Test:
 `a_lost_link_is_told_at_once_and_a_closed_one_after_its_identifier`.
+
+## 9. Considered and not taken (2026-12-22): a DISC_ACK said again without the identifier
+
+At 21:18Z on 2026-12-21 K2MO never detected K4NWX's DISC_ACK and said DISC again; by §2 K4NWX
+answered with its DISC_ACK and its identifier a second time, 8 s after the first. Sending the second
+DISC_ACK alone would save about 4 s and a second identifier, but the identifier would then come
+before the session's last control frame, and §97.119(a) asks for it at the end of each
+communication. The author kept §2: a DISC heard again is answered identifier and all.

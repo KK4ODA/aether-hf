@@ -398,6 +398,13 @@ class Ack:
         return self.reports and 0 <= index < WINDOW - 1 and bool((self.bitmap >> (index + 1)) & 1)
 
 
+def ack_flags(text: str) -> str:
+    """What follows the SNR in a decoded control frame's text: its flags, as the daemon spells
+    them (``flag ident``, `` measure``, ``fam floor``)."""
+    m = CONTROL.match(text)
+    return "" if m is None else " " + m["flags"].strip()
+
+
 def parse_control(text: str, t: float = 0.0) -> Ack | None:
     m = CONTROL.match(text)
     if m is None:
@@ -537,14 +544,20 @@ def transmissions(
 
 
 def acks_of(sender: two_sides.Side, kinds: tuple[str, ...]) -> list[Ack]:
-    """The receiver's control frames of ``kinds`` the sender decoded, on the sender's clock."""
+    """The receiver's control frames of ``kinds`` the sender decoded, on the sender's clock. A
+    DISC counts only when its flag says it carries the acknowledgement (ADR-0135 §7): the
+    master's DISC acknowledges the slave's last data, and one without the flag carries zeros."""
     out = []
     for f in sender.doc.get("frames") or []:
         if f.get("kind") != "control" or not f.get("decoded") or not f.get("control"):
             continue
-        ack = parse_control(str(f["control"]), float(f["t_s"]))
-        if ack is not None and ack.kind in kinds:
-            out.append(ack)
+        text = str(f["control"])
+        ack = parse_control(text, float(f["t_s"]))
+        if ack is None or ack.kind not in kinds:
+            continue
+        if ack.kind == "Disc" and " flag" not in ack_flags(text):
+            continue
+        out.append(ack)
     return out
 
 
@@ -1719,7 +1732,7 @@ def read_session(
     down_agrees = agreement(down, ladder) if numbered(down) else None
     down_blocks = reconstruct(down, ladder, receiver_records=records_engine(slave))
     up = transmissions(slave, master, 0.0)
-    attach_acks(up, acks_of(slave, ("Header",)))
+    attach_acks(up, acks_of(slave, ("Header", "Disc")))
     up_agrees = agreement(up) if numbered(up) else None
     up_blocks = reconstruct(up, receiver_records=records_engine(master))
     directions = []

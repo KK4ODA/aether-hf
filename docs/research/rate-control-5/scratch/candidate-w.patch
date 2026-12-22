@@ -1,0 +1,23 @@
+diff --git a/core/aether-link/src/rate.rs b/core/aether-link/src/rate.rs
+index 8a76bcb..cb345e5 100644
+--- a/core/aether-link/src/rate.rs
++++ b/core/aether-link/src/rate.rs
+@@ -539,7 +539,17 @@ impl RateController {
+     fn estimate_at(&self, mode: usize, snr_db: Option<f64>) -> f64 {
+         let cap = self.capacity.get(mode).copied().unwrap_or(0) as f64;
+         let air = self.frame_s.get(mode).copied().unwrap_or(1.0);
+-        let prior = snr_db.map_or(0.0, |snr| cap * self.prior_p(mode, snr));
++        // PROTOTYPE W (rate review 5): on the 2 300 Hz air the learned offset never prices a rung
++        // under the four fading channels' mean read 1 dB over the reading
++        let prior = snr_db.map_or(0.0, |snr| {
++            let p = self.prior_p(mode, snr);
++            let p = if self.prior_margin_db == WIDE_PRIOR_MARGIN_DB {
++                p.max(self.mean_prior_p(mode, snr + 1.0))
++            } else {
++                p
++            };
++            cap * p
++        });
+         let acc = self.account(mode);
+         let w = self.prior_frames;
+         (acc.bytes + w * prior) / (acc.air_s + w * air)
