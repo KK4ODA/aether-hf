@@ -1148,10 +1148,14 @@ def _kind(tx: SlotTransmit) -> str:
 def _ends_with_identifiers(sim: TwoStationSim, sent: list[list[SlotTransmit]]) -> None:
     """Each station's last transmission ends with its closing identifier, nothing of either
     went over the other's, and no identifier went anywhere but at a session's end: behind a
-    DISC_ACK, or alone."""
+    DISC_ACK, or alone. A DISC_ACK said again soon after the identifier goes alone and may come
+    after it (ADR-0075 §9)."""
     for who in (0, 1):
         assert sent[who], f"station {who} sent nothing"
-        last = sent[who][-1]
+        tail = list(sent[who])
+        while len(tail) > 1 and _kind(tail[-1]) == "disc_ack" and not tail[-1].identifier:
+            tail.pop()
+        last = tail[-1]
         assert last.identifier, (who, [_kind(t) for t in sent[who]])
         for tx in sent[who]:
             if tx.identifier:
@@ -1244,9 +1248,12 @@ def test_the_slave_starts_nothing_until_the_masters_identifier_is_over(
 
 @pytest.mark.parametrize("air", ["2300", "500"])
 @pytest.mark.parametrize("method", ["morse", "data"])
-def test_a_lost_disc_ack_is_answered_again_identifier_and_all(air: str, method: str) -> None:
-    """The master missed the first DISC_ACK and said DISC again: the slave answers each one with
-    its DISC_ACK and its identifier, so its identifier stays the last thing it sent."""
+def test_a_lost_disc_ack_is_answered_again_without_a_second_identifier(
+    air: str, method: str
+) -> None:
+    """The master missed the first DISC_ACK and said DISC again: the slave answers the second
+    with its DISC_ACK alone, its identifier having gone behind the first seconds before
+    (ADR-0075 §9; K4NWX on 2026-12-21 sent its identifier twice, 8 s apart)."""
     a, b = _pair(AIRS[air], identifier_s=5.5, identify_by=method)
     sim = TwoStationSim(a, b, snr_db=8.0, seed=22, frame_snr_offset=_lost(GrantKind.DISC_ACK, 1))
     sent = _on_air(sim)
@@ -1256,8 +1263,27 @@ def test_a_lost_disc_ack_is_answered_again_identifier_and_all(air: str, method: 
     sim.run(until=sim.t + 150.0)
     assert _ended(sim, 0) == "disconnected:closed"
     _ends_with_identifiers(sim, sent)
-    assert [_kind(t) for t in sent[1]].count("disc_ack") == 2
+    acks = [t for t in sent[1] if _kind(t) == "disc_ack"]
+    assert len(acks) == 2
+    assert [t.identifier for t in acks] == [True, False]
+    assert sum(t.identifier for t in sent[1]) == 1
     assert [_kind(t) for t in sent[0]].count("disc") == 2
+
+
+@pytest.mark.parametrize("method", ["morse", "data"])
+def test_a_disc_heard_again_long_after_the_identifier_carries_it_again(method: str) -> None:
+    """Past :attr:`GrantConfig.ident_again_after_s` a DISC_ACK said again carries the identifier
+    again, as before ADR-0075 §9."""
+    a, b = _pair(AIRS["2300"], identifier_s=5.5, identify_by=method)
+    b.cfg.ident_again_after_s = 0.0
+    sim = TwoStationSim(a, b, snr_db=8.0, seed=22, frame_snr_offset=_lost(GrantKind.DISC_ACK, 1))
+    sent = _on_air(sim)
+    a.connect("KK4XYZ")
+    sim.run(until=40.0)
+    a.disconnect()
+    sim.run(until=sim.t + 150.0)
+    acks = [t for t in sent[1] if _kind(t) == "disc_ack"]
+    assert [t.identifier for t in acks] == [True, True]
 
 
 @pytest.mark.parametrize("air", ["2300", "500"])

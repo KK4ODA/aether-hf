@@ -296,3 +296,26 @@ place on the air. A call the program places meanwhile to another station sends i
 a datagram wait while the identifier is owed (`held_for_busy`, `GrantedEngine::identifier_owed`):
 before this they waited only for the engine's closing hold. Test:
 `a_lost_link_is_told_at_once_and_a_closed_one_after_its_identifier`.
+
+## 9. Amendment (2026-12-22): a DISC_ACK said again soon after goes alone
+
+The author's decision after the review of 2026-12-21's sessions. At 21:18Z K2MO's DISC was answered
+by K4NWX's DISC_ACK and identifier. K2MO never detected that DISC_ACK (K2MO's recording has no
+announcement in its span; it had read K4NWX at +11 dB just before) and said DISC again on the floor.
+By §2 K4NWX answered with its DISC_ACK and its identifier a second time, 8 s after the first: about
+4 s more of its transmitter and a second identifier on the air.
+
+Now a slave whose closing identifier went behind a DISC_ACK answers a DISC heard again within
+`GrantConfig.ident_again_after_s` (60 s) of that identifier's end with the DISC_ACK alone. Its master
+missed the DISC_ACK, not the identifier. The engine marks the identifier sent only when its
+transmission is reported done (`on_tx_done`), so a DISC_ACK the gate dropped or an abort cut still
+owes it again as before (`_owe_again`). Past the 60 s, or in a new session, the DISC_ACK carries the
+identifier as §2 says.
+
+Regulatory: the identifier is then no longer the last frame of the session. It went at most 60 s
+before the DISC_ACK that follows it, inside the same communication's ten minutes (§97.119(a)). The
+author, as licensee, takes that reading. Model and port (`identified_at`), the replay vectors
+(`ident_again_after_s` in each session's configuration; sessions with a lost DISC_ACK change), the
+harness's identifier check (`IDENT_AGAIN_AFTER_S` in `session_matrix.py`). Tests:
+`test_a_lost_disc_ack_is_answered_again_without_a_second_identifier` and
+`test_a_disc_heard_again_long_after_the_identifier_carries_it_again`. No wire change.

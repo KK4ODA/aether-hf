@@ -120,6 +120,7 @@ def config_doc(c: GrantConfig) -> dict[str, Any]:
         "disc_patience_s": bits(c.disc_patience_s),
         "disc_drain_s": bits(c.disc_drain_s),
         "leave_repeats": c.leave_repeats,
+        "ident_again_after_s": bits(c.ident_again_after_s),
         "reply_wait_s": bits(c.reply_wait_s),
         "reply_quiet_s": bits(c.reply_quiet_s),
         "answer_floor_margin_db": bits(c.answer_floor_margin_db),

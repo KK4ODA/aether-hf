@@ -387,6 +387,11 @@ pub struct GrantConfig {
     pub disc_drain_s: f64,
     /// DISCs an aborting master says, one a slot, while nothing answers (ADR-0052).
     pub leave_repeats: usize,
+    /// A DISC heard again within this long of the end of the closing identifier this station
+    /// sent behind its `DISC_ACK` is answered with the `DISC_ACK` alone (ADR-0075 §9): its master
+    /// missed the `DISC_ACK`, not the identifier. On 2026-12-21 a lost `DISC_ACK` put K4NWX's
+    /// identifier on the air twice, 8 s apart.
+    pub ident_again_after_s: f64,
     /// How long a hand-over waits for the program's reply (ADR-0135). A program answers what it
     /// was handed 0.17–0.26 s after it arrives, which was after the station had decided its next
     /// transmission: each miss cost an exchange, about 5 s at 500 Hz. The master holds its next
@@ -538,6 +543,7 @@ impl Default for GrantConfig {
             disc_patience_s: 20.0,
             disc_drain_s: 60.0,
             leave_repeats: 3,
+            ident_again_after_s: 60.0,
             reply_wait_s: 0.35,
             reply_quiet_s: 0.1,
             answer_floor_margin_db: 3.0,
@@ -1077,6 +1083,10 @@ pub struct GrantedEngine {
     /// This station's closing identifier's length for the session under way or just ended:
     /// what its call or acceptance declared, so what the other station reckons with.
     my_ident_s: f64,
+    /// When the closing identifier this station sent behind a `DISC_ACK` of the session just
+    /// ended came off the air: a DISC heard again soon after is answered without it
+    /// (`GrantConfig::ident_again_after_s`). `None` until one has gone.
+    identified_at: Option<f64>,
     /// The closing identifier of a session that has ended, not yet handed over: its length, or 0
     /// (ADR-0075).
     id_owed: f64,
@@ -1391,6 +1401,7 @@ impl GrantedEngine {
             leave_repeats: 0,
             call_jitter: 0.0,
             my_ident_s: 0.0,
+            identified_at: None,
             id_owed: 0.0,
             id_alone: false,
             id_listen: false,
@@ -2068,6 +2079,7 @@ impl GrantedEngine {
         self.relayed = via.is_some();
         self.via = via;
         self.my_ident_s = self.ident_for(&self.my_call.clone());
+        self.identified_at = None;
         self.cause = "connect";
         // an identifier still owed to another station's session goes first: the call waits
         // for it, as for the last slot this station granted
@@ -2566,10 +2578,13 @@ impl GrantedEngine {
     /// is measured from it, as the other station measures it from the frames it hears end.
     pub fn on_tx_done(&mut self, now: f64, frames_end: Option<f64>) {
         self.now = self.now.max(now);
-        let Some((granted, _, _)) = self.in_flight.pop_front() else {
+        let Some((granted, ident, _)) = self.in_flight.pop_front() else {
             return;
         };
         self.note_echo(frames_end.unwrap_or(now));
+        if ident > 0.0 && self.state == State::Idle {
+            self.identified_at = Some(self.now);
+        }
         let current = self.slot.as_ref().map(|s| (s.id, s.final_));
         if let (Some(id), Some((slot_id, false))) = (granted, current)
             && id == slot_id
@@ -3798,6 +3813,7 @@ impl GrantedEngine {
         self.relayed = relayed;
         self.echo_until = f64::NEG_INFINITY;
         self.my_ident_s = self.ident_for(&req.dst);
+        self.identified_at = None;
         self.peer_capabilities = req.caps & !CAP_LEVEL_MASK & !CAP_VIA;
         self.peer_turnaround_s = turnaround;
         self.peer_identifier_s = req.identifier_s;
@@ -5079,8 +5095,10 @@ impl GrantedEngine {
     /// A `DISC_ACK`, and right behind it this station's closing identifier — the last thing it
     /// sends for the session, in the time every DISC grants it (07-protocol-8.md §5.4: the
     /// `DISC_ACK`'s slot always includes the identifier the slave declared). A DISC heard again is
-    /// answered again, identifier and all, so the identifier stays last (ADR-0075). Or a DISC, to
-    /// a left session's header, after which the other station closes.
+    /// answered again, identifier and all, so the identifier stays last (ADR-0075), unless the
+    /// identifier already went within `GrantConfig::ident_again_after_s`: then the `DISC_ACK` goes
+    /// alone (ADR-0075 §9). Or a DISC, to a left session's header, after which the other station
+    /// closes.
     fn send_disc_answer(&mut self, answer: &Answer) {
         let kind = if answer.what == AnswerKind::DiscAck {
             GrantKind::DiscAck
@@ -5091,7 +5109,10 @@ impl GrantedEngine {
         ctl.wide = self.wide();
         ctl.snr_db = answer.snr_db;
         let mut ident_s = 0.0;
-        if kind == GrantKind::DiscAck && self.my_ident_s > 0.0 {
+        let identified = self
+            .identified_at
+            .is_some_and(|at| self.now - at <= self.config.ident_again_after_s);
+        if kind == GrantKind::DiscAck && self.my_ident_s > 0.0 && !identified {
             ident_s = self.my_ident_s;
             self.id_owed = 0.0;
             self.id_call.clone_from(&self.my_call);
