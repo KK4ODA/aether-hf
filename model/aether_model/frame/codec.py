@@ -49,6 +49,9 @@ class FrameCodec:
         self.payload_bytes = mode.payload_bytes(layout)
         self.info_bits = mode.info_bits(layout)
         self.coded_bits = mode.coded_bits(layout)
+        self.blocks = mode.blocks(layout)
+        """LDPC blocks a frame, each with its own CRC, interleaved together (ADR-0164)."""
+        self.block_bits = mode.block_bits(layout)
         self.bg = mode.base_graph(layout)
         self.z = mode.lifting_size(layout)
         self.code = nr_ldpc_code(self.bg, self.z)
@@ -62,7 +65,7 @@ class FrameCodec:
         self._inv[self._perm] = k
 
     def _rate_matcher(self, rv: int) -> RateMatcher:
-        return RateMatcher(self.code, self.info_bits, self.coded_bits, rv=rv)
+        return RateMatcher(self.code, self.info_bits, self.block_bits, rv=rv)
 
     # ── transmit ──────────────────────────────────────────────────────
 
@@ -72,10 +75,13 @@ class FrameCodec:
                 f"payload must be exactly {self.payload_bytes} bytes, got {len(payload)}"
             )
         bits = np.unpackbits(np.frombuffer(payload, dtype=np.uint8))
-        info = np.zeros(self.code.k, dtype=np.uint8)
-        info[: self.info_bits] = PAYLOAD_CRC.attach(bits)
-        codeword = self.code.encode(info)
-        e = self._rate_matcher(rv).match(codeword)
+        matcher = self._rate_matcher(rv)
+        coded = []
+        for part in np.split(bits, self.blocks):
+            info = np.zeros(self.code.k, dtype=np.uint8)
+            info[: self.info_bits] = PAYLOAD_CRC.attach(part)
+            coded.append(matcher.match(self.code.encode(info)))
+        e = np.concatenate(coded)
         interleaved = np.empty_like(e)
         interleaved[self._perm] = e
         return self.constellation.map(interleaved)
@@ -92,6 +98,7 @@ class FrameCodec:
     ) -> tuple[bytes | None, FloatArray]:
         """Returns ``(payload or None, full-codeword LLR buffer)``.
 
+        The frame is read when every block of it is; the buffer holds the blocks end to end.
         Pass the returned buffer back as ``buffer`` with the next redundancy version to
         combine transmissions (HARQ-IR). ``None`` means the CRC failed.
         """
@@ -100,19 +107,27 @@ class FrameCodec:
             raise ValueError(f"expected {self.layout.qam_symbols} symbols, got {y.shape}")
         llr_interleaved = self.constellation.llr(y, noise_var)
         llr_e = llr_interleaved[self._perm]
-        full = self._rate_matcher(rv).recover(llr_e, buffer=buffer)
-        hard, _converged, _ = self.code.decode(full, max_iter=max_iter)
-        block = hard[: self.info_bits]
-        if not PAYLOAD_CRC.check(block):
-            return None, full
+        matcher = self._rate_matcher(rv)
+        held = [None] * self.blocks if buffer is None else np.split(buffer, self.blocks)
+        parts = [
+            matcher.recover(part, buffer=have)
+            for part, have in zip(np.split(llr_e, self.blocks), held, strict=True)
+        ]
+        full = np.concatenate(parts)
+        read = []
+        for part in parts:
+            hard, _converged, _ = self.code.decode(part, max_iter=max_iter)
+            if not PAYLOAD_CRC.check(hard[: self.info_bits]):
+                return None, full
+            read.append(hard[: self.info_bits - PAYLOAD_CRC.width])
+        block = np.concatenate(read)
         # The all-zero word is a codeword of every linear code and its CRC is zero, so a
         # decoder fed noise (a false detection, a frame read at the wrong start) converges
         # to it and "passes". No frame of ours is all zeros — the link layer never assigns
         # session 0 and its other frames have a non-zero kind — so the block is refused.
         if not block.any():
             return None, full
-        payload = np.packbits(block[: -PAYLOAD_CRC.width]).tobytes()
-        return payload, full
+        return np.packbits(block).tobytes(), full
 
     # ── introspection ─────────────────────────────────────────────────
 
@@ -123,7 +138,7 @@ class FrameCodec:
             "payload_bytes": self.payload_bytes,
             "info_bits": self.info_bits,
             "coded_bits": self.coded_bits,
-            "effective_rate": round(self.info_bits / self.coded_bits, 4),
+            "effective_rate": round(self.info_bits / self.block_bits, 4),
             "base_graph": self.bg,
             "z": self.z,
             "fillers": self.code.k - self.info_bits,

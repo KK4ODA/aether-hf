@@ -24,6 +24,7 @@ class Modulation(Enum):
     PSK8 = 3
     QAM16 = 4
     QAM64 = 6
+    QAM256 = 8
 
     @property
     def bits_per_symbol(self) -> int:

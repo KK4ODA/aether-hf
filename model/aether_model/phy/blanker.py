@@ -108,6 +108,11 @@ class NoiseBlanker:
             smooth = ndimage.median_filter(
                 seg_med, size=min(self.segment_span, n_seg), mode="nearest"
             )
+            # The segment a signal ends in is mostly silence, and its level is the silence's:
+            # up to 40 samples of a frame's last symbol went as impulses, which 256-QAM does not
+            # survive (ADR-0164). So a segment is judged by the louder of itself and the one
+            # before; the one after would cost the stream a segment's delay.
+            smooth = np.maximum(smooth, np.concatenate((smooth[:1], smooth[:-1])))
             level = np.repeat(smooth, w)
             if len(level) < n:  # the ragged tail keeps the last segment's level
                 level = np.concatenate((level, np.full(n - len(level), level[-1])))

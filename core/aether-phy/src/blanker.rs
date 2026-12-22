@@ -139,8 +139,14 @@ impl NoiseBlanker {
                 .collect();
             let smoothed = median_filter(&per_segment, self.segment_span.min(segments));
             let mut level: Vec<f64> = Vec::with_capacity(n);
-            for value in &smoothed {
-                level.extend(std::iter::repeat_n(*value, window));
+            // The segment a signal ends in is mostly silence, and its level is the silence's: up
+            // to 40 samples of a frame's last symbol went as impulses, which 256-QAM does not
+            // survive (ADR-0164). So a segment is judged by the louder of itself and the one
+            // before; the one after would cost the stream a segment's delay.
+            let mut before = smoothed[0];
+            for &value in &smoothed {
+                level.extend(std::iter::repeat_n(value.max(before), window));
+                before = value;
             }
             // the ragged tail keeps the last segment's level
             let last = *level.last().expect("segments >= 2");

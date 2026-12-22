@@ -100,10 +100,17 @@ points sit where the clipper works hardest: at the 5 dB target, 16-QAM 3/4 goes 
 still gain +0.25 … +0.50 dB."""
 
 
+CLIP_TARGET_256_DB = 9.0
+"""Clip target for 256-QAM (ADR-0164). Its points are half as far apart as 64-QAM's: at the
+7 dB target 256-QAM 7/8 decoded no frame of 12 at +25 dB on AWGN and at 9 dB all 12."""
+
+
 def clip_target_db(bits_per_symbol: int) -> float:
     """Clip target for a mode. Peak reduction is bought with in-band distortion, and how much
     a mode can absorb depends on whether its constellation carries information in amplitude:
     PSK rides through, QAM does not."""
+    if bits_per_symbol >= 8:
+        return CLIP_TARGET_256_DB
     return CLIP_TARGET_DENSE_DB if bits_per_symbol >= 4 else CLIP_TARGET_DB
 
 

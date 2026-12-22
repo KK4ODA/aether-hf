@@ -62,6 +62,12 @@ class FrameTransmitter:
                     )
                 pilot_no += 1
                 symbols.append(self.mod.symbol_values(None, full_pilot=True, chips=chips))
+            elif layout.dense:
+                values = self.mod.cmap.pilot_sequence
+                data = list(layout.data_carriers(i))
+                values[data] = qam[pos : pos + len(data)]
+                symbols.append(values)
+                pos += len(data)
             else:
                 symbols.append(self.mod.symbol_values(qam[pos : pos + self.n_data]))
                 pos += self.n_data
@@ -74,7 +80,7 @@ class FrameTransmitter:
         x = self.mod.modulate(self.symbol_values(header, layout, qam))
         if not self.papr_reduction:
             return x
-        target = clip_target_db(self.air.modes[header.mode].modulation.bits_per_symbol)
+        target = clip_target_db(self.air.mode(header.mode).modulation.bits_per_symbol)
         return self._clipper(target).process(x)
 
     def burst(

@@ -62,9 +62,12 @@ from typing import TypedDict
 from aether_model.link.frames import (
     CAP_CHAT,
     CAP_COMPRESSION,
+    CAP_FAST,
     CAP_LEVEL_MASK,
     CAP_VIA,
     CONNECT_BODY_8_BYTES,
+    FAST_MAX_DATA,
+    FAST_ROOMS,
     FM_PROTOCOL_BASE,
     FRAGMENT_HEADER,
     MAX_BURST,
@@ -478,7 +481,7 @@ class GrantConfig:
     """Overrides of the rate controller's settings (:class:`RateController`), for benches."""
     initial_mode: int = 0
     """The rung this station's data goes at before its rate controller has a reading."""
-    max_mode: int = 19
+    max_mode: int = 25
     ceiling: int | None = None
     """The fastest rung the rules allow this station to send at, where it is now — the
     regulatory policy's answer (ADR-0018), which link adaptation never overrides: an
@@ -1484,8 +1487,16 @@ class GrantedEngine:
         return self.cfg.protocol >= WIDE_PROTOCOL
 
     @property
+    def _fast(self) -> bool:
+        """Whether both stations of this session offer the dense rungs and the longer
+        transmissions (ADR-0165)."""
+        return bool(self.cfg.capabilities & self.peer_capabilities & CAP_FAST)
+
+    @property
     def _max_data(self) -> int:
-        return WIDE_MAX_DATA if self._wide else MAX_DATA
+        if self._wide:
+            return WIDE_MAX_DATA
+        return FAST_MAX_DATA if self._fast else MAX_DATA
 
     @property
     def _seq_window(self) -> int:
@@ -1493,6 +1504,8 @@ class GrantedEngine:
 
     @property
     def _want_max(self) -> int:
+        if self._fast:
+            return 2 * FAST_MAX_DATA  # an answer's own frames, and the largest room beyond them
         return WIDE_FIELD_MAX if self._wide else WANT_MAX
 
     @property
@@ -1706,7 +1719,7 @@ class GrantedEngine:
         else:
             ctl = None
             with contextlib.suppress(ValueError):
-                ctl = GrantFrame.decode(payload)
+                ctl = GrantFrame.decode(payload, fast=self._fast)
             if ctl is not None:
                 self._on_control(ctl, frame)
 
@@ -1889,7 +1902,8 @@ class GrantedEngine:
         )
         # FM's wide rooms (ADR-0151) keep the six-frame exchange here: Gate 6's J.2 declares a
         # cut lost within 60 s, and 22-frame exchanges made three of them about 100 s.
-        rooms = MAX_DATA if self._wide else None
+        # The fast session's twelve (ADR-0165) keep it too: a lost link is told as soon.
+        rooms = MAX_DATA if self._wide or self._fast else None
         return max(self.cfg.link_timeout_s, exchanges * self._exchange_s(rooms))
 
     def _silence_limit(self) -> float:
@@ -1930,9 +1944,10 @@ class GrantedEngine:
     # ── rate and family ───────────────────────────────────────────────
 
     def _cap(self) -> int:
-        if self.cfg.ceiling is None:
-            return self.cfg.max_mode
-        return min(self.cfg.max_mode, self.cfg.ceiling)
+        top = self.cfg.max_mode
+        if self.timing.common_modes is not None and not self._fast:
+            top = min(top, self.timing.common_modes - 1)
+        return top if self.cfg.ceiling is None else min(top, self.cfg.ceiling)
 
     def _floor_only(self) -> bool:
         return self.cfg.ceiling is not None and self.timing.is_floor(self.cfg.ceiling)
@@ -2045,6 +2060,10 @@ class GrantedEngine:
         if limits:
             floor["echo_limit"] = limits
         table = dict(thresholds if thresholds is not None else RateController().thresholds)
+        if self.timing.common_modes is not None and not self._fast:
+            # with the dense rungs in it, the front (:func:`usable_modes`) leaves out ordinary
+            # rungs that are the best this session has
+            table = {m: t for m, t in table.items() if m < self.timing.common_modes}
         capacity = self.timing.data_capacity or {}
         payload = capacity or {m: 0 for m in table}
         frame_s = {m: self.timing.data_frame_s_for(m) for m in table}
@@ -2518,6 +2537,7 @@ class GrantedEngine:
         self._echo_until = -math.inf
         self._my_ident_s = self._ident_for(self.my_call)
         self.peer_capabilities = req.caps & ~CAP_LEVEL_MASK & ~CAP_VIA & 0xFF
+        self.rate = self._rate_controller()  # on the rungs this session has
         self._peer_turnaround_s = turnaround
         self._peer_identifier_s = req.identifier_s
         self._peer_caller_code = caller_code(req.src)
@@ -2576,6 +2596,7 @@ class GrantedEngine:
             identifier_s=self._my_ident_s,
             compression=bool(self.cfg.capabilities & CAP_COMPRESSION),
             chat=bool(self.cfg.capabilities & CAP_CHAT),
+            fast=self._fast,
         )
         self._transmit(
             [TxFrame(Container.CONTROL, ctl.encode(), floor=answer.floor)],
@@ -2604,6 +2625,7 @@ class GrantedEngine:
             return
         self._disarm("connect")
         self.peer_capabilities = acc.capabilities()
+        self.rate = self._rate_controller()  # on the rungs this session has
         self._peer_turnaround_s = acc.turnaround_s
         if self._relayed:
             self._peer_turnaround_s = max(acc.turnaround_s, self.cfg.relay_turnaround_s)
@@ -3011,6 +3033,18 @@ class GrantedEngine:
             return min(1, fit), False, 0
         return 0, False, 0
 
+    def _fast_room(self, n: int, rung: int) -> int:
+        """The room a fast session's header can state for ``n`` frames (:data:`FAST_ROOMS`): the
+        smallest that holds them, or the largest that fits a transmission. An answer states its
+        own length, so what it leaves empty costs nothing when it is heard."""
+        frame = self._frame_s(self.timing.is_floor(rung))
+        fit = self.cfg.max_data_frames
+        if self.cfg.max_burst_s is not None:
+            room = self.cfg.max_burst_s - self._ctl_s(True) - self._peer_identifier_s
+            fit = min(fit, max(0, int(room / frame + 1e-9)))
+        rooms = [r for r in FAST_ROOMS if r <= fit]
+        return next((r for r in rooms if r >= n), rooms[-1])
+
     def _elide(self, n: int, open_window: bool, wanted: bool) -> bool:
         """Whether this transmission may go without its header (R7): data only, nothing granted
         beyond an answer, the gap at level 0, nothing to acknowledge or recommend anew, the last
@@ -3075,6 +3109,8 @@ class GrantedEngine:
         if reply:
             n = max(n, 1)
             elide = elide and reply_level == 0
+        if self._fast and not open_window:
+            n = self._fast_room(n, sized)
         # data above the rung the slave asks for is a bet that it decodes — the Test's ladder
         # pins its rungs there — and when none of it does, a transmission without its header
         # granted nothing: a wait and a floor poll. An ordinary header is cheap, so it goes
@@ -3105,6 +3141,7 @@ class GrantedEngine:
                 GrantKind.HEADER,
                 self.session & 0x7F,
                 wide=self._wide,
+                fast=self._fast,
                 count=len(data),
                 data_floor=data_floor,
                 level=level,
@@ -3149,6 +3186,7 @@ class GrantedEngine:
             GrantKind.DISC,
             self.session & 0x7F,
             wide=self._wide,
+            fast=self._fast,
             level=level,
             fam=wanted,
             flag=True,
@@ -3428,6 +3466,7 @@ class GrantedEngine:
             GrantKind.ANSWER,
             self.session & 0x7F,
             wide=self._wide,
+            fast=self._fast,
             count=len(data),
             # with no data after it, the bit says where this station's data can go: only on
             # the floor, when its ceiling or its pinned rung is there
@@ -4198,7 +4237,8 @@ class GrantedEngine:
             self._missed = self._missed_unknown
         else:
             slots = {r.slot for r in records}
-            self._missed = min(self._max_data, sum(1 for k in range(stated) if k not in slots))
+            missed = sum(1 for k in range(stated) if k not in slots)
+            self._missed = min(self._missed_unknown - 1, missed)
         return sum(snrs) / len(snrs) if snrs else None
 
     def _receive_window(self) -> tuple[int, list[int], int]:
@@ -4305,6 +4345,7 @@ class GrantedEngine:
             GrantKind.DISC,
             session & 0x7F,
             wide=self._wide,
+            fast=self._fast,
             fam=self._two_families,
             level=self._silence_level,
             ident=self._peer_identifier_s > 0,

@@ -105,6 +105,7 @@ def phy_timing(params: WaveformParams = WIDE_2300, start_of_frame: bool = True) 
             (PREAMBLE_SYMBOLS + 2) * params.symbol_period_s if start_of_frame else None
         ),
         data_capacity=caps,
+        common_modes=air.common_rungs if air.common_rungs < air.n_rungs else None,
         mode_threshold_db=dict(thresholds),
         control_threshold_db=dict(controls),
         floor_data_frame_s=floor_s.pop(),

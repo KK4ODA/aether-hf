@@ -87,9 +87,9 @@ class Modem:
         return self.air.modes
 
     def data_burst(self, payload: bytes, mode: Mode, rv: int = 0, follows: int = 0) -> ComplexArray:
-        """An OFDM DATA frame at ``mode`` on the LONG layout, saying ``follows`` more frames of
+        """An OFDM DATA frame at ``mode`` on the mode's layout, saying ``follows`` more frames of
         its burst come after it (ADR-0041)."""
-        layout = self.air.long
+        layout = self.air.mode_layout(mode)
         codec = self.codec(mode, layout)
         return self.tx.baseband(
             FrameHeader(FrameType.DATA, mode.index, rv, min(follows, MAX_FOLLOWS)),
@@ -128,7 +128,7 @@ class Modem:
     def payload_bytes(self, mode: Mode | None = None) -> int:
         """Payload bytes of an OFDM DATA frame at ``mode``, or of an ordinary control frame."""
         return (
-            self.codec(mode, self.air.long).payload_bytes
+            self.codec(mode, self.air.mode_layout(mode)).payload_bytes
             if mode
             else self.codec(self.air.control_mode, self.air.short).payload_bytes
         )
@@ -147,7 +147,7 @@ class Modem:
         """Decode a demodulated frame with the RV it announced, optionally soft-combining
         with ``buffer`` (HARQ-IR). Returns ``(payload or None, llr buffer)``."""
         control = frame.sync.header.frame_type is FrameType.CONTROL
-        mode = self.air.control_mode if control else self.air.modes[frame.mode]
+        mode = self.air.control_mode if control else self.air.mode(frame.mode)
         return self.codec(mode, frame.layout).decode(
             frame.symbols, frame.noise_var, rv=frame.rv, buffer=buffer
         )
@@ -159,14 +159,14 @@ class Modem:
         if sync.header.frame_type is FrameType.CONTROL:
             payload, _ = self.decode_frame(frame, buffer)
             return DecodedFrame(payload, frame, self.air.control_mode)
-        mode = self.air.modes[frame.mode]
+        mode = self.air.mode(frame.mode)
         payload, _ = self.decode_frame(frame, buffer)
         if payload is None and frame.mode_confidence < MODE_RETRY_CONFIDENCE:
             # the chip metric was close: try the runner-up (mode, rv) before giving up
             alt = self.rx.receive(x, sync, hypothesis=frame.chip_runner_up)
             payload, _ = self.decode_frame(alt, buffer)
             if payload is not None:
-                return DecodedFrame(payload, alt, self.air.modes[alt.mode])
+                return DecodedFrame(payload, alt, self.air.mode(alt.mode))
         return DecodedFrame(payload, frame, mode)
 
     def decode_tone(self, x: ComplexArray, sync: ToneSync) -> DecodedFrame:

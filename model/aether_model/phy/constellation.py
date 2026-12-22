@@ -1,6 +1,6 @@
 """Gray-labelled constellations with a vectorized max-log LLR demapper (roadmap P1-2).
 
-Mappings follow the public definitions in 3GPP TS 38.211 §5.1 for QPSK, 16-QAM and 64-QAM
+Mappings follow the public definitions in 3GPP TS 38.211 §5.1 for QPSK and 16-, 64- and 256-QAM
 (bit-to-symbol formulas reproduced below), real ±1 for BPSK, and a Gray-coded circle for
 8-PSK. All constellations have unit mean power. Bit order within a symbol is MSB-first:
 symbol index ``k = Σ b_i · 2^(m-1-i)``.
@@ -58,6 +58,10 @@ def _points(modulation: Modulation) -> ComplexArray:
         i = s[:, 0] * (4.0 - s[:, 2] * (2.0 - s[:, 4]))
         q = s[:, 1] * (4.0 - s[:, 3] * (2.0 - s[:, 5]))
         return ((i + 1j * q) / np.sqrt(42.0)).astype(np.complex128)
+    if modulation is Modulation.QAM256:  # 38.211 5.1.6
+        i = s[:, 0] * (8.0 - s[:, 2] * (4.0 - s[:, 4] * (2.0 - s[:, 6])))
+        q = s[:, 1] * (8.0 - s[:, 3] * (4.0 - s[:, 5] * (2.0 - s[:, 7])))
+        return ((i + 1j * q) / np.sqrt(170.0)).astype(np.complex128)
     raise ValueError(f"unsupported modulation {modulation}")
 
 

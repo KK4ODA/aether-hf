@@ -40,8 +40,10 @@ def test_llr_sign_matches_bits_and_hard_decisions(
 ) -> None:
     c = constellation(mod)
     bits = rng.integers(0, 2, 400 * mod.bits_per_symbol).astype(np.uint8)
-    y = c.map(bits) + 0.05 * complex_normal(rng, 400)
-    llr = c.llr(y, noise_var=0.05**2)
+    # half the distance between neighbours is 0.154 at 64-QAM and 0.077 at 256-QAM
+    noise = 0.05 if mod.bits_per_symbol <= 6 else 0.015
+    y = c.map(bits) + noise * complex_normal(rng, 400)
+    llr = c.llr(y, noise_var=noise**2)
     assert np.array_equal((llr < 0).astype(np.uint8), bits)
     assert np.array_equal((llr < 0).astype(np.uint8), c.hard(y))
 

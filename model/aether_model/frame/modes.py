@@ -65,9 +65,31 @@ class FrameLayout:
     pilot_smoothing: int = 1
     """Symbols either side over which the receiver averages its comb-pilot channel
     estimate: ±1."""
+    dense: bool = False
+    """The dense layout (ADR-0164): one full pilot symbol, the first, and on the others a pilot
+    every :attr:`comb`-th carrier, moved by half of that from one symbol to the next, both band
+    edges always pilots. Over two symbols the pilots sit where the ordinary comb's do."""
+
+    @property
+    def comb(self) -> int:
+        """Carriers between two pilots of one symbol."""
+        return self.waveform.pilot_carrier_spacing * (2 if self.dense else 1)
+
+    def pilot_carriers(self, symbol: int) -> tuple[int, ...]:
+        """The pilot carriers of data symbol ``symbol`` when it is not a full pilot symbol."""
+        n = self.waveform.n_carriers
+        first = self.comb // 2 if self.dense and symbol % 2 else 0
+        return tuple(sorted({0, n - 1, *range(first, n, self.comb)}))
+
+    def data_carriers(self, symbol: int) -> tuple[int, ...]:
+        """The carriers of data symbol ``symbol`` that carry coded bits."""
+        held = set(self.pilot_carriers(symbol))
+        return tuple(k for k in range(self.waveform.n_carriers) if k not in held)
 
     @property
     def pilot_symbol_indices(self) -> tuple[int, ...]:
+        if self.dense:
+            return (0,)
         p = self.waveform.pilot_symbol_period
         return tuple(range(0, self.data_symbols, p)) if p else ()
 
@@ -82,6 +104,8 @@ class FrameLayout:
     @property
     def qam_symbols(self) -> int:
         """Data-carrier slots available for coded bits in one frame."""
+        if self.dense:
+            return sum(len(self.data_carriers(i)) for i in range(1, self.data_symbols))
         return self.n_payload_symbols * self.waveform.n_data_carriers
 
     @property
@@ -102,6 +126,11 @@ LONG = FrameLayout("long", data_symbols=32)
 SHORT = FrameLayout("short", data_symbols=12)
 """Control frames (ACK, connect, ping): 14 symbols ≈ 0.43 s; 10 × 42 = 420 QAM symbols →
 7 payload bytes at the control mode (BPSK 1/5)."""
+DENSE = FrameLayout("dense", data_symbols=32, dense=True)
+"""The fast rungs' data frames (ADR-0164): as long as :data:`LONG`, with 1 503 QAM symbols."""
+
+MAX_BLOCK_BITS = 8448
+"""The largest LDPC information block, CRC included (TS 38.212 §5.2.2, base graph 1)."""
 
 
 def select_base_graph(payload_bits: int, rate: Fraction) -> int:
@@ -125,23 +154,31 @@ class Mode:
     def coded_bits(self, layout: FrameLayout) -> int:
         return layout.qam_symbols * self.modulation.bits_per_symbol
 
+    def blocks(self, layout: FrameLayout) -> int:
+        """LDPC blocks a frame carries: one, but for the fastest dense modes (ADR-0164)."""
+        return -(-int(self.coded_bits(layout) * self.code_rate) // MAX_BLOCK_BITS)
+
+    def block_bits(self, layout: FrameLayout) -> int:
+        """Coded bits a block; a frame's blocks are equal."""
+        return self.coded_bits(layout) // self.blocks(layout)
+
     def info_bits(self, layout: FrameLayout) -> int:
-        """K′ = payload + CRC, rounded down to a whole payload byte count."""
-        raw = int(self.coded_bits(layout) * self.code_rate)
+        """K′ of one block = payload + CRC, rounded down to a whole payload byte count."""
+        raw = int(self.block_bits(layout) * self.code_rate)
         payload_bytes = (raw - PAYLOAD_CRC.width) // 8
         return payload_bytes * 8 + PAYLOAD_CRC.width
 
     def payload_bytes(self, layout: FrameLayout) -> int:
-        return (self.info_bits(layout) - PAYLOAD_CRC.width) // 8
+        return self.blocks(layout) * ((self.info_bits(layout) - PAYLOAD_CRC.width) // 8)
 
     def base_graph(self, layout: FrameLayout) -> int:
-        return select_base_graph(self.payload_bytes(layout) * 8, self.code_rate)
+        return select_base_graph(self.info_bits(layout) - PAYLOAD_CRC.width, self.code_rate)
 
     def lifting_size(self, layout: FrameLayout) -> int:
         return select_lifting_size(self.base_graph(layout), self.info_bits(layout))
 
     def effective_rate(self, layout: FrameLayout) -> float:
-        return self.info_bits(layout) / self.coded_bits(layout)
+        return self.info_bits(layout) / self.block_bits(layout)
 
     def net_bit_rate(self, layout: FrameLayout) -> float:
         """Payload bits per second of frame air time (no ACK turnaround included)."""
@@ -169,6 +206,17 @@ MODES: tuple[Mode, ...] = (
     Mode(13, Modulation.QAM64, _f(5, 6)),
 )
 """Ordered from most robust to fastest; the rate controller steps along this list."""
+
+DENSE_MODES: tuple[Mode, ...] = (
+    Mode(14, Modulation.QAM64, _f(2, 3)),
+    Mode(15, Modulation.QAM64, _f(3, 4)),
+    Mode(16, Modulation.QAM256, _f(2, 3)),
+    Mode(17, Modulation.QAM256, _f(3, 4)),
+    Mode(18, Modulation.QAM256, _f(5, 6)),
+    Mode(19, Modulation.QAM256, _f(7, 8)),
+)
+"""The modes of the :data:`DENSE` layout (ADR-0164), indexed after :data:`MODES`. Two stations
+use them only once both have said they can."""
 
 CONTROL_MODE = MODES[0]
 """The 2 300 Hz air's OFDM control frames (ACK, POLL, TURN, DISC) use the most robust mode
@@ -652,6 +700,26 @@ class AirInterface:
     """The tone floor's data kinds (ADR-0013): the ladder's first rungs."""
     tone_control: ToneKind = TONE_CONTROL
     """The control frame while the link runs the floor."""
+    dense: FrameLayout | None = None
+    """The dense layout, where the air has one (ADR-0164)."""
+    dense_modes: tuple[Mode, ...] = ()
+    """The dense layout's modes: the ladder's last rungs."""
+
+    def mode(self, index: int) -> Mode:
+        """The OFDM mode a frame's chips name."""
+        return (*self.modes, *self.dense_modes)[index]
+
+    def mode_layout(self, mode: Mode) -> FrameLayout:
+        """The layout a DATA frame at ``mode`` goes out on."""
+        if mode.index < len(self.modes):
+            return self.long
+        assert self.dense is not None
+        return self.dense
+
+    @property
+    def common_rungs(self) -> int:
+        """The rungs every station of this air has: those under the dense ones."""
+        return len(self.tone_data) + len(self.ofdm_ladder)
 
     @property
     def control_mode(self) -> Mode:
@@ -662,14 +730,18 @@ class AirInterface:
     @cached_property
     def ladder(self) -> tuple[Rung, ...]:
         """Every rung, most robust first: the tone floor's data kinds, then the OFDM modes
-        of :attr:`ofdm_ladder` on the LONG layout."""
+        of :attr:`ofdm_ladder` on the LONG layout, then the dense ones."""
         tones = [Rung(i, tone=k) for i, k in enumerate(self.tone_data)]
         base = len(tones)
         ofdm = [
             Rung(base + j, mode=self.modes[m], layout=self.long)
             for j, m in enumerate(self.ofdm_ladder)
         ]
-        return (*tones, *ofdm)
+        dense = [
+            Rung(base + len(ofdm) + j, mode=m, layout=self.dense)
+            for j, m in enumerate(self.dense_modes)
+        ]
+        return (*tones, *ofdm, *dense)
 
     @property
     def floor_modes(self) -> int:
@@ -679,7 +751,7 @@ class AirInterface:
 
     @property
     def n_modes(self) -> int:
-        """OFDM modes in the table — what the chip sequences are indexed by."""
+        """OFDM modes of the ordinary layouts — what their chip sequences are indexed by."""
         return len(self.modes)
 
     @property
@@ -701,6 +773,10 @@ class AirInterface:
 
     def rung_of(self, ofdm_mode: int) -> int:
         """The rung an OFDM mode sits on (``ValueError`` if it is on none)."""
+        if ofdm_mode >= len(self.modes):
+            if ofdm_mode - len(self.modes) >= len(self.dense_modes):
+                raise ValueError(f"no OFDM mode {ofdm_mode}")
+            return self.common_rungs + ofdm_mode - len(self.modes)
         return self.floor_modes + self.ofdm_ladder.index(ofdm_mode)
 
     def data_layout(self, rung: int) -> FrameLayout:
@@ -716,7 +792,7 @@ class AirInterface:
     @property
     def layouts(self) -> tuple[FrameLayout, ...]:
         """Every OFDM layout of this air."""
-        return (self.long, self.short)
+        return (self.long, self.short, *(() if self.dense is None else (self.dense,)))
 
 
 WIDE = AirInterface(
@@ -728,6 +804,8 @@ WIDE = AirInterface(
     0.36,
     ofdm_ladder=tuple(range(len(MODES))),
     tone_data=(*TONE_DATA, *TONE_FAST),
+    dense=DENSE,
+    dense_modes=DENSE_MODES,
 )
 NARROW = AirInterface(
     NARROW_500,

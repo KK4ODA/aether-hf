@@ -1,6 +1,6 @@
 """Frame error rate, throughput and acquisition probability vs SNR (roadmap P1-7).
 
-    python tools/bench_phy.py [--channels awgn,good,moderate,poor] [--modes 0,2,4,6,8,10,13]
+    python tools/bench_phy.py [--channels awgn,good,moderate,poor] [--modes 0,2,4,6,8,10,13,14]
                               [--frames 30] [--step 1.0] [--out bench/baselines/phy_fer.csv]
                               [--bandwidth 2300|500]
 
@@ -54,6 +54,12 @@ _START_AWGN = {
     11: 11,
     12: 13,
     13: 15,
+    14: 10,
+    15: 12,
+    16: 14,
+    17: 17,
+    18: 19,
+    19: 20,
 }
 # The narrow table starts where the wide table's same (modulation, rate) starts, less the
 # ≈ 6.8 dB a 500 Hz signal gains per carrier at the same 3 kHz-referenced SNR, and a little.
@@ -83,7 +89,7 @@ def start_snr(air: AirInterface, mode_idx: int, channel: str) -> float:
 def run_point(
     modem: Modem, channel: str, mode_idx: int, snr_db: float, frames: int, seed0: int
 ) -> dict[str, float | int | str]:
-    mode = modem.modes[mode_idx]
+    mode = modem.air.mode(mode_idx)
     n_payload = modem.payload_bytes(mode)
     acquired = decoded = 0
     snr_est: list[float] = []
@@ -123,7 +129,7 @@ def run_point(
         "acquired": acquired,
         "decoded": decoded,
         "fer": round(fer, 4),
-        # per second of an OFDM data frame: every OFDM mode goes out on LONG
+        # per second of an OFDM data frame: every mode's is as long as LONG
         "throughput_bps": round(8 * n_payload * (1 - fer) / modem.air.long.duration_s),
         "mean_reported_snr_db": round(float(np.mean(snr_est)), 2) if snr_est else "",
         "seconds": round(time.perf_counter() - t0, 1),
@@ -151,7 +157,9 @@ def main() -> int:
         else ("bench/baselines/phy_fer_500.csv")
     )
     modes_default = (
-        "0,2,4,6,8,10,13" if args.bandwidth == 2300 else ",".join(str(m) for m in air.ofdm_ladder)
+        "0,2,4,6,8,10,13,14,15,16,17,18,19"
+        if args.bandwidth == 2300
+        else ",".join(str(m) for m in air.ofdm_ladder)
     )
     rows: list[dict[str, float | int | str]] = []
     for channel in args.channels.split(","):

@@ -33,7 +33,7 @@ from __future__ import annotations
 import math
 import struct
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, IntFlag
 
 WINDOW = 16
@@ -329,6 +329,22 @@ CAP_VIA = 0x20
 named in the frame after it (:class:`ViaBody`). The try is the connect request and that frame,
 back to back; the called station answers only the digipeater's relay of it."""
 
+CAP_FAST = 0x80
+"""Capability bit 7, in a call of the 2 300 Hz air (ADR-0165): the caller decodes the dense rungs
+(20-25, ADR-0164) and reads :data:`FAST_MAX_DATA` data frames a transmission. The called station
+states the same in its acceptance (:attr:`AcceptFrame.fast`), and only to a caller that said it;
+when both do, the session may use both. A station of an earlier version leaves the bit clear and
+ignores it."""
+
+FAST_MAX_DATA = 12
+"""The most data frames of a transmission in a session whose two stations offer
+:data:`CAP_FAST` (ADR-0165): twice :data:`~aether_model.link.granted.MAX_DATA`, so that an
+exchange's fixed 2.6 s weigh on 12.6 s of data where they weighed on 6.3."""
+
+FAST_ROOMS = (0, 1, 2, 3, 4, 5, 8, FAST_MAX_DATA)
+"""What a control frame's three-bit ``n`` means in such a session: the floor's rooms exactly
+(five of its frames fill the 30 s a key may last), the ordinary family's in three larger steps."""
+
 CAP_CHAT = 0x40
 """Capability bit 6, in a call (ADR-0155): the caller speaks Aether Chat's records (ADR-0154). The
 called station states the same in its acceptance (:attr:`AcceptFrame.chat`); when both do, the
@@ -554,12 +570,25 @@ class GrantFrame:
     ``n`` and ``missed`` up to :data:`WIDE_FIELD_MAX`, the bitmap :data:`WIDE_WINDOW` bits. A
     decoded frame reads them whenever they are there."""
 
+    fast: bool = field(default=False, compare=False)
+    """Encode as a session of two :data:`CAP_FAST` stations does (ADR-0165): byte 6's spare bit
+    is ``count``'s fourth, and ``n`` is an index into :data:`FAST_ROOMS` — of the frames granted
+    in a header; in an answer, of the frames queued beyond the ``count`` it carries. An open
+    window's ``n`` is its size step, as ever."""
+
     def encode(self) -> bytes:
         snr = (
             GRANT_SNR_UNKNOWN
             if self.snr_db is None
             else max(-31, min(31, round(self.snr_db))) & 0x3F
         )
+        if self.fast:
+            n = self.n if self._window_step else room_index(self.n - self._rooms_after)
+            seven = bytearray(
+                self._seven(self.count & 0x07, n, min(self.missed, MISSED_UNKNOWN), snr)
+            )
+            seven[6] |= self.count & 0x08
+            return bytes(seven)
         if self.wide:
             count = min(self.count, WIDE_FIELD_MAX)
             n = min(self.n, WIDE_FIELD_MAX)
@@ -571,6 +600,16 @@ class GrantFrame:
         return self._seven(
             min(self.count, 7), min(self.n, 7), min(self.missed, MISSED_UNKNOWN), snr
         )
+
+    @property
+    def _window_step(self) -> bool:
+        """``n`` is an open window's size step, not a number of frames."""
+        return self.kind is GrantKind.HEADER and self.flag
+
+    @property
+    def _rooms_after(self) -> int:
+        """The frames ``n`` counts from in a fast session: an answer's own."""
+        return self.count if self.kind is GrantKind.ANSWER else 0
 
     def _seven(self, count: int, n: int, missed: int, snr: int) -> bytes:
         return bytes(
@@ -589,9 +628,16 @@ class GrantFrame:
         )
 
     @classmethod
-    def decode(cls, payload: bytes) -> GrantFrame:
+    def decode(cls, payload: bytes, *, fast: bool = False) -> GrantFrame:
+        """``fast``: read it as a frame of a session of two :data:`CAP_FAST` stations."""
         if len(payload) < CONTROL_BYTES:
             raise ValueError("short CONTROL payload")
+        if fast:
+            ctl = cls.decode(payload[:CONTROL_BYTES])
+            ctl = replace(ctl, count=ctl.count | (payload[6] & 0x08), fast=True)
+            if ctl._window_step:
+                return ctl
+            return replace(ctl, n=FAST_ROOMS[ctl.n] + ctl._rooms_after)
         raw = payload[2] & 0x3F
         snr = None if raw == GRANT_SNR_UNKNOWN else float(raw - 64 if raw >= 32 else raw)
         kind = GrantKind(payload[0] >> 6)
@@ -635,6 +681,12 @@ class GrantFrame:
         return (
             self.reports and 0 <= index < WIDE_WINDOW - 1 and bool((self.bitmap >> (index + 1)) & 1)
         )
+
+
+def room_index(frames: int) -> int:
+    """The index in :data:`FAST_ROOMS` of the smallest room that holds ``frames``, the largest
+    room when none does."""
+    return next((i for i, r in enumerate(FAST_ROOMS) if r >= frames), len(FAST_ROOMS) - 1)
 
 
 def seq_after(seq: int, n: int = 1) -> int:
@@ -685,7 +737,7 @@ class AcceptFrame:
 
         0: kind ANSWER (2) | 0 (3) | 0 (1) | level (2)
         1: 0 (7) | chat (1)
-        2: 0 (2) | SNR (6)
+        2: fast (1) | 0 (1) | SNR (6)
         3: bandwidth (2) | version (6)
         4: caller code (7) | compression (1)
         5: session (8)
@@ -695,7 +747,8 @@ class AcceptFrame:
     ``compression``: the called station offers stream compression (capability bit 0, §7.3: used
     only if both offer it); ``turnaround``: 0–1.5 s in 0.1 s steps; ``identifier``: its closing
     Morse identifier, 0–7.5 s in 0.5 s steps; ``chat``: the called station speaks Aether Chat's
-    records (ADR-0155: byte 1's bit 0, which an acceptance of an earlier version leaves clear)."""
+    records (ADR-0155: byte 1's bit 0, which an acceptance of an earlier version leaves clear);
+    ``fast``: it offers :data:`CAP_FAST` to a caller that did (ADR-0165)."""
 
     caller: int
     session: int
@@ -707,12 +760,16 @@ class AcceptFrame:
     identifier_s: float = 0.0
     compression: bool = False
     chat: bool = False
+    fast: bool = False
 
     def capabilities(self) -> int:
         """The called station's capability byte as the acceptance states it: its bandwidth, its
-        compression and Aether Chat (no level: an answer carries none)."""
+        compression, Aether Chat and the fast session (no level: an answer carries none)."""
         return (
-            ((self.bandwidth & 0x03) << 1) | int(self.compression) | (CAP_CHAT if self.chat else 0)
+            ((self.bandwidth & 0x03) << 1)
+            | int(self.compression)
+            | (CAP_CHAT if self.chat else 0)
+            | (CAP_FAST if self.fast else 0)
         )
 
     def encode(self) -> bytes:
@@ -725,7 +782,7 @@ class AcceptFrame:
             [
                 (GrantKind.ANSWER.value << 6) | (self.level & 0x03),
                 int(self.chat),
-                snr,
+                (int(self.fast) << 7) | snr,
                 ((self.bandwidth & 0x03) << 6) | (self.version & 0x3F),
                 ((self.caller & 0x7F) << 1) | int(self.compression),
                 self.session & 0xFF,
@@ -749,6 +806,7 @@ class AcceptFrame:
             identifier_s=(payload[6] & 0x0F) / 2,
             compression=bool(payload[4] & 0x01),
             chat=bool(payload[1] & 0x01),
+            fast=bool(payload[2] & 0x80),
         )
 
 

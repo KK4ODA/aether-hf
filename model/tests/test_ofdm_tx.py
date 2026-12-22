@@ -69,9 +69,9 @@ def test_sc_symbol_has_two_identical_halves_and_unit_power() -> None:
 
 
 def test_header_validation() -> None:
-    assert FrameHeader(FrameType.DATA, 13, 3).mode == 13
+    assert FrameHeader(FrameType.DATA, 19, 3).mode == 19  # the last dense mode (ADR-0164)
     with pytest.raises(ValueError):
-        FrameHeader(FrameType.DATA, 14)
+        FrameHeader(FrameType.DATA, 20)
     with pytest.raises(ValueError):
         FrameHeader(FrameType.DATA, 0, 4)
 
