@@ -2059,8 +2059,6 @@ def identifier_faults(run: Run, report: dict, *, last: bool) -> list[str]:
         # by the session number the station's account gives them, the last one standing
         lasts: dict[int, dict] = {}
         identified: set[int] = set()
-        # a DISC_ACK said again soon after the identifier goes alone (ADR-0075 §9)
-        identified_at: dict[int, float] = {}
         took_part: set[int] = set()
         for tx in sent:
             frames = tx.get("frames") or []
@@ -2083,14 +2081,7 @@ def identifier_faults(run: Run, report: dict, *, last: bool) -> list[str]:
                 if kind not in ("id", "DiscAck"):
                     faults.append(f"{who}: an identifier on {kind} at {tx['air_s']:.1f} s")
                 identified.add(session)
-                identified_at[session] = float(tx["air_s"])
                 lasts[session] = tx
-            elif (
-                kind == "DiscAck"
-                and session in identified_at
-                and float(tx["air_s"]) - identified_at[session] <= IDENT_AGAIN_AFTER_S
-            ):
-                continue
             elif kind in SESSION_FRAMES:
                 lasts[session] = tx
         for session in sorted(identified):
@@ -2110,11 +2101,6 @@ def identifier_faults(run: Run, report: dict, *, last: bool) -> list[str]:
             faults.append(f"{who}: an identifier from a station that sends none")
     return faults
 
-
-IDENT_AGAIN_AFTER_S = 75.0
-"""How long after its identifier a station's DISC_ACK may come alone: the engine's
-``GrantConfig.ident_again_after_s`` (60 s, from the identifier's end) and the identifier's own
-length, counted from its transmission's start."""
 
 SESSION_FRAMES = frozenset({"Header", "Answer", "Disc", "DiscAck", "Data"})
 """The frames a session's own transmissions carry: what may not follow its closing identifier."""
