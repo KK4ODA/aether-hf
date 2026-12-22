@@ -176,7 +176,7 @@ bandwidth = {bandwidth}
 wait_for_clear = {wait_for_clear}
 answer_gap_ms = {answer_gap_ms}{turnaround}{call_tries}
 max_mode = {max_mode}
-cw_id = {cw_id}{cw_id_interval}{identify_by}
+cw_id = {cw_id}{cw_id_interval}{identify_by}{max_key}
 
 [host]
 enabled = {host}
@@ -977,6 +977,8 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
                 control=control,
                 record=record.as_posix(),
                 cw_id=str(cfg.get("cw_id", False)).lower(),
+                # `max_key_s`: the key-time watchdog, which bounds a transmission's length
+                max_key=f"\nmax_key_s = {float(cfg['max_key_s'])!r}" if "max_key_s" in cfg else "",
                 host=str(bool(cfg.get("host", False))).lower(),
                 host_port=host_port,
                 # `ptt = "host"`: the host program keys the radio (ADR-0025), as KK4ODA-1's RMS
