@@ -73,6 +73,17 @@ MPG and MPP at all three. No run had a radiated overlap. Version 0.3.0-beta.22 d
 on WGN +30 on the same harness. Winlink Express over the same program ran about 4 % under the harness
 (`bench/arsfi/BASELINE.md`), and these runs are the program alone, not ARSFI's own test.
 
+Everyday paths: the 42 scenarios at 2300 Hz, two draws each, against 0.3.0-beta.23 on the same draws.
+The sessions' air is ×0.98 at the median, no invariant broke, and no draw failed that beta.23
+passed. A new station with a beta.23 one: 16 of 16 sessions complete, eight each way round.
+
+One of those runs had the only radiated overlap (`40m-gateway-busy-when-called-2300`, seed 1062). A third
+station waiting to call lost the last frames of a twelve-frame transmission to a fade. The busy
+detector's floor had risen to the signal, and the hold on its calls ended 4 s after the last frame it
+had read, so it called 0.5 s before that transmission ended. The hold now begins after the frames
+the last one read says follow it (`Reservation::frames_follow`, `station/reserve.rs`): the same draw
+is clean with it, and overlaps again without it.
+
 ## 4. Limits
 
 - A frame's own chips and sync blocks still count to three, so a transmission whose header is lost

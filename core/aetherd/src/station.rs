@@ -4917,6 +4917,7 @@ impl<P: Ptt> Station<P> {
         // what the receiver follows, if this is the session's station (ADR-0079)
         self.heard_offset(&report);
         self.note_other_session(control, frame.relay, payload, now);
+        self.note_frames_following(control, frame.follows, frame.floor, payload);
         // a piece of somebody's datagram: joined with the others, and named by the first
         if report.kind == "datagram"
             && let Some(piece) = payload
@@ -7400,6 +7401,36 @@ impl<P: Ptt> Station<P> {
                 self.reservation.heard(now, heard);
             }
         }
+    }
+
+    /// The frames a decoded frame of another session says follow it lengthen its hold
+    /// ([`reserve::Reservation::frames_follow`]): this station may read none of them.
+    fn note_frames_following(
+        &mut self,
+        control: bool,
+        follows: Option<u8>,
+        floor: bool,
+        payload: Option<&[u8]>,
+    ) {
+        let Some(payload) = payload else { return };
+        if self.other_session(control, payload).is_none() {
+            return;
+        }
+        let (count, floor) = if control {
+            // read as a fast session's (ADR-0165): the bit it adds to the count is 0 in any other
+            match GrantFrame::decode_fast(payload) {
+                Ok(header) => (header.count, header.data_floor),
+                Err(_) => return,
+            }
+        } else {
+            (follows.unwrap_or(0), floor)
+        };
+        let timing = self.engine.timing();
+        let frame_s = match timing.floor_data_frame_s {
+            Some(long) if floor => long,
+            _ => timing.data_frame_s,
+        };
+        self.reservation.frames_follow(f64::from(count) * frame_s);
     }
 
     /// What a decoded frame says of a session not this station's: a frame of one under way, or
@@ -15492,6 +15523,18 @@ mod tests {
             "a call between two other stations starts a session"
         );
         assert_eq!(station.other_session(false, &call("N4CCC", "W4ODA")), None);
+
+        // a header read holds through the frames it counts, twelve in a fast session's, though
+        // none of them is read here (`40m-gateway-busy-when-called-2300`, 2026-12-22)
+        let mut header = GrantFrame::new(aether_link::GrantKind::Header, other);
+        header.fast = true;
+        header.count = 12;
+        let twelve = 12.0 * station.engine.timing().data_frame_s;
+        station.reservation.heard(0.0, Heard::Session);
+        station.note_frames_following(true, None, false, Some(&header.encode()));
+        assert!(station.reservation.holds(twelve + RESERVE_GAP_S - 0.01));
+        assert!(!station.reservation.holds(twelve + RESERVE_GAP_S + 0.01));
+        station.reservation = reserve::Reservation::default();
 
         // and this station's own call waits it out
         for i in 0..80 {

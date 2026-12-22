@@ -16,6 +16,10 @@
 //! * past a DISC, [`RESERVE_DISC_S`], the `DISC_ACK`'s slot;
 //! * and as long as the longest gap this station has heard between that activity's frames,
 //!   which covers a side of the session it does not hear;
+//! * from the end of the frames it says follow it in its transmission, whether this station
+//!   reads them or not (harness `40m-gateway-busy-when-called-2300`, 2026-12-22: the last frames
+//!   of a twelve-frame transmission faded, the busy detector's floor had risen to the signal,
+//!   and a call went 0.5 s before that transmission's end);
 //! * until a `DISC_ACK` ends it, or nothing of it has been heard for [`RESERVE_MAX_S`];
 //! * and after the `DISC_ACK`, through the session's closing Morse identifiers (ADR-0075): the
 //!   one behind the `DISC_ACK`, the quiet of the slot's end and the other station's after it.
@@ -109,6 +113,14 @@ impl Reservation {
         };
     }
 
+    /// The frame just heard says `follows_s` seconds of frames come after it in its transmission:
+    /// the quiet its hold allows for begins after them.
+    pub fn frames_follow(&mut self, follows_s: f64) {
+        if self.closing.is_none() {
+            self.until += follows_s;
+        }
+    }
+
     /// A digipeater's relay of a frame of another session, decoded at `now` (ADR-0152): held as
     /// [`Self::heard`] holds, and at least [`RESERVE_RELAY_S`] past it, or
     /// [`RESERVE_RELAYED_DISC_S`] past a relayed DISC.
@@ -177,6 +189,19 @@ mod tests {
         reservation.heard(10.0, Heard::Session);
         assert!(reservation.holds(10.0 + RESERVE_GAP_S - 0.01));
         assert!(!reservation.holds(10.0 + RESERVE_GAP_S + 0.01));
+    }
+
+    #[test]
+    fn the_frames_a_frame_says_follow_it_are_waited_out() {
+        // three more frames of 1.054 s after the last one read, then the quiet of a gap
+        let mut reservation = Reservation::default();
+        reservation.heard(10.0, Heard::Session);
+        reservation.frames_follow(3.0 * 1.054);
+        assert!(reservation.holds(13.162 + RESERVE_GAP_S - 0.01));
+        assert!(!reservation.holds(13.162 + RESERVE_GAP_S + 0.01));
+        // the next frame read says nothing follows: held from its own end
+        reservation.heard(11.1, Heard::Session);
+        assert!(!reservation.holds(11.1 + RESERVE_GAP_S + 0.01));
     }
 
     #[test]
