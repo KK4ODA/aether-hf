@@ -70,8 +70,12 @@ point, medians in B/min:
 
 ARSFI asks for two of the three SNRs on each channel, so every channel passes: WGN at +25 and +30,
 MPG and MPP at all three. No run had a radiated overlap. Version 0.3.0-beta.22 delivered 28,800 B/min
-on WGN +30 on the same harness. Winlink Express over the same program ran about 4 % under the harness
-(`bench/arsfi/BASELINE.md`), and these runs are the program alone, not ARSFI's own test.
+on WGN +30 on the same harness.
+
+With two Winlink Express clients at real time, one trial a point (`bench/arsfi/WINLINK-EXPRESS.md`),
+0.3.0-beta.24 ran a median 5 % under those figures: WGN 38,830, 45,870 and 50,600 B/min at +20, +25
+and +30 dB, MPG 27,015, 35,080 and 38,650, MPP 28,080, 30,980 and 36,530. Each channel meets its
+target at two of the three. ARSFI's screen asks for five trials a point.
 
 Everyday paths: the 42 scenarios at 2300 Hz, two draws each, against 0.3.0-beta.23 on the same draws.
 The sessions' air is ×0.98 at the median, no invariant broke, and no draw failed that beta.23

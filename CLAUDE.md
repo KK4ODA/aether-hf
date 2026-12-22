@@ -4122,7 +4122,10 @@ message to outlast one transmission at a strong SNR needs over 15.7 kB.** `bench
 is ARSFI's nine speed points on two daemons over the harness (medians: WGN 41.0/50.3/53.2k B/min at
 +20/+25/+30, MPG 27.8/36.7/43.0k, MPP 26.4/32.5/37.9k; all but WGN +20 meet the target);
 `docs/research/arsfi-speed/00-findings.md` has the research. Schema 21 (a 2300 Hz `max_mode` of 19
-becomes 25). Owed: Winlink Express on the bench with the author, then Path B (0 dB).
+becomes 25). With
+Winlink Express on HAM-MiniPC (beta.24, the author pressing Start, one trial a point,
+`bench/arsfi/WINLINK-EXPRESS.md`): WGN 38.8/45.9/50.6k, MPG 27.0/35.1/38.7k, MPP 28.1/31.0/36.5k, so
+each channel meets two of three; WGN +25 by 4 %. Owed: five trials a point, then Path B (0 dB).
 
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and

@@ -1,8 +1,7 @@
 # Can the 2300 Hz air pass ARSFI's speed path?
 
-2026-12-22. Yes, on the program: two whole Aether programs over ARSFI's channels meet the target at
-two or more of the three SNRs on every channel (*What was built*, below). Winlink Express has not run
-on it yet. What follows first is the research that led there, as written before the build.
+2026-12-22. Yes: with Winlink Express as the client, 0.3.0-beta.24 meets the target at two of the
+three SNRs on every channel, one trial a point (*What was built*, below). What follows first is the research that led there, as written before the build.
 
 The model says yes: a new frame layout with 256-QAM and a better channel estimate
 reaches the target at two or more of the three SNRs on WGN, MPG, and MPP, inside 2300 Hz. These are
@@ -81,17 +80,17 @@ for FM (ADR-0151).
 is how two stations agree on it and send twelve frames a transmission. Medians of three draws each,
 120,000 B from the call to verified delivery, `bench/arsfi/link_speed.py`:
 
-| Channel | SNR | Target | Projected, 12 frames | Measured |
-|---|---|---|---|---|
-| WGN | +20 | 44,000 | 43,603 | 40,979 |
-| WGN | +25 | 44,000 | 55,935 | 50,279 |
-| WGN | +30 | 44,000 | 55,935 | 53,176 |
-| MPG | +20 | 23,650 | 26,834 | 27,767 |
-| MPG | +25 | 31,350 | 37,138 | 36,660 |
-| MPG | +30 | 41,250 | 48,491 | 43,011 |
-| MPP | +20 | 24,200 | 33,199 | 26,354 |
-| MPP | +25 | 26,400 | 43,603 | 32,535 |
-| MPP | +30 | 37,400 | 48,491 | 37,855 |
+| Channel | SNR | Target | Projected, 12 frames | Measured | Winlink Express |
+|---|---|---|---|---|---|
+| WGN | +20 | 44,000 | 43,603 | 40,979 | 38,830 |
+| WGN | +25 | 44,000 | 55,935 | 50,279 | 45,870 |
+| WGN | +30 | 44,000 | 55,935 | 53,176 | 50,600 |
+| MPG | +20 | 23,650 | 26,834 | 27,767 | 27,015 |
+| MPG | +25 | 31,350 | 37,138 | 36,660 | 35,080 |
+| MPG | +30 | 41,250 | 48,491 | 43,011 | 38,650 |
+| MPP | +20 | 24,200 | 33,199 | 26,354 | 28,080 |
+| MPP | +25 | 26,400 | 43,603 | 32,535 | 30,980 |
+| MPP | +30 | 37,400 | 48,491 | 37,855 | 36,530 |
 
 The projection held one rung throughout. The program finds its rung as it goes, about one rung every
 two transmissions, and MPP is where that costs most.
@@ -101,4 +100,7 @@ A message's last frame, mostly empty, put every carrier on one constellation poi
 clipped so hard that it never decoded at rungs 21 to 25. The dense frames' bits are now scrambled,
 and it decodes 8 times in 8.
 
-WGN at +20 dB misses by 7 %. ARSFI asks for two SNRs of three.
+The last column is one trial a point with two Winlink Express clients at real time
+(`bench/arsfi/WINLINK-EXPRESS.md`), a median 5 % under the harness. WGN +20, MPG +30 and MPP +30 miss
+there, by 12, 6 and 2 %. ARSFI asks for two SNRs of three, so each channel passes, WGN +25 by 4 %.
+Five trials a point, as the screen asks, have not been run.
