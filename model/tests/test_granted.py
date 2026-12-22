@@ -26,10 +26,14 @@ from aether_model.frame.modes import NARROW, WIDE, AirInterface
 from aether_model.link import granted as granted_module
 from aether_model.link.frames import (
     CAP_CHAT,
+    CAP_FAST,
     CONNECT_BODY_8_BYTES,
     CONNECT_BODY_BYTES,
+    FAST_MAX_DATA,
+    FAST_ROOMS,
     PROTOCOL_VERSION,
     REPORT,
+    AcceptFrame,
     ConnectBody,
     DataHeader,
     DataKind,
@@ -1611,7 +1615,8 @@ def test_a_bulk_transfer_leaves_out_headers_that_change_nothing() -> None:
     a, b = _pair(WIDE, reply_wait_s=0.0)
     a.pin_mode(16)
     sim = TwoStationSim(a, b, snr_db=14.0, seed=10)
-    done = _exchange(sim, a, b, b"e" * 30000, b"")
+    # five transmissions of twelve frames (ADR-0165) and a last one of three
+    done = _exchange(sim, a, b, b"e" * 27000, b"")
     assert done is not None
     assert a.stats.headers_elided > 0
     assert sim.overlaps() == []
@@ -2662,3 +2667,86 @@ def test_proceed_in_counts_down_to_the_masters_next_cut_and_is_none_for_the_slav
         _step_until(sim, lambda: False, sim.t + 0.1)
     assert seen, "a master in a session has a next cut"
     assert min(seen) < 0.5 < max(seen)
+
+
+# ── the fast session (ADR-0165) ───────────────────────────────────────
+
+
+def test_the_fast_sessions_control_frame_is_the_same_seven_bytes() -> None:
+    for kind in (GrantKind.HEADER, GrantKind.ANSWER):
+        for count in range(FAST_MAX_DATA + 1):
+            for n in FAST_ROOMS:
+                after = count if kind is GrantKind.ANSWER else 0
+                ctl = GrantFrame(kind=kind, session=9, count=count, n=after + n, fast=True)
+                got = GrantFrame.decode(ctl.encode(), fast=True)
+                assert (got.count, got.n) == (count, after + n)
+                assert len(ctl.encode()) == 7
+
+
+def test_a_fast_header_never_grants_less_room_than_it_says() -> None:
+    for n in range(FAST_MAX_DATA + 1):
+        ctl = GrantFrame(kind=GrantKind.HEADER, session=9, n=n, fast=True)
+        assert GrantFrame.decode(ctl.encode(), fast=True).n >= n
+
+
+def test_an_open_windows_step_is_not_a_room() -> None:
+    for step in range(8):
+        ctl = GrantFrame(kind=GrantKind.HEADER, session=9, n=step, flag=True, fast=True)
+        assert GrantFrame.decode(ctl.encode(), fast=True).n == step
+
+
+def test_an_acceptance_states_the_fast_session_where_an_older_station_does_not_look() -> None:
+    fast = AcceptFrame(caller=5, session=77, snr_db=-7.0, bandwidth=1, fast=True)
+    assert AcceptFrame.decode(fast.encode()) == fast
+    assert is_acceptance(fast.encode())
+    assert fast.capabilities() & CAP_FAST
+    # an older station reads the SNR out of byte 2's low six bits, whatever its top one says
+    plain = replace(fast, fast=False).encode()
+    assert [x ^ y for x, y in zip(plain, fast.encode(), strict=True)] == [0, 0, 0x80, 0, 0, 0, 0]
+
+
+def _bulk(snr_db: float, old: tuple[bool, bool], to_a: bytes = b"") -> tuple[int, int, float]:
+    """60 kB from the caller, either station an older one that offers no fast session: the
+    fastest rung either keyed data at, the most data frames in a transmission, and the time."""
+    a, b = _pair(WIDE)
+    for engine, is_old in zip((a, b), old, strict=True):
+        if is_old:
+            engine.cfg.capabilities &= ~CAP_FAST
+    sim = TwoStationSim(a, b, snr_db=snr_db, seed=1)
+    sent = _spy_data(sim, 0), _spy_data(sim, 1)
+    done = _exchange(sim, a, b, _message(random.Random(1), 60000), to_a)
+    assert done is not None
+    assert not sim.overlaps()
+    loads = [data for station in sent for data in station]
+    return max(f.mode for data in loads for f in data), max(map(len, loads)), done
+
+
+def test_two_stations_that_offer_it_use_the_dense_rungs_and_twelve_frames() -> None:
+    top, most, fast = _bulk(30.0, (False, False))
+    assert top > WIDE.common_rungs
+    assert most == FAST_MAX_DATA
+    _, _, slow = _bulk(30.0, (True, True))
+    assert fast < 0.65 * slow
+
+
+@pytest.mark.parametrize("old", [(True, False), (False, True)], ids=["caller", "called"])
+def test_an_older_station_is_sent_what_it_can_read(old: tuple[bool, bool]) -> None:
+    """The dense rungs and the longer transmissions need both stations: with an older one at
+    either end the session is the one two older stations have, to the second."""
+    top, most, done = _bulk(30.0, old, b"r" * 5000)
+    assert top == WIDE.common_rungs - 1
+    assert most <= 6
+    assert done == _bulk(30.0, (True, True), b"r" * 5000)[2]
+
+
+@pytest.mark.parametrize("snr_db", [-12.0, -3.0, 8.0, 21.0])
+def test_a_fast_session_keeps_its_slots_apart_both_ways(snr_db: float) -> None:
+    for seed in range(4):
+        rng = random.Random(seed)
+        a, b = _pair(WIDE)
+        timing = _timing(WIDE)
+        sim = TwoStationSim(a, b, snr_db=snr_db, seed=seed, **_station_model(rng, timing))  # type: ignore[arg-type]
+        size = 1500 if snr_db < 0 else 20000
+        done = _exchange(sim, a, b, _message(rng, size), _message(rng, size))
+        assert done is not None
+        assert not sim.overlaps()

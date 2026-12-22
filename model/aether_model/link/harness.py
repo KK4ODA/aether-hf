@@ -22,7 +22,7 @@ from numpy.typing import NDArray
 
 from aether_model.channel import WattersonChannel, make_channel
 from aether_model.frame.modes import PREAMBLE_SYMBOLS, air_interface
-from aether_model.link.frames import with_bandwidth
+from aether_model.link.frames import CAP_FAST, with_bandwidth
 from aether_model.link.granted import GrantedEngine
 from aether_model.link.phy import Container, PhyTiming, SoftFrame, TxFrame
 from aether_model.link.rate import (
@@ -74,8 +74,10 @@ class RealSoftFrame:
 
 def bandwidth_capabilities(params: WaveformParams = WIDE_2300, caps: int = 0) -> int:
     """``caps`` with the bandwidth bits of ``params`` set — what a station puts in its
-    :attr:`~aether_model.link.granted.GrantConfig.capabilities` for the waveform it runs."""
-    return with_bandwidth(caps, params.bandwidth.hz)
+    :attr:`~aether_model.link.granted.GrantConfig.capabilities` for the waveform it runs: on the
+    2 300 Hz air, that it has the dense rungs and the longer transmissions too (ADR-0165)."""
+    fast = CAP_FAST if params.bandwidth is Bandwidth.WIDE_2300 else 0
+    return with_bandwidth(caps, params.bandwidth.hz) | fast
 
 
 def phy_timing(params: WaveformParams = WIDE_2300, start_of_frame: bool = True) -> PhyTiming:

@@ -47,6 +47,12 @@ AWGN_THRESHOLD_DB: dict[int, float] = {
     17: 13.9,
     18: 15.6,
     19: 16.9,
+    20: 13.8,
+    21: 14.9,
+    22: 17.9,
+    23: 19.9,
+    24: 22.0,
+    25: 23.6,
 }
 """Minimum usable SNR (3 kHz, FER ≤ 10 %) per rung of the 2 300 Hz ladder on AWGN. **Every
 rung is measured**: the tone floor's six (rungs 0–5: its own two, ADR-0013, and the fast
@@ -79,10 +85,16 @@ PAYLOAD_BYTES: dict[int, float] = {
     17: 585,
     18: 658,
     19: 732,
+    20: 748,
+    21: 842,
+    22: 999,
+    23: 1120,
+    24: 1246,
+    25: 1308,
 }
 """Payload bytes per frame of each rung of the 2 300 Hz ladder."""
 
-FRAME_S: dict[int, float] = {m: (5.36 if m < 6 else 1.054) for m in range(20)}
+FRAME_S: dict[int, float] = {m: (5.36 if m < 6 else 1.054) for m in range(26)}
 """Air time of each wide rung's DATA frame: 134 slots of 40 ms on the tone floor, its fast
 kinds included, 34 symbols of 31 ms on the ordinary layout (the link layer's copy of the
 frames; tested against them) — what :func:`usable_modes` needs to compare the floor's long
@@ -241,7 +253,16 @@ WIDE_CLASS_PENALTY_DB: dict[int, tuple[float, float, float]] = {
     17: (7.4, 7.4, 5.0),
     18: (7.4, 7.4, 5.0),
     19: (7.9, 7.4, 5.0),
+    20: (6.8, 7.0, 4.8),
+    21: (7.3, 8.1, 5.8),
+    22: (7.4, 7.6, 5.6),
+    23: (7.4, 7.6, 5.6),
+    24: (7.4, 7.6, 5.6),
+    25: (7.4, 7.6, 5.6),
 }
+WIDE_COMMON_RUNGS = 20
+"""The 2 300 Hz rungs every station has; the dense ones above them go between two stations that
+offer :data:`~aether_model.link.frames.CAP_FAST` (ADR-0165)."""
 NARROW_CLASS_PENALTY_DB: dict[int, tuple[float, float, float]] = {
     0: (7.3, 5.8, 4.5),
     1: (8.5, 7.0, 6.4),
@@ -261,10 +282,12 @@ NARROW_CLASS_PENALTY_DB: dict[int, tuple[float, float, float]] = {
 }
 
 CLASS_PENALTY_DB: dict[int, dict[int, tuple[float, float, float]]] = {
+    WIDE_COMMON_RUNGS: {m: p for m, p in WIDE_CLASS_PENALTY_DB.items() if m < WIDE_COMMON_RUNGS},
     len(WIDE_CLASS_PENALTY_DB): WIDE_CLASS_PENALTY_DB,
     len(NARROW_CLASS_PENALTY_DB): NARROW_CLASS_PENALTY_DB,
 }
-"""The table for a ladder, by its number of rungs (20 at 2 300 Hz, 15 at 500 Hz)."""
+"""The table for a ladder, by its number of rungs (20 at 2 300 Hz, 26 with the dense ones, 15 at
+500 Hz)."""
 
 
 WAIT_TOLERANCE_S = 1e-9
