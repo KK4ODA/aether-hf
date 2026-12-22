@@ -54,6 +54,25 @@ pub fn coprime_stride(e: usize) -> usize {
     1
 }
 
+/// The first `n` bits of the energy-dispersal sequence of ETSI EN 300 421 §4.4.1.
+///
+/// The generator is 1 + x^14 + x^15, its register loaded with 100101010000000. A dense frame's
+/// payload bits are XORed with it (ADR-0164): a block of zeros is a codeword of zeros, which
+/// sends every carrier of the frame to one point, and the peaks of that signal are what the
+/// transmitter clips. A short last block at 256-QAM never decoded without it.
+#[must_use]
+pub fn scrambling_bits(n: usize) -> Vec<u8> {
+    // stage 1 of the register is the top one of fifteen bits
+    let mut register: u16 = 0b100_1010_1000_0000;
+    (0..n)
+        .map(|_| {
+            let bit = ((register >> 1) ^ register) & 1;
+            register = (register >> 1) | (bit << 14);
+            bit as u8
+        })
+        .collect()
+}
+
 /// Everything needed to turn a payload into symbols and back for one mode and layout.
 #[derive(Debug, Clone)]
 pub struct FrameCodec {
@@ -76,6 +95,8 @@ pub struct FrameCodec {
     /// Inverse of `permutation`.
     inverse: Vec<usize>,
     stride: usize,
+    /// What a dense frame's payload bits are XORed with; empty on the other layouts.
+    scrambling: Vec<u8>,
 }
 
 impl FrameCodec {
@@ -116,6 +137,11 @@ impl FrameCodec {
             permutation,
             inverse,
             stride,
+            scrambling: if layout.dense {
+                scrambling_bits(payload_bytes * 8)
+            } else {
+                Vec::new()
+            },
         })
     }
 
@@ -165,6 +191,7 @@ impl FrameCodec {
                 bits.push((byte >> shift) & 1);
             }
         }
+        self.scramble(&mut bits);
         let matcher = RateMatcher::new(&self.code, self.info_bits, self.block_bits, rv)?;
         let mut selected = Vec::with_capacity(self.coded_bits);
         for part in bits.chunks_exact(bits.len() / self.blocks) {
@@ -221,23 +248,29 @@ impl FrameCodec {
         for part in full.chunks_exact(full.len() / self.blocks) {
             let decoded = self.code.decode(part, 25, 0.8)?;
             let block = &decoded.bits[..self.info_bits];
-            if !CRC24A.check(block) {
+            // The all-zero word is a codeword of every linear code and its CRC is zero, so a
+            // decoder fed noise (a false detection, a frame read at the wrong start) converges
+            // to it and "passes". No frame of ours is all zeros — the link layer never assigns
+            // session 0 and its other frames have a non-zero kind, and a dense frame's bits are
+            // scrambled — so the block is refused.
+            if !CRC24A.check(block) || block.iter().all(|&bit| bit == 0) {
                 return Ok((None, full));
             }
             payload_bits.extend_from_slice(&block[..self.info_bits - CRC24A.width as usize]);
         }
-        // The all-zero word is a codeword of every linear code and its CRC is zero, so a
-        // decoder fed noise (a false detection, a frame read at the wrong start) converges to
-        // it and "passes". No frame of ours is all zeros — the link layer never assigns
-        // session 0 and its other frames have a non-zero kind — so the block is refused.
-        if payload_bits.iter().all(|&bit| bit == 0) {
-            return Ok((None, full));
-        }
+        self.scramble(&mut payload_bits);
         let payload = payload_bits
             .chunks_exact(8)
             .map(|chunk| chunk.iter().fold(0u8, |acc, &b| (acc << 1) | (b & 1)))
             .collect();
         Ok((Some(payload), full))
+    }
+
+    /// Scramble a dense frame's payload bits, or undo it.
+    fn scramble(&self, bits: &mut [u8]) {
+        for (bit, with) in bits.iter_mut().zip(&self.scrambling) {
+            *bit ^= with;
+        }
     }
 
     /// Deinterleave order, exposed for tests and diagnostics.
@@ -347,6 +380,16 @@ mod tests {
             decoded.is_none(),
             "the CRC must catch this rather than return wrong bytes"
         );
+    }
+
+    #[test]
+    fn the_scrambling_sequence_is_the_standards() {
+        // ETSI EN 300 421 §4.4.1: the sequence begins 03 F6 08 34
+        let bytes: Vec<u8> = scrambling_bits(32)
+            .chunks_exact(8)
+            .map(|c| c.iter().fold(0, |acc, b| (acc << 1) | b))
+            .collect();
+        assert_eq!(bytes, [0x03, 0xF6, 0x08, 0x34]);
     }
 
     #[test]

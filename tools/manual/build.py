@@ -137,15 +137,18 @@ def ladder_table(bandwidth: int) -> list[str]:
     rungs = ladder(air)
     # the rule rate.usable_modes applies: a rung another beats on both counts is never asked for
     used = set(front(rungs, "awgn"))
+    # the ladder two stations have when one of them lacks the dense rungs (ADR-0165)
+    older = set(front(rungs[: air.common_rungs], "awgn"))
     rows = [
         "| Rung | Name | Family | Data rate | Needs about | Asked for |",
         "|---:|---|---|---:|---:|---|",
     ]
     for r in rungs:
         family = "Tones" if r.name.startswith("tone") else "OFDM"
+        asked = "Yes" if r.index in used else "Older stations" if r.index in older else "Never"
         rows.append(
             f"| {r.index} | `{r.name}` | {family} | {r.data_bps:,.0f} bit/s "
-            f"| {decibels(r.threshold_db['awgn'])} | {'Yes' if r.index in used else 'Never'} |"
+            f"| {decibels(r.threshold_db['awgn'])} | {asked} |"
         )
     return rows
 

@@ -27,7 +27,7 @@ turnaround_ms = 0           # [radio] turnaround_ms, the radio's own (a daemon o
 call_tries = 2              # [radio] call_tries: 2, 6, 8, 10 or 15 (schema 14 and up,
                             # link protocol 13's call)
 wait_for_clear = true
-max_mode = 19               # [radio] max_mode (default 19 at 2300 Hz, 14 at 500 Hz)
+max_mode = 19               # [radio] max_mode (default 19 at 2300 Hz, which schema 21 reads as 25; 14 at 500 Hz)
 pin_rung = 7                # the station's own data at this rung whatever the other
                             # recommends (`rate.pin`; `--pin N` does it for every station):
                             # the rate controller's oracle, `tools/rung_oracle.py`

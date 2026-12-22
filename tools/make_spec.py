@@ -44,8 +44,9 @@ from aether_model.link.rate import (
     TONE_CONTROL_THRESHOLD_DB,
 )
 from aether_model.phy import tone
-from aether_model.phy.papr import CLIP_TARGET_DB, CLIP_TARGET_DENSE_DB
+from aether_model.phy.papr import CLIP_TARGET_256_DB, CLIP_TARGET_DB, CLIP_TARGET_DENSE_DB
 from aether_model.phy.preamble import (
+    DENSE_CHIP_SEED,
     MODE_CHIP_SEED,
     N_RV,
     SC_SEEDS,
@@ -319,9 +320,11 @@ def constants_block() -> str:
         ["Schmidl-Cox PN seed, DATA", str(SC_SEEDS[0])],
         ["Schmidl-Cox PN seed, CONTROL", str(SC_SEEDS[1])],
         ["Mode/RV chip seed", str(MODE_CHIP_SEED)],
+        ["Mode/RV chip seed, DENSE", str(DENSE_CHIP_SEED)],
         ["Redundancy versions", str(N_RV)],
         ["Peak reduction target, PSK modes", f"{CLIP_TARGET_DB:.1f} dB"],
-        ["Peak reduction target, QAM modes", f"{CLIP_TARGET_DENSE_DB:.1f} dB"],
+        ["Peak reduction target, 16- and 64-QAM modes", f"{CLIP_TARGET_DENSE_DB:.1f} dB"],
+        ["Peak reduction target, 256-QAM modes", f"{CLIP_TARGET_256_DB:.1f} dB"],
         [
             "Link DATA header",
             f"{DATA_HEADER} bytes (5 with an explicit length, {FRAGMENT_HEADER} more for a piece)",

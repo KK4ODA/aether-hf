@@ -42,6 +42,25 @@ def coprime_stride(e: int) -> int:
     return 1
 
 
+@cache
+def scrambling_bits(n: int) -> BitArray:
+    """The first ``n`` bits of the energy-dispersal sequence of ETSI EN 300 421 §4.4.1.
+
+    The generator is 1 + x^14 + x^15, its register loaded with 100101010000000. A dense
+    frame's payload bits are XORed with it (ADR-0164): a block of zeros is a codeword of zeros,
+    which sends every carrier of the frame to one point, and the peaks of that signal are
+    what the transmitter clips. A short last block at 256-QAM never decoded without it.
+    """
+    register = [int(b) for b in "100101010000000"]
+    out = np.empty(n, dtype=np.uint8)
+    for i in range(n):
+        bit = register[13] ^ register[14]
+        register = [bit, *register[:-1]]
+        out[i] = bit
+    out.flags.writeable = False
+    return out
+
+
 class FrameCodec:
     def __init__(self, mode: Mode, layout: FrameLayout = LONG) -> None:
         self.mode = mode
@@ -75,6 +94,8 @@ class FrameCodec:
                 f"payload must be exactly {self.payload_bytes} bytes, got {len(payload)}"
             )
         bits = np.unpackbits(np.frombuffer(payload, dtype=np.uint8))
+        if self.layout.dense:
+            bits = bits ^ scrambling_bits(bits.size)
         matcher = self._rate_matcher(rv)
         coded = []
         for part in np.split(bits, self.blocks):
@@ -117,16 +138,17 @@ class FrameCodec:
         read = []
         for part in parts:
             hard, _converged, _ = self.code.decode(part, max_iter=max_iter)
-            if not PAYLOAD_CRC.check(hard[: self.info_bits]):
+            # The all-zero word is a codeword of every linear code and its CRC is zero, so a
+            # decoder fed noise (a false detection, a frame read at the wrong start) converges
+            # to it and "passes". No frame of ours is all zeros — the link layer never assigns
+            # session 0 and its other frames have a non-zero kind, and a dense frame's bits
+            # are scrambled — so the block is refused.
+            if not (PAYLOAD_CRC.check(hard[: self.info_bits]) and hard[: self.info_bits].any()):
                 return None, full
             read.append(hard[: self.info_bits - PAYLOAD_CRC.width])
         block = np.concatenate(read)
-        # The all-zero word is a codeword of every linear code and its CRC is zero, so a
-        # decoder fed noise (a false detection, a frame read at the wrong start) converges
-        # to it and "passes". No frame of ours is all zeros — the link layer never assigns
-        # session 0 and its other frames have a non-zero kind — so the block is refused.
-        if not block.any():
-            return None, full
+        if self.layout.dense:
+            block = block ^ scrambling_bits(block.size)
         return np.packbits(block).tobytes(), full
 
     # ── introspection ─────────────────────────────────────────────────

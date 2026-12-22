@@ -87,7 +87,8 @@ The transmitter clips and re-filters each OFDM frame to a target peak-to-average
 (§ constants), iterating four times with the same band-limiting filter the receiver uses.
 This is transmitter-side only: a receiver needs no knowledge of it, and a transmitter may
 omit it at a cost of roughly 1 dB of delivered power. Constant-modulus modes take the more
-aggressive target; the QAM modes carry information in amplitude and take the gentler one. A
+aggressive target; the QAM modes carry information in amplitude and take a gentler one, and
+256-QAM, whose points are half as far apart as 64-QAM's, a gentler one again. A
 tone-floor frame (§2.4) has a constant envelope and is not clipped.
 See `../adr/0004-papr-reduction.md`.
 
@@ -335,9 +336,16 @@ it (HARQ-IR) as an OFDM frame's does.
 
 ## 3. Frame structure
 
-An OFDM frame is a two-symbol preamble followed by data symbols. Every 8th data symbol,
-starting with the first, is a **full pilot symbol** in which all carriers are known to the
-receiver. (The tone floor's frames are §2.4's.)
+An OFDM frame is a two-symbol preamble followed by data symbols. On LONG and SHORT every 8th
+data symbol, starting with the first, is a **full pilot symbol** in which all carriers are known
+to the receiver. (The tone floor's frames are §2.4's.)
+
+DENSE (ADR-0164) is as long as LONG and has one full pilot symbol, the first. On its other data
+symbols the comb pilots are every 8th carrier, and they move by four carriers from one symbol to
+the next: carriers 0, 8, 16, … 56 on even data symbols, and 4, 12, … 52 with both edges, 0 and
+56, on odd ones. A pilot has the value its carrier has in every other frame (§2.1). Coded bits
+fill the remaining carriers of data symbols 1 to 31, 49 on an even symbol and 48 on an odd one,
+in time-major order.
 
 <!-- BEGIN:layouts -->
 | Layout | Symbols | Duration | Samples (8 kHz) | Full pilot symbols | QAM slots |
@@ -347,7 +355,8 @@ receiver. (The tone floor's frames are §2.4's.)
 | DENSE | 2 + 32 = 34 | 1054 ms | 8432 | 0 | 1503 |
 <!-- END:layouts -->
 
-LONG carries every DATA-container frame sent at an OFDM rung: user data, a connection
+LONG carries every DATA-container frame sent at rungs 6–19, DENSE those at rungs 20–25, which
+only a session of two stations that offered them uses (§7.3). LONG's are user data, a connection
 request's ordinary tries and their answers, the answer to a probe that arrived in OFDM, and
 datagrams sent at an OFDM rung. SHORT carries acknowledgements and the other control frames at
 the air's **control mode** — BPSK ⅕ (OFDM mode 0) at 2 300 Hz, QPSK ½ (OFDM mode 3) at
@@ -389,6 +398,14 @@ first transmission whose payload, and therefore sequence number, it never decode
 CONTROL frames always use the control mode and RV 0; their pilot symbols carry the plain
 pilot sequence.
 
+A DENSE frame has one full pilot symbol to say it in, so it has chip sequences of its own: 24 of
+42 chips, one per (RV, mode), in the order `RV × 6 + (mode − 14)`. Their magnitudes of
+correlation with one another and with the first 42 chips of every LONG sequence are at most 0.45
+of full. The preamble is LONG's, so the chips also say which layout the frame has. The reference
+receiver correlates the first full pilot symbol with the 24 sequences and takes the frame for a
+DENSE one when the best reaches 0.75 of the sum of the chips' magnitudes; none of 2 800 LONG
+frames did on AWGN or the fading channels (ADR-0164).
+
 **The count** (link protocol version 8, ADR-0068 §2.1; the chips' turn since version 5,
 ADR-0041). A DATA frame's chips are multiplied by `j^f`, where `f` is how many frames of its
 transmission follow it, exactly: 0 for the last, 3 for three or more. A receiver picks the
@@ -408,7 +425,8 @@ harness carried three to follow read as none (§7.2, rule 2).
 What the link layer calls "mode N" is a **rung** of the air's ladder: the tone floor's data
 kinds (§2.4) — its own two, then on the 2 300 Hz air its four fast kinds and on the 500 Hz
 air its three four-tone middle kinds — then the air's OFDM modes, most robust first. An OFDM frame's chips carry its OFDM mode index (§3.2),
-which is not its rung: on the 2 300 Hz ladder OFDM mode *m* is rung *m* + 6.
+which is not its rung: on the 2 300 Hz ladder OFDM mode *m* is rung *m* + 6. Rungs 20–25 are the
+DENSE layout's.
 
 <!-- BEGIN:modes -->
 | Rung | Name | Frame | bits/sym | Rate | Base graph | Z | K' | E | Payload B | Net bps | AWGN dB |
@@ -443,12 +461,14 @@ which is not its rung: on the 2 300 Hz ladder OFDM mode *m* is rung *m* + 6.
 
 `K'` is the information block including CRC, `E` the coded bits after rate matching, and the
 AWGN column the measured SNR (3 kHz) for 10 % frame error rate — every entry measured, not
-interpolated (`bench/baselines/phy_fer_awgn14.csv`).
+interpolated (`bench/baselines/phy_fer_awgn14.csv`, and `phy_fer.csv` for rungs 20–25).
 
 Rungs are ordered from most robust to fastest. A rung that another rung beats on *both*
 payload per second and threshold is never selected by the rate controller; rung 13 (OFDM
 mode 7) is in that position, and so is rung 6 (BPSK ⅕, OFDM mode 0), which the fastest tone
-kind beats by six decibels at a higher rate — it stays on the ladder as the ordinary family's
+kind beats by six decibels at a higher rate. Between two stations that have the DENSE rungs,
+17, 18 and 19 are too: rung 20 carries more than any of them from a threshold no higher than
+rung 17's. Rung 6 stays on the ladder as the ordinary family's
 most robust mode, which a connection request's ordinary tries and the answers to requests and
 probes that arrived in the ordinary family go out at (§7.2). The tone floor's
 thresholds come from `bench/baselines/tone_floor.csv`, at equal peak power.
@@ -498,17 +518,23 @@ floor's rates and the control mode. Rung 8 (8-PSK ⅔, OFDM mode 6) is never sel
 
 Per frame, in order:
 
-1. payload bytes → bits, most significant first;
+1. payload bytes → bits, most significant first. On DENSE the bits are then XORed with the
+   energy-dispersal sequence of ETSI EN 300 421 §4.4.1 (generator 1 + x¹⁴ + x¹⁵, register loaded
+   with 100101010000000, begun afresh at each frame; its first bytes are 03 F6 08 34);
 2. **CRC** appended (§ constants);
 3. zero fillers to the lifted block length;
 4. **LDPC encoding**, 3GPP TS 38.212 base graphs 1 and 2, selected per §7.2.2 of that
-   specification (BG2 for small blocks or low rates, BG1 otherwise), one code block per frame;
+   specification (BG2 for small blocks or low rates, BG1 otherwise), one code block per frame —
+   two on rungs 23–25, whose frame is longer than the largest block (8 448 bits, CRC included).
+   The payload is then cut in two equal halves, each with a CRC of its own, each encoded and
+   rate-matched to E/2 bits, and the two are joined, first half first, before step 6. The frame
+   is read when both blocks are;
 5. **rate matching** to `E` bits at the frame's redundancy version, TS 38.212 §5.4.2;
 6. **interleaving** by `π(k) = k·p mod E`, where `p` is the integer nearest `E/φ` that is
    coprime with `E` (φ the golden ratio). Consecutive coded bits land about 0.618·E apart in
    the time-major symbol grid, so a fade in time or a notch in frequency is scattered across
    the whole codeword;
-7. Gray-labelled mapping onto the constellation.
+7. Gray-labelled mapping onto the constellation, TS 38.211 §5.1 for 16-, 64- and 256-QAM.
 
 The receiver inverts this with soft information throughout: per-symbol log-likelihood ratios
 weighted by an estimated noise variance, de-interleaved, rate-recovered into a full-codeword
@@ -540,6 +566,11 @@ A conforming receiver is not required to use any particular algorithm, but must 
   symbols, it weighs the neighbours by `w = 2·noise / D2` instead, under a fifth (ADR-0082): on
   ITU flutter (10 Hz) the three-symbol average had averaged a channel that turns over in
   three symbols, and its own error was the frame's noise.
+* **A DENSE frame's channel needs better than that**: 256-QAM needs it to about −30 dB, and
+  between pilots 320 Hz apart on one symbol a straight line misses an echo of 2 ms. The reference
+  receiver fits each pilot carrier across the whole frame as a channel with a 1 Hz Doppler
+  spread, then every carrier of each symbol from the fifteen, as a channel whose delays lie within
+  0.8, 1.6, 3 or 5 ms, whichever the frame's own pilots are likeliest under (ADR-0164).
 * **Per-symbol noise variance**, so a symbol damaged by impulsive noise is discounted rather
   than trusted. This matters more on HF than the interpolation does: the FFT spreads a single
   hot sample across every carrier of its symbol.
@@ -725,7 +756,7 @@ CONTROL container, seven bytes (link protocol 8, ADR-0069):
 | Byte | Bits | Field |
 |---|---|---|
 | 0 | 7–6 | kind: `HEADER` (0, the master's), `ANSWER` (1, the slave's), `DISC` (2), `DISC_ACK` (3) |
-| 0 | 5–3 | count: data frames after this one in its transmission, exactly, 0–6 |
+| 0 | 5–3 | count: data frames after this one in its transmission, exactly, 0–6 (in a fast session the low three bits of 0–12: byte 6 bit 3) |
 | 0 | 2 | those data frames are tone-floor frames |
 | 0 | 1–0 | level: in a header, the gap level of the slot it grants; in an answer, the level its sender needs; in a `DISC`, the level of the `DISC_ACK`'s slot |
 | 1 | 7–1 | the session number's low seven bits (data frames carry all eight) |
@@ -737,8 +768,14 @@ CONTROL container, seven bytes (link protocol 8, ADR-0069):
 | 4–5 | | bitmap: bit *i* set ⇔ `base + i` received — or, with bit 0 set, a **report** of the other station's last measurement: bit *i* + 1 set ⇔ its measurement frame *i* arrived, and nothing at or above `base` is acknowledged |
 | 6 | 7 | in a header, the slot family: the frames granted are tone-floor frames — the family the slave last stated its data goes in (byte 0 bit 2), which it reckons its room in (ADR-0099); 0 in other frames |
 | 6 | 6–4 | missed (version 12): data frames of the other station's last transmission, by a count it stated, that the sender neither decoded nor detected, 0–6; 7 when it read no count for it |
-| 6 | 3 | reserved, 0 |
-| 6 | 2–0 | n: in a header, the data frames granted, or the open window's size index; in an answer, the frames its sender has queued, at most 7 |
+| 6 | 3 | in a fast session, `count`'s fourth bit; otherwise reserved, 0 |
+| 6 | 2–0 | n: in a header, the data frames granted, or the open window's size index; in an answer, the frames its sender has queued, at most 7. In a fast session, the index of a room (below), except in an open window |
+
+A **fast session** is one whose two stations both offered capability bit 7 (§7.3, ADR-0165). Its
+transmissions carry up to twelve data frames, and `n` is an index into the rooms 0, 1, 2, 3, 4,
+5, 8 and 12: in a header, the data frames granted; in an answer, the frames its sender has queued
+beyond the ones it sends with that answer, rounded up to the next room. A frame's own chips or
+middle sync block still count to three (§3.2, §2.4).
 
 Bit 0 of a plain acknowledgement's bitmap is always clear, since `base` is the first sequence
 number not received, so a report is never read as an acknowledgement.
@@ -755,7 +792,8 @@ caller's packed callsign:
 | 0 | 5–2 | 0 |
 | 0 | 1–0 | level: the gap level the called station needs |
 | 1 | | 0 |
-| 2 | 7–6 | 0 |
+| 2 | 7 | fast: the called station offers the fast session (§7.3), said only to a caller that did |
+| 2 | 6 | 0 |
 | 2 | 5–0 | SNR: how the called station read the call, as a control frame's |
 | 3 | 7–6 | the called station's bandwidth (capability bits 1–2) |
 | 3 | 5–0 | link protocol version: 13 |
@@ -813,7 +851,7 @@ decoder fed a false detection converges to it. Every other frame carries a non-z
 **Granted slots** (link protocol 8, ADR-0069). The station whose call was accepted is the
 **master** for the whole session; the called station is the **slave**. The master is the only
 station that keys on its own initiative. Each master transmission is a `HEADER` and up to six
-data frames, and it grants the slave one **slot**: an answer, an answer and *n* data frames, or,
+data frames (twelve in a fast session, §7.3), and it grants the slave one **slot**: an answer, an answer and *n* data frames, or,
 when neither station has anything to send, an open window. The slave keys only in a slot granted
 by a frame it decoded in time to start the slot on time. There is no turn, nothing to hand over
 and no request to send: data flows both ways in every exchange, sized by the grants. Only
@@ -1025,12 +1063,14 @@ earlier one.
 | 3–4 | In a request (a call, a probe): the gap level of the slot its answer goes in (§7.2, rule 8). An answer carries 0 |
 | 5 | A call relayed through an FM digipeater (ADR-0152) |
 | 6 | Aether Chat: the sender speaks its records (ADR-0155, `chat-protocol.md`) |
-| 7 | Reserved, must be zero |
+| 7 | The fast session (ADR-0165), in a call at 2 300 Hz: the sender decodes the DENSE rungs, 20–25, and transmissions of twelve data frames. In a beacon this bit is Aether Chat (§7.1) |
 
 A call's acceptance (§7.2) carries no capability byte: it states the called station's bandwidth
 and compression in fields of its own, and the caller reads them as bits 0–2. Bit 0 of its
 byte 1, zero before ADR-0155, says the called station speaks Aether Chat; the caller reads it as
-bit 6.
+bit 6. Bit 7 of its byte 2, zero before ADR-0165, says it offers the fast session; the caller
+reads it as bit 7. A session where either station did not say so has rungs 0–19 and six data
+frames a transmission, as before ADR-0165.
 
 The bandwidth and level bits are not negotiated: the first state the air the sender runs, the
 second the slot it grants. An OFDM frame's
@@ -1061,7 +1101,7 @@ to soft-combine it with the copy that follows. A transmission's frames must be o
 the receiver to place them by air time, so when the oldest unacknowledged frame is of the other
 family than the rung new frames would go at, the transmission carries that family's
 retransmissions alone and new frames wait for the next. A transmission carries at most six data
-frames, and no more than fit in the transmitter's key time, one at least (ADR-0017).
+frames, twelve in a fast session, and no more than fit in the transmitter's key time, one at least (ADR-0017).
 
 ---
 
@@ -1074,9 +1114,11 @@ frames, and no more than fit in the transmitter's key time, one at least (ADR-00
 | Schmidl-Cox PN seed, DATA | 4649 |
 | Schmidl-Cox PN seed, CONTROL | 7919 |
 | Mode/RV chip seed | 20260913 |
+| Mode/RV chip seed, DENSE | 20261222 |
 | Redundancy versions | 4 |
 | Peak reduction target, PSK modes | 5.0 dB |
-| Peak reduction target, QAM modes | 7.0 dB |
+| Peak reduction target, 16- and 64-QAM modes | 7.0 dB |
+| Peak reduction target, 256-QAM modes | 9.0 dB |
 | Link DATA header | 3 bytes (5 with an explicit length, 2 more for a piece) |
 | Link CONTROL frame | 7 bytes |
 | Callsign encoding | 6 bits/character, 9 characters in 7 bytes |
@@ -1124,6 +1166,9 @@ rate), and end-to-end link goodput with adaptive rate control:
 | Tone floor, control frame | −19.5 | −11.1 | −14.5 | −15.8 |
 | Most robust OFDM mode (rung 6, BPSK ⅕, 197 bit/s) | −5.1 dB | +2.0 | +1.2 | −0.3 |
 | QPSK 1/2 | +1.4 | +8.7 | +8.5 | +6.0 |
+| 64-QAM ⅔, DENSE (rung 20, 5 677 bit/s) | +13.8 | +20.5 | +20.8 | +18.5 |
+| 256-QAM ⅔, DENSE (rung 22, 7 583 bit/s) | +17.9 | +25.3 | +25.5 | +23.5 |
+| 256-QAM ⅞, DENSE (rung 25, 9 928 bit/s) | +22.9 | +30.7 | +32.5 | +34.7 |
 | Goodput at +12 dB (16 kB sessions, lossy-pipe link bench, before the tone floor) | 1879 bps | 910 | 910 | 1140 |
 | Goodput at +20 dB (the same) | 3399 bps | 2222 | 2144 | 2547 |
 

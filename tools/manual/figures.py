@@ -447,8 +447,8 @@ def fig_ladder() -> Plate:
 
     f = Plate(1000, 516, "Each rung's data rate against the signal it needs, for both bandwidths")
     x0, y0, w, h = 112.0, 24.0, 852.0, 408.0
-    lo_db, hi_db = -20.0, 20.0
-    lo_r, hi_r = math.log10(20), math.log10(8000)
+    lo_db, hi_db = -20.0, 25.0
+    lo_r, hi_r = math.log10(20), math.log10(14000)
 
     def px(db: float) -> float:
         return x0 + (db - lo_db) / (hi_db - lo_db) * w
@@ -475,8 +475,8 @@ def fig_ladder() -> Plate:
         color=MUTED,
         gap=1.35,
     )
-    xs = [(px(d), f"{'−' if d < 0 else '+' if d > 0 else ''}{abs(d)}") for d in range(-20, 21, 5)]
-    ys = [(py(r), f"{r:,}") for r in (20, 50, 100, 200, 500, 1000, 2000, 5000)]
+    xs = [(px(d), f"{'−' if d < 0 else '+' if d > 0 else ''}{abs(d)}") for d in range(-20, 26, 5)]
+    ys = [(py(r), f"{r:,}") for r in (20, 50, 100, 200, 500, 1000, 2000, 5000, 10000)]
     f.axes(
         (x0, y0, w, h),
         xs,
@@ -526,7 +526,7 @@ def fig_ladder() -> Plate:
     f.text(
         482,
         ly,
-        "a rung never asked for: another carries more from less signal",
+        "a rung passed over: another carries more from less signal",
         size=12,
         color=MUTED,
     )

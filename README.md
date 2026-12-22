@@ -420,9 +420,11 @@ cover everything else it does.
 ### The modem
 
 * Two waveforms, **2300 Hz** and **500 Hz**, changed live with no restart.
-* A **twenty-rung ladder at 2300 Hz**, from 31 bit/s of data to about 5.5 kbit/s: the tone
-  floor (rungs 0–1), four fast tone kinds at 50 and 100 baud (72–224 bit/s, rungs 2–5) and OFDM
-  from BPSK 1/5 to 64-QAM 5/6 (rungs 6–19).
+* A **twenty-six-rung ladder at 2300 Hz**, from 31 bit/s of data to about 9.9 kbit/s: the tone
+  floor (rungs 0–1), four fast tone kinds at 50 and 100 baud (72–224 bit/s, rungs 2–5), OFDM
+  from BPSK 1/5 to 64-QAM 5/6 (rungs 6–19), and six dense rungs from 64-QAM 2/3 to 256-QAM 7/8
+  (rungs 20–25) between two stations that both have them. The dense rungs are new and have not
+  been on the air yet.
 * A **fifteen-rung ladder at 500 Hz**, from 31 bit/s of data to about 1 kbit/s: the tone floor,
   three four-tone kinds (72, 107 and 134 bit/s) and OFDM to 64-QAM 5/6. The rates are the data
   a frame carries for its time on the air, as the manual's tables give them.

@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.90.0 |
-| **Updated** | 2026-12-21 |
+| **Version** | 1.91.0 |
+| **Updated** | 2026-12-22 |
 | **Describes** | Aether 0.3.0-beta.23 |
 | **Licence** | CC BY 4.0 |
 
@@ -1507,6 +1507,11 @@ the fast ones need a clean path.
   answers, turnarounds and repeated frames take their share.
 - A rung marked **Never** is never asked for: another rung carries as much data from less signal.
   The Test session's ladder skips it too.
+- Rungs 20 to 25, marked *dense*, need both stations to have Aether 0.3.0-beta.24 or later at
+  2300 Hz. The call and its answer settle it. With an older station the link ends at rung 19,
+  and rungs 17 to 19, marked **Older stations**, are the ones it climbs through.
+- The top four use 256-QAM, which packs eight bits into each tone. They need a clean chain as
+  well as a strong signal: no ALC, no clipping, and a receive level that is not too high.
 
 The tables below are made from the modem's own figures every time the manual is built.
 
@@ -1533,9 +1538,15 @@ The tables below are made from the modem's own figures every time the manual is 
 | 14 | `QAM16-1/2` | OFDM | 2,186 bit/s | +6 dB | Yes |
 | 15 | `QAM16-2/3` | OFDM | 2,930 bit/s | +9 dB | Yes |
 | 16 | `QAM16-3/4` | OFDM | 3,302 bit/s | +10 dB | Yes |
-| 17 | `QAM64-2/3` | OFDM | 4,417 bit/s | +14 dB | Yes |
-| 18 | `QAM64-3/4` | OFDM | 4,972 bit/s | +16 dB | Yes |
-| 19 | `QAM64-5/6` | OFDM | 5,533 bit/s | +17 dB | Yes |
+| 17 | `QAM64-2/3` | OFDM | 4,417 bit/s | +14 dB | Older stations |
+| 18 | `QAM64-3/4` | OFDM | 4,972 bit/s | +16 dB | Older stations |
+| 19 | `QAM64-5/6` | OFDM | 5,533 bit/s | +17 dB | Older stations |
+| 20 | `QAM64-2/3 dense` | OFDM | 5,655 bit/s | +14 dB | Yes |
+| 21 | `QAM64-3/4 dense` | OFDM | 6,368 bit/s | +15 dB | Yes |
+| 22 | `QAM256-2/3 dense` | OFDM | 7,560 bit/s | +18 dB | Yes |
+| 23 | `QAM256-3/4 dense` | OFDM | 8,478 bit/s | +20 dB | Yes |
+| 24 | `QAM256-5/6 dense` | OFDM | 9,435 bit/s | +22 dB | Yes |
+| 25 | `QAM256-7/8 dense` | OFDM | 9,905 bit/s | +23 dB | Yes |
 
 <!-- /generated -->
 
@@ -2545,3 +2556,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.88.0 | 2026-12-21 | [Help and updates](#13-help-and-updates): **Report a problem…** and **Suggest a feature…**, on the Help tab and in the Help menu, open a GitHub issue filled in with the station's version and setup. |
 | 1.89.0 | 2026-12-21 | [Step 4](#step-4-modem-settings) and [Troubleshooting](#28-troubleshooting): a call that leads to no session (no answer, or cancelled) is identified 2 s after it ends, not 30 s after its last try. An external program told the call is over had taken the channel to be free (K3JSJ's bench). |
 | 1.90.0 | 2026-12-21 | [Step 5](#step-5-application-settings): **Debug mode** sends at most 250 MB of audio a day (UTC); past that, sessions go without their audio until the next day. |
+| 1.91.0 | 2026-12-22 | [Speeds: the rungs](#16-speeds-the-rungs): six faster rungs at 2300 Hz, 20 to 25, up to 9,905 bit/s, between two stations that both have them (ADR-0164, ADR-0165). |

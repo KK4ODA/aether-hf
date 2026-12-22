@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from aether_model.channel import make_channel
-from aether_model.frame.codec import FrameCodec
+from aether_model.frame.codec import FrameCodec, scrambling_bits
 from aether_model.frame.modes import DENSE, DENSE_MODES, LONG, MODES, WIDE
 from aether_model.phy.blanker import NoiseBlanker
 from aether_model.phy.pipeline import DecodedFrame, Modem
@@ -123,3 +123,20 @@ def test_the_blanker_leaves_a_frames_last_samples() -> None:
         got = NoiseBlanker().process(y)
         end = 1200 + lead + len(burst)
         assert np.count_nonzero(got.blanked[end - 60 : end]) == 0
+
+
+def test_the_scrambling_sequence_is_the_standards() -> None:
+    """ETSI EN 300 421 §4.4.1: the sequence begins 03 F6 08 34 30 B8."""
+    assert np.packbits(scrambling_bits(48)).tobytes() == bytes.fromhex("03f6083430b8")
+
+
+@pytest.mark.parametrize("rung", [21, 22, 25])
+def test_a_nearly_empty_dense_frame_is_read_too(rung: int) -> None:
+    """The last block of a message: a few bytes, then zeros to the frame's end. Unscrambled, the
+    zeros were one constellation point on every carrier, and no copy of such a frame decoded at
+    +25 dB."""
+    modem = Modem(WIDE_2300)
+    n = modem.rung_payload_bytes(rung)
+    payload = np.random.default_rng(rung).bytes(n // 20) + bytes(n - n // 20)
+    d = _heard(modem, modem.rung_burst(payload, rung), "awgn", 27.0, rung)
+    assert d.payload == payload

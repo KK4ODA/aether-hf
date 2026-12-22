@@ -134,9 +134,10 @@ human-facing and may be localised.
 
 `capabilities` is how a client discovers the mode table rather than hard-coding it, and is
 what keeps this document PHY-agnostic. A mode number is a rung of the waveform's **ladder**
-(ADR-0013, ADR-0014, ADR-0015): the tone floor's kinds, then the OFDM modes — twenty rungs
+(ADR-0013, ADR-0014, ADR-0015): the tone floor's kinds, then the OFDM modes — twenty-six rungs
 at 2 300 Hz (the floor's two and its four fast kinds at rungs 0–5, the fourteen OFDM modes
-from BPSK ⅕ at rungs 6–19), fifteen at 500 Hz (the floor's two and its two four-tone middle
+from BPSK ⅕ at rungs 6–19, the six dense ones at 20–25, which only a session of two stations
+that both have them uses: ADR-0164, ADR-0165), fifteen at 500 Hz (the floor's two and its two four-tone middle
 kinds at rungs 0–3, then QPSK ⅓ up at rungs 4–14) — and a
 mode number means nothing without the `bandwidth_hz` it came with. `[radio] bandwidth` is the station's own waveform
 and is live: a change moves the station once it is idle (ADR-0026), as `bandwidth.set` and a

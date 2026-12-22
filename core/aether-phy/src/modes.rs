@@ -852,7 +852,7 @@ mod tests {
         // ADR-0164: the dense layout's rungs
         let dense: Vec<usize> = wide[20..].iter().map(|(_, bytes)| *bytes).collect();
         assert_eq!(dense, vec![748, 842, 999, 1120, 1246, 1308]);
-        assert_eq!(wide[25].0, "QAM256-7/8");
+        assert_eq!(wide[25].0, "QAM256-7/8 dense");
         assert_eq!((WIDE.rung_of(14), WIDE.rung_of(19)), (Some(20), Some(25)));
         assert_eq!((WIDE.rung_of(20), NARROW.rung_of(13)), (None, None));
         assert_eq!(
