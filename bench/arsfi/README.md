@@ -1,8 +1,9 @@
 # ARSFI's Appendix A screen on Aether HF
 
 This folder runs the screen in Appendix A of ARSFI's *Winlink HF Modem Acceptance Standard*
-(3 December 2026) on Aether HF, in software, and keeps its record. A Winlink P2P session runs
-between two copies of Pat over two `aetherd` daemons. The audio between the daemons passes
+(3 December 2026) on Aether HF, in software, and keeps its record. The scripted runs here use
+two copies of Pat over two `aetherd` daemons; ARSFI names Winlink Express, so the baseline of
+record is a Winlink Express check run by hand on the same channel (`BASELINE.md`). The audio between the daemons passes
 through IONOS SIM's firmware, as the standard asks. The first run is the baseline of
 0.3.0-beta.22, recorded with no change to the modem: [`BASELINE.md`](BASELINE.md).
 
