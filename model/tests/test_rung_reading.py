@@ -697,3 +697,38 @@ def test_a_session_past_256_data_frames_is_reconstructed_alike(tmp_path: Path) -
     assert [f.seq for tx in down.txs for f in tx.data] == [
         f.seq for tx in recorded.txs for f in tx.data
     ]
+
+
+def test_a_disc_that_carries_the_acknowledgement_is_read_as_one() -> None:
+    """The master's DISC acknowledges the slave's last data when its flag says so (ADR-0135
+    §7); the slave's last block had read as lost in six sessions of 2026-12-21. A DISC without
+    the flag carries zeros and is not read."""
+    import numpy as np
+
+    from aether_model.frame.modes import WIDE
+    from two_sides import Side
+
+    frames = [
+        {
+            "kind": "control",
+            "decoded": True,
+            "t_s": 10.0,
+            "control": "Disc session 87 count 0 level 1 base 2 bitmap 0x0000 missed 0 n 0 snr 10"
+            " flag ident",
+        },
+        {
+            "kind": "control",
+            "decoded": True,
+            "t_s": 20.0,
+            "control": "Disc session 87 count 0 level 1 base 0 bitmap 0x0000 missed 0 n 0 snr 10",
+        },
+        {
+            "kind": "control",
+            "decoded": True,
+            "t_s": 5.0,
+            "control": "Header session 87 count 1 level 1 base 1 bitmap 0x0000 missed 0 n 0 snr 7",
+        },
+    ]
+    side = Side("slave", {"frames": frames}, np.zeros(1), 48000, WIDE)
+    acks = rr.acks_of(side, ("Header", "Disc"))
+    assert [(a.kind, a.base) for a in acks] == [("Disc", 2), ("Header", 1)]

@@ -434,6 +434,11 @@ class GrantConfig:
     the soak of 2026-10-15 drew three that would have taken 30–40 minutes."""
     leave_repeats: int = 3
     """DISCs an aborting master says, one a slot, while nothing answers (ADR-0052)."""
+    ident_again_after_s: float = 60.0
+    """A DISC heard again within this long of the end of the closing identifier this station
+    sent behind its DISC_ACK is answered with the DISC_ACK alone (ADR-0075 §9): its master
+    missed the DISC_ACK, not the identifier. On 2026-12-21 a lost DISC_ACK put K4NWX's
+    identifier on the air twice, 8 s apart."""
     reply_wait_s: float = 0.35
     """How long a hand-over waits for the program's reply (ADR-0135). A program answers what it
     was handed 0.17–0.26 s after it arrives (Winlink Express on 2026-11-24; RadioPost Gateway
@@ -826,6 +831,10 @@ class GrantedEngine:
         told the call is over instead (K3JSJ's bench, 2026-12-20: 141 s)."""
         self._leave_repeats = 0
         self._call_jitter = 0.0
+        self._identified_at: float | None = None
+        """When the closing identifier this station sent behind a DISC_ACK of the session just
+        ended came off the air: a DISC heard again soon after is answered without it
+        (:attr:`GrantConfig.ident_again_after_s`). None until one has gone."""
         self._my_ident_s = 0.0
         """This station's closing identifier's length for the session under way or just ended:
         what its call or acceptance declared, so what the other station reckons with."""
@@ -1132,6 +1141,7 @@ class GrantedEngine:
         self._via = None if via is None else via.upper()
         self._relayed = self._via is not None
         self._my_ident_s = self._ident_for(self.my_call)
+        self._identified_at = None
         self._cause = "connect"
         # an identifier still owed to another station's session goes first: the call waits
         # for it, as for the last slot this station granted
@@ -1587,8 +1597,10 @@ class GrantedEngine:
         self.now = max(self.now, now)
         if not self._in_flight:
             return
-        granted, _, _ = self._in_flight.pop(0)
+        granted, ident, _ = self._in_flight.pop(0)
         self._note_echo(now if frames_end is None else frames_end)
+        if ident > 0.0 and self.state is State.IDLE:
+            self._identified_at = self.now
         if granted is not None and granted is self._slot and not granted.final:
             self._slot.final = True
             self._open_slot(now if frames_end is None else frames_end)
@@ -2517,6 +2529,7 @@ class GrantedEngine:
         self._relayed = relayed
         self._echo_until = -math.inf
         self._my_ident_s = self._ident_for(self.my_call)
+        self._identified_at = None
         self.peer_capabilities = req.caps & ~CAP_LEVEL_MASK & ~CAP_VIA & 0xFF
         self._peer_turnaround_s = turnaround
         self._peer_identifier_s = req.identifier_s
@@ -3491,12 +3504,18 @@ class GrantedEngine:
         """A DISC_ACK, and right behind it this station's closing identifier — the last thing it
         sends for the session, in the time every DISC grants it (07-protocol-8.md §5.4: the
         DISC_ACK's slot always includes the identifier the slave declared). A DISC heard again
-        is answered again, identifier and all, so the identifier stays last (ADR-0075). Or a
-        DISC, to a left session's header, after which the other station closes."""
+        is answered again, identifier and all, so the identifier stays last (ADR-0075) — unless
+        the identifier already went within :attr:`GrantConfig.ident_again_after_s`: then the
+        DISC_ACK goes alone (ADR-0075 §9). Or a DISC, to a left session's header, after which
+        the other station closes."""
         kind = GrantKind.DISC_ACK if answer.what == "disc_ack" else GrantKind.DISC
         ctl = GrantFrame(kind, answer.session & 0x7F, snr_db=answer.snr_db, wide=self._wide)
         ident_s = 0.0
-        if kind is GrantKind.DISC_ACK and self._my_ident_s > 0.0:
+        identified = (
+            self._identified_at is not None
+            and self.now - self._identified_at <= self.cfg.ident_again_after_s
+        )
+        if kind is GrantKind.DISC_ACK and self._my_ident_s > 0.0 and not identified:
             ident_s = self._my_ident_s
             self._id_owed = 0.0
             self._id_call = self.my_call
