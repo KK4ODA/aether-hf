@@ -1,0 +1,58 @@
+diff --git a/core/aether-link/src/rate.rs b/core/aether-link/src/rate.rs
+index 8a76bcb..7d54735 100644
+--- a/core/aether-link/src/rate.rs
++++ b/core/aether-link/src/rate.rs
+@@ -325,6 +325,9 @@ pub struct RateController {
+     floor_modes: usize,
+     /// The families' offsets, `[floor, ordinary]`.
+     family: [f64; 2],
++    /// PROTOTYPE P (rate review 5): each rung's own offset, learned from its own frames,
++    /// started at its family's when the rung is first sent at.
++    rung_offset: Vec<Option<f64>>,
+     family_gain_db: f64,
+     echo_limit: Vec<Option<f64>>,
+     echo: Option<f64>,
+@@ -404,6 +407,7 @@ impl RateController {
+             index: 0,
+             accounts: vec![None; n],
+             since_probe: vec![None; n],
++            rung_offset: vec![None; n],
+             probe_wait: vec![None; n],
+             probing: None,
+             probe_tries: 0,
+@@ -548,7 +552,12 @@ impl RateController {
+     /// The prior's chance a frame at `mode` decodes at `snr_db`, its family's offset under the
+     /// reading.
+     fn prior_p(&self, mode: usize, snr_db: f64) -> f64 {
+-        let offset = self.family[usize::from(mode >= self.floor_modes)];
++        let offset = self
++            .rung_offset
++            .get(mode)
++            .copied()
++            .flatten()
++            .unwrap_or(self.family[usize::from(mode >= self.floor_modes)]);
+         decode_probability(
+             snr_db - offset - self.prior_margin_db,
+             self.thresholds[mode],
+@@ -711,10 +720,18 @@ impl RateController {
+                 if f.combined || f.mode >= self.thresholds.len() {
+                     continue;
+                 }
+-                let p = self.prior_p(f.mode, snr);
+                 let slot = usize::from(f.mode >= self.floor_modes);
+-                let offset = self.family[slot]
+-                    + self.family_gain_db * (p - if f.decoded { 1.0 } else { 0.0 });
++                let hit = if f.decoded { 1.0 } else { 0.0 };
++                let own = self.rung_offset[f.mode].unwrap_or(self.family[slot]);
++                let p_own = self.prior_p(f.mode, snr);
++                self.rung_offset[f.mode] =
++                    Some((own + self.family_gain_db * (p_own - hit)).clamp(-5.0, 20.0));
++                let p = decode_probability(
++                    snr - self.family[slot] - self.prior_margin_db,
++                    self.thresholds[f.mode],
++                    self.slope_db,
++                );
++                let offset = self.family[slot] + self.family_gain_db * (p - hit);
+                 self.family[slot] = offset.clamp(-5.0, 20.0);
+             }
+         }
