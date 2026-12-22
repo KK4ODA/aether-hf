@@ -1,0 +1,34 @@
+name = "30m-weak-qsb-reply-2300"
+description = """A weak station's short reply under slow deep QSB, as KG9NI-2 answered K2MO on
+10.147 MHz at 2300 Hz (2026-12-20 22:05Z): K2MO's data reached KG9NI-2 at about +6 dB, and
+KG9NI-2's reply was read at a median -7.4 dB with frames from -5.6 to -16 dB, fades longer
+than a 5.4 s tone frame. The fifth rate review's weak-path scenario
+(docs/research/rate-control-5/)."""
+tags = ["30m", "rate5"]
+bandwidth = 2300
+seconds = 600
+seed = 5203
+transfer_s = 500
+
+[stations.a]
+callsign = "K2XYZ"
+[stations.b]
+callsign = "KG9XYZ-2"
+
+[path]
+profile = "good"
+cfo_hz = 2.0
+[path.a_to_b]
+snr_db = 6.0
+[path.b_to_a]
+snr_db = -6.0
+level = [[0, 0], [20, -5], [40, 0], [55, 3], [75, -6], [95, 0], [110, 2], [130, -5], [150, 0], [170, 3], [190, -6], [210, 0], [230, -4], [250, 2], [270, -6], [290, 0], [310, 3], [330, -5], [350, 0], [370, 2], [390, -6], [410, 0], [430, 3], [450, -5], [470, 0], [490, 2], [510, -6], [530, 0], [550, 3], [570, -5], [600, 0]]
+
+[script]
+steps = ["connect", "message 200", "reply 300", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0

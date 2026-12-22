@@ -1,0 +1,63 @@
+diff --git a/core/aether-link/src/rate.rs b/core/aether-link/src/rate.rs
+index 8a76bcb..184fda0 100644
+--- a/core/aether-link/src/rate.rs
++++ b/core/aether-link/src/rate.rs
+@@ -217,6 +217,10 @@ pub const WIDE_PRIOR_MARGIN_DB: f64 = 1.0;
+ /// model's `WIDE_FAMILY_GAIN_DB`).
+ pub const WIDE_FAMILY_GAIN_DB: f64 = 1.0;
+ 
++/// PROTOTYPE (rate review 5): the 2 300 Hz air's prior, the four channels' mean read this far over
++/// the reading. Set by the build for the A/B.
++pub const WIDE_FADING_PRIOR_DB: Option<f64> = Some(1.0);
++
+ /// What each rung's 10 % point moves by on ITU-R F.1487's Good, Moderate and Poor channels, dB over
+ /// its AWGN point, on the 2 300 Hz ladder: the four channels' mean prior ADR-0128's first rung is
+ /// chosen by (the model's `WIDE_CLASS_PENALTY_DB`, held to it by the link vectors).
+@@ -348,6 +352,9 @@ pub struct RateController {
+     probe_wait_max: usize,
+     slope_db: f64,
+     prior_margin_db: f64,
++    /// When set, the prior is the four channels' mean read this far over the reading (the
++    /// fading prior) in place of the AWGN curve `prior_margin_db` under it.
++    fading_prior_db: Option<f64>,
+     echo_weight: f64,
+     echo_min_snr_db: f64,
+     /// A control frame's length, `[floor, ordinary]`: with `burst_frames` and `gap_s` the rungs
+@@ -415,6 +422,7 @@ impl RateController {
+             probe_wait_max: 48,
+             slope_db: 0.5,
+             prior_margin_db: 3.0,
++            fading_prior_db: None,
+             echo_weight: 0.4,
+             echo_min_snr_db: -6.0,
+             control_s: None,
+@@ -434,6 +442,7 @@ impl RateController {
+         if wide {
+             self.prior_margin_db = WIDE_PRIOR_MARGIN_DB;
+             self.family_gain_db = WIDE_FAMILY_GAIN_DB;
++            self.fading_prior_db = WIDE_FADING_PRIOR_DB;
+         }
+         self
+     }
+@@ -548,6 +557,11 @@ impl RateController {
+     /// The prior's chance a frame at `mode` decodes at `snr_db`, its family's offset under the
+     /// reading.
+     fn prior_p(&self, mode: usize, snr_db: f64) -> f64 {
++        if let Some(over) = self.fading_prior_db {
++            if self.thresholds[mode] < 0.0 {
++                return self.mean_prior_p(mode, snr_db + over);
++            }
++        }
+         let offset = self.family[usize::from(mode >= self.floor_modes)];
+         decode_probability(
+             snr_db - offset - self.prior_margin_db,
+@@ -715,7 +729,8 @@ impl RateController {
+                 let slot = usize::from(f.mode >= self.floor_modes);
+                 let offset = self.family[slot]
+                     + self.family_gain_db * (p - if f.decoded { 1.0 } else { 0.0 });
+-                self.family[slot] = offset.clamp(-5.0, 20.0);
++                let low = -5.0;
++                self.family[slot] = offset.clamp(low, 20.0);
+             }
+         }
+         let decay = 0.5_f64.powf(1.0 / self.half_life);
