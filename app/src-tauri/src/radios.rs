@@ -209,7 +209,7 @@ pub fn refusal(request: &Request, radios: &[Radio]) -> Option<String> {
 pub fn settings(request: &Request, port: u16) -> String {
     let n = (port - FIRST_PORT) / PORT_STEP;
     let mut table = toml::Table::new();
-    table.insert("schema_version".into(), 20.into());
+    table.insert("schema_version".into(), 21.into());
     table.insert(
         "callsign".into(),
         request.callsign.trim().to_ascii_uppercase().into(),
