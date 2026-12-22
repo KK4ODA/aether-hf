@@ -10,6 +10,8 @@ the weak path, are run.
 
 ## Winlink Express check
 
+[`WINLINK-EXPRESS.md`](WINLINK-EXPRESS.md) has the set-up and the runs' files in full.
+
 Two scratch copies of Winlink Express 1.8.5.0 (KK4ODA, WD5EMA) on HAM-MiniPC, each on its own
 `aetherd` 0.3.0-beta.22 host port (8350, 8370), the channel this folder's IONOS WGN path at +30 dB
 held to real time, modem compression off, the host trace on. The operator pressed Start by hand.
