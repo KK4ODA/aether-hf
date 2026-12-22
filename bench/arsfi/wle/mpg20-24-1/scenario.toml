@@ -1,0 +1,18 @@
+name = "arsfi-wle-mpg20-24-1"
+seed = 13444756
+bandwidth = 2300
+realtime = true
+
+[path]
+ionos = "MPG"
+noise_power = 0.0003770943467478984
+
+[stations.a]
+callsign = "KK4ODA"
+host = true
+tx_level = 0.25
+
+[stations.b]
+callsign = "WD5EMA"
+host = true
+tx_level = 0.25
