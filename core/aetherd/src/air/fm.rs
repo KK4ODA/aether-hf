@@ -151,6 +151,7 @@ pub fn phy_timing() -> PhyTiming {
         floor_preamble_detect_s: None,
         call_lead_s: level::LADDER_S,
         echo_limit: Vec::new(),
+        common_modes: None,
     }
 }
 

@@ -50,13 +50,14 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use crate::{
     frames::{
-        AcceptFrame, CAP_CHAT, CAP_COMPRESSION, CAP_LEVEL_MASK, CAP_VIA, CONNECT_BODY_8_BYTES,
-        ConnectBody, DataHeader, DataKind, FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame,
-        MAX_BURST, MAX_FOLLOWS, MISSED_UNKNOWN, PROTOCOL_VERSION, Piece, ProbeBody, REPORT,
-        ViaBody, WIDE_FIELD_MAX, WIDE_MISSED_UNKNOWN, WIDE_WINDOW, WINDOW, bandwidth_code,
-        bandwidth_hz_of, caller_code, data_capacity, data_kind, decode_data, encode_data,
-        ident_callsign, identification_frames, in_window, is_acceptance, is_identification,
-        level_of, pack_callsign, pieces, seq_after, seq_distance, with_level,
+        AcceptFrame, CAP_CHAT, CAP_COMPRESSION, CAP_FAST, CAP_LEVEL_MASK, CAP_VIA,
+        CONNECT_BODY_8_BYTES, ConnectBody, DataHeader, DataKind, FAST_MAX_DATA, FAST_ROOMS,
+        FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame, MAX_BURST, MAX_FOLLOWS, MISSED_UNKNOWN,
+        PROTOCOL_VERSION, Piece, ProbeBody, REPORT, ViaBody, WIDE_FIELD_MAX, WIDE_MISSED_UNKNOWN,
+        WIDE_WINDOW, WINDOW, bandwidth_code, bandwidth_hz_of, caller_code, data_capacity,
+        data_kind, decode_data, encode_data, ident_callsign, identification_frames, in_window,
+        is_acceptance, is_identification, level_of, pack_callsign, pieces, seq_after, seq_distance,
+        with_level,
     },
     phy::{Container, HarqBuffer, PhyTiming, SoftFrame, TxFrame},
     rate::{CONTROL_THRESHOLD_DB, FrameOutcome, RateController, TRY_FRAMES_EVERY},
@@ -547,7 +548,7 @@ impl Default for GrantConfig {
             unheard_caller_s: 45.0,
             unheard_caller_exchanges: 1.0,
             initial_mode: 0,
-            max_mode: 19,
+            max_mode: 25,
             ceiling: None,
             silence_step: 2,
             max_combines: 4,
@@ -1308,20 +1309,27 @@ fn wide_air(config: &GrantConfig) -> bool {
 /// the other would carry with it (ADR-0147).
 #[must_use]
 pub fn rate_controller_for(timing: &PhyTiming, wide: bool) -> RateController {
-    rate_for(timing).for_air(wide)
+    rate_for(timing, false).for_air(wide)
 }
 
-fn rate_for(timing: &PhyTiming) -> RateController {
-    let thresholds = if timing.mode_threshold_db.is_empty() {
+/// The rate controller on an air's table, with the rungs only two stations that offer
+/// [`CAP_FAST`] have when `fast` (ADR-0165): with the dense rungs in it, the front
+/// ([`crate::rate::usable_modes`]) leaves out ordinary rungs that are the best another session
+/// has.
+fn rate_for(timing: &PhyTiming, fast: bool) -> RateController {
+    let mut thresholds = if timing.mode_threshold_db.is_empty() {
         crate::rate::AWGN_THRESHOLD_DB.to_vec()
     } else {
         timing.mode_threshold_db.clone()
     };
-    let payload = if timing.data_capacity.is_empty() {
-        vec![0; thresholds.len()]
-    } else {
-        timing.data_capacity.clone()
-    };
+    if let Some(common) = timing.common_modes
+        && !fast
+    {
+        thresholds.truncate(common);
+    }
+    let payload: Vec<usize> = (0..thresholds.len())
+        .map(|m| timing.data_capacity.get(m).copied().unwrap_or(0))
+        .collect();
     let frame_s: Vec<f64> = (0..thresholds.len())
         .map(|m| timing.data_frame_s_for(m))
         .collect();
@@ -1362,7 +1370,7 @@ impl GrantedEngine {
             MISSED_UNKNOWN
         };
         let call = my_call.trim().to_ascii_uppercase();
-        let rate = rate_for(&timing).for_air(wide_air(&config));
+        let rate = rate_for(&timing, false).for_air(wide_air(&config));
         let drain = config.disc_drain_s;
         let two_families = timing.floor_modes > 0;
         let mut engine = Self {
@@ -1529,7 +1537,7 @@ impl GrantedEngine {
         self.measure_out = None;
         self.measure_unheard = false;
         self.measure_again = false;
-        self.rate = rate_for(&self.timing).for_air(wide_air(&self.config));
+        self.rate = self.fresh_rate();
         self.last_rx_mode = None;
         self.missed = self.missed_unknown();
         self.price_controllers();
@@ -2341,8 +2349,25 @@ impl GrantedEngine {
         self.config.protocol >= WIDE_PROTOCOL
     }
 
+    /// Whether both stations of this session offer the dense rungs and the longer transmissions
+    /// (ADR-0165).
+    const fn fast(&self) -> bool {
+        self.config.capabilities & self.peer_capabilities & CAP_FAST != 0
+    }
+
+    /// A rate controller that has measured nothing, on the rungs this session has.
+    fn fresh_rate(&self) -> RateController {
+        rate_for(&self.timing, self.fast()).for_air(wide_air(&self.config))
+    }
+
     const fn max_data(&self) -> usize {
-        if self.wide() { WIDE_MAX_DATA } else { MAX_DATA }
+        if self.wide() {
+            WIDE_MAX_DATA
+        } else if self.fast() {
+            FAST_MAX_DATA
+        } else {
+            MAX_DATA
+        }
     }
 
     const fn seq_window(&self) -> usize {
@@ -2350,7 +2375,10 @@ impl GrantedEngine {
     }
 
     const fn want_max(&self) -> usize {
-        if self.wide() {
+        if self.fast() {
+            // an answer's own frames, and the largest room beyond them
+            2 * FAST_MAX_DATA
+        } else if self.wide() {
             WIDE_FIELD_MAX as usize
         } else {
             WANT_MAX
@@ -2555,7 +2583,7 @@ impl GrantedEngine {
         if let Some(rung) = max_mode {
             self.config.max_mode = rung;
         }
-        self.rate = rate_for(&self.timing).for_air(wide_air(&self.config));
+        self.rate = self.fresh_rate();
         self.price_controllers();
     }
 
@@ -2712,7 +2740,12 @@ impl GrantedEngine {
                 }
                 return;
             }
-            if let Ok(ctl) = GrantFrame::decode(&payload) {
+            let ctl = if self.fast() {
+                GrantFrame::decode_fast(&payload)
+            } else {
+                GrantFrame::decode(&payload)
+            };
+            if let Ok(ctl) = ctl {
                 self.on_control(&ctl, &heard);
             }
             return;
@@ -2947,8 +2980,9 @@ impl GrantedEngine {
             self.config.link_timeout_exchanges
         };
         // FM's wide rooms (ADR-0151) keep the six-frame exchange here: Gate 6's J.2 declares a
-        // cut lost within 60 s, and 22-frame exchanges made three of them about 100 s
-        let rooms = self.wide().then_some(MAX_DATA);
+        // cut lost within 60 s, and 22-frame exchanges made three of them about 100 s. The fast
+        // session's twelve (ADR-0165) keep it too: a lost link is told as soon.
+        let rooms = (self.wide() || self.fast()).then_some(MAX_DATA);
         self.config
             .link_timeout_s
             .max(exchanges * self.exchange_rooms_s(rooms))
@@ -3051,10 +3085,19 @@ impl GrantedEngine {
 
     // ── rate and family ───────────────────────────────────────────────
 
+    /// How many of the air's rungs this session has: all of them between two stations that offer
+    /// the fast session, those every station has otherwise (ADR-0165).
+    #[must_use]
+    pub fn session_rungs(&self) -> usize {
+        match self.timing.common_modes {
+            Some(common) if !self.fast() => common,
+            _ => self.timing_rungs(),
+        }
+    }
+
     fn cap(&self) -> usize {
-        self.config
-            .ceiling
-            .map_or(self.config.max_mode, |c| self.config.max_mode.min(c))
+        let top = self.config.max_mode.min(self.session_rungs() - 1);
+        self.config.ceiling.map_or(top, |c| top.min(c))
     }
 
     /// Whether the air has a second, robust family (HF's tone floor). An air of one family
@@ -3799,6 +3842,8 @@ impl GrantedEngine {
         self.echo_until = f64::NEG_INFINITY;
         self.my_ident_s = self.ident_for(&req.dst);
         self.peer_capabilities = req.caps & !CAP_LEVEL_MASK & !CAP_VIA;
+        self.rate = self.fresh_rate(); // on the rungs this session has
+        self.price_controllers();
         self.peer_turnaround_s = turnaround;
         self.peer_identifier_s = req.identifier_s;
         self.peer_caller_code = caller_code(&req.src).unwrap_or(0);
@@ -3872,6 +3917,7 @@ impl GrantedEngine {
             identifier_s: self.my_ident_s,
             compression: self.config.capabilities & CAP_COMPRESSION != 0,
             chat: self.config.capabilities & CAP_CHAT != 0,
+            fast: self.fast(),
         };
         let frame = TxFrame {
             container: Container::Control,
@@ -3915,6 +3961,8 @@ impl GrantedEngine {
         }
         self.deadlines.remove(Timer::Connect);
         self.peer_capabilities = acc.capabilities();
+        self.rate = self.fresh_rate(); // on the rungs this session has
+        self.price_controllers();
         self.peer_turnaround_s = acc.turnaround_s;
         if self.relayed {
             self.peer_turnaround_s = acc.turnaround_s.max(self.config.relay_turnaround_s);
@@ -4440,7 +4488,7 @@ impl GrantedEngine {
         }
         #[allow(clippy::cast_precision_loss)]
         let reading = round_even(heard).clamp(-31, 31) as f64;
-        let mut guess = rate_for(&self.timing).for_air(wide_air(&self.config));
+        let mut guess = self.fresh_rate();
         let (floor_s, ordinary_s, gap_s, burst) = self.exchange_prices();
         guess.price_exchanges(floor_s, ordinary_s, gap_s, &burst);
         let slave_asks_floor = self
@@ -4479,6 +4527,26 @@ impl GrantedEngine {
                 }
             }
         }
+    }
+
+    /// The room a fast session's header can state for `n` frames ([`FAST_ROOMS`]): the smallest
+    /// that holds them, or the largest that fits a transmission. An answer states its own length,
+    /// so what it leaves empty costs nothing when it is heard.
+    fn fast_room(&self, n: usize, rung: usize) -> usize {
+        let frame = self.frame_s(self.timing.is_floor(rung));
+        let mut fit = self.config.max_data_frames;
+        if let Some(limit) = self.config.max_burst_s {
+            let room = limit - self.ctl_s(true) - self.peer_identifier_s;
+            fit = fit.min(whole(room / frame));
+        }
+        let held = FAST_ROOMS
+            .iter()
+            .map(|&r| usize::from(r))
+            .take_while(|&r| r <= fit);
+        held.clone()
+            .find(|&r| r >= n)
+            .or_else(|| held.last())
+            .unwrap_or(0)
     }
 
     /// Whether this transmission may go without its header (R7): data only, nothing granted
@@ -4549,6 +4617,9 @@ impl GrantedEngine {
             n = n.max(1);
             elide = elide && reply_level == 0;
         }
+        if self.fast() && !open_window {
+            n = self.fast_room(n, sized);
+        }
         // data above the rung the slave asks for is a bet that it decodes — copies still at the
         // rung they first went at, data pinned — and when none of it does, a transmission
         // without its header granted nothing: a wait and a floor poll. An ordinary header is
@@ -4603,6 +4674,7 @@ impl GrantedEngine {
                 missed: self.missed,
                 n: u8::try_from(if open_window { index } else { n }).unwrap_or(7),
                 wide: self.wide(),
+                fast: self.fast(),
             };
             frames.insert(0, Self::control(&ctl, hdr_floor));
             self.ack_owed = false;
@@ -4634,6 +4706,7 @@ impl GrantedEngine {
         // number half a window behind 0 (ADR-0135)
         let mut ctl = GrantFrame::new(GrantKind::Disc, self.session & 0x7F);
         ctl.wide = self.wide();
+        ctl.fast = self.fast();
         ctl.level = u8::try_from(level).unwrap_or(3);
         ctl.fam = wanted;
         ctl.flag = true;
@@ -5002,6 +5075,7 @@ impl GrantedEngine {
             missed: self.missed,
             n: u8::try_from(queued).unwrap_or(7),
             wide: self.wide(),
+            fast: self.fast(),
         };
         let mut frames = vec![Self::control(&ctl, floor)];
         frames.extend(data);
@@ -5089,6 +5163,7 @@ impl GrantedEngine {
         };
         let mut ctl = GrantFrame::new(kind, answer.session & 0x7F);
         ctl.wide = self.wide();
+        ctl.fast = self.fast();
         ctl.snr_db = answer.snr_db;
         let mut ident_s = 0.0;
         if kind == GrantKind::DiscAck && self.my_ident_s > 0.0 {
@@ -6076,7 +6151,8 @@ impl GrantedEngine {
                 })
                 .max(),
         };
-        let (unknown, most) = (self.missed_unknown(), self.max_data());
+        let unknown = self.missed_unknown();
+        let most = usize::from(unknown) - 1;
         self.missed = stated.map_or(unknown, |stated| {
             let missed = (0..stated)
                 .filter(|k| !records.iter().any(|r| r.slot == *k))
@@ -6221,6 +6297,7 @@ impl GrantedEngine {
         self.leave_repeats -= 1;
         let mut ctl = GrantFrame::new(GrantKind::Disc, session & 0x7F);
         ctl.wide = self.wide();
+        ctl.fast = self.fast();
         let floor = self.two_families();
         ctl.fam = floor;
         ctl.level = u8::try_from(self.silence_level).unwrap_or(3);
@@ -6449,6 +6526,7 @@ mod tests {
             floor_preamble_detect_s: Some(0.54),
             call_lead_s: 0.0,
             echo_limit: Vec::new(),
+            common_modes: Some(crate::rate::WIDE_COMMON_RUNGS),
         }
     }
 

@@ -345,6 +345,7 @@ fn grant_frame(case: &Value) -> GrantFrame {
         missed: int(case, "missed") as u8,
         n: int(case, "n") as u8,
         wide: case["wide"].as_bool().unwrap_or(false),
+        fast: case["fast"].as_bool().expect("fast"),
     }
 }
 
@@ -358,7 +359,12 @@ fn grant_frames_match_the_model() {
             expected,
             "{frame:?}: bytes differ from the model"
         );
-        let decoded = GrantFrame::decode(&expected).expect("decode");
+        let decoded = if frame.fast {
+            GrantFrame::decode_fast(&expected)
+        } else {
+            GrantFrame::decode(&expected)
+        }
+        .expect("decode");
         assert_eq!(decoded, grant_frame(&case["decoded"]), "{frame:?}: decoded");
         let received = case["received"].as_array().expect("received");
         let sweep = 256usize.div_ceil(13);
@@ -413,6 +419,7 @@ fn accept_frame(doc: &Value) -> AcceptFrame {
         identifier_s: doc["identifier_s"].as_f64().expect("identifier"),
         compression: doc["compression"].as_bool().expect("compression"),
         chat: doc["chat"].as_bool().expect("chat"),
+        fast: doc["fast"].as_bool().expect("fast"),
     }
 }
 

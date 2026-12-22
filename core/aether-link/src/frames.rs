@@ -553,6 +553,31 @@ pub const CAP_VIA: u8 = 0x20;
 /// bit clear and ignores it.
 pub const CAP_CHAT: u8 = 0x40;
 
+/// Capability bit 7, in a call of the 2 300 Hz air (ADR-0165): the caller decodes the dense rungs
+/// (20-25, ADR-0164) and reads [`FAST_MAX_DATA`] data frames a transmission. The called station
+/// states the same in its acceptance ([`AcceptFrame::fast`]), and only to a caller that said it;
+/// when both do, the session may use both. A station of an earlier version leaves the bit clear
+/// and ignores it.
+pub const CAP_FAST: u8 = 0x80;
+
+/// The most data frames of a transmission in a session whose two stations offer [`CAP_FAST`]
+/// (ADR-0165): twice [`MAX_DATA`](crate::granted::MAX_DATA), so that an exchange's fixed 2.6 s
+/// weigh on 12.6 s of data where they weighed on 6.3.
+pub const FAST_MAX_DATA: usize = 12;
+
+/// What a control frame's three-bit `n` means in such a session: the floor's rooms exactly (five
+/// of its frames fill the 30 s a key may last), the ordinary family's in three larger steps.
+pub const FAST_ROOMS: [u8; 8] = [0, 1, 2, 3, 4, 5, 8, FAST_MAX_DATA as u8];
+
+/// The index in [`FAST_ROOMS`] of the smallest room that holds `frames`, the largest room when
+/// none does.
+#[must_use]
+pub fn room_index(frames: u8) -> u8 {
+    let last = FAST_ROOMS.len() - 1;
+    let index = FAST_ROOMS.iter().position(|&r| r >= frames).unwrap_or(last);
+    u8::try_from(index).unwrap_or(7)
+}
+
 /// The second frame of a call through a digipeater (ADR-0152 §2.5): a `CONNECT_REQ` whose body
 /// is the caller's callsign and the digipeater's. Fourteen bytes, short of every connect body,
 /// so a station that knows no digipeating reads it as no call.
@@ -851,6 +876,11 @@ pub struct GrantFrame {
     /// `n` and `missed` up to [`WIDE_FIELD_MAX`], the bitmap [`WIDE_WINDOW`] bits. A decoded
     /// frame reads them whenever they are there, and says `false` here.
     pub wide: bool,
+    /// A frame of a session of two [`CAP_FAST`] stations (ADR-0165): byte 6's spare bit is
+    /// `count`'s fourth, and `n` is an index into [`FAST_ROOMS`]: of the frames granted in a
+    /// header; in an answer, of the frames queued beyond the `count` it carries. An open window's
+    /// `n` is its size step, as ever.
+    pub fast: bool,
 }
 
 impl GrantFrame {
@@ -874,6 +904,7 @@ impl GrantFrame {
             missed: 0,
             n: 0,
             wide: false,
+            fast: false,
         }
     }
 
@@ -885,6 +916,16 @@ impl GrantFrame {
             None => GRANT_SNR_UNKNOWN,
             Some(value) => ((value.round_ties_even().clamp(-31.0, 31.0) as i8) as u8) & 0x3F,
         };
+        if self.fast {
+            let n = if self.window_step() {
+                self.n
+            } else {
+                room_index(self.n.saturating_sub(self.rooms_after()))
+            };
+            let mut out = self.seven(self.count & 0x07, n, self.missed.min(MISSED_UNKNOWN), snr);
+            out[6] |= self.count & 0x08;
+            return out.to_vec();
+        }
         if self.wide {
             let count = self.count.min(WIDE_FIELD_MAX);
             let n = self.n.min(WIDE_FIELD_MAX);
@@ -906,6 +947,20 @@ impl GrantFrame {
             snr,
         )
         .to_vec()
+    }
+
+    /// `n` is an open window's size step, not a number of frames.
+    fn window_step(&self) -> bool {
+        self.kind == GrantKind::Header && self.flag
+    }
+
+    /// The frames `n` counts from in a fast session: an answer's own.
+    fn rooms_after(&self) -> u8 {
+        if self.kind == GrantKind::Answer {
+            self.count
+        } else {
+            0
+        }
     }
 
     fn seven(&self, count: u8, n: u8, missed: u8, snr: u8) -> [u8; CONTROL_BYTES] {
@@ -964,7 +1019,23 @@ impl GrantFrame {
             missed: ((payload[6] >> 4) & 0x07) | (((high >> 2) & 0x03) << 3),
             n: (payload[6] & 0x07) | (((high >> 4) & 0x03) << 3),
             wide: false,
+            fast: false,
         })
+    }
+
+    /// Parse one of a session of two [`CAP_FAST`] stations (ADR-0165).
+    ///
+    /// # Errors
+    /// If the payload is short.
+    pub fn decode_fast(payload: &[u8]) -> Result<Self, FrameError> {
+        let seven = payload.get(..CONTROL_BYTES).ok_or(FrameError::TooShort)?;
+        let mut ctl = Self::decode(seven)?;
+        ctl.count |= seven[6] & 0x08;
+        ctl.fast = true;
+        if !ctl.window_step() {
+            ctl.n = FAST_ROOMS[usize::from(ctl.n)] + ctl.rooms_after();
+        }
+        Ok(ctl)
     }
 
     /// Acknowledgement semantics: has `seq` been received — below the base, or set in the
@@ -1062,7 +1133,7 @@ fn steps_up(seconds: f64, per_second: f64) -> u8 {
 /// ```text
 /// 0: kind ANSWER (2) | 0 (3) | 0 (1) | level (2)
 /// 1: 0 (7) | chat (1)
-/// 2: 0 (2) | SNR (6)
+/// 2: fast (1) | 0 (1) | SNR (6)
 /// 3: bandwidth (2) | version (6)
 /// 4: caller code (7) | compression (1)
 /// 5: session (8)
@@ -1097,16 +1168,20 @@ pub struct AcceptFrame {
     /// The called station speaks Aether Chat's records (ADR-0155): byte 1's bit 0, which an
     /// acceptance of an earlier version leaves clear.
     pub chat: bool,
+    /// The called station offers [`CAP_FAST`] to a caller that did (ADR-0165): byte 2's bit 7,
+    /// which an acceptance of an earlier version leaves clear.
+    pub fast: bool,
 }
 
 impl AcceptFrame {
     /// The called station's capability byte as the acceptance states it: its bandwidth, its
-    /// compression and Aether Chat (no level: an answer carries none).
+    /// compression, Aether Chat and the fast session (no level: an answer carries none).
     #[must_use]
     pub fn capabilities(&self) -> u8 {
         ((self.bandwidth & 0x03) << 1)
             | u8::from(self.compression)
             | if self.chat { CAP_CHAT } else { 0 }
+            | if self.fast { CAP_FAST } else { 0 }
     }
 
     /// Serialise into exactly [`CONTROL_BYTES`] bytes.
@@ -1119,7 +1194,7 @@ impl AcceptFrame {
         [
             (GrantKind::Answer.to_bits() << 6) | (self.level & 0x03),
             u8::from(self.chat),
-            snr,
+            (u8::from(self.fast) << 7) | snr,
             ((self.bandwidth & 0x03) << 6) | (self.version & 0x3F),
             ((self.caller & 0x7F) << 1) | u8::from(self.compression),
             self.session,
@@ -1157,6 +1232,7 @@ impl AcceptFrame {
             identifier_s: f64::from(payload[6] & 0x0F) / 2.0,
             compression: payload[4] & 0x01 != 0,
             chat: payload[1] & 0x01 != 0,
+            fast: payload[2] & 0x80 != 0,
         })
     }
 }

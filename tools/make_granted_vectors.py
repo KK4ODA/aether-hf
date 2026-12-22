@@ -40,6 +40,7 @@ from aether_model.link import bpsk_air
 from aether_model.link.fading import FadingPipe
 from aether_model.link.frames import (
     CAP_CHAT,
+    CAP_FAST,
     PROTOCOL_VERSION,
     DataKind,
     GrantFrame,
@@ -52,6 +53,7 @@ from aether_model.link.granted import Deliver, Event, GrantConfig, GrantedEngine
 from aether_model.link.harness import bandwidth_capabilities, phy_timing
 from aether_model.link.phy import Container, PhyTiming, TxFrame
 from aether_model.link.sim import SimFrame, TwoStationSim
+from aether_model.waveform import WaveformParams
 
 
 def bits(x: float | None) -> float | None:
@@ -102,6 +104,8 @@ def timing_doc(t: PhyTiming) -> dict[str, Any]:
         # FM's level ladder before a call and an acceptance (ADR-0117); HF's is not written
         **({"call_lead_s": bits(t.call_lead_s)} if t.call_lead_s else {}),
         "echo_limit": [bits(echo.get(m)) for m in sorted(thresholds)] if echo else [],
+        # how many rungs every station of the air has (ADR-0165); the 500 Hz air's is not written
+        **({} if t.common_modes is None else {"common_modes": t.common_modes}),
     }
 
 
@@ -476,27 +480,36 @@ INPUTS: dict[str, Callable[..., dict[str, Any]]] = {
 # ── the sessions ──────────────────────────────────────────────────────
 
 
+def common_capabilities(params: WaveformParams) -> int:
+    """A station's capability byte without the fast session (ADR-0165): what the sessions from
+    before it run with, so that their every action stays what it was and shows what a station of
+    this version does with an earlier one."""
+    return bandwidth_capabilities(params) & ~CAP_FAST
+
+
 def _pair(
     air: AirInterface,
     *,
     latency: float = 0.0,
     seeds: tuple[int, int] = (11, 12),
     sender: dict[str, Any] | None = None,
+    fast: tuple[bool, bool] = (False, False),
     **cfg: Any,
 ) -> tuple[GrantedEngine, GrantedEngine, Recorder, Recorder]:
-    """Two stations on ``air``, configured alike but for ``sender``: the caller's own."""
+    """Two stations on ``air``, configured alike but for ``sender``: the caller's own; ``fast``:
+    whether the caller, the called station, offers the fast session (ADR-0165)."""
     timing = replace(phy_timing(air.params), tx_latency_s=latency)
 
-    def config(**own: Any) -> GrantConfig:
+    def config(offers: bool, **own: Any) -> GrantConfig:
         return GrantConfig(
-            capabilities=bandwidth_capabilities(air.params),
+            capabilities=(bandwidth_capabilities if offers else common_capabilities)(air.params),
             max_mode=air.n_rungs - 1,
             max_burst_s=26.0,
             **{**cfg, **own},
         )
 
-    a = GrantedEngine("W4ODA", timing, config(**(sender or {})), seed=seeds[0])
-    b = GrantedEngine("KK4XYZ", timing, config(), seed=seeds[1])
+    a = GrantedEngine("W4ODA", timing, config(fast[0], **(sender or {})), seed=seeds[0])
+    b = GrantedEngine("KK4XYZ", timing, config(fast[1]), seed=seeds[1])
     return a, b, Recorder(a, seeds[0]), Recorder(b, seeds[1])
 
 
@@ -569,7 +582,7 @@ def chat_capability(caller: bool, called: bool, seed: int) -> Callable[[], list[
 
         def config(chat: bool) -> GrantConfig:
             return GrantConfig(
-                capabilities=bandwidth_capabilities(WIDE.params) | (CAP_CHAT if chat else 0),
+                capabilities=common_capabilities(WIDE.params) | (CAP_CHAT if chat else 0),
                 max_mode=WIDE.n_rungs - 1,
                 max_burst_s=26.0,
             )
@@ -580,6 +593,28 @@ def chat_capability(caller: bool, called: bool, seed: int) -> Callable[[], list[
         rng = random.Random(seed)
         sim = TwoStationSim(a, b, snr_db=8.0, seed=seed)
         _exchange(sim, a, b, _message(rng, 400), _message(rng, 100))
+        return [ra, rb]
+
+    return run
+
+
+def fast_session(
+    offers: tuple[bool, bool],
+    snr: float,
+    seed: int,
+    to_b: int,
+    to_a: int,
+    channel: str | None = None,
+) -> Callable[[], list[Recorder]]:
+    """The fast session (ADR-0165): the dense rungs and transmissions of twelve frames between
+    two stations that both offer them, and neither with one that does not."""
+
+    def run() -> list[Recorder]:
+        a, b, ra, rb = _pair(WIDE, latency=0.35, seeds=(seed, seed + 1), fast=offers)
+        rng = random.Random(seed)
+        fading = None if channel is None else _fading(WIDE, channel, seed)
+        sim = TwoStationSim(a, b, snr_db=snr, seed=seed, fading=fading)
+        _exchange(sim, a, b, _message(rng, to_b), _message(rng, to_a))
         return [ra, rb]
 
     return run
@@ -773,7 +808,7 @@ def probes() -> list[Recorder]:
     a = GrantedEngine(
         "W4ODA",
         timing,
-        GrantConfig(capabilities=bandwidth_capabilities(WIDE.params), max_mode=WIDE.n_rungs - 1),
+        GrantConfig(capabilities=common_capabilities(WIDE.params), max_mode=WIDE.n_rungs - 1),
         seed=21,
     )
     b = GrantedEngine(
@@ -922,7 +957,7 @@ def ladder_unheard() -> list[Recorder]:
         a.connect("KK4XYZ")
         a.send(_message(rng, 600))
         sim.run(until=90.0)
-        a.measure(WIDE.n_rungs - 1, 4)
+        a.measure(WIDE.common_rungs - 1, 4)
         a.send(_message(rng, 40))
         sim.run(until=150.0)
         a.take_ladder()
@@ -951,7 +986,7 @@ def measure_silent() -> list[Recorder]:
     a.connect("KK4XYZ")
     a.send(_message(rng, 600))
     sim.run(until=90.0)
-    a.measure(WIDE.n_rungs - 1, 4)
+    a.measure(WIDE.common_rungs - 1, 4)
     a.send(_message(rng, 40))
     sim.run(until=200.0)
     a.take_ladder()
@@ -1173,7 +1208,7 @@ def harq_limit() -> list[Recorder]:
     sim = TwoStationSim(a, b, snr_db=9.0, seed=18)
     a.connect("KK4XYZ")
     sim.run(until=15.0)
-    a.pin_mode(WIDE.n_rungs - 1)
+    a.pin_mode(WIDE.common_rungs - 1)
     a.send(_message(rng, 3000))
     sim.run(until=200.0)
     a.abort()
@@ -2073,6 +2108,12 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "chat-both": chat_capability(True, True, 93),
     # a call withdrawn after it was answered (K3JSJ); last, for the same reason
     "call-withdrawn": call_withdrawn,
+    # the fast session (ADR-0165); last, for the same reason
+    "fast-clean": fast_session((True, True), 28.0, 101, 30000, 9000),
+    "fast-field": fast_session((True, True), 24.0, 103, 9000, 2000, "moderate"),
+    "fast-weak": fast_session((True, True), -4.0, 105, 500, 200),
+    "fast-calls-older": fast_session((True, False), 20.0, 107, 6000, 600),
+    "older-calls-fast": fast_session((False, True), 20.0, 109, 6000, 600),
 }
 
 

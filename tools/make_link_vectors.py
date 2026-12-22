@@ -228,6 +228,7 @@ def accept_frame_doc(f: AcceptFrame) -> dict:  # type: ignore[type-arg]
         "identifier_s": f.identifier_s,
         "compression": f.compression,
         "chat": f.chat,
+        "fast": f.fast,
         "capabilities": f.capabilities(),
     }
 
@@ -260,6 +261,7 @@ def accept_frame_cases() -> list[dict]:  # type: ignore[type-arg]
             identifier_s=9.0,
         ),
         AcceptFrame(5, 133, snr_db=-40.0, version=12),
+        AcceptFrame(6, 134, snr_db=-0.6, version=13, chat=True, fast=True),
     ):
         encoded = frame.encode()
         out.append(
@@ -317,6 +319,10 @@ def caller_code_cases() -> list[dict]:  # type: ignore[type-arg]
     ]
 
 
+FAST_CASES = ((0, 0), (12, 12), (9, 6), (8, 5), (3, 11), (11, 7), (12, 1))
+"""(``count``, ``n``) of the fast session's control frames (ADR-0165)."""
+
+
 def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
     """Protocol 8's control frame (ADR-0069): every field at its edges, the session's high bit
     dropped, the SNR's ties to even and its six-bit clamp; protocol 9's measurement bit, which
@@ -359,10 +365,16 @@ def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
         GrantFrame(GrantKind.HEADER, 34, count=40, n=8, missed=40, bitmap=0x80_0000, wide=True),
         GrantFrame(GrantKind.HEADER, 35, count=5, n=6, bitmap=0x0102, missed=2, wide=True),
         GrantFrame(GrantKind.ANSWER, 36, base=200, bitmap=REPORT | (1 << 23), wide=True),
+        # the fast session's (ADR-0165): the count's fourth bit and the rooms, an answer's counted
+        # from its own frames, an open window's step as it is
+        *(GrantFrame(GrantKind.HEADER, 37, count=c, n=n, fast=True) for c, n in FAST_CASES),
+        *(GrantFrame(GrantKind.ANSWER, 38, count=c, n=c + n, fast=True) for c, n in FAST_CASES),
+        GrantFrame(GrantKind.HEADER, 39, flag=True, n=6, missed=9, fast=True),
+        GrantFrame(GrantKind.ANSWER, 40, count=7, n=3, missed=5, slot_floor=True, fast=True),
     ]
     for frame in cases:
         encoded = frame.encode()
-        decoded = GrantFrame.decode(encoded)
+        decoded = GrantFrame.decode(encoded, fast=frame.fast)
         out.append(
             {
                 "kind": frame.kind.name,
@@ -381,6 +393,7 @@ def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
                 "missed": frame.missed,
                 "n": frame.n,
                 "wide": frame.wide,
+                "fast": frame.fast,
                 "encoded": encoded.hex(),
                 "decoded": {
                     "kind": decoded.kind.name,
@@ -398,6 +411,7 @@ def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
                     "slot_floor": decoded.slot_floor,
                     "missed": decoded.missed,
                     "n": decoded.n,
+                    "fast": decoded.fast,
                 },
                 "received": [decoded.received(q) for q in range(0, 256, 13)]
                 + [decoded.received((decoded.base + d) % 256) for d in range(17)],

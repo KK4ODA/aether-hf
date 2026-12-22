@@ -16,14 +16,14 @@
 /// Every entry is measured: the tone floor's six (rungs 0–5: its own two, ADR-0013, and the
 /// fast kinds, ADR-0014) by `tools/bench_tone.py` (`bench/baselines/tone_floor.csv`), at
 /// equal peak power and so in the OFDM frames' reference; the OFDM modes (rungs 6–19, OFDM
-/// modes 0–13) by
+/// modes 0–13) and the dense ones (rungs 20–25, OFDM modes 14–19, ADR-0164) by
 /// `bench_phy.py` (`bench/baselines/phy_fer_awgn14.csv`). Interpolated guesses used to sit
 /// here and were optimistic by up to 1.4 dB on the 64-QAM modes, which the rate controller
 /// had no way to discover except by losing frames. Mirrors the model; the vector test pins
 /// it.
-pub const AWGN_THRESHOLD_DB: [f64; 20] = [
+pub const AWGN_THRESHOLD_DB: [f64; 26] = [
     -19.0, -17.3, -16.0, -14.2, -13.1, -11.2, -5.1, -3.2, -1.8, -0.4, 1.4, 2.9, 4.7, 6.9, 6.0, 8.9,
-    9.9, 13.9, 15.6, 16.9,
+    9.9, 13.9, 15.6, 16.9, 13.8, 14.9, 17.9, 19.9, 21.9, 22.9,
 ];
 
 /// The echo share (`aether_phy::tone::echo_share`) above which each rung of the 2 300 Hz
@@ -31,13 +31,19 @@ pub const AWGN_THRESHOLD_DB: [f64; 20] = [
 /// (`bench/baselines/echo.csv`): tone100-153, whose 100-baud symbols a 7 ms echo breaks. A rung
 /// without one is carried on some measured path that reads nearly as much echo as any path that
 /// refuses it. Mirrors the model; the vector test pins it.
-pub const ECHO_LIMIT: [Option<f64>; 20] = [
+pub const ECHO_LIMIT: [Option<f64>; 26] = [
     None,
     None,
     None,
     None,
     None,
     Some(0.0073),
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
     None,
     None,
     None,
@@ -99,18 +105,23 @@ pub const CONTROL_THRESHOLD_DB: [f64; 2] = [-5.1, TONE_CONTROL_THRESHOLD_DB];
 pub const NARROW_CONTROL_THRESHOLD_DB: [f64; 2] = [-4.5, TONE_CONTROL_THRESHOLD_DB];
 
 /// Payload bytes per frame of each rung of the 2 300 Hz ladder.
-pub const PAYLOAD_BYTES: [usize; 20] = [
+pub const PAYLOAD_BYTES: [usize; 26] = [
     24, 36, 51, 75, 105, 153, 26, 46, 70, 95, 144, 193, 217, 291, 291, 389, 438, 585, 658, 732,
+    748, 842, 999, 1120, 1246, 1308,
 ];
 
 /// Air time of each wide rung's DATA frame: 134 slots of 40 ms on the tone floor, its fast
 /// kinds included, 34 symbols of 31 ms on the ordinary layout (the link layer's copy of the
 /// frames; the vector test pins it) — what [`usable_modes_by_rate`] needs to compare the
 /// floor's long frames with the ordinary ones.
-pub const FRAME_S: [f64; 20] = [
+pub const FRAME_S: [f64; 26] = [
     5.36, 5.36, 5.36, 5.36, 5.36, 5.36, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054,
-    1.054, 1.054, 1.054, 1.054, 1.054, 1.054,
+    1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054,
 ];
+
+/// The 2 300 Hz rungs every station has; the dense ones above them go between two stations that
+/// offer [`CAP_FAST`](crate::frames::CAP_FAST) (ADR-0165).
+pub const WIDE_COMMON_RUNGS: usize = 20;
 
 /// The 500 Hz waveform's ladder (P7-0, ADR-0013, ADR-0015, ADR-0081), 3 kHz-referenced like
 /// the wide one, so the two read as an operator would compare them: the tone floor's two rungs
@@ -220,7 +231,7 @@ pub const WIDE_FAMILY_GAIN_DB: f64 = 1.0;
 /// What each rung's 10 % point moves by on ITU-R F.1487's Good, Moderate and Poor channels, dB over
 /// its AWGN point, on the 2 300 Hz ladder: the four channels' mean prior ADR-0128's first rung is
 /// chosen by (the model's `WIDE_CLASS_PENALTY_DB`, held to it by the link vectors).
-pub const WIDE_CLASS_PENALTY_DB: [[f64; 3]; 20] = [
+pub const WIDE_CLASS_PENALTY_DB: [[f64; 3]; 26] = [
     [7.3, 5.8, 4.5],
     [8.5, 7.0, 6.4],
     [7.4, 4.8, 4.2],
@@ -241,6 +252,12 @@ pub const WIDE_CLASS_PENALTY_DB: [[f64; 3]; 20] = [
     [7.4, 7.4, 5.0],
     [7.4, 7.4, 5.0],
     [7.9, 7.4, 5.0],
+    [6.8, 7.0, 4.8],
+    [7.3, 8.1, 5.8],
+    [7.4, 7.6, 5.6],
+    [7.3, 7.6, 6.4],
+    [7.6, 9.1, 9.1],
+    [7.8, 9.6, 11.8],
 ];
 
 /// The 500 Hz ladder's [`WIDE_CLASS_PENALTY_DB`] (the model's `NARROW_CLASS_PENALTY_DB`).
@@ -266,7 +283,8 @@ pub const NARROW_CLASS_PENALTY_DB: [[f64; 3]; 15] = [
 #[must_use]
 pub fn class_penalty_db(rungs: usize) -> &'static [[f64; 3]] {
     match rungs {
-        20 => &WIDE_CLASS_PENALTY_DB,
+        26 => &WIDE_CLASS_PENALTY_DB,
+        WIDE_COMMON_RUNGS => &WIDE_CLASS_PENALTY_DB[..WIDE_COMMON_RUNGS],
         15 => &NARROW_CLASS_PENALTY_DB,
         _ => &[],
     }

@@ -51,8 +51,8 @@ AWGN_THRESHOLD_DB: dict[int, float] = {
     21: 14.9,
     22: 17.9,
     23: 19.9,
-    24: 22.0,
-    25: 23.6,
+    24: 21.9,
+    25: 22.9,
 }
 """Minimum usable SNR (3 kHz, FER ≤ 10 %) per rung of the 2 300 Hz ladder on AWGN. **Every
 rung is measured**: the tone floor's six (rungs 0–5: its own two, ADR-0013, and the fast
@@ -256,9 +256,9 @@ WIDE_CLASS_PENALTY_DB: dict[int, tuple[float, float, float]] = {
     20: (6.8, 7.0, 4.8),
     21: (7.3, 8.1, 5.8),
     22: (7.4, 7.6, 5.6),
-    23: (7.4, 7.6, 5.6),
-    24: (7.4, 7.6, 5.6),
-    25: (7.4, 7.6, 5.6),
+    23: (7.3, 7.6, 6.4),
+    24: (7.6, 9.1, 9.1),
+    25: (7.8, 9.6, 11.8),
 }
 WIDE_COMMON_RUNGS = 20
 """The 2 300 Hz rungs every station has; the dense ones above them go between two stations that

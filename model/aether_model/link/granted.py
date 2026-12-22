@@ -1943,10 +1943,16 @@ class GrantedEngine:
 
     # ── rate and family ───────────────────────────────────────────────
 
-    def _cap(self) -> int:
-        top = self.cfg.max_mode
+    @property
+    def session_rungs(self) -> int:
+        """How many of the air's rungs this session has: all of them between two stations that
+        offer the fast session, those every station has otherwise (ADR-0165)."""
         if self.timing.common_modes is not None and not self._fast:
-            top = min(top, self.timing.common_modes - 1)
+            return self.timing.common_modes
+        return len(self.timing.data_capacity or {}) or self.cfg.max_mode + 1
+
+    def _cap(self) -> int:
+        top = min(self.cfg.max_mode, self.session_rungs - 1)
         return top if self.cfg.ceiling is None else min(top, self.cfg.ceiling)
 
     def _floor_only(self) -> bool:
@@ -2060,10 +2066,10 @@ class GrantedEngine:
         if limits:
             floor["echo_limit"] = limits
         table = dict(thresholds if thresholds is not None else RateController().thresholds)
-        if self.timing.common_modes is not None and not self._fast:
+        if self.session_rungs < len(table):
             # with the dense rungs in it, the front (:func:`usable_modes`) leaves out ordinary
             # rungs that are the best this session has
-            table = {m: t for m, t in table.items() if m < self.timing.common_modes}
+            table = {m: t for m, t in table.items() if m < self.session_rungs}
         capacity = self.timing.data_capacity or {}
         payload = capacity or {m: 0 for m in table}
         frame_s = {m: self.timing.data_frame_s_for(m) for m in table}

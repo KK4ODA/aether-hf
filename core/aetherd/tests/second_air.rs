@@ -131,6 +131,7 @@ fn timing() -> PhyTiming {
         floor_preamble_detect_s: None,
         call_lead_s: 0.0,
         echo_limit: Vec::new(),
+        common_modes: None,
     }
 }
 

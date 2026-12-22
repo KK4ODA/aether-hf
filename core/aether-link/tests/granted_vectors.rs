@@ -100,6 +100,7 @@ fn timing(doc: &Value) -> PhyTiming {
             .as_array()
             .map(|limits| limits.iter().map(opt).collect())
             .unwrap_or_default(),
+        common_modes: doc.get("common_modes").map(int),
     }
 }
 

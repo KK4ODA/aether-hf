@@ -151,6 +151,9 @@ pub struct PhyTiming {
     /// (ADR-0087, [`with_echo_limit`](crate::rate::RateController::with_echo_limit)); empty:
     /// no rung has one.
     pub echo_limit: Vec<Option<f64>>,
+    /// How many of the leading modes every station of this air has: the rest go only between two
+    /// stations that offer [`CAP_FAST`](crate::frames::CAP_FAST) (ADR-0165). `None`: all.
+    pub common_modes: Option<usize>,
 }
 
 impl PhyTiming {
