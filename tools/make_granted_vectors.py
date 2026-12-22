@@ -2110,7 +2110,7 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "call-withdrawn": call_withdrawn,
     # the fast session (ADR-0165); last, for the same reason
     "fast-clean": fast_session((True, True), 28.0, 101, 30000, 9000),
-    "fast-field": fast_session((True, True), 24.0, 103, 9000, 2000, "moderate"),
+    "fast-field": fast_session((True, True), 21.0, 103, 9000, 2000, "moderate"),
     "fast-weak": fast_session((True, True), -4.0, 105, 500, 200),
     "fast-calls-older": fast_session((True, False), 20.0, 107, 6000, 600),
     "older-calls-fast": fast_session((False, True), 20.0, 109, 6000, 600),
