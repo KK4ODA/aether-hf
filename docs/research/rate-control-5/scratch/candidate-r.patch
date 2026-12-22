@@ -1,0 +1,61 @@
+diff --git a/core/aether-link/src/rate.rs b/core/aether-link/src/rate.rs
+index 8a76bcb..a0928a5 100644
+--- a/core/aether-link/src/rate.rs
++++ b/core/aether-link/src/rate.rs
+@@ -333,6 +333,11 @@ pub struct RateController {
+     accounts: Vec<Option<Account>>,
+     /// Seconds of data air observed since each rung's last try ([`wait_s`](Self::wait_s)).
+     since_probe: Vec<Option<f64>>,
++    /// PROTOTYPE R (rate review 5): the transmission count, each rung's last transmission, and
++    /// the transmission at which the choice last stepped down.
++    sent_count: usize,
++    last_sent: Vec<usize>,
++    last_down: usize,
+     probe_wait: Vec<Option<usize>>,
+     probing: Option<usize>,
+     probe_tries: usize,
+@@ -404,6 +409,9 @@ impl RateController {
+             index: 0,
+             accounts: vec![None; n],
+             since_probe: vec![None; n],
++            sent_count: 0,
++            last_sent: vec![0; n],
++            last_down: 0,
+             probe_wait: vec![None; n],
+             probing: None,
+             probe_tries: 0,
+@@ -747,6 +755,12 @@ impl RateController {
+                 acc.bytes += f.capacity as f64;
+             }
+         }
++        self.sent_count += 1;
++        for f in frames {
++            if let Some(slot) = self.last_sent.get_mut(f.mode) {
++                *slot = self.sent_count;
++            }
++        }
+         self.judge_family(frames);
+         let mut sent: Vec<usize> = frames.iter().map(|f| f.mode).collect();
+         sent.sort_unstable();
+@@ -839,6 +853,11 @@ impl RateController {
+             if i > self.index && self.account(self.modes[i]).frames <= self.prior_frames {
+                 continue;
+             }
++            // a rung above measured only before the last step down is not climbed back to
++            // without a fresh try
++            if i > self.index && self.last_sent.get(self.modes[i]).copied().unwrap_or(0) <= self.last_down {
++                continue;
++            }
+             let value = self.value(self.modes[i]);
+             if best.is_none_or(|(_, b)| value > b) {
+                 best = Some((i, value));
+@@ -849,6 +868,9 @@ impl RateController {
+             self.cancel_try();
+             return;
+         };
++        if index < self.index {
++            self.last_down = self.sent_count;
++        }
+         self.index = index;
+         let up = self.index + 1;
+         if let Some(probe) = self.probing {

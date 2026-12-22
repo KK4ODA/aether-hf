@@ -48,3 +48,56 @@ bytes a frame sent); on the field they were level (163 against 171). The harness
 No candidate passes. F fails on the harness for the reason above; H helps loss (b) and costs one
 mid-SNR draw in ten, from the jump in the guess between rungs 9 and 10. Loss (c) needs a harness
 path that decodes as the field did at its readings before any candidate can be judged on it.
+
+## A harness path that fades as the field did (2026-12-22)
+
+The two field sessions behind loss (c) were read again with `tools/mer_reading.py`. On 80 m at
+00:31Z the failures came in fades: readings of 10 to 14 dB with stretches at 2 to 4 dB lasting 30
+to 90 s, in which nearly every frame failed. On 40 m at 22:52Z K2MO's data carriers met 5.5 to
+7 dB more error than its pilots did (rung 12 6.9 dB, rung 14 5.5, the BPSK control frames 7.3);
+the reverse direction and the 80 m session show 1.3 to 2.3 dB, and the model's Moderate and Poor
+paths 0.8 to 1.5. That impairment touches the data alone, and no harness path has it. It is not
+modelled here.
+
+Two paths were built from the 80 m sessions (`bench/scenarios/rate5/`):
+
+* `80m-strong-deep-fades-mail-2300`: ITU Moderate, 10 and 12 dB, fades of 8 to 10 dB lasting 30
+  to 90 s, a 21 kB reply. Ten paired draws, reply time: base 175.5 s, F ×1.116, H and R
+  unchanged, S (a measured rung judged by its own frames alone, no prior) ×1.104.
+* `80m-strong-qsb-mail-2300`: the same with dips of 5 to 9 dB lasting 4 to 12 s every 10 to 25 s,
+  as at 23:57Z, where frames that failed read about 4 dB under those that decoded. Its first
+  copies decode as the field's did at the same rungs:
+
+| rung | quick-fade path, first copies decoded | field, first copies decoded |
+|---|---|---|
+| 11 | 0.79 of 609 | 0.77 |
+| 12 | 0.78 of 153 | 0.79 |
+| 14 | 0.60 of 360 | 0.56 |
+
+On it, with ten paired draws of the 21 kB reply:
+
+| arm | median | paired ratio | range |
+|---|---|---|---|
+| base (C1 as built) | 186.0 s | ×1.000 | |
+| every station pinned at rung 11 | 195.5 | ×1.056 | 0.98 to 1.25 |
+| pinned at rung 12 | 186.0 | ×0.999 | 0.90 to 1.15 |
+| pinned at rung 14 | 159.0 | ×0.871 | 0.78 to 1.00 |
+| F | 206.0 | ×1.098 | 0.98 to 1.38 |
+| H | 186.0 | ×1.000 | |
+| R | 186.0 | ×1.000 | 1.00 to 1.01 |
+
+R (`scratch/candidate-r.patch`) is the anti-swing rule: after a step down, no rung above is chosen
+again until a fresh try of it, so a rung measured only before a fade does not pull the choice back
+up. It changed no session's course on these two paths or on the seven typical ones (80 runs, every
+median the base's).
+
+No run of any arm had a radiated overlap.
+
+## Verdict on loss (c)
+
+On the path that decodes as the field did, rung 14 at 60 % of first copies is the best rung, 13 %
+faster than the controller and 15 % faster than rung 12. A failed copy at rung 14 is not lost: it
+combines with the next, and 291 bytes a frame against 217 pays for the extra copies. The climb to
+14 is right. What costs the controller time is the time it spends at rungs 11 and 12 after each
+dip (609 and 153 first copies against 360 at 14). Every candidate so far that makes the guess more
+cautious moves the wrong way on this path.
