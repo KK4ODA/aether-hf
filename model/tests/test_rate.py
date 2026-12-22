@@ -234,6 +234,27 @@ def test_the_2300_hz_air_reads_the_prior_closer_and_learns_faster() -> None:
     assert wide.first_mode(19.0) > cautious.first_mode(19.0)
 
 
+def test_each_rung_keeps_its_own_offset() -> None:
+    """ADR-0163: a fade that fails rung 11 moves the OFDM family's offset up, but rung 12, which
+    decoded through it, keeps its own offset and its guess; a rung never sent at reads the
+    family's. One shared offset had made a try at rung 12 unwinnable for a whole session."""
+    config = GrantConfig(
+        capabilities=bandwidth_capabilities(WIDE.params), max_mode=WIDE.n_rungs - 1
+    )
+    rate = GrantedEngine("W4ODA", phy_timing(WIDE.params), config, seed=1).rate
+    rate.observe_snr(10.0)
+    lost = [FrameOutcome(11, 1.054, 190, True, False, False, None) for _ in range(6)]
+    kept = [FrameOutcome(12, 1.054, 217, True, True, False, 10.0) for _ in range(3)]
+    for _ in range(3):
+        rate.observe_frames(lost + kept, 10.0)
+    family = rate._family[False]
+    assert family > 1.0
+    assert rate._rung[11] > family > rate._rung[12]
+    assert rate._prior_p(12, 10.0) > rate._prior_p(12, 10.0, family)
+    assert 14 not in rate._rung
+    assert rate._prior_p(14, 10.0) == rate._prior_p(14, 10.0, family)
+
+
 def test_a_rungs_account_ages_with_the_air_sent_at_other_rungs() -> None:
     """Three frames of an OFDM rung that did well, then the floor's: the rung's account ages with
     the floor's air, so it no longer outweighs the prior and the rung is chosen again only by a
