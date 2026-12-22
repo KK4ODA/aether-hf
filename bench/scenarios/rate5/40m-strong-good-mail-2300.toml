@@ -1,0 +1,33 @@
+name = "40m-strong-good-mail-2300"
+description = """A gateway's long reply on a strong fading path, as KK4ODA-1 sent K2MO's 21.5 kB on
+40 m and 80 m at 2300 Hz (2026-12-19 23:57Z, 12-20 22:52Z, 12-21 00:31Z): K2MO read the gateway
+at about +8 to +12 dB, and the gateway's first copies decoded as ITU's fading tables say; here on ITU Good, 1 dB
+better (rung 12 79 %, rung 14 56 %). The fifth rate review's strong-path scenario
+(docs/research/rate-control-5/)."""
+tags = ["40m", "rate5"]
+bandwidth = 2300
+seconds = 900
+seed = 5202
+transfer_s = 800
+
+[stations.a]
+callsign = "K2XYZ"
+[stations.b]
+callsign = "KK4XYZ-1"
+
+[path]
+profile = "good"
+cfo_hz = 2.0
+[path.a_to_b]
+snr_db = 9.0
+[path.b_to_a]
+snr_db = 11.0
+
+[script]
+steps = ["connect", "message 300", "reply 21000", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+max_collisions = 0
