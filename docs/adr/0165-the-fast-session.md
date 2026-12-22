@@ -52,7 +52,26 @@ The model's link simulator, 120,000 B on AWGN, B/min:
 | +25 dB | 30,600 | 54,000 |
 | +30 dB | 30,600 | 60,000 |
 
-@@HARNESS@@
+Two whole programs over the scenario harness (`bench/arsfi/link_speed.py`: ARSFI's channels, the
+program's own audio both ways, 120,000 B timed from the call to verified delivery), three draws a
+point, medians in B/min:
+
+| Channel | SNR | Target | Fast session | Each draw |
+|---|---|---|---|---|
+| WGN | +20 | 44,000 | 40,979, misses | 41,072, 40,979, 40,979 |
+| WGN | +25 | 44,000 | 50,279 | 49,587, 50,279, 51,687 |
+| WGN | +30 | 44,000 | 53,176 | 53,215, 53,176, 53,097 |
+| MPG | +20 | 23,650 | 27,767 | 27,767, 27,252, 28,777 |
+| MPG | +25 | 31,350 | 36,660 | 36,697, 35,433, 36,660 |
+| MPG | +30 | 41,250 | 43,011 | 41,072, 44,916, 43,011 |
+| MPP | +20 | 24,200 | 26,354 | 26,345, 26,354, 26,451 |
+| MPP | +25 | 26,400 | 32,535 | 32,847, 32,535, 32,418 |
+| MPP | +30 | 37,400 | 37,855 | 40,381, 37,855, 35,785 |
+
+ARSFI asks for two of the three SNRs on each channel, so every channel passes: WGN at +25 and +30,
+MPG and MPP at all three. No run had a radiated overlap. Version 0.3.0-beta.22 delivered 28,800 B/min
+on WGN +30 on the same harness. Winlink Express over the same program ran about 4 % under the harness
+(`bench/arsfi/BASELINE.md`), and these runs are the program alone, not ARSFI's own test.
 
 ## 4. Limits
 

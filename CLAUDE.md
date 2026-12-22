@@ -4108,6 +4108,22 @@ one daemon each, and the shell shows **a window per radio**, each with its own S
 and waterfall, titled with its air and radio; the application becomes **"Aether"** with the
 release that carries the FM air, the updater carrying installed Aether HF copies across.
 
+**The dense rungs and the fast session (2026-12-22, ADR-0164, ADR-0165; ARSFI's speed path, the
+author: build what passes the first test, then the weak path).** Rungs 20-25 of the 2300 Hz air are
+a third layout, `DENSE` (pilots every 8th carrier moved by 4 on alternate symbols, one full
+pilot symbol, 64-QAM 2/3 to 256-QAM 7/8, two LDPC blocks at 23-25), estimated across frequency by a
+Wiener filter for delays within 5 ms. Its payload bits are XORed with EN 300 421's sequence
+(`scrambling_bits`), since a nearly empty last frame put every carrier on one point and was clipped
+to death; **rungs 17-19 still have that fault** (an older station could not read a change). A station
+says it has them with bit 7 of the call's capability byte (`CAP_FAST`), the called one with bit 7 of
+the acceptance's byte 2: no protocol bump, and with an older station the ladder ends at 19. Both
+said: up to twelve data frames a transmission, `n` an index into `FAST_ROOMS`. **A test that needs a
+message to outlast one transmission at a strong SNR needs over 15.7 kB.** `bench/arsfi/link_speed.py`
+is ARSFI's nine speed points on two daemons over the harness (medians: WGN 41.0/50.3/53.2k B/min at
++20/+25/+30, MPG 27.8/36.7/43.0k, MPP 26.4/32.5/37.9k; all but WGN +20 meet the target);
+`docs/research/arsfi-speed/00-findings.md` has the research. Schema 21 (a 2300 Hz `max_mode` of 19
+becomes 25). Owed: Winlink Express on the bench with the author, then Path B (0 dB).
+
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and
 tag a release by its commit hash when master has moved past it.

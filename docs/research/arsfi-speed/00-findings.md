@@ -1,6 +1,10 @@
 # Can the 2300 Hz air pass ARSFI's speed path?
 
-2026-12-22. The model says yes: a new frame layout with 256-QAM and a better channel estimate
+2026-12-22. Yes, on the program: two whole Aether programs over ARSFI's channels meet the target at
+two or more of the three SNRs on every channel (*What was built*, below). Winlink Express has not run
+on it yet. What follows first is the research that led there, as written before the build.
+
+The model says yes: a new frame layout with 256-QAM and a better channel estimate
 reaches the target at two or more of the three SNRs on WGN, MPG, and MPP, inside 2300 Hz. These are
 model curves from a research prototype (`scratch/proto.py`), 20 frames a point, not a modem.
 
@@ -66,6 +70,35 @@ more on every channel at +25 and +30 dB, so the design needs both.
 ## Compatibility
 
 No link protocol bump is needed. The call's capability byte has bit 7 free, and the acceptance's
-byte 1 has seven bits free, as ADR-0155 used for Aether Chat. Two stations that both offer the new
+byte 2 has bit 7 free, as ADR-0155 used a free bit for Aether Chat. Two stations that both offer the new
 modes use them; any other pair runs as today. The wide transmission's control frame exists already
 for FM (ADR-0151).
+
+## What was built
+
+[ADR-0164](../../adr/0164-the-dense-rungs.md) is the frame: rungs 20 to 25, 64-QAM 2/3 to 256-QAM
+7/8, 748 to 1,308 bytes in the 1.054 s every ordinary frame takes. [ADR-0165](../../adr/0165-the-fast-session.md)
+is how two stations agree on it and send twelve frames a transmission. Medians of three draws each,
+120,000 B from the call to verified delivery, `bench/arsfi/link_speed.py`:
+
+| Channel | SNR | Target | Projected, 12 frames | Measured |
+|---|---|---|---|---|
+| WGN | +20 | 44,000 | 43,603 | 40,979 |
+| WGN | +25 | 44,000 | 55,935 | 50,279 |
+| WGN | +30 | 44,000 | 55,935 | 53,176 |
+| MPG | +20 | 23,650 | 26,834 | 27,767 |
+| MPG | +25 | 31,350 | 37,138 | 36,660 |
+| MPG | +30 | 41,250 | 48,491 | 43,011 |
+| MPP | +20 | 24,200 | 33,199 | 26,354 |
+| MPP | +25 | 26,400 | 43,603 | 32,535 |
+| MPP | +30 | 37,400 | 48,491 | 37,855 |
+
+The projection held one rung throughout. The program finds its rung as it goes, about one rung every
+two transmissions, and MPP is where that costs most.
+
+Two faults came out of the build. The impulse blanker read 256-QAM's peaks as impulses (ADR-0164).
+A message's last frame, mostly empty, put every carrier on one constellation point: its peaks were
+clipped so hard that it never decoded at rungs 21 to 25. The dense frames' bits are now scrambled,
+and it decodes 8 times in 8.
+
+WGN at +20 dB misses by 7 %. ARSFI asks for two SNRs of three.

@@ -8317,8 +8317,9 @@ mod tests {
         // it past its slot — dropped unplayed, as the gate drops one before the key. The caller
         // hears a silent slot, and the session carries on
         // pseudo-random, so the deflate above the link cannot fold it into one transmission
+        // and longer than one transmission of the fast session carries, 15.7 kB (ADR-0165)
         let mut state = 0x9e37_79b9_7f4a_7c15u64;
-        let message: Vec<u8> = (0..8_000)
+        let message: Vec<u8> = (0..24_000)
             .map(|_| {
                 state ^= state << 13;
                 state ^= state >> 7;
