@@ -41,10 +41,12 @@ through IONOS SIM's firmware, as the standard asks. The first run is the baselin
   times real time, so that Pat's own waits, which use the wall clock, keep their meaning.
 
 The speed screen sends 120,000 B within 10 minutes at +20, +25 and +30 dB on each profile,
-five trials a point; a profile passes at two of its three points, each with all five trials at
-or above A3's rate. The weak screen sends 32,000 B within 40 minutes at 0 dB on MPG and MPP,
-five trials each; a profile passes when at least four trials deliver at 1,500 B/min or more.
-Five WGN trials at 0 dB are recorded too.
+five trials a point; a point qualifies when all five deliver and the cell's goodput reaches A3's
+target, and a profile passes at two of its three points. The weak screen sends 32,000 B within
+40 minutes at 0 dB on MPG and MPP, five trials each; a profile passes when at least four deliver
+and the cell's goodput reaches 1,500 B/min. Goodput is Section 3's: the verified attachment bytes
+over all the cell's minutes, a failed trial counting no bytes and its whole deadline. Five WGN
+trials at 0 dB are recorded too.
 
 ## Running it
 

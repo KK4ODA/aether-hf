@@ -359,6 +359,16 @@ def link_account(trial_dir: Path, direction: str) -> dict:
     return account
 
 
+def aggregate(cell: list[dict]) -> int:
+    """Section 3's goodput: verified attachment bytes over all the cell's minutes.
+
+    A failed attempt counts no bytes and the whole deadline.
+    """
+    minutes = sum((r["elapsed_s"] if r["verified"] else r["limit_s"]) / 60 for r in cell)
+    sent = sum(r["size"] for r in cell if r["verified"])
+    return round(sent / minutes) if minutes else 0
+
+
 def score() -> int:
     rows = []
     for path in sorted(RUNS.glob("*/*/trial.json")):
@@ -406,14 +416,15 @@ def score() -> int:
                 cell = [r for r in speed if r["profile"] == mode and r["snr_db"] == snr]
                 ok = [r for r in cell if r["verified"]]
                 rates = sorted(r["bytes_per_min"] for r in ok)
-                passes = len(ok) == 5 and len(cell) == 5 and min(rates, default=0) >= target
+                agg = aggregate(cell)
+                passes = len(ok) == 5 and len(cell) == 5 and agg >= target
                 met += passes
                 med = rates[len(rates) // 2] if rates else 0
                 moved = sorted(r["link_bytes_per_min"] for r in cell)
                 print(f"    link delivered (B2F included), B/min: {moved}")
                 print(
                     f"  {mode} +{snr}: {len(ok)}/{len(cell)} verified, median {med}, "
-                    f"min {min(rates, default=0)}, target {target} ({med / target:.0%}) "
+                    f"aggregate {agg}, target {target} ({agg / target:.0%}) "
                     f"{'PASS' if passes else 'miss'}"
                 )
             print(f"  {mode}: {met} of 3 points {'PASS' if met >= 2 else 'FAIL'}")
@@ -423,12 +434,13 @@ def score() -> int:
         for mode in ("MPG", "MPP", "WGN"):
             cell = [r for r in weak if r["profile"] == mode]
             ok = [r for r in cell if r["verified"]]
-            fast = [r for r in ok if r["bytes_per_min"] >= WEAK_TARGET]
             rates = sorted(r["bytes_per_min"] for r in ok)
-            verdict = "record only" if mode == "WGN" else ("PASS" if len(fast) >= 4 else "FAIL")
+            agg = aggregate(cell)
+            passes = len(ok) >= 4 and agg >= WEAK_TARGET
+            verdict = "record only" if mode == "WGN" else ("PASS" if passes else "FAIL")
             print(
-                f"  {mode} 0 dB: {len(ok)}/{len(cell)} delivered, {len(fast)} at 1,500 B/min "
-                f"or more, rates {rates} {verdict}"
+                f"  {mode} 0 dB: {len(ok)}/{len(cell)} delivered, aggregate {agg} B/min "
+                f"(target {WEAK_TARGET}), rates {rates} {verdict}"
             )
     return 0
 
