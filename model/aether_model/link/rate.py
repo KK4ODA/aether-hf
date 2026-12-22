@@ -411,6 +411,11 @@ class RateController:
     one below that (``04-results.md`` §3.4). ``0`` turns it off."""
     _family: dict[bool, float] = field(default_factory=dict)
     """The families' offsets, by whether the family is the floor's."""
+    _rung: dict[int, float] = field(default_factory=dict)
+    """Each rung's own offset (ADR-0163), moved by its own frames as the family's is by all of
+    the family's, started at the family's when the rung's first frame is observed. A rung's
+    prior reads its own offset once it has one, its family's until then: failures at one rung
+    of a fade then no longer sink the guess for a rung above that has decoded since."""
     control_s: dict[bool, float] = field(default_factory=dict)
     """A control frame's length, by whether it is the floor's. With :attr:`burst_frames` and
     :attr:`gap_s` the rungs are ranked per second of a whole exchange (:meth:`value`): a full
@@ -466,10 +471,13 @@ class RateController:
                 if f.combined or f.mode not in self.thresholds:
                     continue
                 floor = f.mode < self.floor_modes
-                p = self._prior_p(f.mode, self.snr_db)
-                offset = self._family.get(floor, 0.0) + self.family_gain_db * (
-                    p - (1.0 if f.decoded else 0.0)
-                )
+                hit = 1.0 if f.decoded else 0.0
+                family = self._family.get(floor, 0.0)
+                own = self._rung.get(f.mode, family)
+                p_own = self._prior_p(f.mode, self.snr_db)
+                self._rung[f.mode] = min(20.0, max(-5.0, own + self.family_gain_db * (p_own - hit)))
+                p = self._prior_p(f.mode, self.snr_db, family)
+                offset = family + self.family_gain_db * (p - hit)
                 self._family[floor] = min(20.0, max(-5.0, offset))
         decay = 0.5 ** (1.0 / self.half_life)
         for f in frames:
@@ -563,10 +571,11 @@ class RateController:
         air = n * self.frame_air_s.get(mode, 1.0)
         return per_air * air / (air + over)
 
-    def _prior_p(self, mode: int, snr_db: float) -> float:
-        """The prior's chance a frame at ``mode`` decodes at ``snr_db``, its family's offset
-        under the reading."""
-        offset = self._family.get(mode < self.floor_modes, 0.0)
+    def _prior_p(self, mode: int, snr_db: float, offset: float | None = None) -> float:
+        """The prior's chance a frame at ``mode`` decodes at ``snr_db``, ``offset`` under the
+        reading: by default the rung's own offset, else its family's (ADR-0163)."""
+        if offset is None:
+            offset = self._rung.get(mode, self._family.get(mode < self.floor_modes, 0.0))
         return prior_probability(
             snr_db - offset,
             self.thresholds[mode],

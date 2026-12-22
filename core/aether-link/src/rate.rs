@@ -325,6 +325,10 @@ pub struct RateController {
     floor_modes: usize,
     /// The families' offsets, `[floor, ordinary]`.
     family: [f64; 2],
+    /// Each rung's own offset (ADR-0163), moved by its own frames as the family's is by all of
+    /// the family's, started at the family's when the rung's first frame is observed; `None`
+    /// until then, when the rung's prior reads its family's.
+    rung_offset: Vec<Option<f64>>,
     family_gain_db: f64,
     echo_limit: Vec<Option<f64>>,
     echo: Option<f64>,
@@ -404,6 +408,7 @@ impl RateController {
             index: 0,
             accounts: vec![None; n],
             since_probe: vec![None; n],
+            rung_offset: vec![None; n],
             probe_wait: vec![None; n],
             probing: None,
             probe_tries: 0,
@@ -548,7 +553,20 @@ impl RateController {
     /// The prior's chance a frame at `mode` decodes at `snr_db`, its family's offset under the
     /// reading.
     fn prior_p(&self, mode: usize, snr_db: f64) -> f64 {
-        let offset = self.family[usize::from(mode >= self.floor_modes)];
+        self.prior_p_at(mode, snr_db, self.offset(mode))
+    }
+
+    /// The offset `mode`'s prior is read under: its own once it has one, else its family's.
+    fn offset(&self, mode: usize) -> f64 {
+        self.rung_offset
+            .get(mode)
+            .copied()
+            .flatten()
+            .unwrap_or(self.family[usize::from(mode >= self.floor_modes)])
+    }
+
+    /// [`prior_p`](Self::prior_p) under a given offset.
+    fn prior_p_at(&self, mode: usize, snr_db: f64, offset: f64) -> f64 {
         decode_probability(
             snr_db - offset - self.prior_margin_db,
             self.thresholds[mode],
@@ -558,7 +576,7 @@ impl RateController {
 
     /// The four channels' mean prior (the model's `_prior_p` with `prior_margin_db` `None`).
     fn mean_prior_p(&self, mode: usize, snr_db: f64) -> f64 {
-        let offset = self.family[usize::from(mode >= self.floor_modes)];
+        let offset = self.offset(mode);
         let penalties = self.penalties.get(mode).map_or(&[][..], |p| &p[..]);
         path_decode_probability(
             snr_db - offset,
@@ -711,10 +729,14 @@ impl RateController {
                 if f.combined || f.mode >= self.thresholds.len() {
                     continue;
                 }
-                let p = self.prior_p(f.mode, snr);
                 let slot = usize::from(f.mode >= self.floor_modes);
-                let offset = self.family[slot]
-                    + self.family_gain_db * (p - if f.decoded { 1.0 } else { 0.0 });
+                let hit = if f.decoded { 1.0 } else { 0.0 };
+                let own = self.offset(f.mode);
+                let p_own = self.prior_p(f.mode, snr);
+                self.rung_offset[f.mode] =
+                    Some((own + self.family_gain_db * (p_own - hit)).clamp(-5.0, 20.0));
+                let p = self.prior_p_at(f.mode, snr, self.family[slot]);
+                let offset = self.family[slot] + self.family_gain_db * (p - hit);
                 self.family[slot] = offset.clamp(-5.0, 20.0);
             }
         }
