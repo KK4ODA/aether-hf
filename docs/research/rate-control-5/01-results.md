@@ -160,3 +160,11 @@ overlap. On the quick-fade path P freed the stuck draws 12205 (190 to 169 s), 92
 P is the first candidate of this review with a gain on the field-matched path and no loss
 elsewhere: 4.5 % in the mean on quick fades, nothing measurable on slow fades or the everyday
 paths.
+
+## Built as ADR-0163 (2026-12-22, Facundo's go)
+
+P is in the model and the port. Two more checks were made before the merge, both paired against
+`eccaaac`. On the 500 Hz air (eight scenarios, four draws) the mean air was equal (300.3 and
+300.2 s), with no overlap. The hostile 2300 Hz set (seven scenarios, three draws) passed 21 of 21
+on both builds, total air 3795.6 and 3794.7 s. The VARA-class QRM median rose 11 % and the RTTY
+contest's 20 %, inside the survival bound of 25 %. ADR-0163 §4 has the numbers.
