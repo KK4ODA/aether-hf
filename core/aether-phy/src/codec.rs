@@ -57,7 +57,7 @@ pub fn coprime_stride(e: usize) -> usize {
 /// The first `n` bits of the energy-dispersal sequence of ETSI EN 300 421 §4.4.1.
 ///
 /// The generator is 1 + x^14 + x^15, its register loaded with 100101010000000. A dense frame's
-/// payload bits are XORed with it (ADR-0164): a block of zeros is a codeword of zeros, which
+/// payload bits are combined with it by XOR (ADR-0164): a block of zeros is a codeword of zeros, which
 /// sends every carrier of the frame to one point, and the peaks of that signal are what the
 /// transmitter clips. A short last block at 256-QAM never decoded without it.
 #[must_use]
@@ -95,7 +95,7 @@ pub struct FrameCodec {
     /// Inverse of `permutation`.
     inverse: Vec<usize>,
     stride: usize,
-    /// What a dense frame's payload bits are XORed with; empty on the other layouts.
+    /// What a dense frame's payload bits are combined with by XOR; empty on the other layouts.
     scrambling: Vec<u8>,
 }
 
