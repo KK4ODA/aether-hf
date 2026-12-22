@@ -101,3 +101,40 @@ combines with the next, and 291 bytes a frame against 217 pays for the extra cop
 14 is right. What costs the controller time is the time it spends at rungs 11 and 12 after each
 dip (609 and 153 first copies against 360 at 14). Every candidate so far that makes the guess more
 cautious moves the wrong way on this path.
+
+## Candidates for the climb back (2026-12-22)
+
+On the quick-fade path the base's ten draws split in two. In six the slave settles at rung 14 and
+the reply takes 150 to 182 s, within 3 to 9 % of rung 14 held throughout. In four (seeds 12205,
+14205, 6205, 9205) it sits at rung 11 for the whole reply, 190 to 209 s against 150 to 176 s held
+at 14. The trace of seed 14205 shows why: failures in the dips push the OFDM family's learned
+offset to 5 to 7 dB, the guess for rung 12 then falls to 1 to 65 %, and two frames of that guess
+outweigh a try's three frames at the 78 % rung 12 really decodes.
+
+Five candidates, each ten paired draws of the 21 kB reply (`scratch/candidate-*.patch`):
+
+| candidate | quick fades | slow fades |
+|---|---|---|
+| U1: a lost try does not double the wait before the next | ×1.000 | ×1.000 |
+| U2: a rung's account forgets at half-life 6 frames, not 12 | ×1.008 | ×1.105 |
+| W: on 2300 Hz no guess under the four channels' mean read 1 dB over | ×1.000 | ×1.000 |
+| S: a rung measured by two frames or more is judged by them alone | ×0.995 (0.79 to 1.10) | ×1.104 |
+| X: the family offset capped at +3 dB | ×0.992 (0.91 to 1.01) | ×1.000 (0.86 to 1.20) |
+
+S freed two of the four stuck draws and lost time on two others. X freed two (by 9 and 5 %) and
+left two stuck. None clears the bar the brief set for a change, so none went on to the seven
+everyday paths.
+
+## Verdict of review 5
+
+No change to the controller.
+
+* Loss (c), the climb to rung 14, is right on a path that decodes as the field did: rung 14 held
+  throughout is 13 % faster than the controller, and rung 12 is no faster than it. The real loss
+  is draws that stay at rung 11 after fades. The candidates aimed at it gain at most 1 % in the
+  median.
+* Loss (b), the weak opening at rung 5: H shortens the weak reply's mean from 40.2 to 31.9 s and
+  makes one mid-strength 20 m draw in ten 2.7 times slower. Not shipped.
+* The 40 m session at 22:52Z showed K2MO's data carriers 5.5 to 7 dB worse than his pilots. That
+  is an impairment of the signal itself, outside the controller, and no harness path has it. It
+  is the next thing to read in new sessions.
