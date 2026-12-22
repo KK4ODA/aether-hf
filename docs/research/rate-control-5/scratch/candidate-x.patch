@@ -1,0 +1,13 @@
+diff --git a/core/aether-link/src/rate.rs b/core/aether-link/src/rate.rs
+index 8a76bcb..42bb93b 100644
+--- a/core/aether-link/src/rate.rs
++++ b/core/aether-link/src/rate.rs
+@@ -715,7 +715,7 @@ impl RateController {
+                 let slot = usize::from(f.mode >= self.floor_modes);
+                 let offset = self.family[slot]
+                     + self.family_gain_db * (p - if f.decoded { 1.0 } else { 0.0 });
+-                self.family[slot] = offset.clamp(-5.0, 20.0);
++                self.family[slot] = offset.clamp(-5.0, 3.0); // PROTOTYPE X (rate review 5)
+             }
+         }
+         let decay = 0.5_f64.powf(1.0 / self.half_life);
