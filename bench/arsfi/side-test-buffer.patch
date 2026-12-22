@@ -1,0 +1,31 @@
+diff --git a/core/aetherd/src/host/server.rs b/core/aetherd/src/host/server.rs
+index 14f1ab8..5df461c 100644
+--- a/core/aetherd/src/host/server.rs
++++ b/core/aetherd/src/host/server.rs
+@@ -1570,7 +1570,8 @@ fn serve_commands(
+                         && connected_to.is_some()
+                     {
+                         let queued = queued as usize;
+-                        if queued != host.buffer {
++                        let ahead = std::env::var_os("AETHER_BUFFER_RESAY").is_some();
++                        if queued != host.buffer || (ahead && queued > 0) {
+                             host.buffer = queued;
+                             buffer_said = Instant::now();
+                             if !say(&mut writer, &Notification::Buffer(queued).line()) {
+diff --git a/core/aetherd/src/station.rs b/core/aetherd/src/station.rs
+index 43397d1..e74e1ab 100644
+--- a/core/aetherd/src/station.rs
++++ b/core/aetherd/src/station.rs
+@@ -1782,7 +1782,11 @@ impl<P: Ptt> Station<P> {
+     /// only once all of it is acknowledged.
+     #[must_use]
+     pub fn queued_bytes(&self) -> usize {
+-        self.queued_after(self.acknowledged_position())
++        let q = self.queued_after(self.acknowledged_position());
++        if std::env::var_os("AETHER_BUFFER_AHEAD").is_some() && q > 0 {
++            return q.saturating_sub(self.engine.transmission_bytes()).max(1);
++        }
++        q
+     }
+ 
+     /// What [`Self::queued_bytes`] said when the last session ended: the application's bytes

@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# One direction of the software IONOS channel for ARSFI's Appendix A screen. Its own package,
+# outside the core workspace: it is a bench tool, and it borrows Ion HF's port of the IONOS SIM
+# firmware (Apache-2.0) at the commit the screening record names.
+[package]
+name = "ionos-stream"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+ion-dsp = { git = "https://github.com/jesseforkum/ion-hf", rev = "f063c1b64881f3649b461c533176a9c30ed0794e" }
+
+[profile.release]
+debug = false
+
+# not a member of any workspace above it
+[workspace]

@@ -1,0 +1,25 @@
+{
+ "helper": "bench/arsfi/ionos-stream",
+ "ion_hf_commit": "f063c1b64881f3649b461c533176a9c30ed0794e",
+ "passband_hz": [
+  300.0,
+  3300.0
+ ],
+ "seeds": 12,
+ "seconds_each": 90.0,
+ "gain": {
+  "WGN": {
+   "gain_db": -0.018,
+   "spread_db": 0.0
+  },
+  "MPG": {
+   "gain_db": 0.816,
+   "spread_db": 3.25
+  },
+  "MPP": {
+   "gain_db": 1.054,
+   "spread_db": 0.6
+  }
+ },
+ "noise_in_band": 0.9946
+}

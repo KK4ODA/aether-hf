@@ -1,0 +1,17 @@
+    Updating crates.io index
+   Compiling ion-dsp v0.1.0 (/tmp/ionhf/src/crates/ion-dsp)
+    Finished `release` profile [optimized] target(s) in 20.92s
+     Running unittests src/lib.rs (target/release/build/ion-dsp/0d75fcae2e770e91/out/ion_dsp-0d75fcae2e770e91)
+
+running 7 tests
+test ionos::tests::gauss_filter_is_the_documented_one ... ok
+test ionos::tests::lowpass_stops_above_the_band ... ok
+test ionos::tests::teensy_delays ... ok
+test ionos::tests::stream_resampler_matches_batch ... ok
+test ionos::tests::wgn_passes_a_tone_at_its_level ... ok
+test ionos::tests::noise_reads_the_set_snr_in_3k ... ok
+test ionos::tests::multipath_mean_level ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 2.02s
+
+EXIT 0

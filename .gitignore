@@ -32,3 +32,7 @@ core/target/
 /runs/
 # stations' uploads fetched for analysis (tools/fetch_uploads.py): other operators' audio
 field/inbox/
+
+# ARSFI Appendix A screen: trial folders hold audio
+bench/arsfi/runs/
+bench/arsfi/runs-*/

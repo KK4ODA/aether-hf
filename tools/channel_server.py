@@ -82,9 +82,11 @@ import contextlib
 import faulthandler
 import json
 import math
+import os
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -108,6 +110,8 @@ from aether_model.qrm import (
     RttyStation,
 )
 from channel_cable import AUDIO_RATE, BASEBAND_RATE, CENTRE_HZ, CableChannel
+
+ROOT = Path(__file__).resolve().parents[1]
 
 TICK = 960
 """Samples a tick: 20 ms at 48 kHz, a sound card's block."""
@@ -276,6 +280,102 @@ class FmPath:
     def process(self, audio: np.ndarray, keyed: bool = True) -> np.ndarray:
         out = self.link.process(np.asarray(audio, dtype=np.float64), keyed=keyed)
         return np.asarray(out, dtype=np.float32)
+
+
+IONOS_STREAM = ROOT / "bench" / "arsfi" / "ionos-stream" / "target" / "release" / "ionos-stream"
+"""ARSFI's software IONOS channel (``bench/arsfi/README.md``), built with
+``cargo build --release`` in its folder; ``$AETHER_IONOS_STREAM`` names another build."""
+
+ARSFI_PASSBAND_HZ = (300.0, 3300.0)
+"""Appendix A2's common passband: signal and noise alike are band-limited to it before a
+station hears them, and S:N is measured in it."""
+
+
+class IonosPath:
+    """One direction of IONOS SIM, the Teensy simulator ARSFI validates modems on, through the
+    open-source port of its firmware (``ion_dsp::ionos``, Ion HF by N0JLF): ARSFI's Appendix A
+    screen (``bench/arsfi/``). The path's keys:
+
+    * ``ionos`` — the firmware's channel: ``WGN``, ``MPG`` (0.1 Hz, 0.5 ms), ``MPM``, ``MPP``
+      (1 Hz, 2 ms) or ``MPD``; two paths, the 3 kHz setting;
+    * ``noise_power`` — the noise's mean square in Appendix A2's 300–3300 Hz passband, in
+      full-scale units squared (the bench's driver sets it from the calibration); none
+      without it.
+
+    The box runs in a helper process (``bench/arsfi/ionos-stream``) that hands back the faded
+    signal and the noise apart. Both go through A2's 300–3300 Hz band-pass, and the path keeps
+    the mean square of each — the signal over the blocks its sender radiated whole, the noise
+    over every block — so the S:N each receiver met is measured as A2 measures it, not assumed.
+    The noise runs all the time, as the box's does; the channel's other keys do not apply."""
+
+    def __init__(self, path: dict, seed: int) -> None:
+        binary = Path(os.environ.get("AETHER_IONOS_STREAM", IONOS_STREAM))
+        noise = path.get("noise_power")
+        # the firmware's noise is set in its own 3 kHz low-pass; the band-pass after it keeps
+        # NOISE_IN_BAND of that (measured by bench/arsfi/calibrate.py)
+        args = [str(binary), "--mode", str(path["ionos"]), "--seed", str(seed)]
+        if noise is not None:
+            args += ["--noise", repr(float(noise) / NOISE_IN_BAND)]
+        args += ["--block", str(TICK)]
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        band = butter(8, list(ARSFI_PASSBAND_HZ), btype="bandpass", fs=AUDIO_RATE, output="sos")
+        self.sos = band
+        self.zi_signal = np.zeros((band.shape[0], 2))
+        self.zi_noise = np.zeros((band.shape[0], 2))
+        self.noise_dbfs_3k = None if noise is None else 10.0 * math.log10(max(float(noise), 1e-20))
+        # the helper's fixed delay, in blocks: whether the sender radiated is judged on the
+        # block that comes out now
+        self._sent: list[bool] = [False] * (IONOS_DELAY // TICK)
+        self.signal_sum = 0.0
+        self.signal_n = 0
+        self.noise_sum = 0.0
+        self.noise_n = 0
+
+    def process(self, audio: np.ndarray, keyed: bool = True) -> np.ndarray:
+        x = np.ascontiguousarray(audio, dtype="<f4")
+        if len(x) != TICK:
+            raise ValueError(f"IONOS paths run on {TICK}-sample blocks")
+        assert self.proc.stdin is not None and self.proc.stdout is not None
+        self.proc.stdin.write(x.tobytes())
+        self.proc.stdin.flush()
+        raw = self.proc.stdout.read(8 * TICK)
+        if len(raw) != 8 * TICK:
+            raise RuntimeError("the IONOS helper stopped")
+        both = np.frombuffer(raw, dtype="<f4").reshape(2, TICK).astype(np.float64)
+        sig, self.zi_signal = sosfilt(self.sos, both[0], zi=self.zi_signal)
+        noise, self.zi_noise = sosfilt(self.sos, both[1], zi=self.zi_noise)
+        # the sender radiated the whole block (its audio has no silent sample)
+        self._sent.append(bool(keyed) and bool(np.all(x != 0.0)))
+        if self._sent.pop(0):
+            self.signal_sum += float(np.dot(sig, sig))
+            self.signal_n += TICK
+        self.noise_sum += float(np.dot(noise, noise))
+        self.noise_n += TICK
+        out = sig + noise
+        peak = float(np.max(np.abs(out)))
+        if peak > 0.98:
+            out = np.tanh(out / 0.98) * 0.98
+        return out.astype(np.float32)
+
+    def measured(self) -> dict:
+        """The mean squares met, in dBFS, and their ratio (A2's S:N)."""
+        db = lambda s, n: round(10.0 * math.log10(s / n), 2) if n and s > 0 else None  # noqa: E731
+        signal = db(self.signal_sum, self.signal_n)
+        noise = db(self.noise_sum, self.noise_n)
+        return {
+            "signal_dbfs": signal,
+            "noise_dbfs": noise,
+            "snr_db": None if signal is None or noise is None else round(signal - noise, 2),
+            "signal_s": round(self.signal_n / AUDIO_RATE, 1),
+        }
+
+
+IONOS_DELAY = 1_920
+"""The helper's fixed delay at 48 kHz (its ``DELAY``)."""
+
+NOISE_IN_BAND = 0.9946
+"""The share of the firmware's 3 kHz noise left in A2's 300–3300 Hz band
+(``bench/arsfi/calibrate.py`` measured it)."""
 
 
 def extras_for(scenario: dict, at: str, snr_db: float | None, seed: int) -> list[object]:
@@ -749,6 +849,10 @@ class Server:
                     self.paths[(tx, rx)] = FmPath(path, pair_seed)
                     self.gains[(tx, rx)] = 1.0
                     continue
+                if path.get("ionos"):
+                    self.paths[(tx, rx)] = IonosPath(path, pair_seed)
+                    self.gains[(tx, rx)] = 1.0
+                    continue
                 self.paths[(tx, rx)] = ScenarioChannel(
                     extras_for(scenario, rx, snr, seed) if noisy else [],
                     channel=path.get("profile", "awgn"),
@@ -1033,6 +1137,12 @@ class Server:
             ],
             "rf_overlaps": [[round(x, 3) for x in iv] for iv in self.rf_overlaps],
             "outages": self.outages,
+            # A2's S:N as each receiver met it, for an IONOS path (ARSFI's screen)
+            "ionos": {
+                f"{tx}_to_{rx}": path.measured()
+                for (tx, rx), path in self.paths.items()
+                if isinstance(path, IonosPath)
+            },
         }
 
 
