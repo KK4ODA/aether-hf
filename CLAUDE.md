@@ -70,6 +70,12 @@ run's cost, and pass `confirm: true` only after the author says yes.
   bit-exact (`complex_normal()` interleaves real/imag draws for that reason).
 - Waveform numbers come from `WaveformParams`, never typed into prose or tests by hand.
 - Performance claims only with a committed benchmark curve behind them.
+- **Settle the goal and the metric before measuring** (the author's rule, 2026-12-23). Before a
+  release, bench, harness run or screen, read the governing text (a standard, an ADR, a decision)
+  word by word and write down what is measured, how, the pass line and what makes a trial valid;
+  measure the method once if it can be. A verdict then changes only when a measurement changes.
+  ARSFI's weak path flipped pass and fail several times because A2's calibration was not settled
+  first; results reach users, ARSFI and social media.
 - Design from public standards (3GPP, IEEE, ITU-R, MIL-STD) and open literature; never
   from VARA internals. Host-interface compatibility uses VARA's *published* command set.
 - **VARA is a black box in every file** (the author's rule, 2026-10-30): cite its published
