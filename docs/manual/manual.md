@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.91.0 |
-| **Updated** | 2026-12-22 |
-| **Describes** | Aether 0.3.0-beta.24 |
+| **Version** | 1.92.0 |
+| **Updated** | 2026-12-23 |
+| **Describes** | Aether 0.3.0-beta.25 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -436,7 +436,7 @@ hides it until there is something new to say.
 | Setup needed | The rules, the control or the licence class is not set, so nothing transmits | **Open Setup**, step 1 |
 | Unsaved changes | Setup has changes the modem is not using yet | **Review in Setup** and save, or **Discard changes** |
 | Mismatch | A station called or probed in the other bandwidth, under another of your callsigns, or in another protocol version; or your call went unanswered while the operator was heard under another SSID; or a station called a program's callsign while that program is not running, or called this station while the external program that answers for it is not attached | Follow its buttons: **Setup step 4**, **Check for Updates**, **Answer as it too**, **Call it**, or **×** to hide it until the next one. For a program that is not running or not attached, start it, or check the port it uses |
-| Disconnect held | The external program asked to disconnect after minutes without writing anything, while its message is still going: Winlink Express does this 5 minutes after it sends a message. The transfer goes on, as it can finish within 15 minutes | Nothing, to let it finish. **Disconnect** closes once what is queued has gone; **Abort** closes now; **×** hides it for this disconnect (the session banner still shows the session) |
+| Disconnect held | The external program asked to disconnect after minutes without writing anything, while its message is still going: Winlink Express does this 5 minutes after it sends a message. The transfer goes on, as it can finish within 40 minutes | Nothing, to let it finish. **Disconnect** closes once what is queued has gone; **Abort** closes now; **×** hides it for this disconnect (the session banner still shows the session) |
 | Clipping | More than 0.1 % of the audio heard over the last ten seconds clipped: it reached full scale, or sat flat at a lower peak, as a stereo card's clipped channel does once the sound server mixes it to mono at half | Turn the radio's audio output or the sound card's input down. **×** hides it until the audio stops clipping and clips again |
 | Power | The radio's power setting, read over CAT from a Kenwood or a Yaesu, is above **Power** in Setup step 1 | Turn the radio's power down, or correct **Power**. **×** hides it until the radio's setting or Setup's changes |
 | Radio moved | During the last call, probe or session the radio's dial changed, read over CAT, rigctld or FLRig. Aether never moves the radio then, so another program moved it (a scanning linbpq or Trimode, a program tuning through FLRig or rigctld) or the knob did. Before each later transmission of the contact Aether puts the radio back on the contact's dial; while the radio will not go there (it refuses, or another program is transmitting on it) Aether sends nothing, and what is held is dropped when the contact ends. The log says each time it puts the radio back | Stop the other program's scan while you call (linbpq: `RADIO <port> SCANSTOP`), or leave the knob alone during a contact. **×** hides it until the radio is moved during another contact; the next contact clears it |
@@ -1742,7 +1742,7 @@ in the voice band, and the program's choice is not sent to the modem. `CONNECTED
   through PipeWire).
 - Winlink Express gives up on a peer-to-peer message five minutes after it sends it, whatever the
   modem says: it asks to disconnect while the message is still going, and its window says
-  *Disconnecting*. When the message can arrive within 15 minutes at the session's speed, Aether
+  *Disconnecting*. When the message can arrive within 40 minutes at the session's speed, Aether
   answers and carries on, and a banner says so, with **Disconnect** and **Abort**. When it could
   not, Aether ends the session at once and Winlink Express hears it. Press **Disconnect** in
   Winlink Express a second time within a minute, or **Abort**, to end the session yourself.
@@ -2557,3 +2557,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.89.0 | 2026-12-21 | [Step 4](#step-4-modem-settings) and [Troubleshooting](#28-troubleshooting): a call that leads to no session (no answer, or cancelled) is identified 2 s after it ends, not 30 s after its last try. An external program told the call is over had taken the channel to be free (K3JSJ's bench). |
 | 1.90.0 | 2026-12-21 | [Step 5](#step-5-application-settings): **Debug mode** sends at most 250 MB of audio a day (UTC); past that, sessions go without their audio until the next day. |
 | 1.91.0 | 2026-12-22 | [Speeds: the rungs](#16-speeds-the-rungs): six faster rungs at 2300 Hz, 20 to 25, up to 9,905 bit/s, between two stations that both have them (ADR-0164, ADR-0165). |
+| 1.92.0 | 2026-12-23 | Winlink Express's five-minute timeout is held while its message can arrive within 40 minutes, not 15, so a 32 kB message at 0 dB is no longer cut ([Banners](#banners), [Winlink Express, Pat and VarAC](#21-winlink-express-pat-and-varac)). |

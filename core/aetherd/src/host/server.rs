@@ -126,9 +126,8 @@ pub const SECOND_DISCONNECT: Duration = Duration::from_secs(60);
 /// Past it the transfer could not finish in any time an operator waits: on 2026-11-24 a
 /// 161 kB file at 67 bit/s needed about five hours, and Winlink Express said *Disconnecting*
 /// every five minutes while the modem carried on. Acted on, the `DISCONNECT` closes the session
-/// at once (ADR-0135) and the program hears `DISCONNECTED`. A TEST BUILD for ARSFI's weak path
-/// (2026-12-23, the coordinator's pick while the author slept, his to reverse): 40 minutes,
-/// ARSFI's limit for 32,000 bytes at 0 dB, where 15 cut transfers that met its 1,500 B/min.
+/// at once (ADR-0135) and the program hears `DISCONNECTED`. 40 minutes since 2026-12-23
+/// (ADR-0134 §7): ARSFI's limit for 32,000 bytes at 0 dB, where 15 cut every such transfer.
 pub const HOLD_FINISH_S: f64 = 2400.0;
 /// How long a read waits for the program before the notification path gets a turn.
 const POLL: Duration = Duration::from_millis(50);
