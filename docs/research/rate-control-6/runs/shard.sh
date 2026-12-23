@@ -20,6 +20,7 @@ WORK=${RR6_WORK:-$HOME/rr6-shard$N}
 mkdir -p "$WORK" "$OUT"
 cd "$REPO" || exit 1
 git rev-parse HEAD >"$OUT/commit.txt"
+(cd bench/arsfi/ionos-stream && cargo build --release --locked -q) || exit 3
 nproc >"$OUT/cores.txt"
 
 B25_SHA=12a13d60b358efbf3025c5a44922bce3b0b297658d77b4ea2d0f2e60a604e381
@@ -50,6 +51,16 @@ cell() {
 }
 
 cell equiv-b25-MPP aetherd-b25 "" MPP 0,1,2,3,4,5
+# the equivalence cell must have delivered all six draws, or nothing after it means anything
+if ! uv run python - "$OUT/equiv-b25-MPP/results.csv" <<'PY'
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1])))
+sys.exit(0 if len(rows) >= 6 and all(r.get("pass") == "True" for r in rows) else 1)
+PY
+then
+    echo "equivalence cell failed: see $OUT/equiv-b25-MPP.log" | tee "$OUT/FAILED"
+    exit 4
+fi
 case $N in
 1)
     cell A-MPP aetherd-rr6 a MPP 0,1,2,3,4,5,6,7,8,9
