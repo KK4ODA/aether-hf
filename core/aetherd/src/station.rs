@@ -14276,7 +14276,7 @@ mod tests {
         let why = station
             .answered_before_its_step("KK4XYZ")
             .expect_err("restarted");
-        assert!(why.contains("has just restarted its scan"), "{why}");
+        assert!(why.contains("may have restarted its scan"), "{why}");
         // its next window is its beat again
         station.listen_for(HOST_PROGRAM, false).expect("claimed");
         let t = station.now();
@@ -14285,6 +14285,87 @@ mod tests {
         let t = station.now();
         advance(&mut station, t + 0.4);
         assert!(station.answered_before_its_step("KK4XYZ").is_ok());
+    }
+
+    #[test]
+    fn a_call_held_by_another_program_is_judged_by_the_beat_of_the_one_that_steps() {
+        // KG9NI-2, 2026-12-22 19:21Z: linbpq stepped the radio between three channels every 15 s
+        // (`LISTEN OFF`, set, `LISTEN ON` in a moment) and RadioPost Gateway held KG9NI-2 over the
+        // control API. A frame linbpq was told of came to nothing, and a call to KG9NI-2 read 9 s
+        // into linbpq's window, 6 s before its step, was refused: "radiopost-gateway has just
+        // restarted its scan". RadioPost Gateway steps nothing, and linbpq kept its beat: its
+        // next step came 15 s after the last, as before the hold. K4NWX's call took three more
+        // tries (ADR-0138 §10).
+        const GATEWAY: ConnectionId = ConnectionId {
+            id: 7,
+            kind: ConnectionKind::Control,
+        };
+        let mut station = idle_station();
+        claim_for_host(&mut station, &["KK4XYZ-7"], true);
+        station
+            .claim(GATEWAY, Some("RadioPost Gateway"), &["KK4XYZ-2".to_owned()])
+            .expect("valid");
+        station.listen_for(GATEWAY, true).expect("claimed");
+        station.config.program_scans = true;
+        let mut out = vec![0.0f32; 480];
+        let mut seed = 0;
+        let mut advance = |station: &mut Station<NullPtt>, to: f64| {
+            while station.now() < to {
+                station.playback(&mut out).expect("playback");
+                station.capture(&quiet_block(seed)[..480]).expect("capture");
+                seed += 1;
+            }
+        };
+        // the gateway turned its answering off and on around sessions of its own, as it does
+        for _ in 0..2 {
+            let t = station.now();
+            advance(&mut station, t + 2.0);
+            station.listen_for(GATEWAY, false).expect("claimed");
+            advance(&mut station, t + 3.5);
+            station.listen_for(GATEWAY, true).expect("claimed");
+        }
+        assert!(
+            station.holder_scan("KK4XYZ-2").is_some(),
+            "the gateway has a beat"
+        );
+        // linbpq's steps: a partial first window, then whole ones of 15 s
+        for _ in 0..3 {
+            let t = station.now();
+            advance(&mut station, t + 15.0);
+            station.listen_for(HOST_PROGRAM, false).expect("claimed");
+            station.listen_for(HOST_PROGRAM, true).expect("claimed");
+        }
+        let on = station.now();
+        let data_s = station.air.info().data_frame_s;
+        let arrival = |start_s: f64| crate::air::Arrival {
+            start_s,
+            end_s: start_s + data_s,
+            length_s: data_s,
+            floor: false,
+            detect_confidence: 1.5,
+        };
+        // a frame told 1 s into the window comes to nothing
+        advance(&mut station, on + 1.0);
+        station.note_call_arriving(&arrival(on + 1.0));
+        advance(&mut station, on + 1.5);
+        assert_eq!(station.take_arrival_news(), [true]);
+        advance(&mut station, on + 1.0 + data_s + 1.2);
+        assert_eq!(station.take_arrival_news(), [false]);
+        // 9 s into the window: whether linbpq kept its beat (next step at 15 s) or restarted it
+        // at the hold's end (later still), no step comes before the answer goes
+        advance(&mut station, on + 9.0);
+        for call in ["KK4XYZ-2", "KK4XYZ-7"] {
+            let answered = station.answered_before_its_step(call);
+            assert!(answered.is_ok(), "{call}: {answered:?}");
+        }
+        // near the step linbpq's beat says, it is refused, and the refusal names the program
+        // that moves the radio
+        advance(&mut station, on + 11.5);
+        let why = station
+            .answered_before_its_step("KK4XYZ-2")
+            .expect_err("about to step");
+        assert!(why.starts_with("the host program "), "{why}");
+        assert!(!why.contains("RadioPost Gateway"), "{why}");
     }
 
     #[test]

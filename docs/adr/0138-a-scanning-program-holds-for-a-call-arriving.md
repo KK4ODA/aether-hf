@@ -4,7 +4,9 @@
 station and the VARA adapter: **no wire change.** Amended 2026-11-26 (§6, the author's go): the
 rules apply only with `[host] scans` on, a configuration key (schema 16); §7 is a scanning VarAC on
 the harness. Amended again the same day (§8, the author's go): with the box on, a program that
-listens without a break, as VarAC's Frequency Scanner does, is told `PENDING` at once.
+listens without a break, as VarAC's Frequency Scanner does, is told `PENDING` at once. Amended
+2026-12-23 (§10, the author's go): the step judged is the host program's, and after a hold a call is
+refused only when the program would step before the answer goes.
 
 ## 1. Context
 
@@ -379,3 +381,35 @@ to tick there. Nothing the station does changes with the step count: it only say
 `a_program_that_steps_channels_of_two_bandwidths_is_said_to_scan` (fails when a `BW` repeating the
 last one counts as a step), `steps_are_counted_over_the_last_ten_minutes`, and the panel check *a
 program scanning with Scans channels off*.
+
+## 10. The beat after a hold, and whose beat (2026-12-23)
+
+KG9NI-2 (2026-12-22 19:21Z, beta.18) ran linbpq stepping its radio between three channels every
+15 s through flrig, with **Scans channels** on, and RadioPost Gateway holding KG9NI-2 over the
+control API. A frame linbpq was told of came to nothing, linbpq's hold ended, and K4NWX's second
+try, read at +5.6 dB 9 s into the window that began at 19:21:17.4, was refused: "radiopost-gateway
+0.1.0-beta.76 has just restarted its scan". The radio moved at 19:21:32.4, exactly 15 s after the
+window began. The call took five tries and 60 s. It was the third such refusal there.
+
+Two faults made it. The rule judged the scan of the program holding the called callsign, here
+RadioPost Gateway, whose `listen` turns around its own sessions step nothing. And after any hold it
+took the beat as unknown, because RMS Trimode restarts its scan at `CANCELPENDING` (§4). linbpq
+keeps its beat through a hold.
+
+Now `answered_before_its_step` judges the host program's scan (`host_scan_named`), whoever holds
+the callsign; only a program on the VARA port steps the radio at its `LISTEN` turns, and the
+refusal names it. Before a hold, a call is refused when the program steps soon, as before. After a
+hold that came to nothing, both readings are tried: the old beat (linbpq) and a beat restarted at
+the hold's end with the same window (Trimode). A call is refused when either steps before the
+answer goes: the old beat's step near or already past (`ScanBeat::due`), or the restarted beat in
+its last quarter. Otherwise it is answered. At KG9NI-2 the old beat's step was 6 s away and the
+restarted beat's 15 s, so the call is answered. Trimode's case (§4, a 3 s window, the call 2.6 s
+after the hold) is still refused. A call is no longer refused while a program that steps nothing
+is the only one scanning.
+
+What it removes: the station-wide "beat unknown after a hold" for the answering rule (the
+`PENDING` telling keeps it: a `PENDING` to a program whose beat may have restarted is still held).
+Tests: `a_call_held_by_another_program_is_judged_by_the_beat_of_the_one_that_steps` (KG9NI-2's
+case; fails on the rule before with the words of the log), and
+`a_scanning_program_is_told_of_a_call_only_when_it_can_hold_for_it`, whose refusal after a hold
+now reads "may have restarted its scan". Not checked on the air.
