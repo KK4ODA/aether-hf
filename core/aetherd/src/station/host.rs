@@ -280,26 +280,46 @@ impl<P: Ptt> Station<P> {
         self.host.hold_ended.is_none_or(|ended| scan.since >= ended)
     }
 
-    /// Whether a call or probe to `call` can be answered before the program holding it steps
-    /// its scan, or why not (ADR-0138). A program holding for a frame that may be a call does
-    /// not step; one that is not holding steps at the end of its window, and a program
-    /// scanning channels moves the radio then. A call taken in the last quarter of a window
-    /// was told `PENDING` too late to hold it (the `LISTEN OFF` its scan had decided crossed
-    /// it), and its acceptance went out on the next channel (the scenario harness, 2026-11-25:
-    /// a both-ways try read at its OFDM part, answered after its tone part).
+    /// Whether a call or probe to `call` can be answered before the radio is stepped, or why not
+    /// (ADR-0138). A program holding for a frame that may be a call does not step; one that is
+    /// not holding steps at the end of its window, and a program scanning channels moves the
+    /// radio then. A call taken in the last quarter of a window was told `PENDING` too late to
+    /// hold it (the `LISTEN OFF` its scan had decided crossed it), and its acceptance went out
+    /// on the next channel (the scenario harness, 2026-11-25: a both-ways try read at its OFDM
+    /// part, answered after its tone part).
+    ///
+    /// The beat judged is the host program's, whoever holds `call`: only a program on the VARA
+    /// port steps the radio on its `LISTEN` turns, and a control-API program's turns around its
+    /// own sessions are no scan (§10, KG9NI-2, 2026-12-22: the gateway was named as
+    /// restarting a scan linbpq ran). After a hold that came to nothing, a program may restart
+    /// its scan (RMS Trimode, at `CANCELPENDING`) or keep its beat (linbpq): a call is refused
+    /// only when either would step before the answer goes.
     pub(super) fn answered_before_its_step(&self, call: &str) -> Result<(), String> {
-        if self.host.held_since.is_some() {
+        if self.host.held_since.is_some() || self.claims.holder(call).is_none() {
             return Ok(());
         }
         let now = self.now();
-        match self.holder_scan(call) {
-            Some((scan, app)) if !self.beat_known(scan) => Err(format!(
-                "{app} has just restarted its scan, and may move the radio before the answer goes"
-            )),
-            Some((scan, app)) if scan.steps_soon(now) => Err(format!(
+        let Some((scan, app)) = self.host_scan_named() else {
+            return Ok(());
+        };
+        match self.host.hold_ended.filter(|&ended| scan.since < ended) {
+            Some(ended) => {
+                let restarted = super::claims::ScanBeat {
+                    since: ended,
+                    window: scan.window,
+                };
+                if scan.due(now) || restarted.steps_soon(now) {
+                    return Err(format!(
+                        "{app} held its scan for a frame that came to nothing and may have \
+                         restarted its scan, so it may move the radio before the answer goes"
+                    ));
+                }
+                Ok(())
+            }
+            None if scan.steps_soon(now) => Err(format!(
                 "{app} is about to step its scan, and may move the radio before the answer goes"
             )),
-            _ => Ok(()),
+            None => Ok(()),
         }
     }
 

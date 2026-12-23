@@ -103,6 +103,13 @@ impl ScanBeat {
         open + guard >= self.window && open < 2.0 * self.window
     }
 
+    /// Whether the program's step is near or already past: `steps_soon` without its upper
+    /// bound. After a hold, a window whose step fell inside it may be stepped at once (§10).
+    pub(super) fn due(&self, now: f64) -> bool {
+        let guard = (self.window / 4.0).max(0.05) + Self::STEP_MARGIN_S;
+        now - self.since + guard >= self.window
+    }
+
     /// Whether the program has listened long enough to take a `PENDING`.
     pub(super) fn settled(&self, now: f64) -> bool {
         now - self.since >= Self::SETTLE_S
@@ -947,8 +954,19 @@ impl<P: Ptt> Station<P> {
             .and_then(ScanBeat::of)
     }
 
+    /// The host program's scan and its name, if it listens now and scans (ADR-0138 §10).
+    pub(super) fn host_scan_named(&self) -> Option<(ScanBeat, String)> {
+        let claim = self
+            .claims
+            .list
+            .iter()
+            .find(|claim| claim.connection.kind == ConnectionKind::Host && claim.listening)?;
+        ScanBeat::of(claim).map(|scan| (scan, claim.app.clone()))
+    }
+
     /// The scan of the program holding `call`, and its name, if it listens now and scans
-    /// (ADR-0138).
+    /// (ADR-0138). The tests read a program's beat through it.
+    #[cfg(test)]
     pub(super) fn holder_scan(&self, call: &str) -> Option<(ScanBeat, String)> {
         let claim = self.claims.holder(call).filter(|claim| claim.listening)?;
         ScanBeat::of(claim).map(|scan| (scan, claim.app.clone()))
