@@ -705,11 +705,17 @@ class Host:
 
     def _check_identified(self) -> None:
         """ADR-0075: a host hears ``DISCONNECTED`` once its station's closing identifier has
-        gone out — told sooner, VarAC changes frequency and Trimode scans over the Morse."""
+        gone out — told sooner, VarAC changes frequency and Trimode scans over the Morse. A
+        session lost to its link timeout is the exception (§8): it is told at once."""
         if self.station.schema < 13:
             return
-        with contextlib.suppress(OSError, KeyError, ValueError):
+        with contextlib.suppress(OSError, KeyError, ValueError, IndexError):
             if (self.station.status().get("identifier") or {}).get("pending"):
+                # ADR-0075 §8: a session lost to its link timeout is told at once, and its
+                # identifier keeps its place on the air after.
+                last = call(self.station.control, "sessions.list")["result"]["sessions"][0]
+                if last.get("end") == "link timeout":
+                    return
                 self.problems.append(
                     f"{self.station.who}: DISCONNECTED at {self.run.air_s():.1f} s, before its "
                     "closing identifier"
