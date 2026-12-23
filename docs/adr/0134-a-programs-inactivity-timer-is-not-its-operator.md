@@ -4,7 +4,7 @@
 fix 1). The host adapter only: **no wire change, no configuration key, no schema bump.** Whether
 Winlink Express goes on waiting once its `DISCONNECT` is held is the air's question (§5).
 **Amended 2026-11-25 (§6):** held only while the transfer can finish within 15 minutes, and said
-in Aether's window.
+in Aether's window. **Amended 2026-12-23 (§7):** 40 minutes, not 15.
 
 ## 1. Context
 
@@ -89,7 +89,7 @@ hours, so holding the `DISCONNECT` had kept going a transfer that could never fi
 The author's decisions (report 22 §9):
 
 * **The hold has a limit.** A timer `DISCONNECT` is held only while what is queued could go within
-  [`HOLD_FINISH_S`] (15 minutes) at the rate the session has delivered: the engine's
+  [`HOLD_FINISH_S`] (15 minutes; 40 since §7) at the rate the session has delivered: the engine's
   `queue_finish_s`, its acknowledged bytes since the session came up over that time (ADR-0135's
   measure, the same as the drain's, now `session_rate` in both suites and `status.session_rate_bps`
   and `status.queue_finish_s`). Past it the `DISCONNECT` is acted on, the drain gives up at once
@@ -107,3 +107,15 @@ transfer could not finish; held when it would) and by two harness scenarios in r
 Winlink Express stand-in whose timer fires as the real one's does (`host a wle`):
 `80m-wle-long-message-500` (held, the message arrives whole) and `80m-wle-hopeless-file-500` (the
 first timer `DISCONNECT` closes the session).
+
+## 7. Forty minutes (2026-12-23)
+
+ARSFI's weak path (its Winlink HF Modem Acceptance Standard, Path B) asks for 32,000 incompressible
+bytes at 0 dB on its MPG and MPP channels, delivered within 40 minutes at 1,500 B/min or more.
+Aether's first minutes on such a path run at 145 to 214 bit/s, so the queue reads well over
+15 minutes, and Winlink Express's first timer `DISCONNECT`, 300 s after it wrote the message, was
+acted on: ten of ten screening trials on beta.24 were cut (`bench/arsfi/WINLINK-EXPRESS.md`).
+With [`HOLD_FINISH_S`] at 2,400 s the same screen delivered ten of ten (MPG 1,849, MPP 1,593
+B/min), and the seven harness scenarios with a Winlink stand-in pass, the hopeless 60 kB file
+still closing at its first timer `DISCONNECT`. The author's decision: 40 minutes, ARSFI's limit.
+A transfer that could not finish in 40 minutes is still let go; one that could is held.
