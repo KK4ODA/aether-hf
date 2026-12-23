@@ -10,11 +10,12 @@ with ``ports.json`` once the daemons answer. Winlink Express takes a TNC port of
 so the daemons sit on fixed ports: by default KK4ODA (a) on 8350, WD5EMA (b) on 8370, control
 8550 and 8551; a second pair of copies would take other ports here and in their ini files.
 
-Appendix A2 sets each direction to its S:N on the signal that direction carries, and verifies
-both within 1 dB. KK4ODA (a) sends the message: its direction's noise is set against Aether's
-OFDM frames, which carry the data at every point. WD5EMA's (b) answers are OFDM control frames
-at the speed points and tone frames at 0 dB, where the link puts them on the floor, so at 0 dB
-its direction's noise is set against the tone frames. Each trial's channel report measures both.
+Appendix A2 calibrates before scoring: at each receive input, the mean square of the
+modem's active transmit audio with the noise off and the fading averaged, then the noise held
+fixed for the trial. Measured that way (``bench/arsfi/weak/RESULTS.md``, six seeds of a clean
+400 kB transfer on MPG and MPP), both directions read within 0.5 dB of Aether's OFDM frames, so
+each direction's noise is set against them. The S:N a trial's channel report gives is its own
+mix of OFDM and the 5.5 dB louder tone frames under that fixed noise, not A2's calibration.
 """
 
 import argparse
@@ -41,10 +42,6 @@ DAEMON = Path(os.environ.get("AETHER_DAEMON", ROOT / "core" / "target" / "releas
 SNRS = [0, *screen.SPEED_SNRS]
 
 
-MIX_DB = 1.2
-"""How far the 0 dB sender's measured mix of OFDM and tone frames sits over its OFDM frames."""
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("name")
@@ -69,12 +66,8 @@ def main() -> None:
         if args.seed is not None
         else int.from_bytes(hashlib.sha256(key).digest()[:3], "big")
     )
-    # At 0 dB the sender's transmission mixes OFDM and the 5.5 dB louder tone frames, and A2
-    # measures the mix: on the 40-minute build's screen it read a median 1.2 dB over the OFDM
-    # frames alone (0.60 to 2.46 dB). The noise is raised by that much so the trials measure
-    # 0 dB within A2's +-1 dB.
-    noise = screen.noise_power(mode, snr - (MIX_DB if snr == 0 else 0.0), "ofdm")
-    back = screen.noise_power(mode, snr, "tone" if snr == 0 else "ofdm")
+    noise = screen.noise_power(mode, snr, "ofdm")
+    back = screen.noise_power(mode, snr, "ofdm")
     scenario = (
         f'name = "arsfi-wle-{args.name}"\nseed = {seed}\nbandwidth = 2300\nrealtime = true\n'
         f'\n[path]\nionos = "{mode}"\nnoise_power = {noise!r}\n'

@@ -3,17 +3,18 @@
 
     python bench/arsfi/link_weak.py --out runs/arsfi-weak [--daemon PATH] [--seeds 4] [--jobs 2]
                                     [--only MPG] [--max-key-s 30] [--reference ofdm]
-                                    [--back tone] [--snr -1.5] [--pin 9]
+                                    [--back ofdm] [--snr -1.5] [--pin 9]
 
 Path B of ARSFI's standard: 32,000 incompressible bytes at 0 dB on MPG and MPP, delivered within
 40 minutes, the cell's goodput 1,500 B/min or more. Each profile is one scenario of the harness
 (``tools/session_matrix.py``) on this folder's IONOS channel: a call, the bytes given to the
 control API, a disconnect. The noise is set against the tone frames unless ``--reference`` says
 otherwise; ``--back`` sets the answers' direction on its own, as Appendix A2 calibrates each
-direction (``--reference ofdm --back tone`` is the weak point as ARSFI measures it).
+direction (``--reference ofdm --back ofdm`` is the weak point as ARSFI calibrates it: a clean
+transfer with the noise off reads within 0.5 dB of the OFDM frames both ways).
 ``--pin`` holds both stations' data at one rung, an oracle for the rate controller. The time
-runs from the call to the last byte delivered, in seconds of the channel's air. ``--max-key-s`` sets both
-stations' key-time watchdog, which bounds a transmission.
+runs from the call to the last byte delivered, in seconds of the channel's air.
+``--max-key-s`` sets both stations' key-time watchdog, which bounds a transmission.
 """
 
 from __future__ import annotations
