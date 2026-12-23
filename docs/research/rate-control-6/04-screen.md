@@ -35,5 +35,8 @@ tried rung, and a lost verdict still doubles the wait.
 
 ## Spread
 
-Single draws range from 1,211 to 2,010 B/min on MPP for one build. Ten paired draws resolve a
-difference of about 7 % at best; none of the three candidates comes near the 10 % R1 asked for.
+Single draws range from 1,211 to 2,010 B/min on MPP for one build. For candidate A on MPP the ten
+per-draw ratios to beta.25 run from 0.75 to 1.26, a standard deviation of 0.17, so the mean ratio
+has a standard error of about 5 % (about ±11 % at 95 %). Ten paired draws can tell a 10 % gain
+from none only roughly. No candidate's MPP aggregate came out above beta.25's by more than 1 %,
+and two came out below.
