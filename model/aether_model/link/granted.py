@@ -478,6 +478,9 @@ class GrantConfig:
     acceptance went out (2026-12-05, report 24 §4), and the gateway waited 265 s and 268 s, the
     floor's four exchanges, for a first header that never came."""
     rate: dict[str, float | int | None] = field(default_factory=dict)
+    resolve_blocks: bool = False
+    """Rate review 6, candidate D (bench only, ``05-round2.md`` §2): a copy that did not deliver
+    waits until its block resolves, then the block's copies go to the controller together."""
     """Overrides of the rate controller's settings (:class:`RateController`), for benches."""
     initial_mode: int = 0
     """The rung this station's data goes at before its rate controller has a reading."""
@@ -973,6 +976,7 @@ class GrantedEngine:
         count it stated (:data:`MISSED_UNKNOWN` when it read none): said in the next control
         frame (ADR-0099)."""
         self._sent_copies: list[tuple[int, int, float]] = []
+        self._open_copies: list[tuple[int, int, float]] = []
         """Copies sent since the last acknowledgement — block, rung, air — for :attr:`rate`."""
         self._piece_bound: int | None = None
         """The fastest rung pieces may go at in this session: one under the lowest rung a block's
@@ -2544,6 +2548,7 @@ class GrantedEngine:
         self._my_ident_s = self._ident_for(self.my_call)
         self.peer_capabilities = req.caps & ~CAP_LEVEL_MASK & ~CAP_VIA & 0xFF
         self.rate = self._rate_controller()  # on the rungs this session has
+        self._open_copies = []
         self._peer_turnaround_s = turnaround
         self._peer_identifier_s = req.identifier_s
         self._peer_caller_code = caller_code(req.src)
@@ -2632,6 +2637,7 @@ class GrantedEngine:
         self._disarm("connect")
         self.peer_capabilities = acc.capabilities()
         self.rate = self._rate_controller()  # on the rungs this session has
+        self._open_copies = []
         self._peer_turnaround_s = acc.turnaround_s
         if self._relayed:
             self._peer_turnaround_s = max(acc.turnaround_s, self.cfg.relay_turnaround_s)
@@ -3956,7 +3962,7 @@ class GrantedEngine:
             self._tx_base = seq_after(self._tx_base)
         if progress and self._patience_until is not None:
             self._patience_until = self.now + self._disc_patience()
-        if fresh and self._sent_copies:
+        if fresh and (self._sent_copies or self._open_copies):
             # an answer to a transmission of this station's: how many of its frames the other
             # station never detected, recorded (ADR-0099; the account already counts them)
             self.peer_missed = None if ctl.missed == self._missed_unknown else ctl.missed
@@ -3978,9 +3984,50 @@ class GrantedEngine:
                 credited.add(seq)
             capacity = data_capacity(self.timing.capacity(mode))
             outcomes.append(FrameOutcome(mode, air, capacity, True, ok, False, None))
+        outcomes = outcomes[::-1]
+        if self.cfg.resolve_blocks:
+            outcomes = self._resolve_blocks(newly)
         self._sent_copies = []
         self._price()
-        self.rate.observe_frames(outcomes[::-1], self.peer_snr_db)
+        self.rate.observe_frames(outcomes, self.peer_snr_db)
+
+    _OPEN_COPIES_MAX = 16
+
+    def _resolve_blocks(self, newly: set[int]) -> list[FrameOutcome]:
+        """Candidate D: the copies of a block not yet delivered are held until it resolves, then
+        go together, each at its own rung, the delivering one credited (the port's
+        ``resolve_blocks``)."""
+
+        def outcome(mode: int, air: float, ok: bool) -> FrameOutcome:
+            capacity = data_capacity(self.timing.capacity(mode))
+            return FrameOutcome(mode, air, capacity, True, ok, False, None)
+
+        credited: set[int] = set()
+        out = []
+        for seq, mode, air in reversed(self._sent_copies):
+            if seq in newly and seq not in credited:
+                credited.add(seq)
+                out.append(outcome(mode, air, True))
+            elif seq in newly or seq in credited:
+                out.append(outcome(mode, air, False))
+            else:
+                self._open_copies.append((seq, mode, air))
+        for seq in newly - credited:  # delivered by a copy of an earlier transmission
+            held = [i for i, c in enumerate(self._open_copies) if c[0] == seq]
+            if held:
+                _, mode, air = self._open_copies.pop(held[-1])
+                credited.add(seq)
+                out.append(outcome(mode, air, True))
+        open_copies = self._open_copies
+        out += [outcome(m, a, False) for s, m, a in open_copies if s in credited]
+        kept: list[tuple[int, int, float]] = []
+        for s, m, a in (c for c in open_copies if c[0] not in credited):
+            if sum(1 for k in kept if k[0] == s) >= self._OPEN_COPIES_MAX:
+                out.append(outcome(m, a, False))
+            else:
+                kept.append((s, m, a))
+        self._open_copies = kept
+        return out
 
     # ── receiving data ────────────────────────────────────────────────
 

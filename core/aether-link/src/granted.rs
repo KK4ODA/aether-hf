@@ -437,7 +437,8 @@ pub struct GrantConfig {
     /// Offered in the handshake: compression (bit 0) and the bandwidth (bits 1–2).
     pub capabilities: u8,
     /// Rate review 6's candidates, bench only and never a setting
-    /// (`docs/research/rate-control-6/03-candidates.md` §5): bit 0 A, bit 1 B; 0 is today's
+    /// (`docs/research/rate-control-6/03-candidates.md` §5, `05-round2.md` §3): bit 0 A, bit 1 B,
+    /// bit 2 a trace, bit 3 D, bit 4 E; 0 is today's
     /// controller. Deleted at the review's end.
     pub rate_review: u8,
     /// The link protocol this station speaks, in the connect body's and the acceptance's
@@ -1213,6 +1214,9 @@ pub struct GrantedEngine {
     missed: u8,
     /// Copies sent since the last acknowledgement — block, rung, air — for [`Self::rate`].
     sent_copies: Vec<(u8, usize, f64)>,
+    /// Rate review 6's candidate D, bench only: the copies of blocks not yet delivered, held
+    /// out of the controller until their block resolves.
+    open_copies: Vec<(u8, usize, f64)>,
     /// The fastest rung pieces may go at in this session: one under the lowest rung a block's
     /// pieces went their copies at without arriving (ADR-0099 §2.2). What one block's pieces
     /// showed holds for every block in pieces: each found it on its own, four copies a rung.
@@ -1464,6 +1468,7 @@ impl GrantedEngine {
             last_rx_mode: None,
             missed: unknown_missed,
             sent_copies: Vec::new(),
+            open_copies: Vec::new(),
             piece_bound: None,
             answered_rung: None,
             rx_base: 0,
@@ -1547,6 +1552,7 @@ impl GrantedEngine {
         self.missed = self.missed_unknown();
         self.price_controllers();
         self.sent_copies.clear();
+        self.open_copies.clear();
         self.piece_bound = None;
         self.answered_rung = None;
         self.rx_base = 0;
@@ -5762,7 +5768,7 @@ impl GrantedEngine {
         if progress && self.patience_until.is_some() {
             self.patience_until = Some(self.now + self.disc_patience());
         }
-        if fresh && !self.sent_copies.is_empty() {
+        if fresh && (!self.sent_copies.is_empty() || !self.open_copies.is_empty()) {
             // an answer to a transmission of this station's: how many of its frames the other
             // station never detected, recorded (ADR-0099; the account already counts them)
             self.peer_missed = (ctl.missed != self.missed_unknown()).then_some(ctl.missed);
@@ -5795,10 +5801,71 @@ impl GrantedEngine {
             });
         }
         outcomes.reverse();
+        if self.config.rate_review & 8 != 0 {
+            outcomes = self.resolve_blocks(newly);
+        }
         self.sent_copies.clear();
         let reading = self.peer_snr_db;
         self.price();
         self.rate.observe_frames(&outcomes, reading);
+    }
+
+    /// Rate review 6's candidate D (`05-round2.md` §2), bench only: a copy that did not deliver
+    /// waits until its block resolves, then every copy of the block goes to the controller
+    /// together, each at its own rung, the delivering one credited. A block held more than
+    /// `OPEN_COPIES_MAX` copies goes as failures.
+    fn resolve_blocks(&mut self, newly: &[u8]) -> Vec<FrameOutcome> {
+        const OPEN_COPIES_MAX: usize = 16;
+        let outcome = |mode: usize, air: f64, ok: bool, timing: &PhyTiming| FrameOutcome {
+            mode,
+            air_s: air,
+            capacity: data_capacity(timing.capacity(mode)),
+            detected: true,
+            decoded: ok,
+            combined: false,
+        };
+        let mut credited: Vec<u8> = Vec::new();
+        let mut out = Vec::new();
+        let sent = std::mem::take(&mut self.sent_copies);
+        for &(seq, mode, air) in sent.iter().rev() {
+            if newly.contains(&seq) && !credited.contains(&seq) {
+                credited.push(seq);
+                out.push(outcome(mode, air, true, &self.timing));
+            } else if newly.contains(&seq) || credited.contains(&seq) {
+                out.push(outcome(mode, air, false, &self.timing));
+            } else {
+                self.open_copies.push((seq, mode, air));
+            }
+        }
+        // a block delivered now by a copy of an earlier transmission: its latest held copy
+        for &seq in newly {
+            if !credited.contains(&seq) {
+                if let Some(i) = self.open_copies.iter().rposition(|(s, _, _)| *s == seq) {
+                    let (_, mode, air) = self.open_copies.remove(i);
+                    credited.push(seq);
+                    out.push(outcome(mode, air, true, &self.timing));
+                }
+            }
+        }
+        // the copies held from earlier transmissions of the blocks delivered now
+        let (done, open): (Vec<_>, Vec<_>) = std::mem::take(&mut self.open_copies)
+            .into_iter()
+            .partition(|(seq, _, _)| credited.contains(seq));
+        for (_, mode, air) in done {
+            out.push(outcome(mode, air, false, &self.timing));
+        }
+        let mut kept = Vec::new();
+        for (seq, mode, air) in open {
+            let held = kept.iter().filter(|(s, _, _)| *s == seq).count();
+            if held >= OPEN_COPIES_MAX {
+                out.push(outcome(mode, air, false, &self.timing));
+            } else {
+                kept.push((seq, mode, air));
+            }
+        }
+        self.open_copies = kept;
+        self.sent_copies = sent;
+        out
     }
 
     // ── receiving data ────────────────────────────────────────────────

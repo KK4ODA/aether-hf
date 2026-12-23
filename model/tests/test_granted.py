@@ -2750,3 +2750,29 @@ def test_a_fast_session_keeps_its_slots_apart_both_ways(snr_db: float) -> None:
         done = _exchange(sim, a, b, _message(rng, size), _message(rng, size))
         assert done is not None
         assert not sim.overlaps()
+
+
+def test_rate_review_6_candidate_d_holds_a_blocks_copies_until_it_resolves() -> None:
+    """Candidate D (bench only, ``docs/research/rate-control-6/05-round2.md`` §2): the copies of
+    a block not yet delivered reach the controller only with the copy that delivers it."""
+    a, _ = _pair(WIDE, resolve_blocks=True)
+    seen: list[list[tuple[int, bool]]] = []
+    a.rate.observe_frames = lambda frames, _snr: seen.append(  # type: ignore[method-assign]
+        [(f.mode, f.decoded) for f in frames]
+    )
+    a._sent_copies = [(1, 9, 1.0), (2, 9, 1.0)]
+    a._judge_copies({1})
+    assert seen[-1] == [(9, True)]  # block 2's copy waits
+    a._sent_copies = [(2, 8, 1.0)]
+    a._judge_copies(set())
+    assert seen[-1] == []
+    a._sent_copies = [(2, 8, 1.0)]
+    a._judge_copies({2})
+    assert sorted(seen[-1]) == [(8, False), (8, True), (9, False)]
+    assert a._open_copies == []
+    a._sent_copies = [(3, 9, 1.0)]
+    a._judge_copies(set())
+    a._sent_copies = []
+    a._judge_copies({3})  # its copy of the last transmission delivered, the answer late
+    assert seen[-1] == [(9, True)]
+    assert a._open_copies == []

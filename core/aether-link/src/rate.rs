@@ -382,7 +382,7 @@ pub struct RateController {
     judge_sends: usize,
     judge_tries: usize,
     half_life: f64,
-    trace: bool,
+    trace: u8,
     prior_frames: f64,
     probe_every: usize,
     probe_wait_max: usize,
@@ -459,7 +459,7 @@ impl RateController {
             judge_sends: 0,
             judge_tries: 0,
             half_life: 12.0,
-            trace: false,
+            trace: 0,
             prior_frames: 2.0,
             probe_every: 6,
             probe_wait_max: 48,
@@ -496,7 +496,10 @@ impl RateController {
             self.try_resolve = bits & 1 != 0;
             self.harq_prior = bits & 2 != 0;
             self.harq_copies = if copies == 0 { 1 } else { copies };
-            self.trace = bits & 4 != 0;
+            self.trace = bits & 4;
+            if bits & 16 != 0 {
+                self.half_life = 48.0; // rate review 6's candidate E
+            }
         }
         self
     }
@@ -970,7 +973,7 @@ impl RateController {
     /// rung. If not, the next try of it waits twice as long.
     fn judge_try(&mut self, mode: usize) -> bool {
         let here = self.modes[self.index];
-        if self.trace {
+        if self.trace != 0 {
             eprintln!(
                 "rr6 verdict {mode} vs {here}: {:.0} vs {:.0} B/s, wait {}",
                 self.value(mode),
@@ -991,13 +994,14 @@ impl RateController {
     fn decide(&mut self) {
         let before = self.index;
         self.decide_inner();
-        if self.trace && self.index != before {
+        if self.trace != 0 && self.index != before {
             self.say("move", before);
         }
     }
 
     /// Rate review 6's trace, bench only: the move, every usable rung's value, account frames.
     fn say(&self, what: &str, before: usize) {
+        use std::fmt::Write as _;
         let mut line = format!(
             "rr6 {what} {}->{} snr {:.1}",
             self.modes[before],
@@ -1008,13 +1012,14 @@ impl RateController {
             let m = self.modes[i];
             let a = self.account(m);
             if a.frames > 0.05 || i + 1 >= self.index && i <= self.index + 1 {
-                line.push_str(&format!(
+                let _ = write!(
+                    line,
                     " | {m}:{:.0}B/s f{:.1} b{:.0} a{:.1}",
                     self.value(m),
                     a.frames,
                     a.bytes,
                     a.air_s
-                ));
+                );
             }
         }
         eprintln!("{line}");
@@ -1066,7 +1071,7 @@ impl RateController {
         if waited || self.clean_climb(mode) {
             self.probing = Some(mode);
             self.since_probe[mode] = Some(0.0);
-            if self.trace {
+            if self.trace != 0 {
                 eprintln!("rr6 try {mode} from {}", self.modes[self.index]);
             }
         }

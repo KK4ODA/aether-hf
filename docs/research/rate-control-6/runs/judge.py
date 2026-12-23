@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Rate review 6, step 3: judge the screen by 03-candidates.md section 6.
+"""Rate review 6: judge a screen by 03-candidates.md section 6 (round 1) or 05-round2.md
+section 4 (round 2: --cands D,E,F --draws 20 --more ROUND1_SCREEN_DIR).
 
     python docs/research/rate-control-6/runs/judge.py SCREEN_DIR STEP2_RUNS_DIR
 
@@ -8,6 +9,7 @@ cells (beta.25's draws 0-5). Every draw is keyed by (build, channel, seed); beta
 cells are checked against step 2 seed by seed, not counted twice.
 """
 
+import argparse
 import csv
 import re
 import sys
@@ -15,7 +17,7 @@ from pathlib import Path
 
 SIZE = 32_000
 LIMIT_MIN = 40.0
-BUILDS = {"A": "A", "B": "B", "C": "C", "b25": "beta.25", "equiv": "equiv"}
+BUILDS = {c: c for c in "ABCDEF"} | {"b25": "beta.25"}
 
 
 def minutes(transfers: str) -> float | None:
@@ -34,12 +36,22 @@ def load(path: Path, build: str, draws: dict) -> None:
 
 
 def main() -> int:
-    screen, step2 = Path(sys.argv[1]), Path(sys.argv[2])
+    ap = argparse.ArgumentParser()
+    ap.add_argument("screen", type=Path)
+    ap.add_argument("step2", type=Path)
+    ap.add_argument("--cands", default="A,B,C")
+    ap.add_argument("--draws", type=int, default=10)
+    ap.add_argument("--more", type=Path, action="append", default=[], help="beta.25's draws only")
+    args = ap.parse_args()
+    step2 = args.step2
     draws: dict = {}
-    for f in sorted(screen.glob("shard*/*/results.csv")):
-        cell = f.parent.name
-        build = cell.split("-")[0]
-        load(f, BUILDS[build] if build != "equiv" else f"equiv-{f.parent.parent.name}", draws)
+    for n, screen in enumerate([args.screen, *args.more]):
+        for f in sorted(screen.glob("shard*/*/results.csv")):
+            build = f.parent.name.split("-")[0]
+            if build == "equiv":
+                load(f, f"equiv-{n}-{f.parent.parent.name}", draws)
+            elif n == 0 or build == "b25":
+                load(f, BUILDS[build], draws)
     for ch in ("MPP", "MPG"):
         load(step2 / f"{ch}-free" / "results.csv", "beta.25", draws)
 
@@ -52,12 +64,12 @@ def main() -> int:
 
     base = {k[1:]: v for k, v in draws.items() if k[0] == "beta.25"}
     verdicts = []
-    for cand in ("A", "B", "C"):
+    for cand in args.cands.split(","):
         lines, ratios, ok = [], {}, True
         for ch in ("MPP", "MPG"):
             seeds = sorted(s for (b, c, s) in draws if b == cand and c == ch)
             missing = [s for s in seeds if (ch, s) not in base]
-            if len(seeds) != 10 or missing:
+            if len(seeds) != args.draws or missing:
                 lines.append(f"  {ch}: incomplete ({len(seeds)} draws, beta.25 missing {missing})")
                 ok = None
                 continue
