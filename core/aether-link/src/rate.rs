@@ -382,6 +382,7 @@ pub struct RateController {
     judge_sends: usize,
     judge_tries: usize,
     half_life: f64,
+    trace: bool,
     prior_frames: f64,
     probe_every: usize,
     probe_wait_max: usize,
@@ -458,6 +459,7 @@ impl RateController {
             judge_sends: 0,
             judge_tries: 0,
             half_life: 12.0,
+            trace: false,
             prior_frames: 2.0,
             probe_every: 6,
             probe_wait_max: 48,
@@ -494,6 +496,7 @@ impl RateController {
             self.try_resolve = bits & 1 != 0;
             self.harq_prior = bits & 2 != 0;
             self.harq_copies = if copies == 0 { 1 } else { copies };
+            self.trace = bits & 4 != 0;
         }
         self
     }
@@ -967,6 +970,14 @@ impl RateController {
     /// rung. If not, the next try of it waits twice as long.
     fn judge_try(&mut self, mode: usize) -> bool {
         let here = self.modes[self.index];
+        if self.trace {
+            eprintln!(
+                "rr6 verdict {mode} vs {here}: {:.0} vs {:.0} B/s, wait {}",
+                self.value(mode),
+                self.value(here),
+                self.wait(mode)
+            );
+        }
         if self.value(mode) > self.value(here) {
             self.probe_wait[mode] = Some(self.probe_every);
             return true;
@@ -978,6 +989,38 @@ impl RateController {
     }
 
     fn decide(&mut self) {
+        let before = self.index;
+        self.decide_inner();
+        if self.trace && self.index != before {
+            self.say("move", before);
+        }
+    }
+
+    /// Rate review 6's trace, bench only: the move, every usable rung's value, account frames.
+    fn say(&self, what: &str, before: usize) {
+        let mut line = format!(
+            "rr6 {what} {}->{} snr {:.1}",
+            self.modes[before],
+            self.modes[self.index],
+            self.smoothed_snr_db.unwrap_or(f64::NAN)
+        );
+        for i in 0..self.modes.len() {
+            let m = self.modes[i];
+            let a = self.account(m);
+            if a.frames > 0.05 || i + 1 >= self.index && i <= self.index + 1 {
+                line.push_str(&format!(
+                    " | {m}:{:.0}B/s f{:.1} b{:.0} a{:.1}",
+                    self.value(m),
+                    a.frames,
+                    a.bytes,
+                    a.air_s
+                ));
+            }
+        }
+        eprintln!("{line}");
+    }
+
+    fn decide_inner(&mut self) {
         // down to any rung (the estimate of one never sent is the prior); up only to a rung
         // whose own frames outweigh its prior — a try's, or frames the sender put there itself
         let mut best: Option<(usize, f64)> = None;
@@ -1023,6 +1066,9 @@ impl RateController {
         if waited || self.clean_climb(mode) {
             self.probing = Some(mode);
             self.since_probe[mode] = Some(0.0);
+            if self.trace {
+                eprintln!("rr6 try {mode} from {}", self.modes[self.index]);
+            }
         }
     }
 

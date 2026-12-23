@@ -3134,6 +3134,8 @@ fn rate_review_from_env() -> u8 {
         Ok("a") => 1,
         Ok("b") => 2,
         Ok("ab") => 3,
+        Ok("t") => 4,
+        Ok("at") => 5,
         _ => 0,
     };
     if bits != 0 {
