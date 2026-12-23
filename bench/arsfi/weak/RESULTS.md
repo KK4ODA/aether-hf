@@ -72,3 +72,36 @@ rung is an oracle, not a setting ARSFI allows ("the submitted build and fixed se
 rate choice that stayed at rung 9 on this path would pass MPP by 25 %. The rate controller waits for
 the air, so any change to it is the author's decision. The Winlink Express runs of record use
 beta.24 as shipped.
+
+## The noise set as A2 calibrates it (2026-12-23)
+
+A2 calibrates before scoring: "At each receive input, measure the mean-square signal with noise
+disabled ... Use active transmit audio and average fading power over a representative interval or
+ensemble", then "Keep the noise fixed during a trial". The S:N a trial's channel report gives
+under noise is that trial's own mix, not the calibration. Measured as written: a 400 kB transfer
+at +60 dB, six seeds a channel (`session_matrix.py`, the 40-minute build), the signal's mean square
+at each receiver against the OFDM frames' level after the channel's mean gain:
+
+| Channel | Data direction | Answers' direction |
+|---|---|---|
+| MPG | +0.46 dB (2,497 s of audio) | -0.13 dB (109 s) |
+| MPP | +0.16 dB (2,809 s) | -0.30 dB (119 s) |
+
+Both directions read within 0.5 dB of the OFDM frames, so `--reference ofdm --back ofdm` is the
+weak point as A2 sets it. The sections above set the answers against the tone frames, 5.5 dB
+harsher, and `wle/drive.py` at 19b3efec raised the data direction's noise 1.2 dB more; both drivers
+now set each direction against the OFDM frames.
+
+`link_weak.py --reference ofdm --back ofdm`, the 40-minute build (no mail program, so its hold
+plays no part), three draws a channel, call to delivery, B/min (the trial's own S:N under the fixed
+noise, data / answers, dB):
+
+| Channel | Each | Pooled |
+|---|---|---|
+| MPG | 1,855 (2.33 / 6.21), 2,154 (0.76 / 5.36), 1,913 (0.45 / 6.29) | 1,966 |
+| MPP | 1,693 (0.63 / 5.07), 1,622, 1,803 | 1,703 |
+
+Six of six delivered, both channels over 1,500. The Winlink Express screen of 2026-12-23 on the
+40-minute build (MPG 1,849, MPP 1,593, ten of ten) had its answers 5.5 dB harsher than A2's, so
+it is a conservative pass; the screen with the 1.2 dB raise (MPG 1,389) was harsher still in both
+directions.
