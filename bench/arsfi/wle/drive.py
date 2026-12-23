@@ -41,6 +41,10 @@ DAEMON = Path(os.environ.get("AETHER_DAEMON", ROOT / "core" / "target" / "releas
 SNRS = [0, *screen.SPEED_SNRS]
 
 
+MIX_DB = 1.2
+"""How far the 0 dB sender's measured mix of OFDM and tone frames sits over its OFDM frames."""
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("name")
@@ -65,7 +69,11 @@ def main() -> None:
         if args.seed is not None
         else int.from_bytes(hashlib.sha256(key).digest()[:3], "big")
     )
-    noise = screen.noise_power(mode, snr, "ofdm")
+    # At 0 dB the sender's transmission mixes OFDM and the 5.5 dB louder tone frames, and A2
+    # measures the mix: on the 40-minute build's screen it read a median 1.2 dB over the OFDM
+    # frames alone (0.60 to 2.46 dB). The noise is raised by that much so the trials measure
+    # 0 dB within A2's +-1 dB.
+    noise = screen.noise_power(mode, snr - (MIX_DB if snr == 0 else 0.0), "ofdm")
     back = screen.noise_power(mode, snr, "tone" if snr == 0 else "ofdm")
     scenario = (
         f'name = "arsfi-wle-{args.name}"\nseed = {seed}\nbandwidth = 2300\nrealtime = true\n'
