@@ -31,6 +31,10 @@ five times. A point qualifies when all five deliver and the goodput reaches the 
 - MPP +20 qualifies by 368 B/min; its slowest trial (350.5 s, 20,541 B/min) costs it most of
   the margin. MPP +30 misses by 541 B/min though three of its five trials beat the target alone.
 - WGN +20 misses in every trial, by 12 to 14 %.
+- Four trials ran more than A2's 1 dB above the set point in the data's direction, because one
+  realisation of MPG differs from the long-run mean: MPG +20 trials 1 and 2 (21.50 and 21.22 dB) and
+  MPG +25 trials 2 and 5 (26.55 and 26.28 dB). Without them the other three trials of each point
+  give 26,188 and 34,059 B/min, still over their targets.
 
 `wle/path-a-24/results.csv` has every trial: seed, times, S:N both ways, clipping, overlap and
 the attachment's SHA-256. Each trial's scenario and channel report are in

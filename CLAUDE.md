@@ -4125,7 +4125,11 @@ is ARSFI's nine speed points on two daemons over the harness (medians: WGN 41.0/
 becomes 25). With
 Winlink Express on HAM-MiniPC (beta.24, the author pressing Start, one trial a point,
 `bench/arsfi/WINLINK-EXPRESS.md`): WGN 38.8/45.9/50.6k, MPG 27.0/35.1/38.7k, MPP 28.1/31.0/36.5k, so
-each channel meets two of three; WGN +25 by 4 %. Owed: five trials a point, then Path B (0 dB).
+each channel meets two of three; WGN +25 by 4 %. **Five trials a point the same night, unattended
+(`bench/arsfi/wle/batch.py`): 45 of 45 delivered, every channel passes at two of three** (goodput, the
+point's bytes over its five times: WGN 38.6/47.3/49.1k, MPG 26.9/34.9/40.0k, MPP 24.6/31.7/36.9k; MPP
++20 by 2 %). A Winlink Express trial needs nobody at the PC now; the live gateway there must be
+stopped. Owed: Path B (0 dB).
 
 **Commands for the author run in Windows PowerShell 5.1**, which refuses `&&` and `||`: give
 one command per block (or join them with `;` only where a failure need not stop the next), and

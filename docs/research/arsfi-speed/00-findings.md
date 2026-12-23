@@ -1,7 +1,8 @@
 # Can the 2300 Hz air pass ARSFI's speed path?
 
 2026-12-22. Yes: with Winlink Express as the client, 0.3.0-beta.24 meets the target at two of the
-three SNRs on every channel, one trial a point (*What was built*, below). What follows first is the research that led there, as written before the build.
+three SNRs on every channel, five trials a point (*What was built*, below). What follows first is
+the research that led there, as written before the build.
 
 The model says yes: a new frame layout with 256-QAM and a better channel estimate
 reaches the target at two or more of the three SNRs on WGN, MPG, and MPP, inside 2300 Hz. These are
@@ -103,4 +104,14 @@ and it decodes 8 times in 8.
 The last column is one trial a point with two Winlink Express clients at real time
 (`bench/arsfi/WINLINK-EXPRESS.md`), a median 5 % under the harness. WGN +20, MPG +30 and MPP +30 miss
 there, by 12, 6 and 2 %. ARSFI asks for two SNRs of three, so each channel passes, WGN +25 by 4 %.
-Five trials a point, as the screen asks, have not been run.
+
+Five trials a point, as the screen asks, ran unattended that night: 45 of 45 delivered. Goodput is
+all the bytes of a point's five trials over their total time.
+
+| Channel | +20 | +25 | +30 | Points met |
+|---|---|---|---|---|
+| WGN | 38,560 (misses, -12 %) | 47,312 (+8 %) | 49,100 (+12 %) | 2 of 3 |
+| MPG | 26,860 (+14 %) | 34,907 (+11 %) | 39,956 (misses, -3 %) | 2 of 3 |
+| MPP | 24,568 (+2 %) | 31,707 (+20 %) | 36,859 (misses, -1 %) | 2 of 3 |
+
+Every channel passes. MPP has the thinnest margin: 368 B/min at +20.
