@@ -54,3 +54,21 @@ carry 5.5 dB over the OFDM average. The answers (control frames on the tone floo
 3.6-6.2 dB. Holding the rung lower does not help: the rate controller's high rungs (first
 copies 0-11 % at rungs 10-12) still deliver by combining. beta.24 sits at the pass line on
 ARSFI's score; at equal peak power it is 901/914.
+
+## Each direction at its own 0 dB, as Appendix A2 measures it (2026-12-23)
+
+`link_weak.py --reference ofdm --back tone`: the data's direction set against the OFDM frames, the
+answers' against the tone frames, each at 0 dB. beta.24, three draws a channel (base, s+1000,
+s+2000), call to delivery, B/min (the data direction's measured S:N in parentheses).
+
+| Channel | Controller choosing | Held at rung 8 | Held at rung 9 |
+|---|---|---|---|
+| MPG | 2,195 (1.06), 2,195 (0.56), 1,500 (3.01); pooled 1,914 | | |
+| MPP | 1,086 (1.92), 1,405 (3.61), 1,506 (1.25); pooled 1,306 | 1,516, 1,437, 1,512; pooled 1,488 | 1,951, 1,773, 1,920; pooled 1,878 |
+
+Every answer went on the floor (measured -0.5 to 0.8 dB). On MPP the controller sent 35 % of its
+data frames at rungs 10-12, which decoded 0-5 % of first copies there (rung 11 0 of 171). A held
+rung is an oracle, not a setting ARSFI allows ("the submitted build and fixed settings"): it says a
+rate choice that stayed at rung 9 on this path would pass MPP by 25 %. The rate controller waits for
+the air, so any change to it is the author's decision. The Winlink Express runs of record use
+beta.24 as shipped.
