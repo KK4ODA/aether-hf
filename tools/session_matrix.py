@@ -2572,7 +2572,9 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--seeds", type=int, default=1, help="runs of each scenario, seeds apart")
     ap.add_argument(
-        "--variant", type=int, help="run only this variant of each (0 = as written; CI's matrix)"
+        "--variant",
+        type=lambda text: [int(k) for k in text.split(",")],
+        help="run only these variants of each, comma-separated (0 = as written; CI's matrix)",
     )
     ap.add_argument(
         "--drop-passing-audio",
@@ -2621,7 +2623,7 @@ def main() -> int:
                 wav.unlink(missing_ok=True)
         return result
 
-    ks = [args.variant] if args.variant is not None else list(range(max(args.seeds, 1)))
+    ks = args.variant if args.variant is not None else list(range(max(args.seeds, 1)))
     runs = [v for p in paths for v in variants(p, ks)]
     results = []
     if args.jobs > 1:

@@ -189,6 +189,10 @@ pub fn usable_modes_by_rate(thresholds: &[f64], payload: &[usize], frame_s: &[f6
 /// lands on it counts as there whatever its last bit (the model's `WAIT_TOLERANCE_S`).
 const WAIT_TOLERANCE_S: f64 = 1e-9;
 
+/// Rate review 6, candidate A: transmissions a try waits for its blocks at most, since a block
+/// re-encoded at another rung never closes at the tried one (the model's `JUDGE_TRIES_MAX`).
+const JUDGE_TRIES_MAX: usize = 8;
+
 /// One data frame of a transmission, as the receiving station saw it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameOutcome {
@@ -364,6 +368,19 @@ pub struct RateController {
     /// The rung the last transmission's frames went at, when every one of them there decoded
     /// alone ([`clean_climb`](Self::clean_climb)).
     clean_at: Option<usize>,
+    /// Rate review 6, candidate A (bench only, `03-candidates.md` §2): a try's blocks are left
+    /// to combine before the try is judged.
+    try_resolve: bool,
+    /// Rate review 6, candidate B (bench only, §3): the prior counts `harq_copies` copies.
+    harq_prior: bool,
+    /// The copies a block may take, in candidate B's prior and candidate A's wait; 1 today.
+    harq_copies: usize,
+    /// Candidate A: the rung whose try has sent its blocks and waits for them.
+    judging: Option<usize>,
+    blocks: usize,
+    open: usize,
+    judge_sends: usize,
+    judge_tries: usize,
     half_life: f64,
     prior_frames: f64,
     probe_every: usize,
@@ -432,6 +449,14 @@ impl RateController {
             probe_tries: 0,
             try_frames: 0,
             clean_at: None,
+            try_resolve: false,
+            harq_prior: false,
+            harq_copies: 1,
+            judging: None,
+            blocks: 0,
+            open: 0,
+            judge_sends: 0,
+            judge_tries: 0,
             half_life: 12.0,
             prior_frames: 2.0,
             probe_every: 6,
@@ -457,6 +482,18 @@ impl RateController {
         if wide {
             self.prior_margin_db = WIDE_PRIOR_MARGIN_DB;
             self.family_gain_db = WIDE_FAMILY_GAIN_DB;
+        }
+        self
+    }
+
+    /// Rate review 6's candidates, bench only (`03-candidates.md` §5): bit 0 A (a try judged
+    /// after its blocks combine), bit 1 B (the prior counts `copies` copies); 0 changes nothing.
+    #[must_use]
+    pub const fn with_review(mut self, bits: u8, copies: usize) -> Self {
+        if bits != 0 {
+            self.try_resolve = bits & 1 != 0;
+            self.harq_prior = bits & 2 != 0;
+            self.harq_copies = if copies == 0 { 1 } else { copies };
         }
         self
     }
@@ -562,10 +599,34 @@ impl RateController {
     fn estimate_at(&self, mode: usize, snr_db: Option<f64>) -> f64 {
         let cap = self.capacity.get(mode).copied().unwrap_or(0) as f64;
         let air = self.frame_s.get(mode).copied().unwrap_or(1.0);
-        let prior = snr_db.map_or(0.0, |snr| cap * self.prior_p(mode, snr));
+        let prior = snr_db.map_or(0.0, |snr| cap * self.delivery(mode, snr, false));
         let acc = self.account(mode);
         let w = self.prior_frames;
         (acc.bytes + w * prior) / (acc.air_s + w * air)
+    }
+
+    /// The prior's share of a frame's capacity a send at `mode` delivers: one copy's chance, or
+    /// with candidate B a block's chance through `harq_copies` copies, each adding its energy,
+    /// over the copies it takes (the model's `_delivery`). `mean`: the four channels' prior.
+    #[allow(clippy::cast_precision_loss)]
+    fn delivery(&self, mode: usize, snr_db: f64, mean: bool) -> f64 {
+        let p = |snr: f64| {
+            if mean {
+                self.mean_prior_p(mode, snr)
+            } else {
+                self.prior_p(mode, snr)
+            }
+        };
+        if !self.harq_prior || self.harq_copies <= 1 {
+            return p(snr_db);
+        }
+        let mut through = 0.0;
+        let mut sends = 0.0;
+        for k in 1..=self.harq_copies {
+            sends += 1.0 - through;
+            through = p(snr_db + 10.0 * (k as f64).log10());
+        }
+        through / sends
     }
 
     /// The prior's chance a frame at `mode` decodes at `snr_db`, its family's offset under the
@@ -803,18 +864,59 @@ impl RateController {
         for &mode in &sent {
             // frames at a rung above, sent for another reason (a copy still at its first rung,
             // the Test's measurement): news of it, as a try would be
-            if Some(mode) != self.probing && mode != here && mode > here {
+            if Some(mode) != self.probing
+                && Some(mode) != self.judging
+                && mode != here
+                && mode > here
+            {
                 self.judge_try(mode);
             }
         }
+        self.advance_try(frames);
+        self.decide();
+    }
+
+    /// A transmission's frames for the try under way: a try sends its blocks, then (candidate A)
+    /// waits for them to combine, then is judged (the model's tail of `observe_frames`).
+    fn advance_try(&mut self, frames: &[FrameOutcome]) {
         if let Some(probe) = self.probing {
             self.probe_tries += 1;
-            self.try_frames += frames.iter().filter(|f| f.mode == probe).count();
+            let at = frames.iter().filter(|f| f.mode == probe).count();
+            let failed = frames
+                .iter()
+                .filter(|f| f.mode == probe && !f.decoded)
+                .count();
+            self.try_frames += at;
+            self.open += failed;
             if self.try_over() {
-                self.end_probe(self.try_frames > 0);
+                if self.try_resolve && self.try_frames > 0 && self.open > 0 {
+                    self.judging = Some(probe);
+                    self.blocks = self.try_frames;
+                    self.judge_sends = self.try_frames;
+                    self.judge_tries = 0;
+                    self.probing = None;
+                    self.probe_tries = 0;
+                    self.try_frames = 0;
+                } else {
+                    self.end_probe(self.try_frames > 0);
+                }
+            }
+        } else if let Some(judged) = self.judging {
+            self.judge_tries += 1;
+            self.judge_sends += frames.iter().filter(|f| f.mode == judged).count();
+            let closed = frames
+                .iter()
+                .filter(|f| f.mode == judged && f.decoded)
+                .count();
+            self.open = self.open.saturating_sub(closed);
+            if self.open == 0
+                || self.judge_sends >= self.harq_copies.max(1) * self.blocks
+                || self.judge_tries >= JUDGE_TRIES_MAX
+            {
+                self.cancel_try();
+                self.conclude_try(judged);
             }
         }
-        self.decide();
     }
 
     /// A try is decided once its own frames outweigh the prior — more than `prior_frames` of
@@ -830,6 +932,8 @@ impl RateController {
         self.probing = None;
         self.probe_tries = 0;
         self.try_frames = 0;
+        self.judging = None;
+        self.open = 0;
     }
 
     fn end_probe(&mut self, measured: bool) {
@@ -840,6 +944,11 @@ impl RateController {
         if !measured {
             return;
         }
+        self.conclude_try(mode);
+    }
+
+    /// A try's verdict: a try that delivered more moves there and tries the next at once.
+    fn conclude_try(&mut self, mode: usize) {
         if self.judge_try(mode) {
             self.index = self
                 .modes
@@ -891,6 +1000,12 @@ impl RateController {
         };
         self.index = index;
         let up = self.index + 1;
+        if let Some(judged) = self.judging {
+            if !(self.usable(up) && self.modes[up] == judged) {
+                self.cancel_try(); // the choice moved from under the try
+            }
+            return;
+        }
         if let Some(probe) = self.probing {
             if !(self.usable(up) && self.modes[up] == probe) {
                 self.cancel_try(); // the choice moved from under the try
@@ -933,7 +1048,7 @@ impl RateController {
         }
         let w = self.echo_weight;
         self.echo = Some(self.echo.map_or(share, |prev| (1.0 - w) * prev + w * share));
-        if let Some(probe) = self.probing
+        if let Some(probe) = self.probing.or(self.judging)
             && let Some(at) = self.modes.iter().position(|&m| m == probe)
             && self.echo_out(at)
         {
@@ -987,7 +1102,7 @@ impl RateController {
             let cap = self.capacity.get(mode).copied().unwrap_or(0);
             let air = self.frame_s.get(mode).copied().unwrap_or(1.0);
             #[allow(clippy::cast_precision_loss)]
-            let prior = cap as f64 * self.mean_prior_p(mode, snr_db);
+            let prior = cap as f64 * self.delivery(mode, snr_db, true);
             let acc = self.account(mode);
             let w = self.prior_frames;
             let value = self.priced(mode, (acc.bytes + w * prior) / (acc.air_s + w * air));
@@ -1084,5 +1199,68 @@ mod tests {
         assert!(!ctl.refuses(4), "an OFDM frame that delivers lifts it");
         ctl.observe_echo(Some(0.012), 6.0);
         assert!(ctl.refuses(5), "an echo over every OFDM rung's limit");
+    }
+
+    /// Rate review 6's candidates (bench only, `03-candidates.md`): A reads a try once its
+    /// blocks have combined, where today's reads three failed first copies and doubles the
+    /// wait; B rates a rung whose first copies seldom decode by what its copies deliver.
+    #[test]
+    fn rate_review_six_candidates_read_a_try_after_combining_and_count_copies() {
+        let payload = [10, 20, 30, 90, 100, 110];
+        let table = |bits: u8| {
+            let mut ctl = RateController::for_table(
+                &[-10.0, -8.0, -6.0, 4.0, 6.0, 8.0],
+                &payload,
+                &payload,
+                &[1.0; 6],
+                0,
+                &[None; 6],
+            )
+            .with_review(bits, 4);
+            ctl.seed(0.0);
+            ctl.index = 2;
+            ctl.probing = Some(3);
+            ctl
+        };
+        let frame = |mode: usize, decoded: bool| FrameOutcome {
+            mode,
+            air_s: 1.0,
+            capacity: payload[mode],
+            detected: true,
+            decoded,
+            combined: false,
+        };
+        let mut today = table(0);
+        let mut a = table(1);
+        for _ in 0..3 {
+            let first = [frame(2, true), frame(3, false)];
+            today.observe_frames(&first, Some(0.0));
+            a.observe_frames(&first, Some(0.0));
+        }
+        assert_eq!(today.wait(3), 12, "today's try is lost on its first copies");
+        assert_eq!(a.judging, Some(3), "A waits for the try's blocks");
+        assert_eq!(a.wait(3), 6);
+        assert_eq!(
+            a.probing(),
+            None,
+            "no new block goes at the tried rung while it waits"
+        );
+        for _ in 0..3 {
+            a.observe_frames(&[frame(2, true), frame(3, true)], Some(0.0));
+        }
+        assert_eq!(a.judging, None);
+        assert_eq!(a.choice(), 3, "the copies delivered: A's verdict moves up");
+        let b = table(2);
+        let one = table(0);
+        assert!(
+            b.estimate(4) > 2.0 * one.estimate(4),
+            "B: {} against {}",
+            b.estimate(4),
+            one.estimate(4)
+        );
+        assert!(
+            (b.estimate(0) - one.estimate(0)).abs() < 1e-6,
+            "a rung one copy carries"
+        );
     }
 }

@@ -294,6 +294,10 @@ WAIT_TOLERANCE_S = 1e-9
 """Six transmissions' air is a try's wait exactly when six such transmissions went: a sum that
 lands on it counts as there whatever its last bit (:meth:`RateController._wait_s`)."""
 
+JUDGE_TRIES_MAX = 8
+"""Rate review 6, candidate A: transmissions a try waits for its blocks at most: a block
+re-encoded at another rung never closes at the tried one."""
+
 
 @dataclass(frozen=True)
 class FrameOutcome:
@@ -465,6 +469,22 @@ class RateController:
     _try_frames: int = 0
     """Frames at the rung being tried since the try began: a try is decided once they outweigh
     the prior (:meth:`_try_over`)."""
+    try_resolve: bool = False
+    """Rate review 6, candidate A (bench only, ``03-candidates.md`` §2): a try's blocks are
+    left to combine before the try is judged. Off: today's verdict on first copies."""
+    harq_copies: int = 1
+    """Rate review 6, candidate B (bench only, ``03-candidates.md`` §3): the copies a block may
+    take, each adding its energy, in the prior's guess (:meth:`_delivery`); with
+    :attr:`try_resolve`, the sends a try's block may take before the try is judged. 1: today's
+    prior, one copy."""
+    harq_prior: bool = False
+    """Candidate B on: the prior counts :attr:`harq_copies` copies."""
+    _judging: int | None = None
+    """Candidate A: the rung whose try has sent its blocks and waits for them."""
+    _blocks: int = 0
+    _open: int = 0
+    _judge_sends: int = 0
+    _judge_tries: int = 0
     _clean_at: int | None = None
     """The rung the last transmission's frames went at, when every one of them there decoded
     alone (:meth:`_clean_climb`)."""
@@ -534,16 +554,40 @@ class RateController:
         at_here = [f for f in frames if f.mode == here]
         clean = bool(at_here) and all(f.decoded and not f.combined for f in at_here)
         self._clean_at = here if clean else None
-        for mode in sent - {self._probing, here}:
+        for mode in sent - {self._probing, self._judging, here}:
             # frames at a rung above, sent for another reason (a copy still at its first rung,
             # the Test's measurement): news of it, as a try would be
             if mode > here:
                 self._judge_try(mode)
         if self._probing is not None:
             self._probe_tries += 1
-            self._try_frames += sum(1 for f in frames if f.mode == self._probing)
+            at = [f for f in frames if f.mode == self._probing]
+            self._try_frames += len(at)
+            self._open = max(0, self._open + sum(1 for f in at if not f.decoded))
             if self._try_over():
-                self._end_probe(self._try_frames > 0)
+                if self.try_resolve and self._try_frames > 0 and self._open > 0:
+                    self._judging = self._probing
+                    self._blocks = self._try_frames
+                    self._judge_sends = self._try_frames
+                    self._judge_tries = 0
+                    self._probing = None
+                    self._probe_tries = 0
+                    self._try_frames = 0
+                else:
+                    self._end_probe(self._try_frames > 0)
+        elif self._judging is not None:
+            at = [f for f in frames if f.mode == self._judging]
+            self._judge_tries += 1
+            self._judge_sends += len(at)
+            self._open = max(0, self._open - sum(1 for f in at if f.decoded))
+            if (
+                self._open == 0
+                or self._judge_sends >= max(1, self.harq_copies) * self._blocks
+                or self._judge_tries >= JUDGE_TRIES_MAX
+            ):
+                mode = self._judging
+                self._cancel_try()
+                self._conclude_try(mode)
         self._decide()
 
     def _judge_family(self, frames: list[FrameOutcome]) -> None:
@@ -574,10 +618,23 @@ class RateController:
         """Data bytes a second of air at ``mode`` delivers, measured and prior together."""
         cap = float(self.capacity.get(mode, 0))
         air = self.frame_air_s.get(mode, 1.0)
-        prior = 0.0 if self.snr_db is None else cap * self._prior_p(mode, self.snr_db)
+        prior = 0.0 if self.snr_db is None else cap * self._delivery(mode, self.snr_db)
         acc = self._accounts.get(mode, _Account())
         w = self.prior_frames
         return (acc.bytes + w * prior) / (acc.air_s + w * air)
+
+    def _delivery(self, mode: int, snr_db: float) -> float:
+        """The prior's share of a frame's capacity a send at ``mode`` delivers: one copy's
+        chance (:meth:`_prior_p`), or with candidate B (:attr:`harq_prior`) a block's chance
+        through :attr:`harq_copies` copies, each adding its energy, over the copies it takes."""
+        if not self.harq_prior or self.harq_copies <= 1:
+            return self._prior_p(mode, snr_db)
+        through = 0.0
+        sends = 0.0
+        for k in range(1, self.harq_copies + 1):
+            sends += 1.0 - through
+            through = self._prior_p(mode, snr_db + 10.0 * math.log10(k))
+        return through / sends
 
     def value(self, mode: int) -> float:
         """What the rungs are ranked by: :meth:`estimate` per second of a full exchange at
@@ -630,6 +687,8 @@ class RateController:
         self._probing = None
         self._probe_tries = 0
         self._try_frames = 0
+        self._judging = None
+        self._open = 0
 
     def _end_probe(self, measured: bool) -> None:
         mode = self._probing
@@ -637,6 +696,10 @@ class RateController:
         self._cancel_try()
         if not measured:
             return
+        self._conclude_try(mode)
+
+    def _conclude_try(self, mode: int) -> None:
+        """A try's verdict: a try that delivered more moves there and tries the next at once."""
         if self._judge_try(mode):
             self._index = self.modes.index(mode)
             if self._usable(self._index + 1):
@@ -683,6 +746,10 @@ class RateController:
             return
         self._index = max(here, key=lambda i: (self.value(self.modes[i]), -i))
         up = self._index + 1
+        if self._judging is not None:
+            if not self._usable(up) or self.modes[up] != self._judging:
+                self._cancel_try()  # the choice moved from under the try
+            return
         if self._probing is not None:
             if not self._usable(up) or self.modes[up] != self._probing:
                 self._cancel_try()  # the choice moved from under the try
@@ -722,7 +789,8 @@ class RateController:
             return
         w = self.echo_weight
         self.echo = share if self.echo is None else (1.0 - w) * self.echo + w * share
-        if self._probing is not None and self._echo_out(self.modes.index(self._probing)):
+        trying = self._probing if self._probing is not None else self._judging
+        if trying is not None and self._echo_out(self.modes.index(trying)):
             self._cancel_try()
         if self._echo_out(self._index):
             below = [i for i in range(self._index) if self._usable(i)]

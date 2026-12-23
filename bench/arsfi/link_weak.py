@@ -81,6 +81,7 @@ def main() -> int:
     ap.add_argument("--snr", type=float, default=0.0)
     ap.add_argument("--pin", type=int)
     ap.add_argument("--back", choices=("tone", "ofdm"))
+    ap.add_argument("--variant", help="only these draws, comma-separated (seed + 1000 k)")
     args = ap.parse_args()
     profiles = args.only or ["MPG", "MPP"]
     files = args.out / "scenarios"
@@ -106,7 +107,8 @@ def main() -> int:
         [sys.executable, str(ROOT / "tools/session_matrix.py"), *paths,
          "--daemon", str(args.daemon), "--seeds", str(args.seeds), "--jobs", str(args.jobs),
          "--drop-passing-audio", "--out", str(args.out), "--csv", str(results)]
-        + (["--pin", str(args.pin)] if args.pin is not None else []),
+        + (["--pin", str(args.pin)] if args.pin is not None else [])
+        + (["--variant", args.variant] if args.variant else []),
         check=False,
     )  # fmt: skip
     with results.open(encoding="utf-8") as f:

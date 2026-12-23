@@ -138,6 +138,7 @@ fn config(doc: &Value) -> GrantConfig {
         reencode_early_after: int(&doc["reencode_early_after"]),
         reencode_hopeless_db: num(&doc["reencode_hopeless_db"]),
         capabilities: u8::try_from(int(&doc["capabilities"])).expect("caps"),
+        rate_review: 0,
         // written only where it is not HF's, so HF's sessions read as before
         protocol: doc.get("protocol").map_or(PROTOCOL_VERSION, |v| {
             u8::try_from(int(v)).expect("protocol")

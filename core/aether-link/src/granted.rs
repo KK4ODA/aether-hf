@@ -436,6 +436,10 @@ pub struct GrantConfig {
     pub reencode_hopeless_db: f64,
     /// Offered in the handshake: compression (bit 0) and the bandwidth (bits 1–2).
     pub capabilities: u8,
+    /// Rate review 6's candidates, bench only and never a setting
+    /// (`docs/research/rate-control-6/03-candidates.md` §5): bit 0 A, bit 1 B; 0 is today's
+    /// controller. Deleted at the review's end.
+    pub rate_review: u8,
     /// The link protocol this station speaks, in the connect body's and the acceptance's
     /// version field: HF's [`PROTOCOL_VERSION`], or an FM air's own number (ADR-0119 §2.4). A
     /// call or an acceptance of another is ignored and said so.
@@ -555,6 +559,7 @@ impl Default for GrantConfig {
             reencode_early_after: 2,
             reencode_hopeless_db: 1.0,
             capabilities: 0,
+            rate_review: 0,
             protocol: PROTOCOL_VERSION,
             first_grant: 2,
             first_grant_predicted: true,
@@ -2358,7 +2363,9 @@ impl GrantedEngine {
 
     /// A rate controller that has measured nothing, on the rungs this session has.
     fn fresh_rate(&self) -> RateController {
-        rate_for(&self.timing, self.fast()).for_air(wide_air(&self.config))
+        rate_for(&self.timing, self.fast())
+            .for_air(wide_air(&self.config))
+            .with_review(self.config.rate_review, self.config.max_combines)
     }
 
     const fn max_data(&self) -> usize {

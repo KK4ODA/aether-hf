@@ -757,6 +757,7 @@ fn station_config(
         link: GrantConfig {
             max_mode: config.radio.fastest_mode(),
             call_tries: config.radio.call_tries as usize,
+            rate_review: rate_review_from_env(),
             ..GrantConfig::default()
         },
         // as set: it indexes the ladder of whichever bandwidth runs (ADR-0026)
@@ -3123,4 +3124,20 @@ mod tests {
             assert!(USAGE.contains(flag), "usage does not mention {flag}");
         }
     }
+}
+
+/// Rate review 6's bench switch (`docs/research/rate-control-6/03-candidates.md` §5): the
+/// environment's `AETHER_RR6` (`a`, `b` or `ab`) picks a candidate controller for a harness run;
+/// unset, or anything else, today's. Never a setting, and deleted at the review's end.
+fn rate_review_from_env() -> u8 {
+    let bits = match std::env::var("AETHER_RR6").as_deref() {
+        Ok("a") => 1,
+        Ok("b") => 2,
+        Ok("ab") => 3,
+        _ => 0,
+    };
+    if bits != 0 {
+        eprintln!("rate review 6: bench candidate {bits} (AETHER_RR6)");
+    }
+    bits
 }
