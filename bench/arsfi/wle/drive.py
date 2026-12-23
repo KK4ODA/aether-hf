@@ -10,8 +10,11 @@ with ``ports.json`` once the daemons answer. Winlink Express takes a TNC port of
 so the daemons sit on fixed ports: by default KK4ODA (a) on 8350, WD5EMA (b) on 8370, control
 8550 and 8551; a second pair of copies would take other ports here and in their ini files.
 
-The speed points (+20, +25, +30 dB) set the noise against Aether's OFDM frames; the weak point
-(0 dB) against its tone frames, as ``screen.py`` does, since at 0 dB the link runs on them.
+Appendix A2 sets each direction to its S:N on the signal that direction carries, and verifies
+both within 1 dB. KK4ODA (a) sends the message: its direction's noise is set against Aether's
+OFDM frames, which carry the data at every point. WD5EMA's (b) answers are OFDM control frames
+at the speed points and tone frames at 0 dB, where the link puts them on the floor, so at 0 dB
+its direction's noise is set against the tone frames. Each trial's channel report measures both.
 """
 
 import argparse
@@ -62,11 +65,12 @@ def main() -> None:
         if args.seed is not None
         else int.from_bytes(hashlib.sha256(key).digest()[:3], "big")
     )
-    reference = "tone" if snr == 0 else "ofdm"
-    noise = screen.noise_power(mode, snr, reference)
+    noise = screen.noise_power(mode, snr, "ofdm")
+    back = screen.noise_power(mode, snr, "tone" if snr == 0 else "ofdm")
     scenario = (
         f'name = "arsfi-wle-{args.name}"\nseed = {seed}\nbandwidth = 2300\nrealtime = true\n'
         f'\n[path]\nionos = "{mode}"\nnoise_power = {noise!r}\n'
+        f"\n[path.b_to_a]\nnoise_power = {back!r}\n"
         f'\n[stations.a]\ncallsign = "{calls[0]}"\nhost = true\ntx_level = {screen.TX_LEVEL}\n'
         f'\n[stations.b]\ncallsign = "{calls[1]}"\nhost = true\ntx_level = {screen.TX_LEVEL}\n'
     )

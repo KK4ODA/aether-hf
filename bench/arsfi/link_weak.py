@@ -2,13 +2,16 @@
 """ARSFI's weak path on the modem alone: no mail program, only the link.
 
     python bench/arsfi/link_weak.py --out runs/arsfi-weak [--daemon PATH] [--seeds 4] [--jobs 2]
-                                    [--only MPG] [--max-key-s 30]
+                                    [--only MPG] [--max-key-s 30] [--reference ofdm]
+                                    [--back tone] [--snr -1.5] [--pin 9]
 
 Path B of ARSFI's standard: 32,000 incompressible bytes at 0 dB on MPG and MPP, delivered within
 40 minutes, the cell's goodput 1,500 B/min or more. Each profile is one scenario of the harness
-(``tools/session_matrix.py``) on this folder's IONOS channel, its noise set against the tone
-frames, as ``screen.py`` sets the weak screen's: a call, the bytes given to the control API, a
-disconnect. The time runs from the call to the last byte delivered, in seconds of the channel's
+(``tools/session_matrix.py``) on this folder's IONOS channel: a call, the bytes given to the
+control API, a disconnect. The noise is set against the tone frames unless ``--reference`` says
+otherwise; ``--back`` sets the answers' direction on its own, as Appendix A2 calibrates each
+direction (``--reference ofdm --back tone`` is the weak point as ARSFI measures it).
+``--pin`` holds both stations' data at one rung, an oracle for the rate controller. The time runs from the call to the last byte delivered, in seconds of the channel's
 air. ``--max-key-s`` sets both stations' key-time watchdog, which bounds a transmission.
 """
 
@@ -29,13 +32,28 @@ LIMIT_S = 2_400
 PROFILES = ("MPG", "MPP", "WGN")
 
 
-def scenario(mode: str, seed: int, max_key_s: float | None, reference: str = "tone", snr_db: float = 0.0) -> str:
+def scenario(
+    mode: str,
+    seed: int,
+    *,
+    max_key_s: float | None = None,
+    reference: str = "tone",
+    snr_db: float = 0.0,
+    back: str | None = None,
+) -> str:
+    """One profile's scenario: the noise set at ``snr_db`` against the ``reference`` frames, and
+    the answers' direction against ``back`` when given (A2 calibrates each direction)."""
     key = "" if max_key_s is None else f"max_key_s = {max_key_s!r}\n"
     return (
         f'name = "arsfi-weak-{mode}"\nseed = {seed}\nbandwidth = 2300\n'
         f"seconds = {LIMIT_S + 120}\ntransfer_s = {LIMIT_S}\n"
         f'\n[path]\nionos = "{mode}"\nnoise_power = {noise_power(mode, snr_db, reference)!r}\n'
-        f'\n[stations.a]\ncallsign = "{CALLS["a"]}"\ntx_level = {TX_LEVEL}\n{key}'
+        + (
+            ""
+            if back is None
+            else f"\n[path.b_to_a]\nnoise_power = {noise_power(mode, snr_db, back)!r}\n"
+        )
+        + f'\n[stations.a]\ncallsign = "{CALLS["a"]}"\ntx_level = {TX_LEVEL}\n{key}'
         f'\n[stations.b]\ncallsign = "{CALLS["b"]}"\ntx_level = {TX_LEVEL}\n{key}'
         f'\n[script]\nsteps = ["connect", "message {SIZE}", "disconnect"]\n'
         "\n[expect]\nconnected = true\ndelivered = true\n"
@@ -57,9 +75,10 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--only", choices=PROFILES, action="append")
     ap.add_argument("--max-key-s", type=float)
-    ap.add_argument("--reference", choices=("tone", "ofdm"), default="tone", help="the frames the noise is set against (A2 measures the session's own signal)")
-    ap.add_argument("--snr", type=float, default=0.0, help="the SNR set against the reference frames, dB")
-    ap.add_argument("--pin", type=int, help="hold both stations' data at this rung (an oracle)")
+    ap.add_argument("--reference", choices=("tone", "ofdm"), default="tone")
+    ap.add_argument("--snr", type=float, default=0.0)
+    ap.add_argument("--pin", type=int)
+    ap.add_argument("--back", choices=("tone", "ofdm"))
     args = ap.parse_args()
     profiles = args.only or ["MPG", "MPP"]
     files = args.out / "scenarios"
@@ -67,7 +86,17 @@ def main() -> int:
     paths = []
     for mode in profiles:
         path = files / f"arsfi-weak-{mode}.toml"
-        path.write_text(scenario(mode, 400 + PROFILES.index(mode), args.max_key_s, args.reference, args.snr), "utf-8")
+        path.write_text(
+            scenario(
+                mode,
+                400 + PROFILES.index(mode),
+                max_key_s=args.max_key_s,
+                reference=args.reference,
+                snr_db=args.snr,
+                back=args.back,
+            ),
+            "utf-8",
+        )
         paths.append(str(path))
     results = args.out / "results.csv"
     results.unlink(missing_ok=True)
