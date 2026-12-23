@@ -11,8 +11,8 @@ Path B of ARSFI's standard: 32,000 incompressible bytes at 0 dB on MPG and MPP, 
 control API, a disconnect. The noise is set against the tone frames unless ``--reference`` says
 otherwise; ``--back`` sets the answers' direction on its own, as Appendix A2 calibrates each
 direction (``--reference ofdm --back tone`` is the weak point as ARSFI measures it).
-``--pin`` holds both stations' data at one rung, an oracle for the rate controller. The time runs from the call to the last byte delivered, in seconds of the channel's
-air. ``--max-key-s`` sets both stations' key-time watchdog, which bounds a transmission.
+``--pin`` holds both stations' data at one rung, an oracle for the rate controller. The time
+runs from the call to the last byte delivered, in seconds of the channel's air. ``--max-key-s`` sets both stations' key-time watchdog, which bounds a transmission.
 """
 
 from __future__ import annotations
