@@ -1,0 +1,1752 @@
+{
+ "scenario": "arsfi-wle-WGN+30-3-1",
+ "seconds": 221.86,
+ "latency_s": 0.25,
+ "stations": {
+  "KK4ODA": {
+   "keyed": [
+    [
+     56.59,
+     63.425
+    ],
+    [
+     65.01,
+     65.865
+    ],
+    [
+     68.77,
+     70.68
+    ],
+    [
+     73.81,
+     87.325
+    ],
+    [
+     88.89,
+     102.405
+    ],
+    [
+     103.97,
+     117.485
+    ],
+    [
+     119.05,
+     132.565
+    ],
+    [
+     134.13,
+     147.645
+    ],
+    [
+     149.21,
+     162.725
+    ],
+    [
+     164.29,
+     177.805
+    ],
+    [
+     179.37,
+     192.885
+    ],
+    [
+     194.45,
+     198.47
+    ],
+    [
+     201.71,
+     203.62
+    ],
+    [
+     205.69,
+     206.545
+    ],
+    [
+     211.63,
+     216.05
+    ]
+   ],
+   "radiated": [
+    [
+     56.69,
+     63.125
+    ],
+    [
+     65.11,
+     65.565
+    ],
+    [
+     68.87,
+     70.38
+    ],
+    [
+     73.91,
+     87.025
+    ],
+    [
+     88.99,
+     102.105
+    ],
+    [
+     104.07,
+     117.185
+    ],
+    [
+     119.15,
+     132.265
+    ],
+    [
+     134.23,
+     147.345
+    ],
+    [
+     149.31,
+     162.425
+    ],
+    [
+     164.39,
+     177.505
+    ],
+    [
+     179.47,
+     192.585
+    ],
+    [
+     194.55,
+     198.17
+    ],
+    [
+     201.81,
+     203.32
+    ],
+    [
+     205.79,
+     206.245
+    ],
+    [
+     211.73,
+     211.91
+    ],
+    [
+     211.97,
+     212.03
+    ],
+    [
+     212.09,
+     212.27
+    ],
+    [
+     212.45,
+     212.63
+    ],
+    [
+     212.69,
+     212.75
+    ],
+    [
+     212.81,
+     212.99
+    ],
+    [
+     213.17,
+     213.23
+    ],
+    [
+     213.29,
+     213.35
+    ],
+    [
+     213.41,
+     213.47
+    ],
+    [
+     213.53,
+     213.59
+    ],
+    [
+     213.65,
+     213.83
+    ],
+    [
+     214.01,
+     214.19
+    ],
+    [
+     214.25,
+     214.43
+    ],
+    [
+     214.49,
+     214.67
+    ],
+    [
+     214.85,
+     215.03
+    ],
+    [
+     215.09,
+     215.15
+    ],
+    [
+     215.21,
+     215.27
+    ],
+    [
+     215.45,
+     215.51
+    ],
+    [
+     215.57,
+     215.75
+    ]
+   ],
+   "stalls": [],
+   "stall_dropped_s": 0.0,
+   "capture_skips": [],
+   "deaf_hits_s": {
+    "transmitting": 0.0,
+    "own_silence": 0.0,
+    "vox": 0.0,
+    "recovering": 0.0
+   },
+   "transmissions": [
+    {
+     "air_s": 56.59,
+     "dial": 7101000,
+     "cause": "connect",
+     "waited_s": 0.020000000000003126,
+     "held_s": 0.0,
+     "state": "Connecting",
+     "role": "None",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "data",
+       "kind": "ConnectReq",
+       "mode": 6,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "ConnectReq",
+       "mode": 0,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 65.01,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 68.77,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 1,
+       "level": 1,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 11,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 73.81,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 12,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 2
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 88.89,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 12,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 2
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 103.97,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 12,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 23,
+       "rv": 0,
+       "follows": 2
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 119.05,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 12,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 2
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 134.13,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 12,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 2
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 149.21,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 12,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 2
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 164.29,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 12,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 2
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 179.37,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 12,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 3
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 2
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 25,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 194.45,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 3,
+       "level": 1,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 2
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 1
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 24,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 201.71,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Header",
+       "count": 1,
+       "level": 1,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 7,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 205.69,
+     "dial": 7101000,
+     "cause": "timer:proceed",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Disconnecting",
+     "role": "Master",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Disc",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 211.63,
+     "dial": 7101000,
+     "cause": "timer:ident",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Idle",
+     "role": "None",
+     "session": 84,
+     "cw_id": true,
+     "frames": []
+    }
+   ],
+   "dials": [
+    [
+     0.0,
+     7101000
+    ]
+   ]
+  },
+  "WD5EMA": {
+   "keyed": [
+    [
+     63.79,
+     64.645
+    ],
+    [
+     66.23,
+     68.14
+    ],
+    [
+     71.53,
+     73.44
+    ],
+    [
+     87.67,
+     88.525
+    ],
+    [
+     102.75,
+     103.605
+    ],
+    [
+     117.83,
+     118.685
+    ],
+    [
+     132.91,
+     133.765
+    ],
+    [
+     147.99,
+     148.845
+    ],
+    [
+     163.07,
+     163.925
+    ],
+    [
+     178.15,
+     179.005
+    ],
+    [
+     193.23,
+     194.085
+    ],
+    [
+     199.33,
+     201.24
+    ],
+    [
+     204.47,
+     205.325
+    ],
+    [
+     206.91,
+     211.045
+    ]
+   ],
+   "radiated": [
+    [
+     63.89,
+     64.345
+    ],
+    [
+     66.33,
+     67.84
+    ],
+    [
+     71.63,
+     73.14
+    ],
+    [
+     87.77,
+     88.225
+    ],
+    [
+     102.85,
+     103.305
+    ],
+    [
+     117.93,
+     118.385
+    ],
+    [
+     133.01,
+     133.465
+    ],
+    [
+     148.09,
+     148.545
+    ],
+    [
+     163.17,
+     163.625
+    ],
+    [
+     178.25,
+     178.705
+    ],
+    [
+     193.33,
+     193.785
+    ],
+    [
+     199.43,
+     200.94
+    ],
+    [
+     204.57,
+     205.025
+    ],
+    [
+     207.01,
+     207.465
+    ],
+    [
+     207.565,
+     207.626
+    ],
+    [
+     207.685,
+     207.866
+    ],
+    [
+     207.925,
+     208.106
+    ],
+    [
+     208.285,
+     208.466
+    ],
+    [
+     208.525,
+     208.586
+    ],
+    [
+     208.645,
+     208.706
+    ],
+    [
+     208.885,
+     208.946
+    ],
+    [
+     209.005,
+     209.066
+    ],
+    [
+     209.125,
+     209.186
+    ],
+    [
+     209.245,
+     209.306
+    ],
+    [
+     209.365,
+     209.426
+    ],
+    [
+     209.605,
+     209.666
+    ],
+    [
+     209.845,
+     210.026
+    ],
+    [
+     210.085,
+     210.266
+    ],
+    [
+     210.445,
+     210.506
+    ],
+    [
+     210.565,
+     210.746
+    ]
+   ],
+   "stalls": [],
+   "stall_dropped_s": 0.0,
+   "capture_skips": [],
+   "deaf_hits_s": {
+    "transmitting": 0.0,
+    "own_silence": 0.0,
+    "vox": 0.0,
+    "recovering": 0.0
+   },
+   "transmissions": [
+    {
+     "air_s": 63.79,
+     "dial": 7101000,
+     "cause": "frame",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Accept",
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 66.23,
+     "dial": 7101000,
+     "cause": "frame",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 1,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 8,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 71.53,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 1,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 7,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 87.67,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 102.75,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 117.83,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 132.91,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 147.99,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 163.07,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 178.15,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 193.23,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 199.33,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 1,
+       "level": 0,
+       "floor": false
+      },
+      {
+       "c": "data",
+       "kind": "Data",
+       "mode": 7,
+       "rv": 0,
+       "follows": 0
+      }
+     ]
+    },
+    {
+     "air_s": 204.47,
+     "dial": 7101000,
+     "cause": "timer:answer",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Connected",
+     "role": "Slave",
+     "session": 84,
+     "cw_id": false,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "Answer",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    },
+    {
+     "air_s": 206.91,
+     "dial": 7101000,
+     "cause": "frame",
+     "waited_s": 0.0,
+     "held_s": 0.0,
+     "state": "Idle",
+     "role": "None",
+     "session": 84,
+     "cw_id": true,
+     "frames": [
+      {
+       "c": "control",
+       "kind": "DiscAck",
+       "count": 0,
+       "level": 0,
+       "floor": false
+      }
+     ]
+    }
+   ],
+   "dials": [
+    [
+     0.0,
+     7101000
+    ]
+   ]
+  }
+ },
+ "dial_faults": [],
+ "keyed_moves": [],
+ "both_keyed_s": 0.0,
+ "overlap_s": {
+  "radiated": 0.0,
+  "vox": 0.0,
+  "guard": 0.0
+ },
+ "collisions": [],
+ "collision_split_s": [],
+ "rf_overlaps": [],
+ "outages": [],
+ "ionos": {
+  "b_to_a": {
+   "signal_dbfs": -15.32,
+   "noise_dbfs": -45.06,
+   "snr_db": 29.74,
+   "signal_s": 10.6
+  },
+  "a_to_b": {
+   "signal_dbfs": -14.65,
+   "noise_dbfs": -45.07,
+   "snr_db": 30.42,
+   "signal_s": 120.6
+  }
+ }
+}

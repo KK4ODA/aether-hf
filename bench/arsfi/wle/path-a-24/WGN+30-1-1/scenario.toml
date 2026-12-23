@@ -1,0 +1,18 @@
+name = "arsfi-wle-WGN+30-1-1"
+seed = 4087183
+bandwidth = 2300
+realtime = true
+
+[path]
+ionos = "WGN"
+noise_power = 3.112074762667466e-05
+
+[stations.a]
+callsign = "KK4ODA"
+host = true
+tx_level = 0.25
+
+[stations.b]
+callsign = "WD5EMA"
+host = true
+tx_level = 0.25

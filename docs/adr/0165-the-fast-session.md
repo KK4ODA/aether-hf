@@ -75,7 +75,12 @@ on WGN +30 on the same harness.
 With two Winlink Express clients at real time, one trial a point (`bench/arsfi/WINLINK-EXPRESS.md`),
 0.3.0-beta.24 ran a median 5 % under those figures: WGN 38,830, 45,870 and 50,600 B/min at +20, +25
 and +30 dB, MPG 27,015, 35,080 and 38,650, MPP 28,080, 30,980 and 36,530. Each channel meets its
-target at two of the three. ARSFI's screen asks for five trials a point.
+target at two of the three.
+
+Five trials a point, as ARSFI's screen asks, ran the same night: 45 of 45 delivered, and each channel
+again meets two of its three points. Goodput over each point's five trials: WGN 38,560, 47,312 and
+49,100 B/min, MPG 26,860, 34,907 and 39,956, MPP 24,568, 31,707 and 36,859. MPP +20 is the thinnest
+pass, by 2 %.
 
 Everyday paths: the 42 scenarios at 2300 Hz, two draws each, against 0.3.0-beta.23 on the same draws.
 The sessions' air is ×0.98 at the median, no invariant broke, and no draw failed that beta.23

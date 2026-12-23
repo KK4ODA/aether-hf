@@ -1,11 +1,47 @@
 # Winlink Express on Appendix A's speed screen, 2026-12-22
 
-0.3.0-beta.24 with Winlink Express 1.8.5.0 as the client meets A3's speed target at two of the
-three SNRs on every channel: WGN at +25 and +30 dB, MPG and MPP at +20 and +25 dB. That is one
-trial a point, where the screen asks for five. The same morning 0.3.0-beta.22 had reached 27,650
-B/min on WGN at +30 dB, where beta.24 reached 50,600.
+0.3.0-beta.24 with Winlink Express 1.8.5.0 as the client passes A3's speed screen on all three
+channels, five trials a point: each qualifies at two of its three points. WGN qualifies at +25
+and +30 dB, MPG and MPP at +20 and +25 dB. All 45 trials delivered. The same morning
+0.3.0-beta.22 had reached 27,650 B/min on WGN at +30 dB, where beta.24 reached 50,600.
 
-## 0.3.0-beta.24, nine points
+## 0.3.0-beta.24, five trials a point
+
+The trials ran unattended (*Running the trials unattended*, below) from 22:27Z on 2026-12-22 to
+02:10Z, on the daemon built from `3885e263` (SHA-256 `4DA01098...7BEB53B32`, frozen in
+`C:\Dev\AetherBench\arsfi-wle\auto\aetherd-beta24`). Each trial sent 120,000 B from KK4ODA
+to WD5EMA within 600 s. Goodput is Section 3's: the cell's verified bytes over the sum of its
+five times. A point qualifies when all five deliver and the goodput reaches the target.
+
+| Channel | S:N | Target, B/min | Delivered | Goodput, B/min | Median | Range | Verdict |
+|---|---|---|---|---|---|---|---|
+| WGN | +20 | 44,000 | 5 of 5 | 38,560 | 38,764 | 38,055 to 38,811 | misses, -12 % |
+| WGN | +25 | 44,000 | 5 of 5 | 47,312 | 47,702 | 45,853 to 48,091 | qualifies, +8 % |
+| WGN | +30 | 44,000 | 5 of 5 | 49,100 | 50,559 | 44,992 to 50,615 | qualifies, +12 % |
+| MPG | +20 | 23,650 | 5 of 5 | 26,860 | 27,171 | 25,283 to 28,556 | qualifies, +14 % |
+| MPG | +25 | 31,350 | 5 of 5 | 34,907 | 34,774 | 32,753 to 37,894 | qualifies, +11 % |
+| MPG | +30 | 41,250 | 5 of 5 | 39,956 | 40,593 | 38,133 to 41,190 | misses, -3 % |
+| MPP | +20 | 24,200 | 5 of 5 | 24,568 | 25,536 | 20,541 to 27,457 | qualifies, +2 % |
+| MPP | +25 | 26,400 | 5 of 5 | 31,707 | 31,380 | 30,900 to 33,105 | qualifies, +20 % |
+| MPP | +30 | 37,400 | 5 of 5 | 36,859 | 37,643 | 34,462 to 38,316 | misses, -1 % |
+
+- Every attachment arrived whole, its SHA-256 the payload's. No trial was retried: there were no
+  automation faults.
+- No trial clipped at either station, overlapped on the air or collided.
+- MPP +20 qualifies by 368 B/min; its slowest trial (350.5 s, 20,541 B/min) costs it most of
+  the margin. MPP +30 misses by 541 B/min though three of its five trials beat the target alone.
+- WGN +20 misses in every trial, by 12 to 14 %.
+- Four trials ran more than A2's 1 dB above the set point in the data's direction, because one
+  realisation of MPG differs from the long-run mean: MPG +20 trials 1 and 2 (21.50 and 21.22 dB) and
+  MPG +25 trials 2 and 5 (26.55 and 26.28 dB). Without them the other three trials of each point
+  give 26,188 and 34,059 B/min, still over their targets.
+
+`wle/path-a-24/results.csv` has every trial: seed, times, S:N both ways, clipping, overlap and
+the attachment's SHA-256. Each trial's scenario and channel report are in
+`wle/path-a-24/<point>-<trial>-<attempt>`; the logs and recordings stay on HAM-MiniPC in
+`bench\arsfi\runs\wle-auto\path-a`.
+
+## 0.3.0-beta.24, one trial a point by hand
 
 120,000 B from KK4ODA to WD5EMA. Time runs from Winlink Express's `CONNECT` to the message in the
 receiver's folder. The set-up is the one under *Set-up*, below, with the daemons built from
@@ -58,6 +94,113 @@ to send, and is not counted; `mpp30-24-2` is that point.
 Each trial's scenario, channel report, ports and arrival record are in `wle/<point>-24-<n>`;
 `wle/figures.py` reads the figures out of a whole run folder, logs and recordings included. Those
 folders are on HAM-MiniPC in `C:\Dev\AetherBench\arsfi-wle\runs24\wle`.
+
+## Running the trials unattended
+
+`wle/batch.py` runs the trials with nobody at the PC. It drives the two scratch copies of Winlink
+Express through window messages and Windows' accessibility interface, not the mouse, so no window
+has to be in front. It starts the daemons and the channel through `wle/drive.py` as before.
+
+The full screen, in Windows PowerShell:
+
+```powershell
+Start-Process -WindowStyle Minimized -WorkingDirectory C:\Dev\aether-hf python -ArgumentList '-m','uv','run','python','bench/arsfi/wle/batch.py','run','A','--batch','path-a'
+```
+
+```powershell
+Start-Process -WindowStyle Minimized -WorkingDirectory C:\Dev\aether-hf python -ArgumentList '-m','uv','run','python','bench/arsfi/wle/batch.py','run','B','--batch','path-b'
+```
+
+`Start-Process` gives the batch a window of its own, so closing the terminal does not stop it. Run
+one batch at a time: both use the same two copies and the same ports.
+
+- **Path A**: WGN, MPG and MPP at +20, +25 and +30 dB, 120,000 B, five trials a point, 600 s a
+  trial. 45 trials.
+- **Path B**: MPG and MPP at 0 dB, 32,000 B, twenty trials each, 2,400 s a trial. 40 trials.
+- `run WGN+30,MPG+20 --trials 3` runs chosen points.
+
+A trial takes its transfer plus about 90 s: in the two WGN +30 trials below, 227 and 238 s from
+start to row for transfers of 142 s. Most of the rest is starting the two copies (each waits 20 s
+for an update prompt) and the closing identifiers. Path A should take about 3.7 hours at the
+transfer times of the beta.24 table. Path B's length depends on the 0 dB transfers; at the
+target's 1,500 B/min it is about 17 hours.
+
+Tested on HAM-MiniPC on 2026-12-22 with the live gateway stopped: two WGN +30 trials in a row,
+unattended, delivered in 142.3 and 142.4 s (50,585 and 50,566 B/min), SHA-256 matching, S:N
+30.42 and 30.41 dB the data's way, no clipping, overlap or collision. The hand run gave 142.4 s.
+A trial whose sender's outbox was empty stopped before any program started, twice (the retry),
+and was recorded `automation`. Not tested: Path B at 0 dB, a whole batch, a batch resumed after
+an interruption on real trials, and the screen locked.
+
+### What a trial does
+
+1. Checks that no scratch copy is running that the batch did not start, and that the live
+   gateway (Aether HF, RadioPost Gateway) is not running. Either stops the batch.
+2. Puts both copies back from their templates with `robocopy /MIR`, logs left in place. Checks
+   that the sender's outbox holds exactly one message with an attachment of the point's size and
+   that the receiver's is empty. An empty outbox stops the trial here, before any call.
+3. Writes a fresh attachment, drawn from the trial's seed, into the outbox message, keeping the
+   file's size and every other byte.
+4. Starts `drive.py` with the trial's seed and waits for `ports.json`.
+5. Starts both copies, answers an update prompt with **Remind Me Later**, checks the window says
+   1.8.5.0, opens each **Vara HF P2P** session and waits for **Start** to be available and for the
+   copy's VARA log to show its `MYCALL` and `LISTEN ON`.
+6. Sets the sender's remote callsign and bandwidth, presses **Start**, and waits for
+   `CONNECT KK4ODA WD5EMA` in its VARA log.
+7. Watches the receiver's `Messages` folder until the point's limit after the `CONNECT`, and
+   checks the attachment's SHA-256 against the one written.
+8. Waits for both daemons' `identified:` lines, checks both copies still show 1.8.5.0 and made no
+   update, closes them as a person would, and stops the daemons.
+
+Every wait has a limit.
+
+### Outcomes
+
+| Outcome | Meaning | Counted | Run again |
+|---|---|---|---|
+| `delivered` | the whole attachment within the limit | yes | no |
+| `late` | the whole attachment, after the limit | yes, as a failure | no |
+| `corrupt` | a message arrived with another SHA-256 | yes, as a failure | no |
+| `failed` | the call went out and no message came in time | yes, as a failure | no |
+| `automation` | the script or a program did not do its part | no | once |
+
+Anything that breaks before the `CONNECT` is the automation's: no window, a dialog the script did
+not expect, a wrong version, an empty outbox, daemons that did not start. After the `CONNECT`, a
+missing message is the modem's. A fault after delivery does not undo it.
+
+### Files
+
+Under `bench/arsfi/runs/wle-auto/<batch>/` (git-ignored):
+
+- `results.csv`: one row a trial and attempt. The point, trial, attempt and seed; the `CONNECT`
+  and arrival times; seconds; B/min; the SHA-256 and its verdict; the S:N each way; clipping at
+  each station; radiated overlap; collisions; the outcome and reason; the run folder.
+- `progress.txt`: one line, rewritten before each trial.
+- `batch.log`: every step with its time.
+- One folder a trial (`WGN+30-1-1`) with the daemons' logs and recordings, the channel report,
+  `drive.out` and the copies' VARA logs.
+
+A batch started again with the same `--batch` skips finished trials and continues. A stop file
+(`--stop-file PATH`) ends a batch after the trial during which it appears.
+
+### The copies and their templates
+
+The templates are in `C:\Dev\AetherBench\arsfi-wle\auto\templates`: `a-120000` and `a-32000`
+(KK4ODA, one Peer-to-Peer message to WD5EMA with a random `.dat` attachment), `a-base` (KK4ODA,
+empty outbox) and `b` (WD5EMA). `batch.py compose SIZE` makes `a-SIZE` again from `a-base`
+through the program's own message form. `batch.py check-ui` starts both copies against a
+stand-in host port (`wle/standin.py`, no daemon, no audio) and places a call, to check the window
+side alone. `--copy-a`, `--copy-b`, `--templates`, `--ports` and `--calls` let a second pair run
+beside the first, on other ports set in that pair's ini files.
+
+Each copy's `RMS Express.ini` holds `Enable Autoupdate=False` under `[Main]`. Without it, on
+2026-12-22 both copies updated themselves to 1.8.6.0 at a start, with no prompt, after answering
+**Remind Me Later** once. The batch refuses a copy whose ini lacks the key, and restores the
+program files from the template before every trial.
+
+`wle/ui.ps1` and `wle/ui.py` are the window side, `wle/wle.py` drives one copy, `wle/wlbox.py`
+reads and sets the mailbox files, and `wle/trials.py` holds the points, outcomes, CSV and resume.
+None of them print a header, an ini section or a mailbox's text.
 
 ## 0.3.0-beta.22, WGN at +30 dB
 

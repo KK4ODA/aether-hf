@@ -1,0 +1,578 @@
+"""Unattended Winlink Express trials of ARSFI's Appendix A screen: the two scratch copies of
+Winlink Express driven by window messages, over two `aetherd` and the IONOS channel
+(``drive.py``), one trial after another, resumable, one CSV row a trial.
+
+    python -m uv run python bench/arsfi/wle/batch.py run A            # Path A, 45 trials
+    python -m uv run python bench/arsfi/wle/batch.py run B            # Path B, 40 trials
+    python -m uv run python bench/arsfi/wle/batch.py run WGN+30 --trials 2
+    python -m uv run python bench/arsfi/wle/batch.py compose 32000    # a template, once
+    python -m uv run python bench/arsfi/wle/batch.py check-ui         # no daemon, a stand-in
+
+A trial: put both copies back from their templates, give the sender's one outbox message a
+fresh attachment drawn from the trial's seed, start the daemons and the channel, start both
+copies, open their Vara HF P2P sessions, check they are ready and hold the right callsigns,
+press Start on the sender, watch the receiver's mailbox for the message and check its
+attachment's SHA-256, wait for both closing identifiers, close the copies, stop the daemons
+and write the row. ``WINLINK-EXPRESS.md`` says how to run it and what each outcome means.
+
+Prints and records only sizes, hashes, times, titles and button names: never a header, an ini
+section or a mailbox's text.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import ctypes
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE))
+
+import trials as tr  # noqa: E402
+import wlbox  # noqa: E402
+from ui import Ui, UiError  # noqa: E402
+from wle import AutomationError, Copy, vara_events, wait_for  # noqa: E402
+
+BENCH = Path(os.environ.get("AETHER_WLE_BENCH", r"C:\Dev\AetherBench\arsfi-wle"))
+RUNS = Path(os.environ.get("AETHER_ARSFI_RUNS", HERE.parent / "runs")) / "wle-auto"
+DAEMON = Path(os.environ.get("AETHER_DAEMON", ROOT / "core" / "target" / "release" / "aetherd"))
+LIVE = ("radiopost-gateway-app", "aether-hf")
+"""The live gateway's programs: while they run, no daemon starts here (its audio would pay)."""
+LIVE_DAEMON = re.compile(r"\\AppData\\Local\\Aether HF\\aetherd\.exe$", re.IGNORECASE)
+END_WAIT_S = 120
+"""After the message, how long to wait for both closing identifiers."""
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def utc(t: dt.datetime | None) -> str:
+    return t.strftime("%Y-%m-%dT%H:%M:%S.%fZ")[:-4] + "Z" if t else ""
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
+def keep_awake() -> None:
+    """Keep the PC from sleeping while this process runs; the screen may still turn off and
+    lock, which window messages do not mind."""
+    if sys.platform == "win32":
+        es_continuous, es_system_required = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required)
+
+
+def processes() -> list[dict]:
+    """Every process with its id, name and program path (Windows)."""
+    script = (
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,Name,ExecutablePath,"
+        "CommandLine | ConvertTo-Json -Compress"
+    )
+    out = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        creationflags=NO_WINDOW,
+    ).stdout
+    value = json.loads(out or "[]")
+    return value if isinstance(value, list) else [value]
+
+
+def live_gateway(procs: list[dict]) -> list[str]:
+    found = []
+    for p in procs:
+        name = (p.get("Name") or "").lower()
+        path = p.get("ExecutablePath") or ""
+        if any(name.startswith(n) for n in LIVE) or LIVE_DAEMON.search(path):
+            found.append(f"{p['Name']} ({p['ProcessId']})")
+    return found
+
+
+def copies_running(procs: list[dict], folders: list[Path]) -> list[dict]:
+    roots = [str(f.resolve()).lower() for f in folders]
+    return [
+        p
+        for p in procs
+        if (p.get("ExecutablePath") or "").lower().startswith(tuple(roots))
+        and (p.get("Name") or "").lower() == "rms express.exe"
+    ]
+
+
+class Bench:
+    def __init__(self, args: argparse.Namespace) -> None:
+        self.args = args
+        self.copy_a, self.copy_b = args.copy_a, args.copy_b
+        self.call_a, self.call_b = args.calls.split(",")
+        self.ports = args.ports
+        self.templates = args.templates
+        self.out = args.runs / args.batch
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.csv = self.out / "results.csv"
+        self.state = self.out / "state.json"
+        self.log_path = self.out / "batch.log"
+
+    def note(self, text: str) -> None:
+        line = f"{utc(now())} {text}"
+        print(line, flush=True)
+        with self.log_path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+    def save_state(self, **kw) -> None:
+        self.state.write_text(json.dumps(kw, indent=1), encoding="utf-8")
+
+    # ---- what must be true before a trial -----------------------------------------------
+    def preflight(self, with_daemons: bool) -> None:
+        procs = processes()
+        mine = json.loads(self.state.read_text()) if self.state.exists() else {}
+        theirs = []
+        for p in copies_running(procs, [self.copy_a, self.copy_b]):
+            if p["ProcessId"] in mine.get("copies", []):
+                # left by this batch when it was stopped: ours to end
+                subprocess.run(["taskkill", "/PID", str(p["ProcessId"]), "/F"], check=False)
+                self.note(f"ended copy {p['ProcessId']} left by the interrupted batch")
+            else:
+                theirs.append(p["ProcessId"])
+        if theirs:
+            raise SystemExit(
+                f"a scratch copy this batch did not start is running (process {theirs}): "
+                "close it, or let it be, and start the batch again"
+            )
+        drive = mine.get("drive")
+        if drive:
+            for p in procs:
+                if p["ProcessId"] == drive and "drive.py" in (p.get("CommandLine") or ""):
+                    subprocess.run(["taskkill", "/PID", str(drive), "/T", "/F"], check=False)
+                    self.note(f"ended drive.py {drive} left by the interrupted batch")
+        if with_daemons:
+            self.check_live(procs)
+        self.save_state()
+
+    def check_live(self, procs: list[dict] | None = None) -> None:
+        if self.args.allow_live:
+            return
+        live = live_gateway(procs if procs is not None else processes())
+        if live:
+            raise SystemExit(
+                "the live gateway is running (" + ", ".join(live) + "): no daemon "
+                "starts while it does. Stop it, or pass --allow-live."
+            )
+
+    def restore(self, size: int) -> wlbox.Attachment:
+        """Both copies back to their templates; the sender's outbox checked."""
+        a_template = self.args.template_a or self.templates / f"a-{size}"
+        for source, target in ((a_template, self.copy_a), (self.templates / "b", self.copy_b)):
+            if not (source / "RMS Express.exe").exists():
+                raise AutomationError(f"no template at {source}")
+            wlbox.mirror(source, target)
+            if not wlbox.updates_stopped(target):
+                raise AutomationError(f"{target} does not hold {wlbox.NO_UPDATE}")
+        held = wlbox.outbox(self.copy_a, self.call_a)
+        if len(held) != 1:
+            raise AutomationError(f"the sender's outbox holds {len(held)} messages, not 1")
+        found = wlbox.outbox_attachment(self.copy_a, self.call_a)
+        if not found or found.size != size:
+            raise AutomationError(f"the outbox message's attachment is not {size} B")
+        if wlbox.outbox(self.copy_b, self.call_b):
+            raise AutomationError("the receiver's outbox is not empty")
+        return found
+
+    # ---- one trial -----------------------------------------------------------------------
+    def trial(self, point: tr.Point, trial: int, attempt: int) -> dict:
+        seed = tr.seed(point, trial)
+        name = f"{point.name}-{trial}-{attempt}"
+        run_dir = self.out / name
+        run_dir.mkdir(parents=True, exist_ok=True)
+        row: dict = {
+            "point": point.name,
+            "trial": trial,
+            "attempt": attempt,
+            "seed": seed,
+            "size": point.size,
+            "limit_s": point.limit_s,
+            "started_utc": utc(now()),
+            "run_dir": str(run_dir),
+        }
+        seen = tr.Seen(limit_s=point.limit_s)
+        ui = drive = None
+        a = b = None
+        connect = arrival = None
+        try:
+            self.restore(point.size)
+            data = tr.payload(point, trial)
+            attached = wlbox.fresh_payload(self.copy_a, self.call_a, data)
+            row["sha256"] = attached.sha256
+            self.note(f"{name}: outbox holds 1 message, attachment {attached.size} B")
+            self.check_live()
+            drive = self.start_drive(point, name, seed)
+            ui = Ui()
+            a = Copy(ui, self.copy_a, self.call_a, self.note)
+            b = Copy(ui, self.copy_b, self.call_b, self.note)
+            b.start()
+            a.start()
+            self.save_state(copies=[a.pid, b.pid], drive=drive.pid)
+            marks_a, marks_b = a.log_marks(), b.log_marks()
+            b.open_session()
+            a.open_session()
+            for c in (b, a):
+                wait_for(f"{c.call} ready", lambda c=c: c.start_available(), 30, 0.5)
+                left = c.unexpected()
+                if left:
+                    raise AutomationError(f"{c.call} shows {left}")
+            for c, m in ((b, marks_b), (a, marks_a)):
+                text = c.log_since(m)
+                if f"MYCALL {c.call}" not in text or "LISTEN ON" not in text:
+                    raise AutomationError(f"{c.call} did not set up its modem")
+            a.set_remote(self.call_b)
+            inbox = self.copy_b / self.call_b / "Messages"
+            before = {p.name for p in inbox.glob("*.mime")}
+            a.press_start()
+            wait_for(
+                "the call",
+                lambda: f"CONNECT {self.call_a} {self.call_b}" in a.log_since(marks_a),
+                20,
+                0.5,
+            )
+            seen.call_placed = True
+            connect = self.connect_time(run_dir) or now()
+            row["connect_utc"] = utc(connect)
+            self.note(f"{name}: call placed {utc(connect)}")
+            arrival, verified, got = self.watch(
+                inbox,
+                before,
+                connect=connect,
+                limit_s=point.limit_s,
+                a=a,
+                marks_a=marks_a,
+                seen=seen,
+            )
+            if arrival:
+                seen.arrived, seen.verified = True, verified
+                seen.elapsed_s = (arrival - connect).total_seconds()
+                row["arrival_utc"] = utc(arrival)
+                row["sha256_verdict"] = "match" if verified else f"differs ({got})"
+                self.note(
+                    f"{name}: arrived after {seen.elapsed_s:.1f} s, SHA-256 {row['sha256_verdict']}"
+                )
+                self.wait_end(run_dir)
+            for c in (a, b):
+                c.check_version()
+        except (AutomationError, UiError, OSError, ValueError) as error:
+            seen.setup_error = f"{type(error).__name__}: {error}"
+            self.note(f"{name}: {seen.setup_error}")
+        finally:
+            for c in (a, b):
+                if c:
+                    try:
+                        c.close()
+                    except Exception as error:
+                        self.note(f"{c.call}: close: {error}")
+            for c in (a, b):
+                if c:
+                    self.keep_logs(c, run_dir)
+            if ui:
+                ui.stop()
+            if drive:
+                self.stop_drive(drive, run_dir)
+            self.save_state()
+        row["outcome"], row["reason"] = tr.outcome(seen)
+        if seen.elapsed_s is not None:
+            row["seconds"] = f"{seen.elapsed_s:.1f}"
+            if seen.verified:
+                row["b_per_min"] = f"{point.size / seen.elapsed_s * 60:.0f}"
+        row.update(self.figures(run_dir))
+        return row
+
+    def start_drive(self, point: tr.Point, name: str, seed: int) -> subprocess.Popen:
+        run_dir = self.out / name
+        for stale in ("ports.json", "stop"):
+            (run_dir / stale).unlink(missing_ok=True)
+        cmd = [
+            sys.executable,
+            str(HERE / "drive.py"),
+            name,
+            point.mode,
+            str(point.snr),
+            "--seed",
+            str(seed),
+            "--life-s",
+            str(point.limit_s + 900),
+            "--ports",
+            self.ports,
+            "--calls",
+            f"{self.call_a},{self.call_b}",
+            "--runs",
+            str(self.out),
+        ]
+        env = dict(os.environ, AETHER_DAEMON=str(self.args.daemon))
+        with (run_dir / "drive.out").open("w") as log:
+            drive = subprocess.Popen(
+                cmd,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                env=env,
+                creationflags=NO_WINDOW,
+            )
+        self.save_state(drive=drive.pid)
+        wait_for(
+            "the daemons",
+            lambda: drive.poll() is not None or (run_dir / "ports.json").exists(),
+            120,
+            0.5,
+        )
+        if drive.poll() is not None:
+            raise AutomationError(f"drive.py exited ({drive.returncode}) before the daemons ran")
+        return drive
+
+    def stop_drive(self, drive: subprocess.Popen, run_dir: Path) -> None:
+        (run_dir / "stop").write_text("", encoding="utf-8")
+        try:
+            drive.wait(timeout=150)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill", "/PID", str(drive.pid), "/T", "/F"], check=False)
+            self.note("drive.py would not stop; its process tree was ended")
+
+    def connect_time(self, run_dir: Path) -> dt.datetime | None:
+        """The daemon's time for the program's CONNECT, to the millisecond (figures.py's)."""
+        log = run_dir / "a" / "aetherd.out"
+        for _ in range(20):
+            if log.exists():
+                for raw in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if "control: connect {" in raw:
+                        stamp = raw.split("Z", 1)[0]
+                        return dt.datetime.fromisoformat(stamp).replace(tzinfo=dt.UTC)
+            time.sleep(0.25)
+        return None
+
+    def watch(self, inbox, before, *, connect, limit_s, a, marks_a, seen):
+        """(arrival time, verified, the SHA-256 found) once a new message is whole, or
+        (None, False, "") when the limit passes or the session ends first."""
+        want = wlbox.outbox_attachment(self.copy_a, self.call_a)
+        deadline = connect + dt.timedelta(seconds=limit_s + 30)
+        while now() < deadline:
+            new = [p for p in inbox.glob("*.mime") if p.name not in before]
+            if new:
+                arrival = now()
+                got = ""
+                for _ in range(50):
+                    with contextlib.suppress(Exception):
+                        found = wlbox.attachments(new[0].read_bytes())
+                        if found:
+                            got = found[0].sha256
+                            if want and got == want.sha256:
+                                return arrival, True, got
+                    time.sleep(0.2)
+                return arrival, False, got[:16]
+            events = [m for _, m in vara_events(a.log_since(marks_a))]
+            if any("DISCONNECTED" in m for m in events if m.startswith("In:")):
+                seen.session_ended = True
+                # the receiver may still be writing it: one more look
+                time.sleep(3)
+                if any(p.name not in before for p in inbox.glob("*.mime")):
+                    continue
+                return None, False, ""
+            time.sleep(0.2)
+        return None, False, ""
+
+    def wait_end(self, run_dir: Path) -> None:
+        """Both stations' closing identifiers, or END_WAIT_S."""
+        began = time.monotonic()
+        while time.monotonic() - began < END_WAIT_S:
+            done = 0
+            for who in ("a", "b"):
+                log = run_dir / who / "aetherd.out"
+                if log.exists() and "identified:" in log.read_text(
+                    encoding="utf-8", errors="replace"
+                ):
+                    done += 1
+            if done == 2:
+                return
+            time.sleep(1)
+        self.note("the closing identifiers did not both come within the wait")
+
+    def keep_logs(self, c: Copy, run_dir: Path) -> None:
+        """The VARA command log lines of this trial, beside the daemons' logs."""
+        with contextlib.suppress(OSError):
+            logs = c._logs("Vara *.log")
+            if logs:
+                (run_dir / f"vara-{c.call}.log").write_bytes(logs[-1].read_bytes()[-200_000:])
+
+    def figures(self, run_dir: Path) -> dict:
+        out: dict = {}
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            channel = json.loads((run_dir / "channel.json").read_text())
+            ionos = channel.get("ionos", {})
+            out["snr_data_db"] = ionos.get("a_to_b", {}).get("snr_db", "")
+            out["snr_return_db"] = ionos.get("b_to_a", {}).get("snr_db", "")
+            overlap = channel.get("overlap_s", {})
+            out["overlap_s"] = overlap.get("radiated", "") if isinstance(overlap, dict) else overlap
+            out["collisions"] = len(channel.get("collisions", []))
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            status = json.loads((run_dir / "status_end.json").read_text())
+            for who in ("a", "b"):
+                clip = status.get(who, {}).get("metrics", {}).get("clipping") or {}
+                out[f"clipping_{who}"] = clip.get("share", "")
+        return out
+
+    # ---- the batch -------------------------------------------------------------------------
+    def run(self, points: list[tr.Point]) -> int:
+        keep_awake()
+        meta = {
+            "daemon": str(self.args.daemon),
+            "points": [p.name for p in points],
+            "copies": [str(self.copy_a), str(self.copy_b)],
+            "ports": self.ports,
+        }
+        (self.out / "batch.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+        progress = self.out / "progress.txt"
+        while True:
+            rows = tr.read_rows(self.csv)
+            todo = tr.owed(points, rows)
+            if not todo:
+                progress.write_text(tr.progress_line(points, rows, utc(now()), "finished") + "\n")
+                self.note("batch finished")
+                return 0
+            point, trial, attempt = todo[0]
+            doing = f"{point.name} trial {trial} attempt {attempt}"
+            progress.write_text(tr.progress_line(points, rows, utc(now()), doing) + "\n")
+            self.preflight(with_daemons=False)
+            self.note(f"start {doing}")
+            row = self.trial(point, trial, attempt)
+            tr.append_row(self.csv, row)
+            self.note(f"{doing}: {row['outcome']} {row.get('seconds', '')} s {row['reason']}")
+            mine = json.loads(self.state.read_text()) if self.state.exists() else {}
+            stray = [
+                p["ProcessId"]
+                for p in copies_running(processes(), [self.copy_a, self.copy_b])
+                if p["ProcessId"] not in mine.get("copies", [])
+            ]
+            if stray:
+                self.note(
+                    f"a scratch copy this batch did not start is running ({stray}): "
+                    "the batch stops and leaves it open"
+                )
+                return 2
+            if self.args.stop_file and self.args.stop_file.exists():
+                self.note("stop file found: the batch stops after this trial")
+                return 0
+
+
+def check_ui(bench: Bench, size: int) -> int:
+    """The window side with no daemon: a stand-in host port on each copy's port, both copies
+    started and their sessions opened, the call placed, everything closed."""
+    bench.preflight(with_daemons=False)
+    ports = bench.ports.split(",")
+    standin = subprocess.Popen(
+        [sys.executable, "-I", str(HERE / "standin.py"), ports[1], ports[3]],
+        creationflags=NO_WINDOW,
+    )
+    ui = Ui()
+    a = Copy(ui, bench.copy_a, bench.call_a, bench.note)
+    b = Copy(ui, bench.copy_b, bench.call_b, bench.note)
+    verdict = 1
+    try:
+        attached = bench.restore(size)
+        bench.note(f"outbox holds 1 message, attachment {attached.size} B")
+        b.start()
+        a.start()
+        bench.save_state(copies=[a.pid, b.pid])
+        marks = a.log_marks()
+        b.open_session()
+        a.open_session()
+        for c in (b, a):
+            wait_for(f"{c.call} ready", c.start_available, 30, 0.5)
+        a.set_remote(bench.call_b)
+        a.press_start()
+        wait_for(
+            "the call",
+            lambda: f"CONNECT {bench.call_a} {bench.call_b}" in a.log_since(marks),
+            20,
+            0.5,
+        )
+        bench.note("check-ui: both copies ready, the call placed")
+        verdict = 0
+    except (AutomationError, UiError, OSError) as error:
+        bench.note(f"check-ui: {type(error).__name__}: {error}")
+    finally:
+        for c in (a, b):
+            bench.note(f"{c.call}: {c.close()}")
+        ui.stop()
+        standin.kill()
+        bench.save_state()
+    return verdict
+
+
+def compose(bench: Bench, size: int) -> int:
+    """Make the template ``a-<size>``: copy A back to ``a-base``, one Peer-to-Peer message to
+    the receiver with one attachment of ``size`` bytes written by the program's own form, saved."""
+    bench.preflight(with_daemons=False)
+    wlbox.mirror(bench.templates / "a-base", bench.copy_a)
+    payload = bench.templates / f"payload-{size}.dat"
+    payload.write_bytes(tr.payload(tr.Point("WGN", 30, size, 600, 1), 0))
+    ui = Ui()
+    a = Copy(ui, bench.copy_a, bench.call_a, bench.note)
+    try:
+        a.start()
+        bench.save_state(copies=[a.pid])
+        a.compose(bench.call_b, f"ARSFI trial {size} B", "ARSFI Appendix A trial payload.", payload)
+    finally:
+        bench.note(f"{a.call}: {a.close()}")
+        ui.stop()
+        bench.save_state()
+    held = wlbox.outbox(bench.copy_a, bench.call_a)
+    found = wlbox.outbox_attachment(bench.copy_a, bench.call_a)
+    if len(held) != 1 or not found or found.size != size:
+        bench.note(f"compose: the outbox holds {len(held)} messages; template not saved")
+        return 1
+    wlbox.mirror(bench.copy_a, bench.templates / f"a-{size}")
+    bench.note(f"template a-{size} saved: 1 message, attachment {found.size} B")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run", help="run a batch of trials")
+    run.add_argument("points", help="A, B, AB or a comma list such as WGN+30,MPG+20")
+    run.add_argument("--trials", type=int, help="trials a point (A: 5, B: 20)")
+    run.add_argument("--stop-file", type=Path, help="stop after the trial during which it appears")
+    run.add_argument("--allow-live", action="store_true", help="run beside the live gateway")
+    run.add_argument("--template-a", type=Path, help="the sender's template (a test of the check)")
+    comp = sub.add_parser("compose", help="make the sender's template for one payload size")
+    comp.add_argument("size", type=int)
+    check = sub.add_parser("check-ui", help="the window side against a stand-in, no daemon")
+    check.add_argument("--size", type=int, default=120_000)
+    check.add_argument("--template-a", type=Path)
+    for p in (run, comp, check):
+        p.add_argument("--batch", default="default", help="the batch's folder under --runs")
+        p.add_argument("--runs", type=Path, default=RUNS)
+        p.add_argument("--copy-a", type=Path, default=BENCH / "rmsx-a")
+        p.add_argument("--copy-b", type=Path, default=BENCH / "rmsx-b")
+        p.add_argument("--templates", type=Path, default=BENCH / "auto" / "templates")
+        p.add_argument("--calls", default="KK4ODA,WD5EMA")
+        p.add_argument(
+            "--ports",
+            default="8550,8350,8551,8370",
+            help="a's control and host port, then b's (as in the copies' ini)",
+        )
+        p.add_argument("--daemon", type=Path, default=DAEMON)
+        p.set_defaults(allow_live=False, stop_file=None, template_a=None)
+    args = ap.parse_args()
+    bench = Bench(args)
+    if args.command == "check-ui":
+        return check_ui(bench, args.size)
+    if args.command == "compose":
+        return compose(bench, args.size)
+    return bench.run(tr.points_for(args.points, args.trials))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

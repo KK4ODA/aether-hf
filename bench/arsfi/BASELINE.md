@@ -9,7 +9,7 @@ there (2026-12-22): the speed path needs a faster top-end waveform before the re
 the weak path, are run.
 
 Superseded for the speed path the same day: 0.3.0-beta.24 (ADR-0164, ADR-0165) meets A3 at two of
-three SNRs on every channel with Winlink Express, one trial a point
+three SNRs on every channel with Winlink Express, five trials a point
 ([`WINLINK-EXPRESS.md`](WINLINK-EXPRESS.md)). The weak path's figures below still stand.
 
 ## Winlink Express check

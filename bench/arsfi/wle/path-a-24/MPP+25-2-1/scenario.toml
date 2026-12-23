@@ -1,0 +1,18 @@
+name = "arsfi-wle-MPP+25-2-1"
+seed = 13211116
+bandwidth = 2300
+realtime = true
+
+[path]
+ionos = "MPP"
+noise_power = 0.00012596503790220638
+
+[stations.a]
+callsign = "KK4ODA"
+host = true
+tx_level = 0.25
+
+[stations.b]
+callsign = "WD5EMA"
+host = true
+tx_level = 0.25
