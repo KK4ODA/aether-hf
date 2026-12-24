@@ -174,3 +174,35 @@ def test_a_teardown_is_not_clean_without_both_ends_and_identifiers() -> None:
 
 def test_the_sender_alternates_from_trial_to_trial() -> None:
     assert [tr.sender(t) for t in range(1, 6)] == ["a", "b", "a", "b", "a"]
+
+
+def _row(point: str, trial: int, outcome: str, seconds: float | None = None) -> dict:
+    return {
+        "point": point,
+        "trial": str(trial),
+        "outcome": outcome,
+        "seconds": "" if seconds is None else str(seconds),
+    }
+
+
+def test_a_weak_cell_counts_a_failure_as_the_whole_deadline() -> None:
+    mpg = tr.parse_point("MPG+0", 5)
+    rows = [_row("MPG+0", t, "delivered", 960) for t in range(1, 5)]
+    rows += [_row("MPG+0", 5, "automation"), _row("MPG+0", 5, "failed")]
+    s = tr.score_point(mpg, rows, 5)
+    # four of 32,000 B over 4 x 16 + 40 minutes
+    assert (s.counted, s.delivered) == (5, 4)
+    assert round(s.goodput) == round(4 * 32_000 / 104)
+    assert s.qualifies is False  # 1,231 B/min, under 1,500
+    rows = [_row("MPG+0", t, "delivered", 600) for t in range(1, 5)] + [_row("MPG+0", 5, "failed")]
+    assert tr.score_point(mpg, rows, 5).qualifies  # 4/5, 128,000 B over 80 min = 1,600
+
+
+def test_a_speed_cell_needs_every_trial_delivered() -> None:
+    p = tr.parse_point("WGN+30")
+    rows = [_row("WGN+30", t, "delivered", 120) for t in range(1, 5)]
+    assert not tr.score_point(p, rows, 5).qualifies  # four trials only
+    rows.append(_row("WGN+30", 5, "late", 700))
+    assert not tr.score_point(p, rows, 5).qualifies
+    lines = tr.screen_verdict([p], rows)
+    assert lines == ["WGN+30: 4/5 delivered, 26,667 B/min against 44,000: misses"]

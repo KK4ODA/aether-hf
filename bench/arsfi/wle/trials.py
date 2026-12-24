@@ -271,3 +271,72 @@ def progress_line(points: list[Point], rows: list[dict], now: str, doing: str) -
         f"{now} {total - left}/{total} trials done, {good} delivered, "
         f"{len(counted) - good} failed, {faults} automation faults; now {doing}"
     )
+
+
+# ---- the verdict --------------------------------------------------------------------------
+@dataclass
+class PointScore:
+    """One scored cell: its first ``trials`` counted trials, judged by Section 3 (a failure
+    counts zero bytes and the whole deadline) and A3."""
+
+    point: Point
+    counted: int
+    delivered: int
+    goodput: float
+    """Verified bytes over total minutes, every counted trial in it."""
+    qualifies: bool
+
+
+def score_point(point: Point, rows: list[dict], trials: int) -> PointScore:
+    """A3's cell: the point's trials 1 to ``trials``, each by its counted row (an automation
+    fault is not a trial). Speed: every trial delivered and goodput at the target. Weak: at
+    least four of five delivered (the same share of more) and goodput at the target."""
+    counted = []
+    for trial in range(1, trials + 1):
+        mine = [
+            r
+            for r in rows
+            if r["point"] == point.name and int(r["trial"]) == trial and r["outcome"] in COUNTED
+        ]
+        if mine:
+            counted.append(mine[0])
+    good = [r for r in counted if r["outcome"] == "delivered"]
+    minutes = sum(
+        float(r["seconds"]) / 60 if r["outcome"] == "delivered" else point.limit_s / 60
+        for r in counted
+    )
+    goodput = point.size * len(good) / minutes if minutes else 0.0
+    if len(counted) < trials:
+        qualifies = False
+    elif point.snr == 0:
+        qualifies = len(good) * 5 >= 4 * trials and goodput >= point.target
+    else:
+        qualifies = len(good) == trials and goodput >= point.target
+    return PointScore(point, len(counted), len(good), goodput, qualifies)
+
+
+def screen_verdict(points: list[Point], rows: list[dict], trials: int = 5) -> list[str]:
+    """A3's verdict in lines: each cell, then each profile of the speed screen (two of three
+    points) or the weak screen (MPG and MPP both). WGN at 0 dB is recorded, never judged."""
+    lines = []
+    scores = [score_point(p, rows, trials) for p in points]
+    for s in scores:
+        judged = not (s.point.snr == 0 and s.point.mode == "WGN")
+        mark = ("meets" if s.qualifies else "misses") if judged else "recorded"
+        if s.counted < trials:
+            mark = f"incomplete ({s.counted} of {trials})"
+        lines.append(
+            f"{s.point.name}: {s.delivered}/{s.counted} delivered, {s.goodput:,.0f} B/min "
+            f"against {s.point.target:,}: {mark}"
+        )
+    speed = [s for s in scores if s.point.snr != 0]
+    for mode in SPEED_TARGET:
+        mine = [s for s in speed if s.point.mode == mode]
+        if len(mine) == 3:
+            n = sum(s.qualifies for s in mine)
+            lines.append(f"speed {mode}: {n} of 3 points: {'passes' if n >= 2 else 'fails'}")
+    weak = [s for s in scores if s.point.snr == 0 and s.point.mode in ("MPG", "MPP")]
+    if len(weak) == 2:
+        ok = all(s.qualifies for s in weak)
+        lines.append(f"weak: {'passes' if ok else 'fails'}")
+    return lines
