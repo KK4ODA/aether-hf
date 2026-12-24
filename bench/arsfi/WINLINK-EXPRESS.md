@@ -172,7 +172,9 @@ missing message is the modem's. A fault after delivery does not undo it.
 
 Under `bench/arsfi/runs/wle-auto/<batch>/` (git-ignored):
 
-- `results.csv`: one row a trial and attempt. The point, trial, attempt and seed; the `CONNECT`
+- `results.csv`: one row a trial and attempt. The point, trial, attempt and seed; the sender
+  (A3 alternates it: KK4ODA on odd trials, WD5EMA on even ones; batches before 2026-12-24 always
+  sent from KK4ODA); the `CONNECT`
   and arrival times; seconds; B/min; the SHA-256 and its verdict; the S:N each way; the
   acquisition time (`CONNECT` to the session up at the caller); each station's disconnect
   reason in the daemon's words; the teardown (`clean` when both sessions ended by a disconnect,
@@ -193,7 +195,8 @@ A batch started again with the same `--batch` skips finished trials and continue
 
 The templates are in `C:\Dev\AetherBench\arsfi-wle\auto\templates`: `a-120000` and `a-32000`
 (KK4ODA, one Peer-to-Peer message to WD5EMA with a random `.dat` attachment), `a-base` (KK4ODA,
-empty outbox) and `b` (WD5EMA). `batch.py compose SIZE` makes `a-SIZE` again from `a-base`
+empty outbox) and `b` (WD5EMA), and for the trials WD5EMA sends, `b-120000` and `b-32000`
+(`batch.py compose SIZE --sender b`, one message to KK4ODA). `batch.py compose SIZE` makes `a-SIZE` again from `a-base`
 through the program's own message form. `batch.py check-ui` starts both copies against a
 stand-in host port (`wle/standin.py`, no daemon, no audio) and places a call, to check the window
 side alone. `--copy-a`, `--copy-b`, `--templates`, `--ports` and `--calls` let a second pair run

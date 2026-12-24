@@ -83,6 +83,12 @@ def seed(point: Point, trial: int) -> int:
     return int.from_bytes(hashlib.sha256(key).digest()[:3], "big")
 
 
+def sender(trial: int) -> str:
+    """Which copy sends in a trial: A3 alternates the sender, so ``a`` (KK4ODA) on odd trials
+    and ``b`` (WD5EMA) on even ones."""
+    return "a" if trial % 2 else "b"
+
+
 def payload(point: Point, trial: int) -> bytes:
     """Incompressible bytes of the point's size, drawn from the trial's seed."""
     out = bytearray()
@@ -140,6 +146,7 @@ FIELDS = [
     "seed",
     "size",
     "limit_s",
+    "sender",
     "started_utc",
     "connect_utc",
     "arrival_utc",

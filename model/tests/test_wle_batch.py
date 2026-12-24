@@ -170,3 +170,7 @@ def test_a_teardown_is_not_clean_without_both_ends_and_identifiers() -> None:
     assert tr.teardown("", LOG_B, "", "idle") == (
         "not clean: a never disconnected; a sent no closing identifier"
     )
+
+
+def test_the_sender_alternates_from_trial_to_trial() -> None:
+    assert [tr.sender(t) for t in range(1, 6)] == ["a", "b", "a", "b", "a"]

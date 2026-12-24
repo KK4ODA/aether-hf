@@ -6,6 +6,7 @@ Winlink Express driven by window messages, over two `aetherd` and the IONOS chan
     python -m uv run python bench/arsfi/wle/batch.py run B            # Path B, 40 trials
     python -m uv run python bench/arsfi/wle/batch.py run WGN+30 --trials 2
     python -m uv run python bench/arsfi/wle/batch.py compose 32000    # a template, once
+    python -m uv run python bench/arsfi/wle/batch.py compose 32000 --sender b
     python -m uv run python bench/arsfi/wle/batch.py check-ui         # no daemon, a stand-in
 
 A trial: put both copies back from their templates, give the sender's one outbox message a
@@ -165,28 +166,42 @@ class Bench:
                 "starts while it does. Stop it, or pass --allow-live."
             )
 
-    def restore(self, size: int) -> wlbox.Attachment:
-        """Both copies back to their templates; the sender's outbox checked."""
-        a_template = self.args.template_a or self.templates / f"a-{size}"
-        for source, target in ((a_template, self.copy_a), (self.templates / "b", self.copy_b)):
+    def roles(self, sender: str) -> tuple[Path, str, Path, str]:
+        """(sender's copy, its callsign, receiver's copy, its callsign) for ``a`` or ``b``."""
+        a, b = (self.copy_a, self.call_a), (self.copy_b, self.call_b)
+        (sc, scall), (rc, rcall) = (a, b) if sender == "a" else (b, a)
+        return sc, scall, rc, rcall
+
+    def restore(self, size: int, sender: str = "a") -> wlbox.Attachment:
+        """Both copies back to their templates: the sender's holding one message with an
+        attachment of ``size`` bytes (``a-SIZE`` or ``b-SIZE``), the receiver's with an empty
+        outbox (``b`` or ``a-base``). The sender's outbox is checked."""
+        if sender == "a":
+            sources = (self.args.template_a or self.templates / f"a-{size}", self.templates / "b")
+        else:
+            sources = (self.templates / "a-base", self.templates / f"b-{size}")
+        for source, target in zip(sources, (self.copy_a, self.copy_b), strict=True):
             if not (source / "RMS Express.exe").exists():
                 raise AutomationError(f"no template at {source}")
             wlbox.mirror(source, target)
             if not wlbox.updates_stopped(target):
                 raise AutomationError(f"{target} does not hold {wlbox.NO_UPDATE}")
-        held = wlbox.outbox(self.copy_a, self.call_a)
+        sc, scall, rc, rcall = self.roles(sender)
+        held = wlbox.outbox(sc, scall)
         if len(held) != 1:
             raise AutomationError(f"the sender's outbox holds {len(held)} messages, not 1")
-        found = wlbox.outbox_attachment(self.copy_a, self.call_a)
+        found = wlbox.outbox_attachment(sc, scall)
         if not found or found.size != size:
             raise AutomationError(f"the outbox message's attachment is not {size} B")
-        if wlbox.outbox(self.copy_b, self.call_b):
+        if wlbox.outbox(rc, rcall):
             raise AutomationError("the receiver's outbox is not empty")
         return found
 
     # ---- one trial -----------------------------------------------------------------------
     def trial(self, point: tr.Point, trial: int, attempt: int) -> dict:
         seed = tr.seed(point, trial)
+        sender = tr.sender(trial)
+        sc, scall, rc, rcall = self.roles(sender)
         name = f"{point.name}-{trial}-{attempt}"
         run_dir = self.out / name
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -197,6 +212,7 @@ class Bench:
             "seed": seed,
             "size": point.size,
             "limit_s": point.limit_s,
+            "sender": scall,
             "started_utc": utc(now()),
             "run_dir": str(run_dir),
         }
@@ -205,11 +221,13 @@ class Bench:
         a = b = None
         connect = arrival = None
         try:
-            self.restore(point.size)
+            self.restore(point.size, sender)
             data = tr.payload(point, trial)
-            attached = wlbox.fresh_payload(self.copy_a, self.call_a, data)
+            attached = wlbox.fresh_payload(sc, scall, data)
             row["sha256"] = attached.sha256
-            self.note(f"{name}: outbox holds 1 message, attachment {attached.size} B")
+            self.note(
+                f"{name}: {scall} sends, outbox holds 1 message, attachment {attached.size} B"
+            )
             self.check_live()
             drive = self.start_drive(point, name, seed)
             ui = Ui()
@@ -230,18 +248,19 @@ class Bench:
                 text = c.log_since(m)
                 if f"MYCALL {c.call}" not in text or "LISTEN ON" not in text:
                     raise AutomationError(f"{c.call} did not set up its modem")
-            a.set_remote(self.call_b)
-            inbox = self.copy_b / self.call_b / "Messages"
+            s, marks_s = (a, marks_a) if sender == "a" else (b, marks_b)
+            s.set_remote(rcall)
+            inbox = rc / rcall / "Messages"
             before = {p.name for p in inbox.glob("*.mime")}
-            a.press_start()
+            s.press_start()
             wait_for(
                 "the call",
-                lambda: f"CONNECT {self.call_a} {self.call_b}" in a.log_since(marks_a),
+                lambda: f"CONNECT {scall} {rcall}" in s.log_since(marks_s),
                 20,
                 0.5,
             )
             seen.call_placed = True
-            connect = self.connect_time(run_dir) or now()
+            connect = self.connect_time(run_dir, sender) or now()
             row["connect_utc"] = utc(connect)
             self.note(f"{name}: call placed {utc(connect)}")
             arrival, verified, got = self.watch(
@@ -249,8 +268,9 @@ class Bench:
                 before,
                 connect=connect,
                 limit_s=point.limit_s,
-                a=a,
-                marks_a=marks_a,
+                sender=s,
+                marks=marks_s,
+                attached=wlbox.outbox_attachment(sc, scall),
                 seen=seen,
             )
             if arrival:
@@ -287,7 +307,7 @@ class Bench:
             row["seconds"] = f"{seen.elapsed_s:.1f}"
             if seen.verified:
                 row["b_per_min"] = f"{point.size / seen.elapsed_s * 60:.0f}"
-        row.update(self.figures(run_dir))
+        row.update(self.figures(run_dir, sender))
         return row
 
     def start_drive(self, point: tr.Point, name: str, seed: int) -> subprocess.Popen:
@@ -340,9 +360,9 @@ class Bench:
             subprocess.run(["taskkill", "/PID", str(drive.pid), "/T", "/F"], check=False)
             self.note("drive.py would not stop; its process tree was ended")
 
-    def connect_time(self, run_dir: Path) -> dt.datetime | None:
-        """The daemon's time for the program's CONNECT, to the millisecond (figures.py's)."""
-        log = run_dir / "a" / "aetherd.out"
+    def connect_time(self, run_dir: Path, sender: str = "a") -> dt.datetime | None:
+        """The sender's daemon's time for the program's CONNECT, to the millisecond."""
+        log = run_dir / sender / "aetherd.out"
         for _ in range(20):
             if log.exists():
                 for raw in log.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -352,10 +372,10 @@ class Bench:
             time.sleep(0.25)
         return None
 
-    def watch(self, inbox, before, *, connect, limit_s, a, marks_a, seen):
+    def watch(self, inbox, before, *, connect, limit_s, sender, marks, attached, seen):
         """(arrival time, verified, the SHA-256 found) once a new message is whole, or
         (None, False, "") when the limit passes or the session ends first."""
-        want = wlbox.outbox_attachment(self.copy_a, self.call_a)
+        want = attached
         deadline = connect + dt.timedelta(seconds=limit_s + 30)
         while now() < deadline:
             new = [p for p in inbox.glob("*.mime") if p.name not in before]
@@ -371,7 +391,7 @@ class Bench:
                                 return arrival, True, got
                     time.sleep(0.2)
                 return arrival, False, got[:16]
-            events = [m for _, m in vara_events(a.log_since(marks_a))]
+            events = [m for _, m in vara_events(sender.log_since(marks))]
             if any("DISCONNECTED" in m for m in events if m.startswith("In:")):
                 seen.session_ended = True
                 # the receiver may still be writing it: one more look
@@ -405,13 +425,14 @@ class Bench:
             if logs:
                 (run_dir / f"vara-{c.call}.log").write_bytes(logs[-1].read_bytes()[-200_000:])
 
-    def figures(self, run_dir: Path) -> dict:
+    def figures(self, run_dir: Path, sender: str = "a") -> dict:
         out: dict = {}
+        data_way, return_way = ("a_to_b", "b_to_a") if sender == "a" else ("b_to_a", "a_to_b")
         with contextlib.suppress(OSError, ValueError, KeyError):
             channel = json.loads((run_dir / "channel.json").read_text())
             ionos = channel.get("ionos", {})
-            out["snr_data_db"] = ionos.get("a_to_b", {}).get("snr_db", "")
-            out["snr_return_db"] = ionos.get("b_to_a", {}).get("snr_db", "")
+            out["snr_data_db"] = ionos.get(data_way, {}).get("snr_db", "")
+            out["snr_return_db"] = ionos.get(return_way, {}).get("snr_db", "")
             overlap = channel.get("overlap_s", {})
             out["overlap_s"] = overlap.get("radiated", "") if isinstance(overlap, dict) else overlap
             out["collisions"] = len(channel.get("collisions", []))
@@ -431,7 +452,7 @@ class Bench:
             log = run_dir / who / "aetherd.out"
             logs[who] = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
             out[f"disconnect_{who}"] = tr.disconnect_reason(logs[who])
-        acquired = tr.acquisition_s(logs["a"])
+        acquired = tr.acquisition_s(logs[sender])
         out["acquisition_s"] = "" if acquired is None else f"{acquired:.2f}"
         if logs["a"] or logs["b"]:
             out["teardown"] = tr.teardown(
@@ -530,30 +551,32 @@ def check_ui(bench: Bench, size: int) -> int:
     return verdict
 
 
-def compose(bench: Bench, size: int) -> int:
-    """Make the template ``a-<size>``: copy A back to ``a-base``, one Peer-to-Peer message to
-    the receiver with one attachment of ``size`` bytes written by the program's own form, saved."""
+def compose(bench: Bench, size: int, sender: str = "a") -> int:
+    """Make the template ``a-<size>`` (or ``b-<size>``): the sender's copy back to its empty
+    template (``a-base`` or ``b``), one Peer-to-Peer message to the other copy with one
+    attachment of ``size`` bytes written by the program's own form, saved."""
     bench.preflight(with_daemons=False)
-    wlbox.mirror(bench.templates / "a-base", bench.copy_a)
+    sc, scall, _, rcall = bench.roles(sender)
+    wlbox.mirror(bench.templates / ("a-base" if sender == "a" else "b"), sc)
     payload = bench.templates / f"payload-{size}.dat"
     payload.write_bytes(tr.payload(tr.Point("WGN", 30, size, 600, 1), 0))
     ui = Ui()
-    a = Copy(ui, bench.copy_a, bench.call_a, bench.note)
+    c = Copy(ui, sc, scall, bench.note)
     try:
-        a.start()
-        bench.save_state(copies=[a.pid])
-        a.compose(bench.call_b, f"ARSFI trial {size} B", "ARSFI Appendix A trial payload.", payload)
+        c.start()
+        bench.save_state(copies=[c.pid])
+        c.compose(rcall, f"ARSFI trial {size} B", "ARSFI Appendix A trial payload.", payload)
     finally:
-        bench.note(f"{a.call}: {a.close()}")
+        bench.note(f"{c.call}: {c.close()}")
         ui.stop()
         bench.save_state()
-    held = wlbox.outbox(bench.copy_a, bench.call_a)
-    found = wlbox.outbox_attachment(bench.copy_a, bench.call_a)
+    held = wlbox.outbox(sc, scall)
+    found = wlbox.outbox_attachment(sc, scall)
     if len(held) != 1 or not found or found.size != size:
         bench.note(f"compose: the outbox holds {len(held)} messages; template not saved")
         return 1
-    wlbox.mirror(bench.copy_a, bench.templates / f"a-{size}")
-    bench.note(f"template a-{size} saved: 1 message, attachment {found.size} B")
+    wlbox.mirror(sc, bench.templates / f"{sender}-{size}")
+    bench.note(f"template {sender}-{size} saved: 1 message, attachment {found.size} B")
     return 0
 
 
@@ -568,6 +591,7 @@ def main() -> int:
     run.add_argument("--template-a", type=Path, help="the sender's template (a test of the check)")
     comp = sub.add_parser("compose", help="make the sender's template for one payload size")
     comp.add_argument("size", type=int)
+    comp.add_argument("--sender", choices=("a", "b"), default="a", help="whose template")
     check = sub.add_parser("check-ui", help="the window side against a stand-in, no daemon")
     check.add_argument("--size", type=int, default=120_000)
     check.add_argument("--template-a", type=Path)
@@ -590,7 +614,7 @@ def main() -> int:
     if args.command == "check-ui":
         return check_ui(bench, args.size)
     if args.command == "compose":
-        return compose(bench, args.size)
+        return compose(bench, args.size, args.sender)
     return bench.run(tr.points_for(args.points, args.trials))
 
 
