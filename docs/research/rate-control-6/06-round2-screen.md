@@ -33,10 +33,9 @@ screen.
 ## What it says
 
 D did what `05-round2.md` §2 asks: on draw 2 it changed rung 17 times where today's controller
-changed 44. Steadier accounts bought nothing. Once each block's copies are counted together, the
-rungs from 5 to 11 read within a few B/s of each other on MPP, and D settled more often on rung 5,
-whose single-copy blocks look as good on paper but carry less per transmission once the turns are
-counted. E, a longer memory alone, is within the screen's noise on both channels (±8 % at 95 %
+changed 44. Steadier accounts bought nothing. On that draw's trace, once each block's copies were counted
+together, rungs 5 to 11 read within a few B/s of each other (22–29 B/s), and D went back to rung 5
+eleven times. Why rung 5 delivers less in the session than its account says was not measured. E, a longer memory alone, is within the screen's noise on both channels (±8 % at 95 %
 on twenty draws).
 
 Two rounds and six candidates have now been screened against today's controller on Path B's
