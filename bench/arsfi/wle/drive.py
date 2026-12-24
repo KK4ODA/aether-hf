@@ -85,11 +85,15 @@ def main() -> None:
         began = time.monotonic()
         while not (run_dir / "stop").exists() and time.monotonic() - began < args.life_s:
             time.sleep(0.2)
-        status = {}
+        status, diagnostics = {}, {}
         for w, st in run.stations.items():
             with contextlib.suppress(Exception):
                 status[w] = st.status()
+            # A2's buffer underruns and lost capture, as each daemon counted them
+            with contextlib.suppress(Exception):
+                diagnostics[w] = sm.call(st.control, "diagnostics")["result"].get("audio", {})
         (run_dir / "status_end.json").write_text(json.dumps(status, indent=1), encoding="utf-8")
+        (run_dir / "audio_end.json").write_text(json.dumps(diagnostics, indent=1), encoding="utf-8")
     finally:
         for st in run.stations.values():
             st.process.terminate()

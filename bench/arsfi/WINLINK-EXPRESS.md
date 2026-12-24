@@ -173,8 +173,14 @@ missing message is the modem's. A fault after delivery does not undo it.
 Under `bench/arsfi/runs/wle-auto/<batch>/` (git-ignored):
 
 - `results.csv`: one row a trial and attempt. The point, trial, attempt and seed; the `CONNECT`
-  and arrival times; seconds; B/min; the SHA-256 and its verdict; the S:N each way; clipping at
-  each station; radiated overlap; collisions; the outcome and reason; the run folder.
+  and arrival times; seconds; B/min; the SHA-256 and its verdict; the S:N each way; the
+  acquisition time (`CONNECT` to the session up at the caller); each station's disconnect
+  reason in the daemon's words; the teardown (`clean` when both sessions ended by a disconnect,
+  both closing identifiers went out and both stations were idle, otherwise what was missing);
+  clipping, buffer underruns (`starved_*`, samples the sound side played as silence) and capture
+  lost (`capture_lost_ms_*`) at each station; radiated overlap; collisions; the outcome and
+  reason; the run folder. Section 3 asks for acquisition, disconnect reason and teardown to be
+  recorded apart from delivery, and A2 for clipping and underruns to be checked.
 - `progress.txt`: one line, rewritten before each trial.
 - `batch.log`: every step with its time.
 - One folder a trial (`WGN+30-1-1`) with the daemons' logs and recordings, the channel report,

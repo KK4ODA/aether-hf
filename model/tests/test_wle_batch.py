@@ -136,3 +136,37 @@ def test_the_update_check_is_turned_off_with_every_other_byte_kept(tmp_path: Pat
     assert ini.read_bytes() == (
         b"[Main]\r\nEnable Autoupdate=False\r\nTest Autoupdate=False\r\n[Properties]\r\nX=\xe9\r\n"
     )
+
+
+LOG_A = """\
+2026-12-24T10:00:00.000Z info  control: connect {"remote":"WD5EMA"} (Idle)
+2026-12-24T10:00:11.250Z info  connected: WD5EMA (Connected)
+2026-12-24T10:03:00.000Z info  disconnected: closed (Idle)
+2026-12-24T10:03:04.000Z info  identified: the closing identifier went out as KK4ODA (Idle)
+"""
+LOG_B = """\
+2026-12-24T10:00:11.000Z info  connected: KK4ODA (Connected)
+2026-12-24T10:02:58.000Z info  disconnected: peer disconnected (Idle)
+2026-12-24T10:03:00.000Z info  identified: the closing identifier went out as WD5EMA (Idle)
+"""
+
+
+def test_section_3s_records_come_from_the_daemons_logs() -> None:
+    assert tr.acquisition_s(LOG_A) == 11.25
+    assert tr.acquisition_s(LOG_B) is None
+    assert tr.disconnect_reason(LOG_A) == "closed"
+    assert tr.disconnect_reason(LOG_B) == "peer disconnected"
+    assert tr.disconnect_reason("") == ""
+    assert tr.teardown(LOG_A, LOG_B, "idle", "idle") == "clean"
+
+
+def test_a_teardown_is_not_clean_without_both_ends_and_identifiers() -> None:
+    timed_out = LOG_B.replace("peer disconnected", "link timeout")
+    said = tr.teardown(LOG_A, timed_out, "idle", "idle")
+    assert said == "not clean: b ended: link timeout"
+    unidentified = "\n".join(line for line in LOG_A.splitlines() if "identified" not in line)
+    said = tr.teardown(unidentified, LOG_B, "idle", "connected")
+    assert said == "not clean: a sent no closing identifier; b connected at the end"
+    assert tr.teardown("", LOG_B, "", "idle") == (
+        "not clean: a never disconnected; a sent no closing identifier"
+    )

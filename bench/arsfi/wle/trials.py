@@ -6,7 +6,9 @@ results and which trials a resumed batch still owes.
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -147,14 +149,77 @@ FIELDS = [
     "sha256_verdict",
     "snr_data_db",
     "snr_return_db",
+    "acquisition_s",
+    "disconnect_a",
+    "disconnect_b",
+    "teardown",
     "clipping_a",
     "clipping_b",
+    "starved_a",
+    "starved_b",
+    "capture_lost_ms_a",
+    "capture_lost_ms_b",
     "overlap_s",
     "collisions",
     "outcome",
     "reason",
     "run_dir",
 ]
+
+
+# ---- what the daemons' logs say ---------------------------------------------------------
+LOG_LINE = re.compile(r"^(\d{4}-\d\d-\d\dT[\d:.]+)Z (\w+)\s+(\w[\w-]*): (.*) \((\w+)\)$")
+"""``log.rs``'s text line: time, level, event, detail and the station's state."""
+
+
+def events(text: str) -> list[tuple[dt.datetime, str, str]]:
+    """(time, event, detail) for every line of a daemon's log."""
+    out = []
+    for raw in text.splitlines():
+        if m := LOG_LINE.match(raw):
+            t = dt.datetime.fromisoformat(m.group(1)).replace(tzinfo=dt.UTC)
+            out.append((t, m.group(3), m.group(4)))
+    return out
+
+
+def acquisition_s(log_a: str) -> float | None:
+    """Section 3's acquisition time: from the program's CONNECT (the control connect it set off)
+    to the session coming up at the caller."""
+    seen = events(log_a)
+    connect = next((t for t, e, d in seen if e == "control" and d.startswith("connect {")), None)
+    if connect is None:
+        return None
+    up = next((t for t, e, _ in seen if e == "connected" and t >= connect), None)
+    return round((up - connect).total_seconds(), 2) if up else None
+
+
+def disconnect_reason(log: str) -> str:
+    """Why the station's session ended, in the daemon's words (``closed``, ``peer
+    disconnected``, a link timeout, an abort), or empty when it never ended."""
+    ended = [d for _, e, d in events(log) if e == "disconnected"]
+    return ended[-1] if ended else ""
+
+
+def teardown(log_a: str, log_b: str, state_a: str, state_b: str) -> str:
+    """Section 3's clean teardown, recorded apart from delivery: ``clean`` when both sessions
+    ended by a disconnect, both closing identifiers went out and both stations were idle at the
+    end; otherwise ``not clean`` and what was missing."""
+    missing = []
+    for who, log, state in (("a", log_a, state_a), ("b", log_b, state_b)):
+        reason = disconnect_reason(log)
+        if not reason:
+            missing.append(f"{who} never disconnected")
+        elif reason not in CLEAN_ENDS:
+            missing.append(f"{who} ended: {reason}")
+        if not any(e == "identified" for _, e, _ in events(log)):
+            missing.append(f"{who} sent no closing identifier")
+        if state and state != "idle":
+            missing.append(f"{who} {state} at the end")
+    return "clean" if not missing else "not clean: " + "; ".join(missing)
+
+
+CLEAN_ENDS = ("closed", "peer disconnected")
+"""A session the programs ended: the station that asked closes, the other hears it."""
 
 
 def read_rows(path: Path) -> list[dict]:

@@ -415,11 +415,31 @@ class Bench:
             overlap = channel.get("overlap_s", {})
             out["overlap_s"] = overlap.get("radiated", "") if isinstance(overlap, dict) else overlap
             out["collisions"] = len(channel.get("collisions", []))
+        status: dict = {}
         with contextlib.suppress(OSError, ValueError, KeyError):
             status = json.loads((run_dir / "status_end.json").read_text())
             for who in ("a", "b"):
                 clip = status.get(who, {}).get("metrics", {}).get("clipping") or {}
                 out[f"clipping_{who}"] = clip.get("share", "")
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            audio = json.loads((run_dir / "audio_end.json").read_text())
+            for who in ("a", "b"):
+                out[f"starved_{who}"] = audio.get(who, {}).get("starved_samples", "")
+                out[f"capture_lost_ms_{who}"] = audio.get(who, {}).get("capture_skipped_ms", "")
+        logs = {}
+        for who in ("a", "b"):
+            log = run_dir / who / "aetherd.out"
+            logs[who] = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+            out[f"disconnect_{who}"] = tr.disconnect_reason(logs[who])
+        acquired = tr.acquisition_s(logs["a"])
+        out["acquisition_s"] = "" if acquired is None else f"{acquired:.2f}"
+        if logs["a"] or logs["b"]:
+            out["teardown"] = tr.teardown(
+                logs["a"],
+                logs["b"],
+                str(status.get("a", {}).get("state", "")),
+                str(status.get("b", {}).get("state", "")),
+            )
         return out
 
     # ---- the batch -------------------------------------------------------------------------
