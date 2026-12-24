@@ -33,12 +33,17 @@ screen.
 ## What it says
 
 D did what `05-round2.md` §2 asks: on draw 2 it changed rung 17 times where today's controller
-changed 44. Steadier accounts bought nothing. On that draw's trace, once each block's copies were counted
-together, rungs 5 to 11 read within a few B/s of each other (22–29 B/s), and D went back to rung 5
-eleven times. Why rung 5 delivers less in the session than its account says was not measured. E, a longer memory alone, is within the screen's noise on both channels (±8 % at 95 %
-on twenty draws).
+changed 44. Steadier choices bought nothing, because they were not better choices. On that draw's
+trace, with each block's copies counted together, rungs 5 to 11 read within a few B/s of each other
+(22–29 B/s per second of frame air), and D went back to rung 5 eleven times. Step 2 measured the
+opposite in whole sessions: held at rung 11, MPP delivered +19.8 % against the free controller,
+at rung 10 +17.9 %, at rung 7 −25.6 % (`01-diagnosis.md`). So the rung matters, and the
+controller's measure (bytes per second of the frames' own air) does not see what makes rungs 10
+and 11 better on this channel. What it leaves out was not measured; the turns and headers each
+transmission costs, which the account does not charge, are a candidate. E, a longer memory alone,
+is within the screen's noise on both channels (±8 % at 95 % on twenty draws).
 
 Two rounds and six candidates have now been screened against today's controller on Path B's
-channels; none improved MPP by the 10 % set as worth shipping. On these twenty draws beta.25
-itself delivers every message and meets ARSFI's 1,500 B/min on both channels (MPP 1,649, MPG
-1,945).
+channels. None of the six rules found the better rung, and none improved MPP by the 10 % set as
+worth shipping. On these twenty draws beta.25 itself delivers every message and meets ARSFI's
+1,500 B/min on both channels (MPP 1,649, MPG 1,945).
