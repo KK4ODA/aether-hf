@@ -1,0 +1,22 @@
+# The RadioPost client's panel on an Aether box, on loopback only: aether-box is the door to it.
+[Unit]
+Description=RadioPost client panel (Aether box)
+After=aetherd.service network-online.target
+Wants=aetherd.service network-online.target
+
+[Service]
+Type=simple
+User=radiopost
+Group=radiopost
+ExecStart=/usr/local/bin/radiopost --home /var/lib/radiopost panel --port 8620
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=radiopost
+ReadWritePaths=/var/lib/radiopost
+
+[Install]
+WantedBy=multi-user.target

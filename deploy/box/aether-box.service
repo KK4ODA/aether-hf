@@ -1,0 +1,27 @@
+# The Aether box's front door: the only program on the box that listens on the network.
+# Port 80 leads to Aether's panel, 8080 to the RadioPost client's, both behind one passcode.
+[Unit]
+Description=Aether box front door
+After=network-online.target aetherd.service radiopost-panel.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aether-box
+Group=aether-box
+ExecStart=/usr/local/bin/aether-box serve --settings /var/lib/aether-box/box.json
+Restart=on-failure
+RestartSec=5s
+# port 80 without root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=aether-box
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

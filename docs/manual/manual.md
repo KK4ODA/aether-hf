@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.94.0 |
+| **Version** | 1.95.0 |
 | **Updated** | 2026-12-25 |
-| **Describes** | Aether 0.3.0-beta.27 |
+| **Describes** | Aether 0.3.0-beta.28 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -2025,6 +2025,20 @@ you choose, at every connection.
   through SSH: run `ssh -N -L 8516:127.0.0.1:8515 barn-pi` and open `http://127.0.0.1:8516/`.
   Port 8516 keeps clear of an Aether on the house computer itself.
 
+### On a Raspberry Pi, worked from a phone
+
+An **Aether box** is a Raspberry Pi beside the radio that runs Aether and the RadioPost client,
+worked from a phone's web browser (Safari on an iPhone too). One install command on Raspberry Pi
+OS Lite (64-bit) sets it up and, run again, updates it. Open `http://aether-box.local/` on the
+phone and sign in with the passcode chosen at install: the box's page links **Aether** (this
+window) and **Mail (RadioPost)**. With no known Wi-Fi network in range the box makes its own,
+`Aether-<callsign>`, at `http://10.42.0.1/`.
+
+A session in progress always finishes without the phone. When no phone has been heard from for
+10 minutes, the box stops answering calls and beaconing, and the box's page reads **Paused**; a
+phone back on puts it all back. If Aether stops, even in a crash, the box takes the radio out of
+transmit. [The Aether box](../user/box.md) has the steps and the details.
+
 RadioPost's manual covers the rest:
 [what you need](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#3-what-you-need),
 [calling a gateway](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#8-calling-a-gateway),
@@ -2574,4 +2588,5 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.91.0 | 2026-12-22 | [Speeds: the rungs](#16-speeds-the-rungs): six faster rungs at 2300 Hz, 20 to 25, up to 9,905 bit/s, between two stations that both have them (ADR-0164, ADR-0165). |
 | 1.92.0 | 2026-12-23 | Winlink Express's five-minute timeout is held while its message can arrive within 40 minutes, not 15, so a 32 kB message at 0 dB is no longer cut ([Banners](#banners), [Winlink Express, Pat and VarAC](#21-winlink-express-pat-and-varac)). |
 | 1.93.0 | 2026-12-25 | When VarAC keys the radio, every transmission of its sessions stays under 24 seconds, inside VarAC's 25-second PTT limit ([Winlink Express, Pat and VarAC](#21-winlink-express-pat-and-varac); ADR-0166). |
-| 1.94.0 | 2026-12-25 | The **Sound-card volume** banner: Aether remembers Windows' volume for the radio's sound card after a good session and says when it changes, with **Put back** and **Keep** ([Banners](#banners)). The clipping banner and **Receive level** say about how many decibels to turn down. Setup step 2's **Radio** list on the FM air sets the level and Windows' volume for the TM-D710, FTM-6000 and IC-9700 ([Step 2. Radio interface](#step-2-radio-interface)). |
+| 1.94.0 | 2026-12-25 | [RadioPost](#23-radiopost): the Aether box, Aether and the RadioPost client on a Raspberry Pi worked from a phone's browser behind one passcode ([The Aether box](../user/box.md)). |
+| 1.95.0 | 2026-12-25 | The **Sound-card volume** banner: Aether remembers Windows' volume for the radio's sound card after a good session and says when it changes, with **Put back** and **Keep** ([Banners](#banners)). The clipping banner and **Receive level** say about how many decibels to turn down. Setup step 2's **Radio** list on the FM air sets the level and Windows' volume for the TM-D710, FTM-6000 and IC-9700 ([Step 2. Radio interface](#step-2-radio-interface)). |

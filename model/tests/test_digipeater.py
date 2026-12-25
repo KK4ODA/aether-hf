@@ -17,7 +17,7 @@ from aether_model.fm import air
 from aether_model.link.digipeater import Digipeater
 from aether_model.link.frames import CALL_BYTES, ViaBody
 from aether_model.link.granted import GrantConfig, GrantedEngine, State
-from aether_model.link.phy import TxFrame
+from aether_model.link.phy import Container, TxFrame
 from aether_model.link.sim import TwoStationSim
 
 DIGI = "WD5EMA-5"
@@ -146,6 +146,42 @@ def test_a_weaker_leg_through_the_digipeater_still_completes() -> None:
 
     sim, _a, _b, _c, data_b, data_a = _session(1, link_snr=link_snr)
     assert sim.delivered(1) == data_b and sim.delivered(0) == data_a
+    assert sim.overlaps() == []
+
+
+@pytest.mark.parametrize("sender", [0, 1])
+def test_the_digipeater_missing_whole_headers_costs_a_silent_slot_and_nothing_else(
+    sender: int,
+) -> None:
+    """D2: C never detects the control frame of three of A's (or B's) transmissions, so it
+    relays none of them; each is an exchange with nothing heard, and the session still delivers
+    both ways in full, ends clean, and no two stations ever transmit at once."""
+    sim, a, b, _c = _three(4)
+    missed: dict[float, bool] = {}
+    pick = {3, 4, 6}
+
+    def unheard(rx: int, container: object, t0: float) -> bool:
+        if rx != 2 or container is not Container.CONTROL:
+            return False
+        if t0 not in missed:
+            spans = sim.radiated(sender)
+            index = next((n for n, (s0, s1) in enumerate(spans) if s0 - 1e-6 <= t0 < s1), None)
+            missed[t0] = index in pick
+        return missed[t0]
+
+    sim.unheard = unheard
+    rng = random.Random(4)
+    data_b = bytes(rng.randrange(256) for _ in range(6000))
+    data_a = bytes(rng.randrange(256) for _ in range(3000))
+    a.connect(b.my_call, via=DIGI)
+    a.send(data_b)
+    b.send(data_a)
+    _run(sim, a, b, lambda: sim.delivered(1) == data_b and sim.delivered(0) == data_a, 900.0)
+    a.disconnect()
+    _run(sim, a, b, lambda: a.state is State.IDLE and b.state is State.IDLE, sim.t + 300.0)
+    assert sum(missed.values()) >= 3, "the test missed fewer headers than it meant to"
+    assert sim.delivered(1) == data_b and sim.delivered(0) == data_a
+    assert a.state is State.IDLE and b.state is State.IDLE
     assert sim.overlaps() == []
 
 

@@ -1,10 +1,10 @@
 # ADR-0152: The FM digipeater relays inside the master's schedule
 
-**Status:** proposed, 2026-12-16 (the author chose "one session, relay slots" on 2026-12-16, after
+**Status:** accepted, 2026-12-25, its §6 criteria met (§7.8); proposed 2026-12-16 (the author chose "one session, relay slots" on 2026-12-16, after
 the design proposal at <https://claude.ai/artifact/K67rP5WX55Ck3bc286k6FY>). Accepted when §6's
 criteria pass. Step 2, the model, and step 3, the port with its replay vectors and the relay
 words on the air, are built (§7, §7.4), step 5, the daemon, the
-host port, the control API, the panel and the manual (§7.5), and step 4, the harness (§7.6). FM only; HF unchanged. It reverses the FM proposal's
+host port, the control API, the panel and the manual (§7.5), step 4, the harness (§7.6), and the three-station formal check and the missed headers (§7.7). FM only; HF unchanged. It reverses the FM proposal's
 Decision 5 for relaying through one digipeater and amends ADR-0124 §2.2 once built.
 
 ## 1. Context
@@ -164,7 +164,8 @@ against 1.5 s. Estimates; the harness replaces them.
 - **D2, completion.** A relayed session completes in every scenario where both hops carry the
   lowest rung, including C missing frames, a fade at C, and C missing a whole header.
 - **D3, rate.** Bulk through one digipeater at least 0.40 times a direct session at the same rung
-  (median of three draws), and a chat line from caller to called in 4.5 s or less (median).
+  (median of three draws), and a chat line through the digipeater, in each direction, takes at
+  most 2.2 times a direct line on the same path (median; amended 2026-12-25, §7.8).
 - **D4, nothing else changes.** HF's granted and link vectors, and every direct FM session in the
   vectors and the harness, byte for byte or within the baseline's ranges.
 - **D5, a third station.** A station that hears only C holds its calls for the relayed session
@@ -313,3 +314,56 @@ waited for the session's end in all three draws.
 Open: the weak hop's reply runs at a tenth of the strong direction's rate (B's rate controller
 measures the hop B to C, which is the one at 14 dB, so the cost is the path's); not checked
 against a direct session on a 14 dB path.
+
+### 7.7 The formal check and missed headers (2026-12-25)
+
+`research/digipeater/tla/RelaySlots.tla` is GrantedSlots.tla with C between A and B. A and B hear
+only C; C relays what it decoded at the end plus a gap, at most the slack late, for the length of
+what it relays, and drops a relay it decoded too late for or while still on the air; B keys at the
+relay's end plus a gap, at most the slack late, or forfeits; A anchors on the relay of B's answer
+(exchange id checked) or waits the latest moment reckoned with three slacks, as
+`GrantedEngine._open_slot` does. Every frame may be lost, a whole header included. TLC finds no
+state where two of the three are on the air at once (`_safe`: 16 638 states; `_safe_big`, longer
+transmissions, two ticks of slack and decodes up to three ticks late: 317 303 states), and A is
+never more than one relayed exchange from keying. The check can fail: C keying one tick past the
+slack the others reckon with (`_clate`) and A waiting without the slacks (`_noslackwait`) each
+overlap, and `_progress` shows an exchange completes. Its output is in `out/`. Not in it: the call,
+open windows and keepalive grants, which the simulator and the harness cover.
+
+`test_the_digipeater_missing_whole_headers_costs_a_silent_slot_and_nothing_else` makes C miss the
+control frame of three of A's transmissions, then of B's: the session delivers 6 kB and 3 kB in
+full, ends clean, and nothing overlaps. With A giving up its wait at the end of B's slot planted,
+it fails both ways. D1 and D2 are met in the model, the formal check and the harness; D3's chat
+half waits for the author's pass line (§7.2), and the bench (step 6) needs a Windows PC with
+Winlink Express.
+
+### 7.8 The chat criterion, settled (2026-12-25)
+
+The author chose on 2026-12-25, before the rerun: a chat line through the digipeater takes at most
+2.2 times a direct line on the same path, in each direction. 2.2 is §4's estimate of a relayed
+exchange against a direct one, written before any run. It replaces "4.5 s from caller to called",
+which judged one direction and an absolute time that the direct path itself does not meet in the
+model (§7.2).
+
+The method, written before the run. `fm-digi-chat` and its twin `fm-direct-chat` (the same path,
+30 dB CNR on a 12.5 kHz channel, the same script: a call, then 120 bytes from A, 120 from B, 120
+from A, 120 from B), three draws each (`--seeds 3`: seeds 11, 1011, 2011). A line's time is the
+harness's: from the `send` on the sender's control API to the last byte counted delivered at the
+other end, in air seconds, to the tenth (`session_matrix.py` had printed whole seconds). For each
+direction, the median of the six lines of the three draws, relayed over direct, is the ratio; both
+ratios at most 2.2 pass. A run that does not connect, deliver every line and end clean is a failed
+run, not a slow line, and fails D2. Judged on this build's daemon, no other change.
+
+The run (`0.3.0-beta.27`'s tree, 2026-12-25), every run connected, delivered every line, ended clean,
+with no collision and no radiated overlap:
+
+| Line | Through C, six lines | Direct, six lines | Median ratio |
+|---|---|---|---|
+| A to B (caller to called) | 4.0, 4.1 ×5 s | 2.0 ×6 s | 4.1 / 2.0 = 2.05 |
+| B to A (called to caller) | 4.5 ×3, 4.6 ×3 s | 2.4, 2.5 ×2, 2.6 ×3 s | 4.55 / 2.55 = 1.78 |
+
+Both directions pass. The three draws differ by a tenth of a second at 30 dB CNR, so the medians
+say little about a weak path, which D3 does not judge. The model's 7.25 s line from A (§7.2) came
+from lines typed at random moments of the session; the harness sends each line the moment the
+last one arrived, so its lines do not wait out an open window. With D1, D2, D4 and D5 met (§7.6,
+§7.7), the ADR is accepted; the bench (step 6) and the air (step 7) remain.

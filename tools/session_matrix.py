@@ -1207,7 +1207,7 @@ def step(run: Run, text: str) -> bool:
         )
         took = max(run.air_s() - began, 0.1)
         run.transfers.append(
-            f"{word} {n} B {took:.0f} s {8 * n / took:.0f} bps" if ok else f"{word} {n} B lost"
+            f"{word} {n} B {took:.1f} s {8 * n / took:.0f} bps" if ok else f"{word} {n} B lost"
         )
         run.delivered_ok &= ok
         return ok
@@ -1398,7 +1398,7 @@ def step(run: Run, text: str) -> bool:
         )
         took = max(run.air_s() - began, 0.1)
         run.transfers.append(
-            f"{word} {n} B {took:.0f} s {8 * n / took:.0f} bps" if ok else f"{word} {n} B lost"
+            f"{word} {n} B {took:.1f} s {8 * n / took:.0f} bps" if ok else f"{word} {n} B lost"
         )
         run.delivered_ok &= ok
         return ok

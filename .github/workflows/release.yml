@@ -237,7 +237,7 @@ jobs:
 
       - name: Build
         working-directory: core
-        run: cargo build --release -p aetherd
+        run: cargo build --release -p aetherd -p aether-box
 
       - name: Package
         shell: bash
@@ -254,6 +254,10 @@ jobs:
           fi
           if [[ "$triple" == *linux* ]]; then
             cp deploy/aetherd.service "dist/$name/"  # systemd; a Mac gateway is its own story
+            # the Aether box (docs/user/box.md): its front door and its units, which
+            # deploy/box/install.sh takes from this archive
+            cp core/target/release/aether-box "dist/$name/"
+            cp -r deploy/box "dist/$name/box"
           fi
           cp -r app/ui "dist/$name/ui"
           cp LICENSE-MIT LICENSE-APACHE docs/user/gateway-kit.md docs/user/frequency-plan.md "dist/$name/"
