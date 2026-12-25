@@ -955,22 +955,18 @@ fn the_decisions_name_the_files_authority() {
 }
 
 #[test]
-fn the_us_file_is_a_draft_until_someone_checks_it() {
+fn the_us_file_is_checked_by_kk4oda() {
     let us = profile::load("us-fcc-part97").expect("loads");
     assert_eq!(us.format, 2);
-    assert_eq!(us.check.status, profile::CheckStatus::Draft);
-    assert!(us.check.checked_by.is_none());
-    assert!(
-        us.check.sentence().starts_with("Draft:"),
-        "{}",
-        us.check.sentence()
-    );
+    assert_eq!(us.check.status, profile::CheckStatus::Checked);
+    assert!(us.check().is_ok());
+    assert_eq!(us.check.sentence(), "Checked by KK4ODA on 2026-12-25.");
 }
 
 #[test]
 fn a_file_that_says_it_is_checked_must_name_who_checked_it() {
     let mut us = profile::load("us-fcc-part97").expect("loads");
-    us.check.status = profile::CheckStatus::Checked;
+    us.check.checked_by = None;
     assert!(us.check().is_err());
     us.check.checked_by = Some(profile::Checker {
         name: "A Checker".to_owned(),
@@ -1000,7 +996,7 @@ fn the_view_shows_a_class_its_data_and_automatic_segments() {
     let us = profile::load("us-fcc-part97").expect("loads");
     let v = view::view(&us, Some("general"));
     assert_eq!(v["class"], "general");
-    assert_eq!(v["checked"], false);
+    assert_eq!(v["checked"], true);
     let twenty = v["bands"]
         .as_array()
         .expect("bands")

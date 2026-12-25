@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.97.0 |
+| **Version** | 1.98.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | Aether 0.3.0-beta.28 |
 | **Licence** | CC BY 4.0 |
@@ -584,7 +584,7 @@ settings.
   a 200 W radio down for data is easy, and that much power into a mobile antenna puts RF into
   the CAT cable.
 
-![Setup step 1 under the US draft for a General licensee: the Rules list marks the file a draft, and What this station may do says the file is not yet checked by a local ham, that unattended operation is allowed only in the automatic segments, that messages for others may go to 49 countries, and lists each band's privileges, data segment and unattended range in kHz](screens/setup-rules.png)
+![Setup step 1 under the US file for a General licensee: What this station may do says KK4ODA checked the file on 25 December 2026, that unattended operation is allowed only in the automatic segments, that messages for others may go to 49 countries, and lists each band's privileges, data segment and unattended range in kHz](screens/setup-rules.png)
 
 *Figure 15. Setup step 1: what this station may do under the rules file and class chosen.*
 
@@ -1707,7 +1707,8 @@ control, because it cannot tell whether your licence allows unattended operation
 Aether has two files. *United States — FCC Part 97* is written from the e-CFR. *United Kingdom —
 Ofcom amateur licence* is written from Ofcom's licence conditions booklet (OFW611, published
 21 February 2024): the bands and classes of its Schedule 1, the 5 MHz ranges, and the conditions
-for unattended operation of Condition 6. Both are drafts. The licence's limits on power (a data
+for unattended operation of Condition 6. The United States file is checked: KK4ODA read it
+against Part 97 on 25 December 2026. The United Kingdom file is a draft until a UK ham checks it. The licence's limits on power (a data
 station's 5 W ERP, for one) are conditions Aether cannot measure: the box *What this station may
 do* lists them in the tooltip of its *Automatic control* line.
 
@@ -2624,3 +2625,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.95.0 | 2026-12-25 | The **Sound-card volume** banner: Aether remembers Windows' volume for the radio's sound card after a good session and says when it changes, with **Put back** and **Keep** ([Banners](#banners)). The clipping banner and **Receive level** say about how many decibels to turn down. Setup step 2's **Radio** list on the FM air sets the level and Windows' volume for the TM-D710, FTM-6000 and IC-9700 ([Step 2. Radio interface](#step-2-radio-interface)). |
 | 1.96.0 | 2026-12-25 | Rules files for any country: Setup step 1's **Rules** offers safe mode where Aether has no file for your country, marks a file no local ham has checked as a draft, takes the licence classes from the file, and shows *What this station may do* under the file and class chosen ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules); ADR-0167). |
 | 1.97.0 | 2026-12-25 | A second rules file, *United Kingdom — Ofcom amateur licence*, a draft written from Ofcom's licence conditions; Save sets the ITU region to the file's; the United States file gains 2 m, 1.25 m and 70 cm (data on 70 cm from 430 MHz, §97.303(m)(1)), which RadioPost's forwarding windows read; the *Automatic control* line's tooltip lists the conditions Aether cannot check ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
+| 1.98.0 | 2026-12-25 | The United States rules file is checked: Setup says *Checked by KK4ODA on 2026-12-25* and the Rules list no longer marks it a draft; the United Kingdom file stays a draft ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
