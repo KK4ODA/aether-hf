@@ -2,7 +2,8 @@
 
 Status: criteria written 2026-12-25, before any run. The first run passed all eight but simulated
 3 h 22 min of net, short of the four hours ADR-0162 §5 asks for, so it does not meet the gate.
-C9 and a paced rerun were added the same day, before that run.
+C9 and a paced rerun were added the same day; Facundo stopped the rerun ("the testing is
+sufficient") and accepted the first run in place of the four hours.
 
 The four-hour net (`bench/scenarios/chat/80m-chat-net-4h-500.toml`, ADR-0162 §5) is step 6's
 last gate. On 2026-12-19 it stopped at 4497 of its 15600 s of air (`04-gates-5b-6.md`): the
@@ -113,4 +114,6 @@ the four-hour gate of ADR-0162 §5 is not met by this run.
 
 The scenario's last step is now `round-at 1200` (a harness step: wait until 1200 s of air after
 the round began), so each round lasts exactly twenty minutes and the twelve make 14400 s. Same
-seed, daemon and server. Started 2026-12-25 22:06 UTC.
+seed, daemon and server. Started 2026-12-25 22:06 UTC and stopped at 22:21 at Facundo's word: he
+judged the first run's 3 h 22 min sufficient. Step 6's gate is closed by his decision, with C9
+not met.
