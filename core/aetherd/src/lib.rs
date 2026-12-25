@@ -11,6 +11,7 @@
 
 pub mod advice;
 pub mod advice_trace;
+pub mod agw;
 pub mod air;
 pub mod audio;
 pub mod busy;

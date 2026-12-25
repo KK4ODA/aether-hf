@@ -257,6 +257,11 @@ pub fn settings(request: &Request, port: u16) -> String {
     kiss.insert("enabled".into(), false.into());
     kiss.insert("bind".into(), bind(8100).into());
     table.insert("kiss".into(), kiss.into());
+    // the AGW port, served on the FM air only (ADR-0125 §8): AGWPE's 8000 up by ten a radio
+    let mut agw = toml::Table::new();
+    agw.insert("enabled".into(), false.into());
+    agw.insert("bind".into(), bind(8000).into());
+    table.insert("agw".into(), agw.into());
     if request.air == "fm" {
         let mut rules = toml::Table::new();
         rules.insert("profile".into(), "none".into());
@@ -766,6 +771,7 @@ mod tests {
         assert_eq!(table["control"]["bind"].as_str(), Some("127.0.0.1:8535"));
         assert_eq!(table["host"]["bind"].as_str(), Some("127.0.0.1:8320"));
         assert_eq!(table["kiss"]["bind"].as_str(), Some("127.0.0.1:8120"));
+        assert_eq!(table["agw"]["bind"].as_str(), Some("127.0.0.1:8020"));
         assert_eq!(table["ptt"]["kind"].as_str(), Some("serial"));
         assert_eq!(table["regulatory"]["profile"].as_str(), Some("none"));
         assert!(table["audio"].get("output").is_none());

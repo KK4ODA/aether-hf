@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.99.0 |
+| **Version** | 1.101.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | Aether 0.3.0-beta.28 |
 | **Licence** | CC BY 4.0 |
@@ -850,6 +850,10 @@ quiet leaves the signal inside the sound card's own noise.
   `WD5EMA-4`; left empty, it is the station's own. Takes effect at once.
 - **KISS programs**: opens a KISS-over-TCP port for APRS and packet programs, and for VarAC's
   broadcasts and relay notifications ([KISS programs](#24-kiss-programs)).
+- **AGW programs** (FM radios only): opens an AGW port for packet programs that connect to other
+  stations, such as RMS Packet and Winlink Express's *Packet Winlink*
+  ([AGW programs](#agw-programs)). **AGW port** below it says whether it listens and how many
+  programs and connections it has.
 - **VarAC**: VarAC's folder (found by itself at `C:\VarAC`), the VarAC profile to copy, and
   **Set up**, which writes a VarAC profile that runs on Aether and saves the Aether profile
   *VarAC default* ([VarAC in one step](#varac-in-one-step)). Once they are made the button reads
@@ -1733,6 +1737,7 @@ Programs reach Aether through ports on the same computer. Each kind has its own.
 | 8300 and 8301 | The external programs port, VARA-compatible (Setup step 5, *External programs*) | Winlink Express, Pat, VarAC, RMS Trimode |
 | 8600 | Aether's RPMI port, RadioPost's own language, on this computer only. Each added radio's is its control port plus 85 (8610, 8620, …) | RadioPost and RadioPost Gateway, which find it by themselves |
 | 8100 | The KISS port, off until you turn it on (Setup step 5, *KISS programs*) | APRS and packet programs, VarAC's broadcasts and relay notifications |
+| 8000 | The AGW port, FM radios only, off until you turn it on (Setup step 5, *AGW programs*); an added radio's is 8010, 8020, … | RMS Packet, Winlink Express's *Packet Winlink*, Pat, packet and APRS programs set up for AGWPE or Dire Wolf |
 | 8525, 8535, … | The control port of each radio added with **+ Add a radio**; its external programs and KISS ports are 8310 and 8110 for the first, and up by ten for each after ([Radios](#radios)) | RadioPost or RadioPost Gateway on that radio, such as an FM radio beside the HF one |
 
 RadioPost still asks for the control port's address (`ws://127.0.0.1:8515/v1`, or the added
@@ -2111,6 +2116,29 @@ change.
   whose audio is cut above the voice band cannot be read this way: keep its squelch closed.
 
 [KISS programs](../user/kiss.md) has the details for each program.
+
+### AGW programs
+
+On an FM radio, Setup step 5 also has **AGW programs**. It opens the port AGWPE and Dire Wolf
+serve, `127.0.0.1` port 8000, so a packet program set up for either needs no change. An added
+radio's AGW port is 8010 for the first, 8020 for the second, and so on: type it into the program.
+
+On this port the program asks for a connection to another station, and Aether runs the AX.25
+connection for it: the call, the acknowledgements, the frames sent again, and the end. The
+program only sends and receives its text. This suits a packet gateway or a Winlink client
+better than the KISS port, because Aether sizes the connection's timers for the radio.
+
+- A program registers its callsign, and Aether answers calls to it for that program. A callsign
+  one program registered is refused to another until the first lets it go or closes.
+- One callsign may have several connections at once, one for each station that calls it.
+- A connection's frames go in one transmission, up to four at a time, 128 bytes each.
+- *Monitor* in a program shows every frame heard; a program can also send and hear single
+  frames outside a connection, as APRS programs do.
+- An Aether FM session holds the port's frames until it ends, as it holds the KISS port's.
+- Keep the address at `127.0.0.1` unless the program runs on another computer of yours, on a
+  network you trust: anyone who can reach the port can make your station transmit.
+
+The port runs at 1200 Bd, in the format **Packet format** sets. 9600 Bd is not built yet.
 
 ## 25. Several programs on one station
 
@@ -2633,3 +2661,5 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.97.0 | 2026-12-25 | A second rules file, *United Kingdom — Ofcom amateur licence*, a draft written from Ofcom's licence conditions; Save sets the ITU region to the file's; the United States file gains 2 m, 1.25 m and 70 cm (data on 70 cm from 430 MHz, §97.303(m)(1)), which RadioPost's forwarding windows read; the *Automatic control* line's tooltip lists the conditions Aether cannot check ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
 | 1.98.0 | 2026-12-25 | The United States rules file is checked: Setup says *Checked by KK4ODA on 2026-12-25* and the Rules list no longer marks it a draft; the United Kingdom file stays a draft ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
 | 1.99.0 | 2026-12-25 | On Aether FM's air the KISS port is a packet TNC: a program's frames go as one transmission, its TXDELAY is kept, and a program on the external programs port no longer holds them back ([KISS programs](#24-kiss-programs); ADR-0125 §7). |
+| 1.100.0 | 2026-12-25 | On Aether FM's air the KISS port is a packet TNC: a program's frames go as one transmission, its TXDELAY is kept, and a program on the external programs port no longer holds them back ([KISS programs](#24-kiss-programs); ADR-0125 §7). |
+| 1.101.0 | 2026-12-25 | [AGW programs](#agw-programs): on an FM radio Setup step 5 opens an AGW port (8000), where Aether runs AX.25 connections for packet programs such as RMS Packet and Winlink Express's *Packet Winlink* (configuration schema 22, `[agw]`; ADR-0125 §8). |

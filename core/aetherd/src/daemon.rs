@@ -498,7 +498,7 @@ fn run() -> Result<Exit, String> {
     let (handle, control) = channel();
     daemon.control_handle = Some(handle.clone());
     let _servers = start_servers(&config, handle, &mut daemon)?;
-    sync_kiss(&mut station, &mut daemon);
+    sync_ports(&mut station, &mut daemon);
 
     if let Some(call) = &args.call {
         station.connect(call).map_err(str::to_owned)?;
@@ -594,7 +594,7 @@ pub fn run_embedded(embedded: Embedded) -> Result<Ended, String> {
     let (handle, control) = channel();
     daemon.control_handle = Some(handle.clone());
     let _servers = start_servers(&config, handle, &mut daemon)?;
-    sync_kiss(&mut station, &mut daemon);
+    sync_ports(&mut station, &mut daemon);
     serve(
         &config,
         &mut station,
@@ -997,6 +997,74 @@ fn sync_kiss(station: &mut Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
             }
             daemon.kiss_error = Some(error);
             daemon.kiss_retry_at = Some(std::time::Instant::now() + KISS_RETRY);
+        }
+    }
+}
+
+/// Keep the KISS and AGW ports as the configuration says.
+fn sync_ports(station: &mut Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
+    sync_kiss(station, daemon);
+    sync_agw(station, daemon);
+}
+
+/// Keep the AGW port as the configuration says (ADR-0125 §8), as `sync_kiss` keeps the KISS
+/// port: started, stopped, or started again when its address changes; tried again every
+/// `KISS_RETRY` while its address is held; its notes to the log.
+fn sync_agw(station: &mut Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
+    let state = format!("{:?}", station.state());
+    let say = |daemon: &mut DaemonState| {
+        if let Some(server) = &daemon.agw {
+            for note in server.take_notes() {
+                let level = if note.warn { Level::Warn } else { Level::Info };
+                daemon.log.record(level, "agw", &note.text, &state);
+            }
+        }
+    };
+    say(daemon);
+    let wanted = daemon.config.agw_config();
+    let desired = wanted.enabled.then_some(wanted);
+    let changed = desired != daemon.agw_tried;
+    let retry = !changed
+        && daemon.agw.is_none()
+        && desired.is_some()
+        && daemon
+            .agw_retry_at
+            .is_some_and(|at| std::time::Instant::now() >= at);
+    if !changed && !retry {
+        return;
+    }
+    if changed
+        && let (Some(server), Some(wanted)) = (&daemon.agw, &desired)
+        && server.retune(wanted)
+    {
+        daemon.agw_tried.clone_from(&desired);
+        return;
+    }
+    daemon.agw_tried.clone_from(&desired);
+    if daemon.agw.take().is_some() {
+        daemon
+            .log
+            .record(Level::Info, "agw", "the AGW port is closed", &state);
+    }
+    let previous = daemon.agw_error.take();
+    daemon.agw_retry_at = None;
+    let Some(config) = desired else {
+        return;
+    };
+    let Some(handle) = daemon.control_handle.clone() else {
+        return;
+    };
+    match crate::agw::server::AgwServer::start(&config, &handle) {
+        Ok(server) => {
+            daemon.agw = Some(server);
+            say(daemon);
+        }
+        Err(error) => {
+            if previous.as_deref() != Some(error.as_str()) {
+                daemon.log.record(Level::Error, "agw", &error, &state);
+            }
+            daemon.agw_error = Some(error);
+            daemon.agw_retry_at = Some(std::time::Instant::now() + KISS_RETRY);
         }
     }
 }
@@ -1725,7 +1793,7 @@ fn serve(
 
         let pass_began = std::time::Instant::now();
         answer_commands(station, control, daemon, stopping, restarting);
-        sync_kiss(station, daemon);
+        sync_ports(station, daemon);
         log_host_notes(station, control, daemon);
         log_rpmi_notes(station, daemon);
         // what the host program attached says about answering calls; one that has gone takes

@@ -387,6 +387,25 @@ pub const RULES: &[Rule] = &[
               -4; empty is the station's own (ADR-0152)",
         ..rule("digipeater.callsign")
     },
+    // ── the AGW port (ADR-0125 §8) ───────────────────────────────────────────────────
+    Rule {
+        // whether other programs on this computer may make it transmit is the machine's, as
+        // the KISS port's address is
+        scope: Scope::Machine,
+        why: "whether packet programs on this computer reach the FM air through AGWPE's port \
+              (ADR-0125 §8)",
+        ..rule("agw.enabled")
+    },
+    Rule {
+        scope: Scope::Machine,
+        why: "where the AGW port listens: 8000 is AGWPE's, which packet programs assume",
+        ..rule("agw.bind")
+    },
+    Rule {
+        scope: Scope::Machine,
+        why: "log what each AGW client asks and each link does, never what it carries",
+        ..rule("agw.trace")
+    },
 ];
 
 /// The rule for a key: its own, the rule of the table it is in, or the default.
@@ -507,6 +526,11 @@ packet_format = "fx25"
 [digipeater]
 enabled = false
 callsign = ""
+
+[agw]
+enabled = false
+bind = "127.0.0.1:8000"
+trace = false
 
 [log]
 format = "text"

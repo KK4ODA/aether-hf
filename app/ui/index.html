@@ -1141,6 +1141,16 @@
                   <option value="il2p">IL2P</option>
                 </select>
               </div>
+              <div class="row" id="agw-row" hidden>
+                <label for="agw-enabled" title="Packet programs on the AGW port: RMS Packet, Winlink Express's Packet Winlink, Pat and APRS programs set up for AGWPE or Dire Wolf">AGW programs</label>
+                <input id="agw-host" title="The address the AGW port listens on: 127.0.0.1 lets only programs on this computer in" type="text" class="address" value="127.0.0.1" spellcheck="false" aria-label="AGW listen address" />
+                <input id="agw-port" title="The AGW port: 8000 is AGWPE's and Dire Wolf's, so a program set up for either needs no change" type="text" inputmode="numeric" class="port" value="8000" aria-label="AGW port" />
+                <label class="check" title="Open an AGW port: packet programs register callsigns, make and answer AX.25 connections, and send and hear UI frames; the station runs the connections for them, with their timers sized for the radio"><input id="agw-enabled" title="Open an AGW port for packet programs" type="checkbox" /> On</label>
+              </div>
+              <div class="row" id="agw-state-row" hidden>
+                <label for="agw-state" title="The AGW port's state">AGW port</label>
+                <span class="kiss-state" id="agw-state" title="Whether the AGW port is listening, where, and how many programs and connections it has" role="status">off</span>
+              </div>
               <div class="row" id="digipeater-row" hidden>
                 <label for="digipeater-enabled" title="Relay other stations' FM sessions, as VARA FM's digipeater does">Digipeater</label>
                 <input id="digipeater-callsign" title="The callsign other stations call through, such as WD5EMA-4; left empty, the station's own callsign" type="text" class="call" spellcheck="false" placeholder="own callsign" aria-label="Digipeater callsign" />
