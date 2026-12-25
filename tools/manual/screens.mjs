@@ -414,7 +414,9 @@ function regulatoryView(params = {}) {
     id: RULES.id, name: RULES.name, country: RULES.country, authority: RULES.authority,
     authority_short: RULES.authority_short, source: RULES.source, rules_as_of: RULES.rules_as_of,
     check: RULES.check, checked: RULES.check.status === "checked",
-    check_sentence: `Draft: written from ${RULES.check.written_from}, not yet checked by a local ham.`,
+    check_sentence: RULES.check.status === "checked"
+      ? `Checked by ${RULES.check.checked_by.name} on ${RULES.check.checked_by.on}.`
+      : `Draft: written from ${RULES.check.written_from}, not yet checked by a local ham.`,
     classes: RULES.classes, class: cls, bands,
     automatic: {allowed: auto.allowed, rule: auto.segments_rule,
                 sentence: `Automatic control only inside the automatic segments (${auto.segments_rule}).`},

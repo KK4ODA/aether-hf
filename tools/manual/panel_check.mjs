@@ -121,16 +121,17 @@ const DEBUG_LOST = `(async () => {
 const CHECKS = [
   {
     scene: "setup-rules",
-    what: "Setup step 1's rules (ADR-0167): a draft file says so, What this station may do follows the licence class, safe mode needs no class and shows no bands",
+    what: "Setup step 1's rules (ADR-0167): the checked US file says who checked it, What this station may do follows the licence class, safe mode needs no class and shows no bands",
     page: `(async () => {
       const out = [], $ = (id) => document.getElementById(id);
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const us = [...$("reg-profile").options].find((o) => o.value === "us-fcc-part97");
-      if (!us || !us.textContent.includes("draft, not yet checked")) out.push("the US file is not marked a draft: " + us?.textContent);
+      if (!us || us.textContent.includes("draft")) out.push("the checked US file is marked a draft: " + us?.textContent);
       if (![...$("reg-profile").options].some((o) => o.value === "safe")) out.push("Rules offers no safe mode");
       const box = $("reg-view");
       if (box.hidden) return out.concat(["What this station may do is hidden under the US file"]);
-      if ($("reg-view-check").dataset.check !== "draft") out.push("the file's line is not marked draft");
+      if ($("reg-view-check").dataset.check !== "checked") out.push("the file's line is not marked checked");
+      if (!$("reg-view-check").textContent.startsWith("Checked by KK4ODA")) out.push("the file's line says " + $("reg-view-check").textContent);
       for (const id of ["reg-view", "reg-view-check", "reg-view-automatic", "reg-view-third", "reg-view-table"])
         if (!$(id).title && !$(id).closest("[title]")) out.push(id + " has no tooltip");
       const classes = [...$("reg-license").options].map((o) => o.value).filter(Boolean);
