@@ -56,3 +56,27 @@ ADR-0152 step 6 named one, and the chat timing is judged on the harness (§7.8).
 A failed trial is reported with the host trace (`[host] trace = true` on A and B) and the three
 logs before anything changes. A program behaving outside VARA FM's published commands is
 recorded as the program's, not fixed in Aether without the author's word.
+
+## Results (2026-12-25, HAM-MiniPC)
+
+aetherd 0.3.0-beta.28 (the release zip, SHA-256 checked), the channel server from master
+`85758318`, FM narrow on a 12.5 kHz channel in real time, two scratch Winlink Express 1.8.6.0
+copies (KK4ODA at A, WD5EMA at B). C ran as N0DIG with digipeater callsign WD5EMA-5. Winlink
+Express's *Vara FM P2P* window has a digipeater field, and it sent `CONNECT <me> <them> VIA
+WD5EMA-5` itself.
+
+| Run | Caller told | 6,000 B attachment | Arrived after | End | C relayed / dropped | Overlaps |
+|---|---|---|---|---|---|---|
+| t1-r1 | `CONNECTED KK4ODA WD5EMA VIA WD5EMA-5 NARROW` | SHA-256 match | 85.0 s | own | 12 / 0 | 0 |
+| t1-r2 | same | match | 78.3 s | own | 12 / 0 | 0 |
+| t1-r3 | same | match | 86.5 s | own | 12 / 0 | 0 |
+| t2-r1 | `CONNECTED WD5EMA KK4ODA VIA WD5EMA-5 NARROW` | match | 122.3 s | own | 12 / 0 | 0 |
+| t2-r2 | same | match | 89.6 s | own | 12 / 0 | 0 |
+| t2-r3 | same | match | 81.9 s | own | 12 / 0 | 0 |
+| t3-r1..r3 | no session, `DISCONNECTED` | n/a | n/a | no answer | 2 / 0 (one relay a try) | 0 |
+
+All nine runs pass every line: no two stations keyed at once, no daemon fault, every session
+ended with a disconnect and its acknowledgement. Winlink Express sent only `MYCALL`, `LISTEN`,
+`CONNECT ... VIA` and `DISCONNECT`; both copies sent `DISCONNECT` three or four times a second
+apart at each end, and Aether closed once. No chat program was tried. Logs:
+`C:\Dev\AetherBench\digi-2026-12-25\` on HAM-MiniPC.
