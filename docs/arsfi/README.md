@@ -12,6 +12,7 @@ the invalid ones included, is under `bench/arsfi/record-beta26/`.
 
 | Document | What it holds |
 |---|---|
+| [claim.md](claim.md) | The paths claimed (both) and the known limitations |
 | [release-summary-beta26.md](release-summary-beta26.md) | The build: its files, checksums, what changed since the previous build tested, its licence |
 | [requirements-map.md](requirements-map.md) | Each Section 4 requirement, how Aether meets it, the host-interface lines a Winlink program sees, and the evidence |
 | [sysop.md](sysop.md) | How a gateway's sysop enables, disables and rolls back Aether, and what to send when asking for help |
@@ -40,5 +41,5 @@ kk4oda@gmail.com.
 
 * The 99 % occupied bandwidth measured at the radio's RF output into a dummy load (Part B).
   The audio measurement above is Part A.
-* The claimed path and the list of limitations, which the author writes. The busy-channel
-  result above is one of them.
+* The author's confirmation of the limitations listed in [claim.md](claim.md). Both paths are
+  claimed.
