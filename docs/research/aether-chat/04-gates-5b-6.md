@@ -71,4 +71,4 @@ At this speed the whole net takes about 7.5 hours of wall time, over both this c
 
 ## Verdict
 
-Broadcast files reach every listener with little repair air, an emergency now goes in the next transmission that can carry it at both bandwidths, and an hour of net control leaves the table, the exports and the daemons as they should be. Five rounds of the four-hour net ran clean; its last three hours have not been run. They ran on 2026-12-25 with the channel server's paths in worker processes: all twelve rounds passed (`05-four-hour-net.md`).
+Broadcast files reach every listener with little repair air, an emergency now goes in the next transmission that can carry it at both bandwidths, and an hour of net control leaves the table, the exports and the daemons as they should be. Five rounds of the four-hour net ran clean; its last three hours have not been run. On 2026-12-25, with the channel server's paths in worker processes, all twelve rounds passed in 3 h 22 min of air, short of four hours; a paced four-hour rerun is in `05-four-hour-net.md`.

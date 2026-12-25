@@ -288,6 +288,7 @@ class Run:
     # when each of a station's UI frames was written to its KISS port, in air seconds
     packet_times: dict[str, list[float]] = field(default_factory=dict)
     outage_until: float = 0.0
+    round_began: float = 0.0
     resources: dict[str, list[tuple[float, int, int]]] = field(default_factory=dict)
     air_read: float = 0.0
     # what went wrong with the run itself, judged a failure whatever the scenario expects: the
@@ -2339,6 +2340,12 @@ def step(run: Run, text: str) -> bool:
         until = float(arg)
         run.wait(f"air at {arg} s", lambda: run.air_s() >= until, max(until - run.air_s(), 0) + 5)
         return True
+    if word == "round-at":
+        # until this second of air after the round began: a net paced at a fixed interval
+        # (``round-at 1200``: every twenty minutes), however soon the round's steps ended
+        until = run.round_began + float(arg)
+        run.wait(f"round at {arg} s", lambda: run.air_s() >= until, max(until - run.air_s(), 0) + 5)
+        return True
     if word in ("clear", "busy"):
         # ``clear a 4``: a's busy detector reads clear, and stays clear 2 s of air, within 4 s of
         # air (ADR-0078: the floor after an AGC let go); ``busy a 2``: it reads busy within 2 s
@@ -2869,6 +2876,7 @@ def run_one(
         )
         stopped = False
         for i, steps in enumerate(rounds):
+            run.round_began = run.air_s()
             for text in steps:
                 if not step(run, text) and not keep_going:
                     stopped = True

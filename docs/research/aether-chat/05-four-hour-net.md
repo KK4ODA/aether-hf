@@ -1,6 +1,8 @@
 # Aether Chat: the four-hour net
 
-Status: criteria written 2026-12-25, before any run; run the same day: pass on all eight.
+Status: criteria written 2026-12-25, before any run. The first run passed all eight but simulated
+3 h 22 min of net, short of the four hours ADR-0162 §5 asks for, so it does not meet the gate.
+C9 and a paced rerun were added the same day, before that run.
 
 The four-hour net (`bench/scenarios/chat/80m-chat-net-4h-500.toml`, ADR-0162 §5) is step 6's
 last gate. On 2026-12-19 it stopped at 4497 of its 15600 s of air (`04-gates-5b-6.md`): the
@@ -44,6 +46,14 @@ net. One run, seed 616 (the scenario's own), aetherd built from master `8575831`
 | C7 | Exports | 12, each holding the journal |
 | C8 | Daemons' resources | from the first round's end to the last, every daemon: memory +50 MB at most, open files +10, threads +2 |
 
+C3 as first written set no length: the 12 rounds had only to finish inside the 15600 s budget.
+ADR-0162 §5 asks for "a harness exercise of four hours", so a ninth line was added after the first
+run and before the second:
+
+| | Criterion | Pass line |
+|---|---|---|
+| C9 | Length | at least 14400 s of air from the first round's start to the last round's end |
+
 A miss on any line is reported as a miss. C4 and C6 are this document's additions: the harness
 judges only the last roll call (`roll_answered`), and its net check passes an empty table, so
 both are read from the run's own lines (`roll call N of 6`, `net check N: …`).
@@ -71,11 +81,13 @@ above is what says the channel is the same.
 The keyings differ by up to 60 ms because the harness lands a step a block or so apart from one run
 to the next.
 
-## The run
+## The first run: 3 h 22 min
 
 2026-12-25, 19:41 to 22:05 UTC, 8660 s of wall time for 12132 s of air (1.40 times real time).
-All twelve rounds' steps ran in 12132 s of air. The scenario's 15600 s is its budget, so the net
-ended there, 3 h 22 min of air.
+All twelve rounds' steps ran in 12132 s of air, the whole net with its setup: 3 h 22 min. The
+scenario's 15600 s is a budget, not a length. Each round's script ends with a fixed wait, and the
+roll call allowed 400 s ended in 90.5 s, so a round took about 1010 s where the scenario's text
+says every twenty minutes.
 
 | | Criterion | Result | |
 |---|---|---|---|
@@ -91,9 +103,14 @@ ended there, 3 h 22 min of air.
 Net control keyed 132 times, WC4Y (the task's station) 60, ND1J and KE4QCM (the status
 reports) 36 each, the other three stations 24 each.
 
-## Verdict
+## The first run's verdict
 
-The four-hour net passes on every criterion: twelve rounds with seven stations, no collision, every
-roll call 6 of 6, the net table right and full at each check, and no daemon growing. Step 6's gate
-is met. The scenario now runs in under two and a half hours of wall time with `--channel-workers
-3` on a four-core machine, so it fits the weekly's 5-hour `long` job if it is wanted there.
+C1 to C8 pass: twelve rounds with seven stations, no collision, every roll call 6 of 6, the net
+table right and full at each check, and no daemon growing. C9 misses: 12132 s against 14400. So
+the four-hour gate of ADR-0162 §5 is not met by this run.
+
+## The paced rerun
+
+The scenario's last step is now `round-at 1200` (a harness step: wait until 1200 s of air after
+the round began), so each round lasts exactly twenty minutes and the twelve make 14400 s. Same
+seed, daemon and server. Started 2026-12-25 22:06 UTC.
