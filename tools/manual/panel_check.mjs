@@ -683,6 +683,30 @@ const CHECKS = [
     })()`,
   },
   {
+    // P10-7: Windows put a USB codec back to 100 after an update
+    scene: "a sound-card volume Windows changed",
+    define: {timeline: "idle", levelsChanged: [{
+      side: "playback", device: "Speakers (USB Audio CODEC)", by_db: 18.6, kept_at_ms: 1766000000000,
+      was: {scalar: 0.3, db: -18.6, muted: false}, now: {scalar: 1.0, db: 0.0, muted: false},
+      why: "after the session with WD5EMA"}]},
+    what: "a volume that moved since the last good session: the banner says both, and Put back answers it",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const banner = $("levels-banner");
+      if (banner.hidden) out.push("the levels banner is hidden");
+      const text = $("levels-banner-text").textContent;
+      if (!text.includes("Speakers (USB Audio CODEC) is 100 (+18.6 dB); it was 30 after the session with WD5EMA"))
+        out.push("the levels banner reads '" + text + "'");
+      for (const id of ["btn-levels-restore", "btn-levels-keep", "btn-levels-dismiss"])
+        if (!$(id).title) out.push(id + " has no tooltip");
+      $("btn-levels-restore").click();
+      await sleep(1500);
+      if (!banner.hidden) out.push("the levels banner stayed after Put back");
+      return out;
+    })()`,
+  },
+  {
     // ADR-0138 §9: K5DAT's linbpq stepped between 500 and 2300 Hz channels with Scans channels
     // off, 2026-12-08
     scene: "a program scanning with Scans channels off",

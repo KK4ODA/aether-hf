@@ -239,6 +239,10 @@ function onEvent(frame) {
       // the sound card went or came back, or was found under another name (ADR-0137)
       refreshStatus();
       break;
+    case "levels":
+      // Windows moved a sound card's own volume since the last good session (P10-7)
+      applyLevels(data);
+      break;
     case "devices":
       // the daemon listed the devices again, off its loop, and found one plugged in or taken
       // away: the lists follow, keeping what is chosen
@@ -1158,7 +1162,7 @@ function applyRxLevel(audio) {
   $("v-rx-level").textContent = `${audio.rms_dbfs.toFixed(0)} dBFS`;
   // clipping over the last ten seconds of the audio the station listened to (ADR-0105 §2.2)
   $("v-rx-level-sub").textContent = lastClipping?.clips
-    ? `clipping ${(lastClipping.share * 100).toFixed(1)}%: turn it down`
+    ? `clipping ${(lastClipping.share * 100).toFixed(1)}%: turn it down${clipStep(lastClipping)}`
     : `peak ${audio.peak_dbfs.toFixed(0)} dBFS`;
   $("d-audio").textContent = `${audio.rms_dbfs.toFixed(1)} dBFS`;
   $("d-audio-sub").textContent =
@@ -5854,9 +5858,18 @@ function writeStored(key, value) {
   }
 }
 
+/// " about N dB" when the modem worked out a step, else nothing.
+function clipStep(c) {
+  return c?.turn_down_db ? ` about ${c.turn_down_db} dB` : "";
+}
+
 function applyClipping(c) {
   lastClipping = c;
   const banner = $("clip-banner");
+  if (c?.clips) {
+    $("clip-banner-text").textContent =
+      `The receive audio is clipping: turn the radio's audio output or the sound card's input down${clipStep(c)}.`;
+  }
   if (!c?.clips) {
     // the audio stopped clipping: the next time it clips is said again
     clipDismissedHere = false;
@@ -7987,6 +8000,7 @@ function wire() {
   wireHostapps();
   wireRadios();
   wireClipping();
+  wireLevels();
   wirePower();
   wireDrive();
   wireDialMoved();
@@ -8996,11 +9010,60 @@ function applyFaults(status) {
     : "Why the modem cannot hear or transmit, or which settings it had to start from, and what to do";
   applyAudioMoved(status.audio_card ?? null);
   applyPower(status.power ?? null);
+  applyLevels(status.levels ?? null);
   applyDialMoved(status.dial_moved ?? null);
   applyDrive(status.drive ?? null);
   applyAirTitle(status.air ?? "hf");
   applyRadioMode(status.radio_mode ?? null);
   applyScans(status.host ?? null);
+}
+
+// ── the sound card's own volumes (P10-7) ─────────────────────────────
+// Windows resets a USB codec's volume after an update or a replug. The modem remembers the
+// volumes of the last good session and says when one moved; the operator puts it back or keeps
+// it. × hides that change until the volume moves again.
+const LEVELS_DISMISSED_KEY = "aether.levelsDismissed";
+
+function levelSentence(c) {
+  const side = c.side === "playback" ? "playback (transmit)" : "recording (receive)";
+  const shown = (l) => Math.round(l.scalar * 100);
+  const sign = c.by_db >= 0 ? "+" : "−";
+  const mute =
+    c.now.muted && !c.was.muted ? ", and muted" : !c.now.muted && c.was.muted ? ", and unmuted" : "";
+  return `Windows' ${side} volume for ${c.device} is ${shown(c.now)} (${sign}${Math.abs(c.by_db).toFixed(1)} dB${mute}); it was ${shown(c.was)} ${c.why}.`;
+}
+
+function applyLevels(levels) {
+  const banner = $("levels-banner");
+  const changed = levels?.changed ?? [];
+  if (!changed.length) {
+    banner.hidden = true;
+    return;
+  }
+  const key = changed.map((c) => `${c.side}:${c.device}:${c.now.db.toFixed(1)}`).join("|");
+  $("levels-banner-text").textContent = changed.map(levelSentence).join(" ");
+  banner.dataset.key = key;
+  banner.hidden = readStored(LEVELS_DISMISSED_KEY) === key;
+}
+
+async function answerLevels(method) {
+  try {
+    const answer = await call(method, {});
+    applyLevels(answer.levels);
+    const did = method === "levels.restore" ? "put back" : "kept";
+    log(`Sound-card volume ${did}.`);
+  } catch (error) {
+    log(error.message, true);
+  }
+}
+
+function wireLevels() {
+  $("btn-levels-restore").addEventListener("click", () => answerLevels("levels.restore"));
+  $("btn-levels-keep").addEventListener("click", () => answerLevels("levels.keep"));
+  $("btn-levels-dismiss").addEventListener("click", () => {
+    writeStored(LEVELS_DISMISSED_KEY, $("levels-banner").dataset.key || null);
+    $("levels-banner").hidden = true;
+  });
 }
 
 // ── the radio's power setting against Setup's (ADR-0143) ─────────────

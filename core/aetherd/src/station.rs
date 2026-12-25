@@ -1896,6 +1896,12 @@ impl<P: Ptt> Station<P> {
         (self.clipping.share(), self.clipping.clips())
     }
 
+    /// About how far to turn the receive audio down, while it clips.
+    #[must_use]
+    pub fn clipping_turn_down_db(&self) -> Option<u32> {
+        self.clipping.turn_down_db()
+    }
+
     /// A spectrum of the last window of captured audio, once one has been heard.
     #[must_use]
     pub fn spectrum(&self) -> Option<Spectrum> {

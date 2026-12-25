@@ -2929,6 +2929,7 @@ pub fn metrics<P: Ptt>(station: &Station<P>) -> Value {
         "clipping": {
             "share": station.clipping().0,
             "clips": station.clipping().1,
+            "turn_down_db": station.clipping_turn_down_db(),
         },
         "link": link_json(station),
     })

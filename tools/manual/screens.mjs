@@ -866,6 +866,8 @@ function world(scene) {
     // (ADR-0143): the banners figure shows the power, a check's own scene the rest
     radio_stuck: scene.radioStuck ?? null,
     power: scene.power ?? null,
+    // the sound card's own volumes against the last good session's (P10-7): a check's scene
+    levels: {supported: true, devices: [], unreadable: null, changed: scene.levelsChanged ?? []},
     // the radio moved by another program during the last contact (report 24 §6): a check's scene
     dial_moved: scene.dialMoved ?? null,
     // Aether FM's level under the slider (ADR-0117): a check's scene; HF says null
@@ -1038,6 +1040,9 @@ function pageWorld(D) {
 
   // what the status says now: the station's base, the phase it is in, the last metrics
   let lastMetrics = {...D.metricsBase};
+  // the sound card's volumes (P10-7): the scene's change until Put back or Keep answers it
+  let levelsAnswered = false;
+  const levelsNow = () => ({...D.status.levels, changed: levelsAnswered ? [] : D.status.levels.changed});
   // Scans channels as the panel saved it (`config.set`), said in status as the daemon does
   let scansOn = false;
   function status() {
@@ -1057,6 +1062,7 @@ function pageWorld(D) {
     // a check may send a beacon (panel_check.mjs): the time it went
     if (S.beaconSent !== undefined) out.beacon = {...out.beacon, last_sent_ms: S.beaconSent};
     if (out.host?.enabled) out.host.scans = scansOn;
+    out.levels = levelsNow();
     return out;
   }
 
@@ -1135,6 +1141,11 @@ function pageWorld(D) {
         return D.devices;
       case "config.get":
         return {config: D.config, path: D.configPath, live_keys: []};
+      case "levels.restore":
+      case "levels.keep":
+        // put back or kept, as the daemon does: nothing differs any more
+        levelsAnswered = true;
+        return {done: [], levels: levelsNow()};
       case "config.set":
         // what the panel's banners save: Scans channels is said in status as the daemon does
         if ("host.scans" in params) scansOn = params["host.scans"] === true;

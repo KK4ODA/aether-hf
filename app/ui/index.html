@@ -143,8 +143,15 @@
       </div>
       <!-- the receive audio clips (ADR-0132): on every tab, Compact included -->
       <div class="note warn unsaved-banner" id="clip-banner" title="More than 0.1 % of the audio heard over the last ten seconds clipped, at full scale or flat at a lower peak (a stereo card's clipped channel mixed to mono at half): the radio's audio output or the sound card's input is overdriven, and what clips is lost to the receiver" role="alert" hidden>
-        <span id="clip-banner-text" title="What is clipping and what to turn">The receive audio is clipping: turn the radio's audio output or the sound card's input down.</span>
+        <span id="clip-banner-text" title="What is clipping, what to turn, and about how far: worked out from the share clipped as if the audio were noise, so a single strong steady signal reads too far">The receive audio is clipping: turn the radio's audio output or the sound card's input down.</span>
         <button type="button" class="banner-x" id="btn-clip-dismiss" aria-label="Dismiss" title="Dismiss: hide this warning until the audio stops clipping and starts again">×</button>
+      </div>
+      <!-- the sound card's own volume moved since the last good session (P10-7): on every tab, Compact included -->
+      <div class="note warn unsaved-banner" id="levels-banner" title="Windows keeps a volume for each sound card apart from Aether's drive, and resets a USB codec's to its default after an update or a replug. Aether remembers the volumes at the end of the last session that carried data with the receive audio unclipped, reads them again every 10 seconds, and says when one has moved by 1 dB or more. It changes nothing until you choose" role="alert" hidden>
+        <span id="levels-banner-text" title="The device, its volume now and the one remembered">Windows changed a sound card's volume since the last good session.</span>
+        <button class="small" id="btn-levels-restore" title="Set Windows' volume back to the one of the last good session">Put back</button>
+        <button class="small" id="btn-levels-keep" title="Take the volume now as right: it becomes the one compared from now on">Keep</button>
+        <button type="button" class="banner-x" id="btn-levels-dismiss" aria-label="Dismiss" title="Dismiss: hide this warning until the volume changes again">×</button>
       </div>
       <!-- the radio's power setting above Setup's (ADR-0143): on every tab, Compact included -->
       <div class="note warn unsaved-banner" id="power-banner" title="Aether reads the radio's power setting over CAT (a Kenwood's or a Yaesu's) and compares it with Power in Setup step 1, the power this station is meant to run. More power than that into a mobile or nearby antenna puts RF into the CAT and audio cables" role="alert" hidden>
