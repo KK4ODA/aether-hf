@@ -9,7 +9,7 @@ rig = "FTM-6000"
 power_w = 50.0
 
 [ptt]
-kind = "rts"
+kind = "serial"
 port = "COM10"
 
 [radio]
