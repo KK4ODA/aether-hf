@@ -14,6 +14,7 @@ pub mod advice_trace;
 pub mod agw;
 pub mod air;
 pub mod audio;
+pub mod activity;
 pub mod busy;
 pub mod busy_trace;
 pub mod card;

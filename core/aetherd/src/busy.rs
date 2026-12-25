@@ -267,6 +267,10 @@ pub struct BlockNote {
     pub drawn_db: f64,
 }
 
+/// A gain reading this far under 0 dB, or further, is taken as the radio's AGC cutting: less is
+/// the reading's own wobble, which would move a floor kept to a tenth of a decibel.
+const GAIN_TAKEN_DB: f64 = 2.0;
+
 /// Channel occupancy from the received baseband.
 #[derive(Clone)]
 pub struct BusyDetector {
@@ -317,6 +321,13 @@ pub struct BusyDetector {
     /// The latest shape reading: the passband's highest bin over its median, dB.
     pub shape_db: f64,
     busy_until: f64,
+    /// Gate 1 candidate C2 (bench only, `AETHER_SENSE=activity`).
+    activity: Option<crate::activity::Activity>,
+    frame_until: f64,
+    /// The radio's whole audio, 25 ms blocks: (end, dB), the last two seconds (candidate C2).
+    audio_blocks: std::collections::VecDeque<(f64, f64)>,
+    audio_partial: Vec<f32>,
+    outside: crate::activity::OutsideGain,
     /// Latest block power, in dB relative to full scale: the channel energy the busy
     /// decision is made on, block by block.
     pub level_db: f64,
@@ -537,6 +548,12 @@ impl BusyDetector {
             peaked: [false, false],
             shape_db: f64::NAN,
             busy_until: f64::NEG_INFINITY,
+            activity: (std::env::var("AETHER_SENSE").as_deref() == Ok("activity"))
+                .then(|| crate::activity::Activity::new(crate::activity::ActivityConfig::default())),
+            frame_until: f64::NEG_INFINITY,
+            audio_blocks: std::collections::VecDeque::new(),
+            audio_partial: Vec::new(),
+            outside: crate::activity::OutsideGain::default(),
             signal_until: f64::NEG_INFINITY,
             explained_until: f64::NEG_INFINITY,
             level_db: f64::NEG_INFINITY,
@@ -564,6 +581,9 @@ impl BusyDetector {
     /// Whether the channel is occupied, as of `now`.
     #[must_use]
     pub fn busy(&self, now: f64) -> bool {
+        if let Some(a) = &self.activity {
+            return now < self.frame_until || a.busy(now);
+        }
         now < self.busy_until
     }
 
@@ -609,6 +629,9 @@ impl BusyDetector {
     /// knowing it is clear, and the safe reading of "I have not listened yet" is to wait.
     #[must_use]
     pub fn settled(&self) -> bool {
+        if let Some(a) = &self.activity {
+            return a.settled();
+        }
         // a few seconds of listening: the window is a minute long, and waiting for half of
         // it before saying anything would keep every start silent for thirty seconds
         self.history.len() >= SETTLE_BLOCKS
@@ -640,6 +663,7 @@ impl BusyDetector {
     /// three-clients scenario, 2–3 s at a client's leaving; ADR-0053).
     pub fn mark_frame(&mut self, now: f64, detect_confidence: f64) {
         self.busy_until = self.busy_until.max(now + self.config.frame_hold_s);
+        self.frame_until = self.frame_until.max(now + self.config.frame_hold_s);
         self.reason = Some(BusyReason::Frame { detect_confidence });
         self.over.clear();
     }
@@ -734,6 +758,54 @@ impl BusyDetector {
             return;
         }
         let block_s = self.config.block_s;
+        if self.activity.is_some() {
+            let n = (block_s * audio_rate).round() as usize;
+            let (occupied, _) = self.channel_bands();
+            let fft = rustfft::FftPlanner::<f64>::new().plan_fft_forward(n);
+            self.audio_partial.extend_from_slice(audio);
+            let mut used = 0;
+            while self.audio_partial.len() - used >= n {
+                // the radio's audio outside the channel's occupied band, 100 Hz to 3.4 kHz
+                let mut buf: Vec<rustfft::num_complex::Complex<f64>> = self.audio_partial
+                    [used..used + n]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &x)| {
+                        // Hann: a strong signal outside the channel leaks little into its
+                        // neighbours' bins
+                        let w = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos();
+                        rustfft::num_complex::Complex::new(w * f64::from(x), 0.0)
+                    })
+                    .collect();
+                fft.process(&mut buf);
+                let hz = audio_rate / n as f64;
+                let mut channel: Vec<f64> = Vec::new();
+                let mut outside: Vec<f64> = Vec::new();
+                for (k, c) in buf[..n / 2].iter().enumerate() {
+                    let f = k as f64 * hz;
+                    if (occupied.0..=occupied.1).contains(&f) {
+                        channel.push(c.norm_sqr());
+                    } else if (100.0..3400.0).contains(&f)
+                        && (f < occupied.0 - 50.0 || f > occupied.1 + 50.0)
+                    {
+                        outside.push(c.norm_sqr());
+                    }
+                }
+                channel.sort_by(f64::total_cmp);
+                let mid = channel.get(channel.len() / 2).copied().unwrap_or(0.0);
+                used += n;
+                let end = now - (self.audio_partial.len() - used) as f64 / audio_rate;
+                let quiet = !self.activity.as_ref().is_some_and(|a| a.busy(end));
+                self.outside.feed(end, mid, &outside, quiet);
+                if let Some(g) = self.outside.gain_db() {
+                    self.audio_blocks.push_back((end, g));
+                }
+            }
+            self.audio_partial.drain(..used);
+            while self.audio_blocks.front().is_some_and(|&(t, _)| t < now - 2.0) {
+                self.audio_blocks.pop_front();
+            }
+        }
         let (occupied, heard) = self.channel_bands();
         self.reference
             .get_or_insert_with(|| PassbandReference::new(audio_rate, block_s, occupied, heard))
@@ -872,6 +944,9 @@ impl BusyDetector {
     /// its levels 20 s before the operator set the dial (report 14 §7.1). A frame's hold and
     /// its hangover stay: they are about the station heard, not the floor.
     pub fn retune(&mut self, now: f64) {
+        if let Some(a) = self.activity.as_mut() {
+            a.reset();
+        }
         self.history.clear();
         self.reference = None;
         self.drawn_db = 0.0;
@@ -904,6 +979,9 @@ impl BusyDetector {
         if let Some(reference) = self.reference.as_mut() {
             reference.skip();
         }
+        self.audio_blocks.clear();
+        self.audio_partial.clear();
+        self.outside = crate::activity::OutsideGain::default();
         self.blocks_skipped += samples.len() / self.block_samples.max(1);
     }
 
@@ -932,6 +1010,21 @@ impl BusyDetector {
                 self.drawn_db = self.draw(measured);
             }
             let gain = 10f64.powf(self.drawn_db / 10.0);
+            if let Some(a) = self.activity.as_mut() {
+                // the radio's gain, read outside the channel at the latest block heard by now
+                let g = self
+                    .audio_blocks
+                    .iter()
+                    .rev()
+                    .find(|&&(t, _)| t <= block_end + 0.05)
+                    .map_or(0.0, |&(_, g)| g);
+                let cut = if g.abs() >= GAIN_TAKEN_DB { g } else { 0.0 };
+                a.feed(power / 10f64.powf(cut / 10.0), block_end, false);
+                if std::env::var_os("AETHER_SENSE_TRACE").is_some() {
+                    let (r, f) = a.levels();
+                    eprintln!("ACT {block_end:.3} {:.2} {cut:.2} {r:.2} {f:.2} {} {:.2} {:.2}", 10.0 * power.max(1e-20).log10(), a.busy(block_end), a.long_levels().0, a.long_levels().1);
+                }
+            }
             // the floor learned before this block, at this block's gain
             if self.normalising() && self.floor_q > 0.0 {
                 self.floor_db = 10.0 * (self.floor_q * gain).max(FLOOR).log10();
@@ -971,8 +1064,12 @@ impl BusyDetector {
             let in_frame = block_start < self.explained_until;
             let plain = steady && power > SILENCE && !peaked_now && !in_frame;
             let evidence = plain && !was_signal && !over;
+            let quiet = match &self.activity {
+                Some(a) => plain && !a.busy(block_end),
+                None => evidence,
+            };
             if let Some(reference) = self.reference.as_mut() {
-                reference.learn(block_end, evidence);
+                reference.learn(block_end, quiet);
             }
             self.history.push_back(Block {
                 power,
@@ -1064,7 +1161,9 @@ impl BusyDetector {
                 // included; a first floor is only a first estimate, drawn at the gain of the
                 // moment, and a cut then is no environment
                 if expired {
-                    self.rebase(measured);
+                    if self.activity.is_none() {
+                        self.rebase(measured);
+                    }
                 }
             }
             false

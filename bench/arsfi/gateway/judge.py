@@ -40,6 +40,8 @@ def signal_on(scenario: dict, at: str, seconds: float) -> list[tuple[float, floa
     seed = int(scenario.get("seed", 1))
     spans: list[tuple[float, float]] = []
     for source in extras_for(scenario, at, 10.0, seed):
+        if not hasattr(source, "_schedule"):
+            continue  # atmospheric crashes: noise, not another station
         n = int(seconds * BASEBAND_RATE)
         env = source._schedule.envelope(0, n)  # type: ignore[attr-defined]
         gate = getattr(source, "_gate", None)
