@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.92.0 |
-| **Updated** | 2026-12-23 |
+| **Version** | 1.93.0 |
+| **Updated** | 2026-12-25 |
 | **Describes** | Aether 0.3.0-beta.26 |
 | **Licence** | CC BY 4.0 |
 
@@ -1717,6 +1717,10 @@ bandwidth; your own come back when the program leaves. Setup always shows your o
 - The program's `MYCALL` names the callsigns it answers for. While it is attached, Aether answers no
   other callsign of its own.
 - A program's `CWID ON` turns the identifier on for its sessions, sent the way Setup step 4 says.
+- VarAC turns its PTT off after 25 seconds keyed, whatever the modem still sends. When VarAC keys
+  the radio, Aether holds every transmission of its sessions under 24 seconds: four tone frames
+  at most, not five. A session on the slow rungs takes about 4 to 8 % longer for it. With Aether
+  keying the radio, or with Winlink Express keying it, nothing changes.
 - VarAC's **TUNE** button plays Aether's **Tuner tone**: ten seconds at most, and VarAC can stop it
   sooner. It plays at Aether's transmit level: the level VarAC sends with it, and VarAC's drive
   level, change nothing here. Set the drive with **Set drive**.
@@ -2558,3 +2562,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.90.0 | 2026-12-21 | [Step 5](#step-5-application-settings): **Debug mode** sends at most 250 MB of audio a day (UTC); past that, sessions go without their audio until the next day. |
 | 1.91.0 | 2026-12-22 | [Speeds: the rungs](#16-speeds-the-rungs): six faster rungs at 2300 Hz, 20 to 25, up to 9,905 bit/s, between two stations that both have them (ADR-0164, ADR-0165). |
 | 1.92.0 | 2026-12-23 | Winlink Express's five-minute timeout is held while its message can arrive within 40 minutes, not 15, so a 32 kB message at 0 dB is no longer cut ([Banners](#banners), [Winlink Express, Pat and VarAC](#21-winlink-express-pat-and-varac)). |
+| 1.93.0 | 2026-12-25 | When VarAC keys the radio, every transmission of its sessions stays under 24 seconds, inside VarAC's 25-second PTT limit ([Winlink Express, Pat and VarAC](#21-winlink-express-pat-and-varac); ADR-0166). |

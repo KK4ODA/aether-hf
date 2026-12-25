@@ -2357,6 +2357,13 @@ def judge(run: Run, ends: list[str]) -> dict:
         failures.append(f"left {'/'.join(run.final_states)}")
     if "max_collisions" in expect and collisions > int(expect["max_collisions"]):
         failures.append(f"{collisions} collisions")
+    # `max_keyed_s`: no station keyed longer than this at once, as a program that cuts its PTT
+    # (VarAC at 25 s, ADR-0166) would have it
+    if "max_keyed_s" in expect:
+        for name, keyed in report.get("stations", {}).items():
+            longest = max((iv[1] - iv[0] for iv in keyed.get("keyed", [])), default=0.0)
+            if longest > float(expect["max_keyed_s"]):
+                failures.append(f"{name} keyed {longest:.1f} s at once")
     message_bps = ((run.test or {}).get("message") or {}).get("bps")
     if "min_message_bps" in expect and (
         message_bps is None or message_bps < float(expect["min_message_bps"])

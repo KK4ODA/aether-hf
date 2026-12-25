@@ -110,6 +110,7 @@ clean_end = true            # both sessions ended by DISC, not a timeout
 idle = true                 # both stations back to idle at the end, whatever happened
 max_collisions = 3          # times both radios were keyed at once
 min_message_bps = 75        # the Test's message at least this fast
+max_keyed_s = 24.0          # no station keyed longer than this at once (ADR-0166)
 identifiers_last = true     # every session a station that identifies was in ends with its
                             # Morse identifier, and one that sends none sends none (ADR-0075)
 ```

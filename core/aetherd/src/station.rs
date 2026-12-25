@@ -6670,12 +6670,19 @@ impl<P: Ptt> Station<P> {
     /// Size the engine's transmissions to the key. The engine keeps the identifier's room
     /// itself, in the transmission it places one in (07-protocol-8.md §5.4), so the limit is
     /// the key's less its lead and tail. An explicit `max_burst_s` in the link settings stands.
+    ///
+    /// While `VarAC` keys the radio, the limit is `VarAC`'s too (ADR-0166): it turns its PTT off
+    /// after 25 s, whatever the modem still holds.
     fn refresh_burst_cap(&mut self, _now: f64) {
         if self.config.link.max_burst_s.is_some() {
             return;
         }
-        self.engine
-            .set_max_burst_s(Some(burst_limit_s(&self.config)));
+        let limit = if self.varac_keys() {
+            datagrams::datagram_burst_limit_s(&self.config)
+        } else {
+            burst_limit_s(&self.config)
+        };
+        self.engine.set_max_burst_s(Some(limit));
     }
 
     // ── the regulatory gate (ADR-0018) ───────────────────────────────────
@@ -9720,6 +9727,70 @@ mod tests {
         config.radio.max_key_s = 60.0;
         longer.apply_live(&config);
         assert_eq!(longer.engine.burst_capacity(tone), 6);
+    }
+
+    #[test]
+    fn a_session_varac_keys_stays_inside_its_25_s_ptt_limit() {
+        // VarAC 16.1.8 turned its PTT off 25.8 s after its PTT ON, idle and in a session
+        // (2026-12-24): five tone frames, 26.8 s, lost the end of the last (ADR-0166)
+        let mut station = Station::new(
+            StationConfig {
+                callsign: "KK4ODA-1".to_owned(),
+                keyed_by_host: true,
+                key_lead_s: 0.15,
+                ..StationConfig::default()
+            },
+            NullPtt::default(),
+            1,
+        );
+        let timing = station.engine.timing().clone();
+        let tone = timing.data_frame_s_for(0);
+        let header = timing.floor_control_frame_s.expect("a tone header");
+        assert_eq!(station.engine.burst_capacity(tone), 5);
+        let keyed = |station: &Station<NullPtt>, frames: f64, header_s: f64| {
+            station.config.key_lead_s + header_s + frames * tone + station.config.key_tail_s
+        };
+        // a Winlink program keys the radio and says no CHAT ON: the limit is the key's
+        station.set_host(HostPresence {
+            attached: true,
+            chat: false,
+            cw_id: false,
+        });
+        assert_eq!(station.engine.burst_capacity(tone), 5);
+        // VarAC says CHAT ON
+        station.set_host(HostPresence {
+            attached: true,
+            chat: true,
+            cw_id: false,
+        });
+        let cap = station.engine.config().max_burst_s.expect("a limit");
+        let frames = station.engine.burst_capacity(tone);
+        assert_eq!(frames, 4);
+        assert!(keyed(&station, 4.0, 0.0) < 25.0);
+        // with a header the engine fits what is left under the same limit
+        let with_header = (1..=5)
+            .filter(|&n| header + f64::from(n) * tone <= cap)
+            .count();
+        assert_eq!(with_header, 3);
+        assert!(keyed(&station, 3.0, header) < 25.0);
+        // the program leaves: the station's own limit again
+        station.set_host(HostPresence::default());
+        assert_eq!(station.engine.burst_capacity(tone), 5);
+        // a station Aether keys itself keeps its limit whatever a program says
+        let mut own = Station::new(
+            StationConfig {
+                callsign: "KK4ODA-1".to_owned(),
+                ..StationConfig::default()
+            },
+            NullPtt::default(),
+            1,
+        );
+        own.set_host(HostPresence {
+            attached: true,
+            chat: true,
+            cw_id: false,
+        });
+        assert_eq!(own.engine.burst_capacity(tone), 5);
     }
 
     /// Run one station alone, hearing silence, for `seconds` or until `done`.

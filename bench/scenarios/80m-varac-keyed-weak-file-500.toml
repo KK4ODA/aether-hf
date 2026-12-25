@@ -1,0 +1,33 @@
+name = "80m-varac-keyed-weak-file-500"
+description = """80 m at 500 Hz, two VarAC copies that key their own radios on the modem's PTT ON
+and PTT OFF (`ptt = "host"`), on a weak path where the tone rungs carry: a 3 kB file and a
+reply. VarAC turns its PTT off 25 s after it turned it on (16.1.8, measured 2026-12-24), so
+no keying may last longer than 24 s (ADR-0166). Five tone frames are 26.8 s."""
+tags = ["80m", "host", "varac", "keydown"]
+bandwidth = 500
+seconds = 1500
+seed = 166
+
+[stations.a]
+callsign = "KK4ODA"
+host = true
+ptt = "host"
+[stations.b]
+callsign = "WD5EMA"
+host = true
+ptt = "host"
+
+[path]
+profile = "moderate"
+snr_db = -3.0
+cfo_hz = 2.0
+
+[script]
+steps = ["host a varac", "host b varac", "host-connect", "host-send 3000", "host-reply 1500", "host-disconnect"]
+
+[expect]
+connected = true
+delivered = true
+idle = true
+max_collisions = 0
+max_keyed_s = 24.0
