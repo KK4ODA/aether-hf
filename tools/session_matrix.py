@@ -201,6 +201,9 @@ send_to_project = false
 IDENTIFY_BY: str | None = None
 """``--identify-by``: every station of a build that reads it identifies this way (ADR-0127),
 unless its scenario says otherwise."""
+CHANNEL_WORKERS = 0
+"""Processes the channel server runs its paths in (``--channel-workers``); 0 runs them in its
+own."""
 
 
 @functools.cache
@@ -914,6 +917,7 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
             str(run.progress),
             "--command-file",
             str(run.dir / "channel.cmd"),
+            *(["--workers", str(CHANNEL_WORKERS)] if CHANNEL_WORKERS else []),
         ],
         stdout=(run.dir / "channel.log").open("wb"),
         stderr=subprocess.STDOUT,
@@ -2597,14 +2601,21 @@ def main() -> int:
         help="how every station of a schema-15 build identifies, unless its scenario says",
     )
     ap.add_argument(
+        "--channel-workers",
+        type=int,
+        default=0,
+        help="processes the channel server runs its paths in (0: its own); the air is the same",
+    )
+    ap.add_argument(
         "--fail-on",
         choices=("any", "invariants"),
         default="any",
         help="exit 1 when any run failed, or only when one broke an invariant (the nightly)",
     )
     args = ap.parse_args()
-    global IDENTIFY_BY  # one setting for every run, set once before any starts
+    global IDENTIFY_BY, CHANNEL_WORKERS  # one setting for every run, set once before any starts
     IDENTIFY_BY = args.identify_by
+    CHANNEL_WORKERS = args.channel_workers
     paths = args.scenarios or sorted(SCENARIOS.glob("*.toml"))
     if args.tag:
         paths = [

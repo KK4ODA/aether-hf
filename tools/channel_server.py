@@ -913,6 +913,8 @@ class Server:
             if tx != rx
         }
         self._in_flight = {key: np.zeros(n, dtype=bool) for key, n in self.delays.items()}
+        # the paths' work, shared among processes of their own (``--workers``), or done here
+        self.workers: PathWorkers | None = None
 
     def _radiate(self, st: Station) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """This tick of what the station puts on the air; when it is keyed; when it radiates
@@ -994,22 +996,29 @@ class Server:
                 return np.zeros_like(x)
             return x if self.stations[tx].dial == self.stations[rx].dial else np.zeros_like(x)
 
+        # what each path carries this tick: whether the receiver hears the sender (its dial,
+        # a hill between them) and whether the sender is keyed
+        carry = {
+            (tx, rx): (
+                (tx, rx) not in self.hidden
+                and self.stations[tx].dial == self.stations[rx].dial,
+                bool(keyed[tx].any()),
+            )
+            for (tx, rx) in self.paths
+        }
+        if self.workers is not None:
+            outs = self.workers.run(audio, carry)
+        else:
+            outs = {
+                key: path_out(path, key, audio, carry[key], self.gains[key])
+                for key, path in self.paths.items()
+            }
         for rx, st in self.stations.items():
             main = main_peer(rx)
-
-            def heard_from(tx: str, rx: str = rx) -> bool:
-                return (
-                    bool(keyed[tx].any())
-                    and (tx, rx) not in self.hidden
-                    and self.stations[tx].dial == self.stations[rx].dial
-                )
-
-            out = self.paths[(main, rx)].process(on(main, rx, audio[main]), keyed=heard_from(main))
+            out = outs[(main, rx)]
             for tx in self.stations:
                 if tx not in (rx, main):
-                    out = out + self.paths[(tx, rx)].process(
-                        on(tx, rx, audio[tx]) * self.gains[(tx, rx)], keyed=heard_from(tx)
-                    )
+                    out = out + outs[(tx, rx)]
             deaf = self._deaf(st, keyed[rx])
             out[deaf] = 0.0
             if self.t >= self.outage_until:
@@ -1139,11 +1148,107 @@ class Server:
             "outages": self.outages,
             # A2's S:N as each receiver met it, for an IONOS path (ARSFI's screen)
             "ionos": {
-                f"{tx}_to_{rx}": path.measured()
-                for (tx, rx), path in self.paths.items()
-                if isinstance(path, IonosPath)
+                f"{tx}_to_{rx}": measured
+                for (tx, rx), measured in self._ionos_measured().items()
             },
         }
+
+    def _ionos_measured(self) -> dict[tuple[str, str], object]:
+        """Each IONOS path's own account of the S:N it met, from wherever the path ran."""
+        if self.workers is not None:
+            return self.workers.measured()
+        return {
+            key: path.measured() for key, path in self.paths.items() if isinstance(path, IonosPath)
+        }
+
+
+def path_out(
+    path: ScenarioChannel | FmPath | IonosPath,
+    key: tuple[str, str],
+    audio: dict[str, np.ndarray],
+    carry: tuple[bool, bool],
+    gain: float,
+) -> np.ndarray:
+    """One path's output this tick. The main peer's path takes the sender's audio as it is;
+    every other path takes it at its gain against the receiver's floor. A path the receiver
+    cannot hear runs on silence, so its fading and noise stay as they would have been."""
+    tx, rx = key
+    heard, keyed = carry
+    x = audio[tx] if heard else np.zeros_like(audio[tx])
+    if tx != main_peer(rx):
+        x = x * gain
+    return path.process(x, keyed=keyed and heard)  # type: ignore[no-any-return]
+
+
+def path_worker(conn: object, paths: dict, gains: dict) -> None:
+    """A process that runs a share of the paths: each tick it is sent every station's audio
+    and what each of its paths carries, and answers each path's output."""
+    while True:
+        try:
+            msg = conn.recv()  # type: ignore[attr-defined]
+        except EOFError:
+            return
+        if msg[0] == "tick":
+            _, audio, carry = msg
+            conn.send(  # type: ignore[attr-defined]
+                {key: path_out(path, key, audio, carry[key], gains[key]) for key, path in paths.items()}
+            )
+        elif msg[0] == "measured":
+            conn.send(  # type: ignore[attr-defined]
+                {key: p.measured() for key, p in paths.items() if isinstance(p, IonosPath)}
+            )
+        else:
+            return
+
+
+class PathWorkers:
+    """The paths shared among ``count`` processes. The paths are independent of one another
+    (each its own seeds and state), so where one runs changes nothing it computes: a worker
+    is forked from the server after the paths are made, holds its share's state from then on,
+    and the server sums the outputs in the order it always has. Linux and macOS only (fork)."""
+
+    def __init__(self, paths: dict, gains: dict, count: int) -> None:
+        import multiprocessing as mp
+
+        ctx = mp.get_context("fork")
+        keys = list(paths)
+        self.conns = []
+        self.procs = []
+        for w in range(count):
+            share = {k: paths[k] for k in keys[w::count]}
+            if not share:
+                continue
+            here, there = ctx.Pipe()
+            proc = ctx.Process(
+                target=path_worker,
+                args=(there, share, {k: gains[k] for k in share}),
+                daemon=True,
+            )
+            proc.start()
+            there.close()
+            self.conns.append(here)
+            self.procs.append(proc)
+
+    def run(self, audio: dict, carry: dict) -> dict:
+        for conn in self.conns:
+            conn.send(("tick", audio, carry))
+        outs: dict = {}
+        for conn in self.conns:
+            outs.update(conn.recv())
+        return outs
+
+    def measured(self) -> dict:
+        out: dict = {}
+        for conn in self.conns:
+            conn.send(("measured",))
+            out.update(conn.recv())
+        return out
+
+    def close(self) -> None:
+        for conn in self.conns:
+            with contextlib.suppress(OSError):
+                conn.send(("stop",))
+                conn.close()
 
 
 def dial_faults(report: dict) -> list[str]:
@@ -1339,6 +1444,15 @@ def main() -> int:
             "CAT link of its own (the daemon is not told)"
         ),
     )
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=0,
+        help=(
+            "run the paths in this many processes of their own (0: in this one). The air is "
+            "the same sample for sample; a scenario with many stations runs faster"
+        ),
+    )
     args = ap.parse_args()
     scenario = tomllib.loads(args.scenario.read_text(encoding="utf-8"))
     stations = scenario.get("stations", {})
@@ -1364,6 +1478,8 @@ def main() -> int:
         st.dial = int(stations.get(who, {}).get("dial_hz", DEFAULT_DIAL_HZ))
         machine(st, stations.get(who, {}).get("machine", {}), int(scenario.get("seed", 1)), who)
     server = Server(scenario, on_air)
+    if args.workers > 0:
+        server.workers = PathWorkers(server.paths, server.gains, args.workers)
     limit = args.max_seconds or float(scenario.get("seconds", 3600))
     realtime = bool(scenario.get("realtime", False))
     # seconds of air a second of wall clock may carry; 0 is as fast as the daemons go
@@ -1414,6 +1530,8 @@ def main() -> int:
         faulthandler.cancel_dump_traceback_later()
         if args.report:
             args.report.write_text(json.dumps(server.report(), indent=1), encoding="utf-8")
+        if server.workers is not None:
+            server.workers.close()
         for st in on_air.values():
             st.sock.close()
     return 0
