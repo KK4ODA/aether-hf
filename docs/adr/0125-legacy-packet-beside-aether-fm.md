@@ -187,6 +187,12 @@ script could not, and the gate and an Aether FM session hold its frames as they 
   Before, T1 ran out while a SABM still waited, a second SABM after the UA reset the link, and
   RRs made during the other station's burst went late, acknowledging only its first frames.
   Frames a modem never reports count as gone after 120 s.
+- **The channel clears sooner after a packet frame** (`12-packet-ports.md` P2). An FM receiver's
+  squelch holds the channel 0.5 s after its last loud audio; a decoded FX.25 frame is followed by
+  0.6 to 0.7 s of its own tail, so a station answering a poll keyed a median 1.5 s after the other
+  released, and a KISS client's FRACK of 2 s ran out first. The loud blocks after a decoded packet
+  frame, up to the first quiet block, hold it 0.1 s (`FmSquelch::packet_ended`); the next audio
+  has the plain hang, and an Aether FM frame's hold stays the link's.
 - **Registration is exclusive**: a callsign one client holds is refused (`X` with 0) to another
   until the first unregisters or closes; a client that closes ends its links with a DISC.
 - `R` says 2005.127; `G` lists one port; `g`, `Y`, `y` answer; `M`, `V` send UI frames and `K`

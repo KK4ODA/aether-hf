@@ -191,3 +191,19 @@ The three draws ran side by side, and one traced draw run alone had passed (most
 was suspected. It is not the cause: the three medians agree to 0.02 s, and the turnaround is the
 modem's channel access, which the same build has whatever the load. The client's own fault, found
 first, was fixed before these draws: it had let T1 run while its frames still waited in the modem.
+
+### P2 after the shorter hang, passed 3 of 3 (2026-12-25)
+
+The squelch held the channel busy 0.5 s after the last loud block of audio. A decoded FX.25 frame
+is followed by 0.6 to 0.7 s more of its own audio (check bytes, closing flags and the tail), so the
+hang began only after that. Now the loud blocks after a decoded packet frame, up to the first quiet
+block, get a hang of 0.1 s; the next station's audio has the plain 0.5 s again (ADR-0125 §8).
+Aether FM's own frames keep their hold, which the link sets.
+
+The same three draws: 10 000 bytes byte-identical both ways, ended as asked, heard at the AGW side,
+in 563, 579 and 570 s; of 79 I frames 16, 19 and 19 were sent twice, and none more than twice. The
+KISS station's turnaround fell to a median 1.72 to 1.74 s (90th percentile 2.38 to 2.48 s), under
+T1's 2 s. The failed draws above stay as the record of the build before. Frames sent twice remain
+where a turnaround's tail passes 2 s.
+
+P1 on the same build: passed 3 of 3, 10 000 bytes both ways in 516 to 529 s (508 s before).
