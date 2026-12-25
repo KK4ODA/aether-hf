@@ -1,0 +1,35 @@
+name = "i3-weak"
+description = """I3: a wide ARQ exchange with both ends 3 dB under the noise (in 3 kHz), from 30 to 200 s; the caller is asked at 35 s."""
+tags = ["channel-access"]
+bandwidth = 2300
+seconds = 500
+seed = 205
+connect_within_s = 400
+
+[stations.a]
+callsign = "KE4QCM"
+[stations.b]
+callsign = "KK4ODA"
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[[qrm]]
+kind = "ofdm-arq"
+windows = [[30, 200]]
+rhythm_in_windows = true
+at = "a"
+power_db = -13.0
+partner_db = 0.0
+profile = "good"
+
+[script]
+steps = ["at 35", "connect", "message 2000", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+idle = true

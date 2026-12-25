@@ -1,0 +1,35 @@
+name = "f1-agc-carrier"
+description = """F1: a strong carrier outside the channel at 2850 Hz from 0 to 30 s with the radio on AGC auto, then a free channel; the caller is asked at 35 s."""
+tags = ["channel-access"]
+bandwidth = 2300
+seconds = 300
+seed = 215
+connect_within_s = 400
+
+[stations.a]
+callsign = "KE4QCM"
+[stations.a.radio]
+agc = "auto"
+[stations.b]
+callsign = "KK4ODA"
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[[qrm]]
+kind = "carrier"
+windows = [[0, 30]]
+at = "a"
+audio_hz = 2850
+power_db = 28.0
+
+[script]
+steps = ["at 35", "connect", "message 2000", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+idle = true

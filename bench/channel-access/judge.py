@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Judge channel-access runs against the review's lines (docs/research/channel-access/00-brief.md).
+
+Each run is one scenario through ``tools/session_matrix.py``. The scenario names the station
+that starts something (``[access] caller``, default ``a``) and, when it calls someone, the
+station called (``[access] called``, default ``b``). The other signal is everything else the
+caller hears: the QRM sources at the caller, rebuilt from their own source and seed as the
+channel server ran them, and the keyings of any station that is neither caller nor called (a
+third Aether session).
+
+For each run it reports:
+
+* ``asked``: when the program asked (the ``at`` before the first ``host-connect`` or
+  ``connect``);
+* the caller's tries: its keyings from ``asked`` until the called station first keys;
+* ``intrusion_s``: how much of the tries was on the air while the other signal was;
+* ``delay_s``: from ``asked`` to the first try;
+* ``release_s``: when the first try came after the other signal had stopped for good (no span
+  of it starts before the try's end), the time from the last span's end to the try.
+
+Usage: python bench/channel-access/judge.py [--csv OUT] RUN_DIR [RUN_DIR ...]
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve()
+sys.path.insert(0, str(HERE.parents[1] / "arsfi" / "gateway"))
+
+from judge import overlap, signal_on  # noqa: E402
+
+
+def asked_at(scenario: dict) -> float:
+    at = 0.0
+    for step in scenario["script"]["steps"]:
+        if step.startswith("at "):
+            at = float(step.split()[1])
+        if step == "host-connect" or step.startswith("connect"):
+            return at
+    raise SystemExit(f"{scenario['name']}: no host-connect or connect step")
+
+
+def judge(run: Path) -> dict:
+    scenario = tomllib.loads((run / "scenario.toml").read_text())
+    channel = json.loads((run / "channel.json").read_text())
+    access = scenario.get("access", {})
+    caller_key = access.get("caller", "a")
+    called_key = access.get("called", "b")
+    stations = scenario["stations"]
+    caller = stations[caller_key]["callsign"]
+    called = stations[called_key]["callsign"]
+    keyed = {name: [tuple(k) for k in st["keyed"]] for name, st in channel["stations"].items()}
+    asked = asked_at(scenario)
+    first_answer = min((k[0] for k in keyed.get(called, []) if k[0] > asked), default=float("inf"))
+    tries = [k for k in keyed[caller] if asked <= k[0] < first_answer]
+    horizon = max(channel["seconds"], min(first_answer, channel["seconds"])) + 1.0
+    spans = signal_on(scenario, caller_key, horizon)
+    for name, ks in keyed.items():
+        if name not in (caller, called):
+            spans += ks
+    spans.sort()
+    intrusion = sum(overlap(k, spans) for k in tries)
+    first = tries[0][0] if tries else None
+    release = None
+    if first is not None and spans and all(b <= first for _, b in spans):
+        release = first - max(b for _, b in spans)
+    return {
+        "scenario": scenario["name"],
+        "seed": scenario.get("seed"),
+        "asked": asked,
+        "first_try": first,
+        "delay_s": None if first is None else round(first - asked, 2),
+        "tries": len(tries),
+        "intrusion_s": round(intrusion, 2),
+        "intruded": intrusion > 0.0,
+        "release_s": None if release is None else round(release, 2),
+        "other_on_s": round(sum(b - a for a, b in spans), 1),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--csv")
+    parser.add_argument("runs", nargs="+")
+    args = parser.parse_args()
+    rows = [judge(Path(p)) for p in args.runs]
+    for r in rows:
+        print(
+            f"{r['scenario']:44} s{r['seed']}: delay {r['delay_s']} s, {r['tries']} tries, "
+            f"intrusion {r['intrusion_s']} s, release {r['release_s']}"
+        )
+    if args.csv:
+        with open(args.csv, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

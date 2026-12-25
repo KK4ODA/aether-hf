@@ -1,0 +1,37 @@
+name = "f3-ft8-outside"
+description = """F3: twelve FT8 stations at 2850 to 3150 Hz audio, outside the 2300 Hz channel, each 6 dB under the session level (plus or minus 6 dB), with the radio on AGC auto; the caller is asked at 35 s."""
+tags = ["channel-access"]
+bandwidth = 2300
+seconds = 300
+seed = 217
+connect_within_s = 400
+
+[stations.a]
+callsign = "KE4QCM"
+[stations.a.radio]
+agc = "auto"
+[stations.b]
+callsign = "KK4ODA"
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[[qrm]]
+kind = "ft8"
+at = "a"
+audio_hz = 3000
+spread_hz = 300
+count = 12
+power_db = -6.0
+profile = "moderate"
+
+[script]
+steps = ["at 35", "connect", "message 2000", "disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+idle = true
