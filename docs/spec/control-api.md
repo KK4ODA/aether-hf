@@ -497,14 +497,18 @@ data a client can show.
 |---|---|---|
 | `regulatory.check` | any of `dial_hz`, `control` (`local`, `remote`, `automatic`), `license_class`, `sideband` (`usb`, `lsb`), `direction` (`originate`, `respond`, `operator`), `rung` — each in place of the station's own | `decision` (for the station's waveform up to `rung`, or its fastest mode), `safe_dials` (every dial range where that waveform fits), `ceiling` (the fastest rung allowed, and the decision that stops the next), `situation` (the facts it used). A "what if" — nothing is changed |
 | `identifier.check` | `callsign?` (the one the station identifies with now when absent) | what the Morse identifier would be for that callsign with the station's settings, as `status.identifier` gives it for its own: `enabled`, `setting`, `forced`, `reason`, `callsign`, `wpm`, `sent_wpm`, `max_wpm`. The station's one rule decides (ADR-0075: a US callsign identifies whatever the setting says, judged by where the station operates — `W4/G4ABC` and `G4ABC/W4` do, `VE3/KK4ODA` and `KK4ODA/VE3` do not); the panel asks it of a callsign typed in Setup. Nothing is changed |
-| `regulatory.profile` | — | `profile` (the profile in force, whole: bands, segments, privileges, the automatic-control segments, 60 m, power limits, the band plan, each with its citation; null without one) and `known` (the profiles this build carries: `id`, `name`) |
+| `regulatory.profile` | — | `profile` (the profile in force, whole: bands, segments, privileges, the automatic-control segments, 60 m, power limits, the band plan, each with its citation; null without one) and `known` (the profiles this build carries: `id`, `name`, `check`: whether a local ham has checked the file, ADR-0167) |
+| `regulatory.view` | `profile?` (a known profile's id, or `safe`; the station's own when absent), `class?` (a licence class of that file; the station's own, else the file's first) | what a station may do under that file, as Setup step 1 shows it: `id`, `name`, `country`, `authority`, `source`, `rules_as_of`, `check`, `checked` (true only when the file names a checker), `check_sentence`, `classes` (`id`, `name`), `class`, `bands` (each `band`, `khz`, `privileges`, `data` and `automatic` as kHz ranges for that class), `automatic` (`allowed`: `segments`, `data` or `none`; `rule`, `conditions`, `sentence`), `third_party` (`allowed`, `rule`, `source`, `as_of`, `countries`, `sentence`). Safe mode answers its own sentences and no bands. Nothing is changed |
 
 `status.regulatory` is where the station stands now:
 
 * `policy`: `rules` (a profile applies), `none` (the operator chose none, and checks every
-  transmission), `unset` (none chosen: nothing is transmitted) or `broken` (the profile would
+  transmission), `safe` (no rules file for the station's country: the operator checks every
+  transmission, and nothing the station begins itself goes under automatic control, ADR-0167),
+  `unset` (none chosen: nothing is transmitted) or `broken` (the profile would
   not read: nothing is transmitted; `error` says why); `profile`: `id`, `name`, `authority`,
-  `rules_as_of`, `source`, `bandwidth_reading`;
+  `rules_as_of`, `source`, `bandwidth_reading`, `check` and `check_sentence` (whether a local ham
+  has checked the file, in words);
 * `situation`: `dial_hz` and `dial_source` (`radio`, read over CAT, `rigctld` or FLRig, or `declared` by
   the operator), `sideband`, `control`, `license`, `itu_region`, `margin_hz`, `band_plan`,
   `power_w`; `direction`: who would begin the exchange of a transmission now;

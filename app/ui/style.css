@@ -5625,3 +5625,33 @@ iframe.print-frame {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+
+/* Setup step 1's box "What this station may do" (ADR-0167): readings and a table of bands */
+.reg-view-value[data-check="draft"] {
+  color: var(--status-warning);
+}
+
+.reg-view-value a {
+  color: inherit;
+}
+
+table.reg-view {
+  width: 100%;
+  margin-top: var(--s2);
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+table.reg-view th,
+table.reg-view td {
+  padding: 3px 10px 3px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+table.reg-view thead th {
+  color: var(--text-2);
+  font-weight: 500;
+}

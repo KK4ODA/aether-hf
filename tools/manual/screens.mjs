@@ -368,6 +368,61 @@ const RADIOPOST = {id: 3, app: "RadioPost client 0.1.0-beta.21", kind: "control"
 
 /// The rules' view of the station: the indicator, the ceiling, the widest and narrowest
 /// transmissions and the dials where each fits, worked out from the profile's own tables.
+/// `regulatory.view` for the US file, as `core/aetherd/src/regulatory/view.rs` builds it: the
+/// stand-in reads the same file the daemon compiles in.
+function regulatoryView(params = {}) {
+  const khz = (hz) => {
+    const k = hz / 1000;
+    return Number.isInteger(k) ? `${k}` : Number.isInteger(k * 10) ? k.toFixed(1) : k.toFixed(3);
+  };
+  const span = (low, high) => `${khz(low)}–${khz(high)} kHz`;
+  const part = (low, high, rule) => ({low_hz: low, high_hz: high, khz: span(low, high), rule});
+  const ids = RULES.classes.map((c) => c.id);
+  const cls = ids.includes(params.class) ? params.class : ids[0];
+  const held = RULES.privileges[cls];
+  const allows = (p) => !p.emissions || p.emissions.includes("data");
+  const auto = RULES.automatic;
+  const bands = [];
+  for (const band of RULES.bands) {
+    const mine = held.filter((p) => p.low_hz < band.high_hz && band.low_hz < p.high_hz);
+    if (!mine.length) continue;
+    const data = [];
+    const automatic = [];
+    for (const seg of RULES.data_segments.filter((d) => d.band === band.name)) {
+      for (const p of held.filter(allows)) {
+        const low = Math.max(seg.low_hz, p.low_hz);
+        const high = Math.min(seg.high_hz, p.high_hz);
+        if (low >= high) continue;
+        data.push(part(low, high, seg.rule));
+        if ((auto.excluded_bands ?? []).some((x) => x.band === band.name)) continue;
+        for (const a of auto.segments) {
+          const lo = Math.max(low, a.low_hz);
+          const hi = Math.min(high, a.high_hz);
+          if (lo < hi) automatic.push(part(lo, hi, auto.segments_rule));
+        }
+      }
+    }
+    data.sort((a, b) => a.low_hz - b.low_hz);
+    automatic.sort((a, b) => a.low_hz - b.low_hz);
+    bands.push({band: band.name, khz: span(band.low_hz, band.high_hz),
+                privileges: mine.map((p) => ({...part(p.low_hz, p.high_hz, p.rule ?? RULES.privileges.rule),
+                                              emissions: p.emissions ?? null})),
+                data, automatic});
+  }
+  const third = RULES.third_party;
+  return {
+    id: RULES.id, name: RULES.name, country: RULES.country, authority: RULES.authority,
+    authority_short: RULES.authority_short, source: RULES.source, rules_as_of: RULES.rules_as_of,
+    check: RULES.check, checked: RULES.check.status === "checked",
+    check_sentence: `Draft: written from ${RULES.check.written_from}, not yet checked by a local ham.`,
+    classes: RULES.classes, class: cls, bands,
+    automatic: {allowed: auto.allowed, rule: auto.segments_rule,
+                sentence: `Automatic control only inside the automatic segments (${auto.segments_rule}).`},
+    third_party: {allowed: third.allowed, rule: third.rule, countries: third.arrangements.length,
+                  sentence: `Messages for others may be passed on within the country and to ${third.arrangements.length} countries with an arrangement (${third.rule}).`},
+  };
+}
+
 function regulatory({configured = true, dial = DIAL, bandwidth = 2300} = {}) {
   const profile = {id: RULES.id, name: RULES.name, authority: RULES.authority,
                    rules_as_of: RULES.rules_as_of, source: RULES.source,
@@ -910,6 +965,11 @@ function world(scene) {
     status,
     metricsBase,
     caps,
+    // the rules box's answers, worked out here from the file (the page cannot read it)
+    rules: {
+      views: Object.fromEntries(RULES.classes.map((c) => [c.id, regulatoryView({class: c.id})])),
+      known: [{id: RULES.id, name: RULES.name, check: RULES.check}],
+    },
     config: config({callsign, configured, bandwidth}),
     configPath: CONFIG_PATH,
     devices: configured ? DEVICES : {...DEVICES, serial_ports: DEVICES.serial_ports},
@@ -1158,6 +1218,14 @@ function pageWorld(D) {
         return D.profiles;
       case "profile.presets":
         return {presets: D.presets};
+      case "regulatory.view":
+        return params?.profile === "safe"
+          ? {id: "safe", name: "No rules file for my country (safe mode)", checked: false,
+             check_sentence: "Aether has no rules file for this station's country.", bands: [],
+             automatic: {allowed: "none", sentence: "No automatic control: someone stays at the radio or its control point."}}
+          : D.rules.views[params?.class] ?? Object.values(D.rules.views)[0];
+      case "regulatory.profile":
+        return {profile: null, known: D.rules.known};
       case "identifier.check": {
         const call = String(params.callsign ?? "").toUpperCase();
         const us = /^(A[A-L]|[KNW])/.test(call) && call !== "N0CALL";
@@ -1456,6 +1524,11 @@ const SCENES = {
   // the profile list open: each name with its ×, the one in use ticked
   profiles: {timeline: "ended", after: [tab("setup"), "hideEndedBanner()",
     `document.getElementById("profile-picker").open = true`], clip: ["#profile-list"]},
+  // step 1's rules box: what the station may do under the US draft, as a General licensee
+  // (step 1 alone: a clip starts at the top of the page)
+  "setup-rules": {timeline: "ended", settle: 2500, height: 1500, after: [tab("setup"), "hideEndedBanner()",
+    `for (const s of document.querySelectorAll(".steps > .step")) s.hidden = s.dataset.step !== "1"`],
+                  clip: ['.step[data-step="1"]']},
   "setup-radio": {timeline: "ended", after: [tab("setup"), "hideEndedBanner()",
     `document.querySelector('.step[data-step="2"]').scrollIntoView({block: "start"})`]},
   "setup-modem": {timeline: "ended", after: [tab("setup"), "hideEndedBanner()",

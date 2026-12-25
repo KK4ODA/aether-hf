@@ -2138,7 +2138,7 @@ mod tests {
         station.set_regulatory(crate::regulatory::Settings {
             profile: "us-fcc-part97".to_owned(),
             control: Some(crate::regulatory::ControlMode::Automatic),
-            license: Some(crate::regulatory::LicenseClass::Extra),
+            license: Some(crate::regulatory::LicenseClass::EXTRA),
             ..crate::regulatory::Settings::unchecked()
         });
         let refused = station
