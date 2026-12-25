@@ -1000,8 +1000,7 @@ class Server:
         # a hill between them) and whether the sender is keyed
         carry = {
             (tx, rx): (
-                (tx, rx) not in self.hidden
-                and self.stations[tx].dial == self.stations[rx].dial,
+                (tx, rx) not in self.hidden and self.stations[tx].dial == self.stations[rx].dial,
                 bool(keyed[tx].any()),
             )
             for (tx, rx) in self.paths
@@ -1148,8 +1147,7 @@ class Server:
             "outages": self.outages,
             # A2's S:N as each receiver met it, for an IONOS path (ARSFI's screen)
             "ionos": {
-                f"{tx}_to_{rx}": measured
-                for (tx, rx), measured in self._ionos_measured().items()
+                f"{tx}_to_{rx}": measured for (tx, rx), measured in self._ionos_measured().items()
             },
         }
 
@@ -1191,7 +1189,10 @@ def path_worker(conn: object, paths: dict, gains: dict) -> None:
         if msg[0] == "tick":
             _, audio, carry = msg
             conn.send(  # type: ignore[attr-defined]
-                {key: path_out(path, key, audio, carry[key], gains[key]) for key, path in paths.items()}
+                {
+                    key: path_out(path, key, audio, carry[key], gains[key])
+                    for key, path in paths.items()
+                }
             )
         elif msg[0] == "measured":
             conn.send(  # type: ignore[attr-defined]
