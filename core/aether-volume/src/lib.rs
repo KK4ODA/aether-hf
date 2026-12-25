@@ -197,12 +197,20 @@ mod imp {
         // SAFETY: COM calls on an interface the system just handed over.
         let (scalar, db, muted) = unsafe {
             (
-                endpoint.GetMasterVolumeLevelScalar().map_err(|e| refused(&e))?,
+                endpoint
+                    .GetMasterVolumeLevelScalar()
+                    .map_err(|e| refused(&e))?,
                 endpoint.GetMasterVolumeLevel().map_err(|e| refused(&e))?,
                 endpoint.GetMute().map_err(|e| refused(&e))?.as_bool(),
             )
         };
-        Ok(Volume { scalar, db, muted, min_db, max_db })
+        Ok(Volume {
+            scalar,
+            db,
+            muted,
+            min_db,
+            max_db,
+        })
     }
 
     fn endpoint(name: &str, direction: Direction) -> Result<IAudioEndpointVolume, Error> {
@@ -215,8 +223,9 @@ mod imp {
         unsafe {
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| refused(&e))?;
-            let devices =
-                enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE).map_err(|e| refused(&e))?;
+            let devices = enumerator
+                .EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)
+                .map_err(|e| refused(&e))?;
             let count = devices.GetCount().map_err(|e| refused(&e))?;
             for index in 0..count {
                 let device: IMMDevice = devices.Item(index).map_err(|e| refused(&e))?;
@@ -247,8 +256,14 @@ mod tests {
     #[test]
     fn the_answer_off_windows_is_unsupported() {
         if !supported() {
-            assert_eq!(read("Speakers", Direction::Playback), Err(Error::Unsupported));
-            assert_eq!(set_scalar("Speakers", Direction::Recording, 0.3), Err(Error::Unsupported));
+            assert_eq!(
+                read("Speakers", Direction::Playback),
+                Err(Error::Unsupported)
+            );
+            assert_eq!(
+                set_scalar("Speakers", Direction::Recording, 0.3),
+                Err(Error::Unsupported)
+            );
         }
     }
 }
