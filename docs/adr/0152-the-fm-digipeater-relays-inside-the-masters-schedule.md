@@ -4,7 +4,7 @@
 the design proposal at <https://claude.ai/artifact/K67rP5WX55Ck3bc286k6FY>). Accepted when §6's
 criteria pass. Step 2, the model, and step 3, the port with its replay vectors and the relay
 words on the air, are built (§7, §7.4), step 5, the daemon, the
-host port, the control API, the panel and the manual (§7.5), and step 4, the harness (§7.6). FM only; HF unchanged. It reverses the FM proposal's
+host port, the control API, the panel and the manual (§7.5), step 4, the harness (§7.6), and the three-station formal check and the missed headers (§7.7). FM only; HF unchanged. It reverses the FM proposal's
 Decision 5 for relaying through one digipeater and amends ADR-0124 §2.2 once built.
 
 ## 1. Context
@@ -313,3 +313,25 @@ waited for the session's end in all three draws.
 Open: the weak hop's reply runs at a tenth of the strong direction's rate (B's rate controller
 measures the hop B to C, which is the one at 14 dB, so the cost is the path's); not checked
 against a direct session on a 14 dB path.
+
+### 7.7 The formal check and missed headers (2026-12-25)
+
+`research/digipeater/tla/RelaySlots.tla` is GrantedSlots.tla with C between A and B. A and B hear
+only C; C relays what it decoded at the end plus a gap, at most the slack late, for the length of
+what it relays, and drops a relay it decoded too late for or while still on the air; B keys at the
+relay's end plus a gap, at most the slack late, or forfeits; A anchors on the relay of B's answer
+(exchange id checked) or waits the latest moment reckoned with three slacks, as
+`GrantedEngine._open_slot` does. Every frame may be lost, a whole header included. TLC finds no
+state where two of the three are on the air at once (`_safe`: 16 638 states; `_safe_big`, longer
+transmissions, two ticks of slack and decodes up to three ticks late: 317 303 states), and A is
+never more than one relayed exchange from keying. The check can fail: C keying one tick past the
+slack the others reckon with (`_clate`) and A waiting without the slacks (`_noslackwait`) each
+overlap, and `_progress` shows an exchange completes. Its output is in `out/`. Not in it: the call,
+open windows and keepalive grants, which the simulator and the harness cover.
+
+`test_the_digipeater_missing_whole_headers_costs_a_silent_slot_and_nothing_else` makes C miss the
+control frame of three of A's transmissions, then of B's: the session delivers 6 kB and 3 kB in
+full, ends clean, and nothing overlaps. With A giving up its wait at the end of B's slot planted,
+it fails both ways. D1 and D2 are met in the model, the formal check and the harness; D3's chat
+half waits for the author's pass line (§7.2), and the bench (step 6) needs a Windows PC with
+Winlink Express.
