@@ -1,0 +1,17 @@
+[package]
+name = "aether-box"
+description = "The front door of an Aether box: one passcode in front of Aether's panel and the RadioPost client's, and a watch that quiets the station when no phone is around"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+ring = "0.17"
+serde_json = "1"
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+
+[lints]
+workspace = true
