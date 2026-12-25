@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["aether-fec", "aether-phy", "aether-phy-fm", "aether-link", "aether-packet", "aether-chat", "aetherd"]
+members = ["aether-fec", "aether-phy", "aether-phy-fm", "aether-link", "aether-packet", "aether-chat", "aetherd", "aether-box"]
 
 [workspace.package]
 version = "0.3.0-beta.27"

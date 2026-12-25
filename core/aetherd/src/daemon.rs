@@ -167,6 +167,8 @@ struct Args {
     /// The air the station runs when `--air` names one; otherwise `[radio] air` says
     /// (ADR-0112 §2.5).
     fm: Option<bool>,
+    /// `--release-ptt`: open the configured keying, take the radio out of transmit, exit.
+    release_ptt: bool,
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
@@ -208,6 +210,7 @@ fn parse_args() -> Result<Option<Args>, String> {
                 return Ok(None);
             }
             "--dry-run" => args.dry_run = true,
+            "--release-ptt" => args.release_ptt = true,
             "--air" => match argv.next().as_deref() {
                 Some("fm") => args.fm = Some(true),
                 Some("hf") => args.fm = Some(false),
@@ -316,6 +319,8 @@ aetherd — the Aether HF station daemon
       --busy-variant plain  trace with the floor in dBFS, as before ADR-0078
       --channel HOST:PORT  take the audio from a scenario harness's channel server, in
                       lockstep, keying nothing (tools/session_matrix.py)
+      --release-ptt   with --config: take the radio out of transmit and exit (systemd runs
+                      it when the daemon stops, crash included: a CM108's pin holds its state)
       --list-devices  print the audio devices this machine offers
       --list-ports    print the serial ports this machine offers
       --example-config  print a commented configuration to start from
@@ -351,6 +356,13 @@ fn advice_trace(wav: &std::path::Path, args: &Args) -> Result<(), String> {
 /// A recording to work through instead of running the modem (`--busy-trace`, `--replay`):
 /// `None` when none was asked for.
 fn offline(args: &Args) -> Option<Result<(), String>> {
+    if args.release_ptt {
+        let path = args.config.as_deref();
+        return Some(
+            path.ok_or_else(|| "--release-ptt needs --config <path>".to_owned())
+                .and_then(release_ptt),
+        );
+    }
     if let Some(wav) = &args.busy_trace {
         return Some(busy_trace(wav, args));
     }
@@ -2868,6 +2880,28 @@ fn apply_card_state(daemon: &mut DaemonState, state: &crate::card::CardState) ->
     true
 }
 
+/// `--release-ptt`: take the radio out of transmit through the configured keying, then exit.
+///
+/// A daemon killed while keyed cannot release the radio itself. A serial line drops with the
+/// process, but a CM108-class interface's GPIO pin holds its last state, so a radio on one
+/// would stay in transmit until somebody noticed. The box's unit runs this after every stop
+/// of the daemon (`ExecStopPost`), crash and `kill -9` included, and at boot. Opening a
+/// backend already puts it into receive (a GPIO pin low, RTS and DTR down, a CAT port's
+/// receive command); the explicit release covers what opening does not.
+fn release_ptt(path: &std::path::Path) -> Result<(), String> {
+    let (config, _) = Config::load_noting(path).map_err(|e| e.to_string())?;
+    if matches!(config.ptt, PttConfig::None | PttConfig::Host { .. }) {
+        println!("nothing to release: this station keys no radio itself");
+        return Ok(());
+    }
+    let mut ptt =
+        open_ptt(&config.ptt).map_err(|e| format!("cannot open the keying to release it: {e}"))?;
+    ptt.unkey()
+        .map_err(|e| format!("{}: the release was refused: {e}", ptt.describe()))?;
+    println!("released: {}", ptt.describe());
+    Ok(())
+}
+
 fn open_ptt(config: &PttConfig) -> Result<Box<dyn Ptt>, PttError> {
     Ok(match config {
         PttConfig::None => Box::new(NullPtt::default()),
@@ -3107,12 +3141,36 @@ mod tests {
     }
 
     #[test]
+    fn release_ptt_needs_nothing_from_a_station_that_keys_nothing_and_fails_on_a_missing_port() {
+        let dir = std::env::temp_dir().join(format!("aetherd-release-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let none = dir.join("none.toml");
+        // the example keys through rigctld; these two key nothing and a port that is not there
+        let rigctld = "kind = \"rigctld\"                      # Hamlib's rig control daemon\n\
+                       address = \"127.0.0.1:4532\"\n";
+        assert!(EXAMPLE.contains(rigctld), "the example's [ptt] changed");
+        std::fs::write(&none, EXAMPLE.replacen(rigctld, "kind = \"none\"\n", 1)).expect("write");
+        assert_eq!(release_ptt(&none), Ok(()));
+        let serial = dir.join("serial.toml");
+        let text = EXAMPLE.replacen(
+            rigctld,
+            "kind = \"serial\"\nport = \"/dev/no-such-port-aether\"\nline = \"rts\"\n",
+            1,
+        );
+        std::fs::write(&serial, text).expect("write");
+        let refused = release_ptt(&serial).expect_err("a missing port cannot be released");
+        assert!(refused.contains("cannot open the keying"), "{refused}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn the_usage_text_mentions_every_flag_the_parser_takes() {
         for flag in [
             "--config",
             "--call",
             "--channel",
             "--dry-run",
+            "--release-ptt",
             "--air",
             "--list-devices",
             "--list-ports",
