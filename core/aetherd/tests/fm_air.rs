@@ -408,6 +408,8 @@ fn a_kiss_clients_window_goes_in_one_keying_and_each_frame_is_reported() {
                 .expect("an AX.25 frame")
         })
         .collect();
+    // the channel read clear first, so the first frame could leave the moment it is queued
+    pair.run(4.0, |_, _| false);
     let mut air_s = Vec::new();
     for (n, frame) in frames.iter().enumerate() {
         let queued = pair
@@ -426,6 +428,8 @@ fn a_kiss_clients_window_goes_in_one_keying_and_each_frame_is_reported() {
             })
             .expect("queued");
         air_s.push(queued.air_s);
+        // a program hands its window over a frame at a time, a round trip apart
+        pair.run(0.04, |_, _| false);
     }
     // 0.8 s of TXDELAY asks for more flags than the air's own preamble
     assert!(air_s[0] > air_s[1] + 0.2, "{air_s:?}");

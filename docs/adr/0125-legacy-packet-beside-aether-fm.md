@@ -145,7 +145,10 @@ as RMS Packet's *KISS ACKMODE* channel. Three rules change there; HF is unchange
   one group queued back to back go as one transmission: one preamble, the frames, one postamble,
   up to the datagram keying limit (25 s less the key's lead and tail). Each frame is still reported
   on its own (`datagram-sent`, so ACKMODE answers each). One frame a keying, as before, cost
-  RMS Packet's Winlink Express client its sessions at FRACK 2 s (`03-rms-packet.md` §3.3).
+  RMS Packet's Winlink Express client its sessions at FRACK 2 s (`03-rms-packet.md` §3.3). A
+  program hands a window over a frame at a time, each a round trip to the run loop, so packet
+  frames of a group wait 0.15 s after the newest of their run (1 s at most after the first)
+  before the keying starts; without the wait the first frame left alone.
 - **TXDELAY.** A one-byte TXDELAY (units of 10 ms) sets the preamble: its time less the station's
   own key lead, in flags at 150 a second, never fewer than the air's own 45 flags.
 - **No Winlink priority.** RMS Packet holds the external programs port without `CHAT ON` and runs
