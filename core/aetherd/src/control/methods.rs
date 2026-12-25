@@ -210,6 +210,9 @@ pub struct DaemonState {
     pub agw: Option<crate::agw::server::AgwServer>,
     /// Why the AGW port is not listening when it should be.
     pub agw_error: Option<String>,
+    /// The air the station runs: the file's `[radio] air`, or `--air` on the command line,
+    /// which the harness and the benches use. The packet ports follow it.
+    pub air: crate::config::AirKind,
     /// The AGW settings last tried: a change starts the port again.
     pub agw_tried: Option<crate::agw::server::AgwConfig>,
     /// When an AGW port that would not open is tried again.
@@ -276,6 +279,7 @@ impl DaemonState {
         path: std::path::PathBuf,
         log: crate::log::Log,
     ) -> Self {
+        let air = config.radio.air;
         Self {
             config,
             log,
@@ -324,6 +328,7 @@ impl DaemonState {
             kiss_retry_at: None,
             agw: None,
             agw_error: None,
+            air,
             agw_tried: None,
             agw_retry_at: None,
             rpmi: None,
@@ -466,7 +471,7 @@ impl DaemonState {
         };
         out["enabled"] = json!(self.config.agw.enabled);
         out["bind"] = json!(self.config.agw.bind);
-        out["served"] = json!(self.config.radio.air == crate::config::AirKind::Fm);
+        out["served"] = json!(self.air == crate::config::AirKind::Fm);
         out
     }
 }

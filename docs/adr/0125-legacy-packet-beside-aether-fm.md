@@ -176,6 +176,17 @@ script could not, and the gate and an Aether FM session hold its frames as they 
   call nobody answered), the words Dire Wolf's AGW port uses.
 - **A link's frames are one group** (`agw:link:<n>`), so a window goes in one keying (§7).
   Window 4, PACLEN 128, T1 4 s, T2 1.5 s, T3 180 s, N2 10.
+- **The modem's queue is part of the link's timing** (found by `12-packet-ports.md` P1 on the
+  harness; AX.25 2.2 §6.7.1.1 starts T1 when a frame is sent). The station holds a frame until
+  the channel is clear and reports it with `datagram-sent` (`ref` `agw:link:<n>:<k>`); while any
+  of a link's frames wait, its timers stand still, and T1 restarts when the last has gone
+  (`Link::on_sent`). A link's next frames are made only once its last have gone, and each carries
+  the N(R) of that moment, a plain RR made redundant by a later frame left out
+  (`Link::take_frames`). T2 is its 1.5 s plus one full I frame's time on the air, restarted by
+  every frame from the other station, so an acknowledgement waits for the end of its burst.
+  Before, T1 ran out while a SABM still waited, a second SABM after the UA reset the link, and
+  RRs made during the other station's burst went late, acknowledging only its first frames.
+  Frames a modem never reports count as gone after 120 s.
 - **Registration is exclusive**: a callsign one client holds is refused (`X` with 0) to another
   until the first unregisters or closes; a client that closes ends its links with a DISC.
 - `R` says 2005.127; `G` lists one port; `g`, `Y`, `y` answer; `M`, `V` send UI frames and `K`

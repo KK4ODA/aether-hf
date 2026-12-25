@@ -23,7 +23,7 @@ use std::{
 
 use crate::{
     audio::{AudioIo, DEVICE_LATENCY_S, Loopback, list_devices},
-    config::{Config, EXAMPLE, PttConfig},
+    config::{AirKind, Config, EXAMPLE, PttConfig},
     control::{
         ControlServer, channel,
         methods::{DaemonState, HostStatus, dispatch_with, frame_json, is_mutating, metrics},
@@ -377,6 +377,11 @@ fn offline(args: &Args) -> Option<Result<(), String>> {
 }
 
 /// The station on HF's air, or on Aether FM's with the hidden `--air fm` (ADR-0112 §4, O8).
+/// Whether the station runs the FM air: `--air` on the command line, else the file's.
+fn runs_fm(asked: Option<bool>, config: &Config) -> bool {
+    asked.unwrap_or(config.radio.air == AirKind::Fm)
+}
+
 fn station_on_its_air<P: crate::ptt::Ptt>(
     config: &Config,
     path: &std::path::Path,
@@ -444,9 +449,8 @@ fn run() -> Result<Exit, String> {
         simulated,
         &mut daemon,
     )?;
-    let fm = args
-        .fm
-        .unwrap_or(config.radio.air == crate::config::AirKind::Fm);
+    let fm = runs_fm(args.fm, &config);
+    daemon.air = if fm { AirKind::Fm } else { AirKind::Hf };
     let mut station = station_on_its_air(&config, &daemon.path, simulated, ptt, fm);
     seed_from_heard(&mut station, &daemon.heard);
     // Aether Chat runs in every daemon (ADR-0157): the station offers its bit while no program
@@ -943,7 +947,7 @@ fn sync_kiss(station: &mut Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
             daemon.log.record(level, "kiss", &note.text, &state);
         }
     }
-    let wanted = daemon.config.kiss_config();
+    let wanted = daemon.config.kiss_config(daemon.air == AirKind::Fm);
     let desired = wanted.enabled.then_some(wanted);
     let changed = desired != daemon.kiss_tried;
     let retry = !changed
@@ -1021,7 +1025,7 @@ fn sync_agw(station: &mut Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
         }
     };
     say(daemon);
-    let wanted = daemon.config.agw_config();
+    let wanted = daemon.config.agw_config(daemon.air == AirKind::Fm);
     let desired = wanted.enabled.then_some(wanted);
     let changed = desired != daemon.agw_tried;
     let retry = !changed

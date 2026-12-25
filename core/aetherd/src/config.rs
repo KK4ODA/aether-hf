@@ -1792,9 +1792,10 @@ impl Config {
         }
     }
 
-    /// KISS-port settings in the form the server wants.
+    /// KISS-port settings in the form the server wants; `fm_air` is whether the station runs
+    /// the FM air, where a frame is a packet (`DaemonState::air`).
     #[must_use]
-    pub fn kiss_config(&self) -> crate::kiss::KissConfig {
+    pub fn kiss_config(&self, fm_air: bool) -> crate::kiss::KissConfig {
         crate::kiss::KissConfig {
             enabled: self.kiss.enabled,
             bind: self.kiss.bind.clone(),
@@ -1802,15 +1803,15 @@ impl Config {
             wait_for_clear: self.kiss.wait_for_clear,
             max_clients: self.kiss.max_clients,
             trace: self.kiss.trace,
-            packet: self.radio.air == AirKind::Fm,
+            packet: fm_air,
         }
     }
 
     /// How the AGW port is to run: only on the FM air, the one that sends packet.
     #[must_use]
-    pub fn agw_config(&self) -> crate::agw::server::AgwConfig {
+    pub fn agw_config(&self, fm_air: bool) -> crate::agw::server::AgwConfig {
         crate::agw::server::AgwConfig {
-            enabled: self.agw.enabled && self.radio.air == AirKind::Fm,
+            enabled: self.agw.enabled && fm_air,
             bind: self.agw.bind.clone(),
             trace: self.agw.trace,
         }

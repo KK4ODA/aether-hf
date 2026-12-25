@@ -228,6 +228,8 @@ class Station:
     schema: int = 0
     """The configuration schema its build reads: 13 and up place the Morse identifier last
     (ADR-0075), which the account of the air is held to."""
+    agw_port: int = 0
+    """Its AGW port (schema 22, ADR-0125 §8), when the scenario station has ``agw = true``."""
     identifies: bool | None = None
     """Whether it sends a closing identifier, by its own rule (``status.identifier``), read at
     the end of the run; ``None`` for a build that does not say."""
@@ -937,6 +939,7 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
         record.mkdir(parents=True, exist_ok=True)
         config = run.dir / who / "station.toml"
         schema = schema_of(binary)
+        agw_port = free_port() if cfg.get("agw") and schema >= 22 else 0
         # a radio's declared turnaround (schema 12, granted slots): what its operator set
         turnaround = f"\nturnaround_ms = {int(cfg.get('turnaround_ms', 0))}" if schema >= 12 else ""
         # a call's tries (schema 14, link protocol 13: ADR-0126), the operator's setting
@@ -994,6 +997,14 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
                 f'\n[digipeater]\nenabled = true\ncallsign = "{cfg["digipeater"]}"\n'
                 if cfg.get("digipeater") and schema >= 20
                 else ""
+            )
+            # `agw = true`: the station's AGW port is open for the run's AGW programs (schema
+            # 22, ADR-0125 §8), on a port of the system's choosing
+            + (
+                f'\n[agw]\nenabled = true\nbind = "127.0.0.1:{agw_port}"\n'
+                f"trace = {'true' if cfg.get('agw') == 'trace' else 'false'}\n"
+                if agw_port
+                else ""
             ),
             encoding="utf-8",
         )
@@ -1005,7 +1016,9 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
             stdout=log.open("wb"),
             stderr=subprocess.STDOUT,
         )
-        run.stations[who] = Station(who, callsign, control, process, log, host_port, schema)
+        run.stations[who] = Station(
+            who, callsign, control, process, log, host_port, schema, agw_port=agw_port
+        )
     for st in run.stations.values():
         for _ in range(200):
             try:
@@ -1104,9 +1117,79 @@ def all_idle(run: Run) -> bool:
     return all(settled(st.status()) for st in run.stations.values())
 
 
+def agw_session(run: Run, arg: str) -> bool:
+    """``agw-session N``: an AGW program on station a calls one on station b through their AGW
+    ports, sends N bytes, gets N back, and ends (``12-packet-ports.md`` P1). Passes when both
+    directions arrive byte-identical and both programs hear the end."""
+    from agw_client import AgwClient
+
+    a, b = run.stations["a"], run.stations["b"]
+    n = int(arg or 10_000)
+    there = incompressible(n, 0xA6)
+    back = incompressible(n, 0xB7)
+    began = run.air_s()
+    caller, called = AgwClient(a.agw_port), AgwClient(b.agw_port)
+    got: dict[str, bytearray] = {"a": bytearray(), "b": bytearray()}
+    seen: dict[str, set[str]] = {"a": set(), "b": set()}
+    texts: list[str] = []
+
+    def read() -> None:
+        for who, program in (("a", caller), ("b", called)):
+            for f in program.take():
+                if f.kind == "D":
+                    got[who] += f.data
+                elif f.kind in "CdX":
+                    seen[who].add(f.kind)
+                    if f.kind != "X":
+                        texts.append(f"{who} {f.kind} {f.text().strip()}")
+
+    try:
+        caller.register(a.callsign)
+        called.register(b.callsign)
+        if not run.wait(
+            "AGW registered", lambda: (read(), "X" in seen["a"] and "X" in seen["b"])[1], 10
+        ):
+            return False
+        caller.connect(a.callsign, b.callsign)
+        if not run.wait(
+            "AGW connected", lambda: (read(), "C" in seen["a"] and "C" in seen["b"])[1], 120
+        ):
+            run.notes.append("; ".join(texts))
+            return False
+        up = run.air_s()
+        caller.send(a.callsign, b.callsign, there)
+        called.send(b.callsign, a.callsign, back)
+        # 10 kB each way at 1200 Bd is 67 s of bits each way; ten times that is the budget
+        budget = max(120.0, 2 * n * 8 / 1200 * 5)
+        moved = run.wait(
+            "AGW data both ways",
+            lambda: (read(), len(got["a"]) >= n and len(got["b"]) >= n)[1],
+            budget,
+        )
+        carried = run.air_s()
+        caller.disconnect(a.callsign, b.callsign)
+        ended = run.wait(
+            "AGW end heard", lambda: (read(), "d" in seen["a"] and "d" in seen["b"])[1], 120
+        )
+        ok = moved and bytes(got["b"]) == there and bytes(got["a"]) == back and ended
+        run.transfers.append(
+            f"agw {n} B each way: {'ok' if ok else 'FAILED'}; up {up - began:.1f} s, "
+            f"carried {carried - up:.1f} s, a got {len(got['a'])} b got {len(got['b'])}, "
+            f"identical {bytes(got['b']) == there and bytes(got['a']) == back}, end heard {ended}"
+        )
+        if not ok:
+            run.faults.append("agw-session: " + "; ".join(texts[-6:]))
+        return ok
+    finally:
+        caller.close()
+        called.close()
+
+
 def step(run: Run, text: str) -> bool:
     a, b = run.stations["a"], run.stations["b"]
     word, _, arg = text.partition(" ")
+    if word == "agw-session":
+        return agw_session(run, arg)
     if word == "wait":
         run.wait("wait", lambda: False, float(arg), note=False)
         return True

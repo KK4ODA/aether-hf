@@ -267,13 +267,63 @@ impl Link {
     }
 
     /// The frames to send, in order, since the last call.
+    ///
+    /// Each I and supervisory frame carries this moment's N(R) (AX.25 2.2 §4.2.4: V(R) as the
+    /// frame goes), not the one it was made with; and an RR with no P/F bit that a later frame
+    /// of the same batch makes redundant is left out. A modem that holds frames until the
+    /// channel is clear takes them late, and an acknowledgement made while the other station
+    /// was still sending acknowledged only the first frames of its burst.
     pub fn take_frames(&mut self) -> Vec<Vec<u8>> {
-        std::mem::take(&mut self.frames)
+        let mut frames = std::mem::take(&mut self.frames);
+        let vr = self.vr;
+        let control_at = |f: &Vec<u8>| {
+            // the address field ends at the byte whose low bit is set
+            f.iter().position(|b| b & 1 == 1).map(|end| end + 1)
+        };
+        for f in &mut frames {
+            if let Some(at) = control_at(f)
+                && let Some(c) = f.get_mut(at)
+                && (*c & 1 == 0 || *c & 3 == 1)
+            {
+                *c = vr << 5 | (*c & 0x1F);
+            }
+        }
+        let numbered = |f: &Vec<u8>| {
+            control_at(f)
+                .and_then(|at| f.get(at))
+                .is_some_and(|c| c & 1 == 0 || c & 3 == 1)
+        };
+        let plain_rr = |f: &Vec<u8>| {
+            control_at(f)
+                .and_then(|at| f.get(at))
+                .is_some_and(|c| c & 0x1F == RR)
+        };
+        let mut keep = vec![true; frames.len()];
+        for i in 0..frames.len() {
+            if plain_rr(&frames[i]) && frames[i + 1..].iter().any(numbered) {
+                keep[i] = false;
+            }
+        }
+        let mut keep = keep.into_iter();
+        frames.retain(|_| keep.next().unwrap_or(true));
+        frames
     }
 
     /// What happened since the last call.
     pub fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Everything handed over has left the transmitter: T1, when it runs, counts from now.
+    ///
+    /// AX.25 2.2 §6.7.1.1 starts T1 when a frame is sent. A modem that waits for a clear
+    /// channel, or gathers a window into one keying, sends it later than it took it; a T1 that
+    /// ran from the handover ran out while the frame still waited, and its repeat went out
+    /// behind the frame it repeated (a second SABM after the UA resets the link).
+    pub fn on_sent(&mut self, now: f64) {
+        if self.t1.is_some() {
+            self.start_t1(now);
+        }
     }
 
     /// When [`Link::tick`] next has something to do.
@@ -306,9 +356,20 @@ impl Link {
         self.pump(now);
     }
 
+    /// The channel carried a frame that ended at `now`, for this link or not. T1 stands still
+    /// while the channel is busy (Dire Wolf pauses it on DCD): no acknowledgement can come
+    /// before the frame ends. Without this T1 ran out halfway through the other station's
+    /// window of four frames (7 s at 1200 Bd) and polls piled up behind it.
+    pub fn channel_busy(&mut self, now: f64) {
+        if let Some(t1) = self.t1 {
+            self.t1 = Some(t1.max(now + self.config.t1_s));
+        }
+    }
+
     /// A frame heard on the channel (without its FCS). Frames for other stations are ignored.
     pub fn on_frame(&mut self, now: f64, bytes: &[u8]) {
         let Ok(frame) = decode(bytes) else { return };
+        self.channel_busy(now);
         if !same(&frame.dest, &self.me) || frame.via.iter().any(|v| !v.flag) {
             return;
         }
@@ -337,6 +398,10 @@ impl Link {
                 self.frames.push(reply);
             }
             return;
+        }
+        if self.t2.is_some() {
+            // the other station is still sending: the acknowledgement waits for its end
+            self.t2 = Some(now + self.t2_s());
         }
         if control & 1 == 0 {
             self.heard_i(now, control, command, &frame.info);
@@ -480,7 +545,7 @@ impl Link {
             if poll {
                 self.supervisory(RR, false, true);
             } else {
-                self.t2 = Some(now + self.config.t2_s);
+                self.t2 = Some(now + self.t2_s());
             }
         } else if !self.rejected {
             self.rejected = true;
@@ -630,6 +695,14 @@ impl Link {
         self.t1 = Some(now + self.config.t1_s * hops + air * hops);
     }
 
+    /// T2: its base and one full I frame's time on the air, so that it outlasts the gap
+    /// between two frames of the other station's burst (FX.25 and the bit stuffing add half).
+    fn t2_s(&self) -> f64 {
+        #[allow(clippy::cast_precision_loss)]
+        let frame = (self.config.paclen + 20) as f64 * 8.0 / self.config.bit_rate * 1.5;
+        self.config.t2_s + frame
+    }
+
     fn start_t3(&mut self, now: f64) {
         if self.state == State::Connected {
             self.t3 = Some(now + self.config.t3_s);
@@ -738,5 +811,58 @@ mod tests {
         assert_eq!(d.control, 0x00, "N(R) 0, N(S) 0");
         assert_eq!(d.pid, Some(NO_LAYER3));
         assert_eq!(d.info, b"hello");
+    }
+
+    fn connected_pair() -> (Link, Link) {
+        let mut a = Link::new("A1AAA", Config::default()).unwrap();
+        let mut b = Link::new("B1BBB", Config::default()).unwrap();
+        b.listen(true);
+        a.connect(0.0, "B1BBB", &[]).unwrap();
+        for f in a.take_frames() {
+            b.on_frame(0.5, &f);
+        }
+        for f in b.take_frames() {
+            a.on_frame(1.0, &f);
+        }
+        a.take_events();
+        b.take_events();
+        (a, b)
+    }
+
+    #[test]
+    fn t1_stands_still_while_frames_are_heard() {
+        let (mut a, mut b) = connected_pair();
+        a.send(&[7; 100]);
+        a.tick(1.0);
+        assert_eq!(a.take_frames().len(), 1);
+        let first = a.deadline().unwrap();
+        // the other station sends for longer than T1: a's T1 keeps moving past each frame
+        b.send(&[9; 500]);
+        b.tick(1.0);
+        for (k, f) in b.take_frames().iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            a.on_frame(1.0 + 1.76 * (k + 1) as f64, f);
+        }
+        assert!(
+            a.deadline().unwrap() > first + 2.0,
+            "T1 moved past the burst"
+        );
+    }
+
+    #[test]
+    fn frames_carry_the_n_r_of_the_moment_they_are_taken() {
+        let (mut a, mut b) = connected_pair();
+        // a's acknowledgement is made, then more of b's frames arrive before it is taken
+        b.send(&[1; 300]);
+        b.tick(1.0);
+        let burst = b.take_frames();
+        assert_eq!(burst.len(), 3);
+        a.on_frame(2.0, &burst[0]);
+        a.tick(10.0);
+        a.on_frame(11.0, &burst[1]);
+        a.on_frame(12.0, &burst[2]);
+        let taken = a.take_frames();
+        let last = decode(taken.last().unwrap()).unwrap();
+        assert_eq!(last.control >> 5, 3, "N(R) counts all three frames");
     }
 }
