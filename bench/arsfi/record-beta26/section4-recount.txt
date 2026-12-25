@@ -1,0 +1,47 @@
+k1-1-a1        send         valid     GYFH0ERRE8XS relay:1 sha:match
+k1-2-a1        send         valid     5MJ0Z3Z7FUZT relay:1 sha:match
+k1-3-a1        send         valid     SCZ3R49MXKV6 relay:1 sha:match
+k1-4-a1        send         valid     06PXEVN7KV4Q relay:1 sha:match
+k1-5-a1        send         valid     B346HLTE53D1 relay:1 sha:match
+k2-1-a1        receive      valid     3A91KUPTX2PD inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); GJ7J4QT0RGBQ inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k2-2-a1        receive      valid     Q30KUPDTD16J inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); U8YV5NEU0AIH inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k2-3-a1        receive      valid     5ALRPGGJ0S3E inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); ZTGGFXIW0DS8 inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k2-4-a1        receive      invalid (registration window before the call; note: the driver closed Winlink Express by taskkill (gently, then /F after 40 s), not through the window) 66FLBZXE0KC5 inbox:0 sha-at-judge:False (gateway copy relay:1 sha:match); ABACUPR4EZZM inbox:0 sha-at-judge:False (gateway copy relay:1 sha:match)
+k2-4-a2        receive      invalid (registration window before the call; note: the driver closed Winlink Express by taskkill (gently, then /F after 40 s), not through the window) 66FLBZXE0KC5 inbox:0 sha-at-judge:False (gateway copy relay:1 sha:match); ABACUPR4EZZM inbox:0 sha-at-judge:False (gateway copy relay:1 sha:match)
+k2-4-a3        receive      invalid (registration window before the call; note: the driver closed Winlink Express by taskkill (gently, then /F after 40 s), not through the window) 66FLBZXE0KC5 inbox:0 sha-at-judge:False (gateway copy relay:1 sha:match); ABACUPR4EZZM inbox:0 sha-at-judge:False (gateway copy relay:1 sha:match)
+k2-4-r-a1      receive      valid     66FLBZXE0KC5 inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); ABACUPR4EZZM inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k2-5-r-a1      receive      valid     9XLH14NKCS6C inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); GWTHD63Y7CG3 inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k3-1-a1        both         invalid (S4Error: the session window is not Winlink for KK4ODA: '') H3CWX7W02WSV relay:0 sha:-; RE7SJAKVXT1Z inbox:0 sha-at-judge:False (gateway copy relay:1 sha:match)
+k3-1-a2        both         valid     ML9IOC9CDUQS relay:1 sha:match; RE7SJAKVXT1Z inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k3-2-a1        both         valid     9H2GBTQ7JOXA relay:1 sha:match; 7S6Y26A817NB inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k3-3-a1        both         valid     0X8A97PPXY3E relay:1 sha:match; 6G5MT489XOKD inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k3-4-a1        both         valid     VF91N0BMUDCD relay:1 sha:match; NY17WA0F2B9P inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k3-5-a1        both         valid     506F2LYI3I3N relay:1 sha:match; C6PDG1G79GYU inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k5-1-a1        cut-send     valid     7Z3TD3U31Q74 relay:1 sha:match
+k5-2-a1        cut-send     valid     T2NTI9NHVJY7 relay:1 sha:match
+k5-3-a1        cut-send     valid     SP1QF89JC10F relay:1 sha:match
+k5-4-a1        cut-send     valid     45EC8OTZ54M0 relay:1 sha:match
+k5-5-a1        cut-send     valid     OSJ4A6E9F937 relay:1 sha:match
+k6-1-a1        cut-receive  valid     8BGLJLA3IPBQ inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); HFJ4WAYRWT1D inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k6-2-a1        cut-receive  valid     XUYESAB5E0N6 inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k6-3-a1        cut-receive  invalid (transfer ended before the cut) 
+k6-3-a2        cut-receive  invalid (transfer ended before the cut) 
+k6-3-a3        cut-receive  invalid (transfer ended before the cut) 
+k6-3-r-a1      cut-receive  valid     8PE5MAQ0R6BS inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); EHB7S9L9GCAN inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k6-4-r-a1      cut-receive  valid     BGEN68UH21AT inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); OHY06C39TM2R inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k6-5-r-a1      cut-receive  valid     OZJ5676A9HA3 inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); Q0TB5M46V53W inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k7-1-a1        kill-client  valid     XUV16JFY4F9M relay:1 sha:match
+k7-2-a1        kill-client  valid     OYO9LED4S0QR relay:0 sha:-
+k7-3-a1        kill-client  valid     G62JOUOVH3E7 relay:1 sha:match
+k7-4-a1        kill-client  valid     0NYL4U7RJEA4 relay:1 sha:match
+k7-5-a1        kill-client  valid     32D0UZY44HY4 relay:0 sha:-
+k7-x1-a1       kill-client  valid     LZ9TP8ABU73Q relay:1 sha:match
+k8-1-a1        kill-gateway valid     AQLSVPNMH8Q0 inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); K4AAHI32N5YD inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k8-2-a1        kill-gateway valid     87ICURTJ0IN9 inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); ASMHTPHA8LKR inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k8-3-a1        kill-gateway valid     6Z4GILDXD1XL inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); WQQ61ETF00HM inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k8-4-a1        kill-gateway valid     8XVO8KRK40VE inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); U2T3MM4Z85L9 inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+k8-5-a1        kill-gateway valid     PNI77A5FMENL inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match); V9RA40EN9AIC inbox:1 sha-at-judge:True (gateway copy relay:1 sha:match)
+
+valid counted: 35, delivered by raw facts: 33
+added sessions: k7-x1-a1 kill-client delivered
+not delivered: k7-2-a1 kill-client, k7-5-a1 kill-client
