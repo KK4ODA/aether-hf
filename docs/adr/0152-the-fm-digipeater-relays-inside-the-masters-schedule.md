@@ -164,7 +164,8 @@ against 1.5 s. Estimates; the harness replaces them.
 - **D2, completion.** A relayed session completes in every scenario where both hops carry the
   lowest rung, including C missing frames, a fade at C, and C missing a whole header.
 - **D3, rate.** Bulk through one digipeater at least 0.40 times a direct session at the same rung
-  (median of three draws), and a chat line from caller to called in 4.5 s or less (median).
+  (median of three draws), and a chat line through the digipeater, in each direction, takes at
+  most 2.2 times a direct line on the same path (median; amended 2026-12-25, §7.8).
 - **D4, nothing else changes.** HF's granted and link vectors, and every direct FM session in the
   vectors and the harness, byte for byte or within the baseline's ranges.
 - **D5, a third station.** A station that hears only C holds its calls for the relayed session
@@ -335,3 +336,20 @@ full, ends clean, and nothing overlaps. With A giving up its wait at the end of 
 it fails both ways. D1 and D2 are met in the model, the formal check and the harness; D3's chat
 half waits for the author's pass line (§7.2), and the bench (step 6) needs a Windows PC with
 Winlink Express.
+
+### 7.8 The chat criterion, settled (2026-12-25)
+
+The author chose on 2026-12-25, before the rerun: a chat line through the digipeater takes at most
+2.2 times a direct line on the same path, in each direction. 2.2 is §4's estimate of a relayed
+exchange against a direct one, written before any run. It replaces "4.5 s from caller to called",
+which judged one direction and an absolute time that the direct path itself does not meet in the
+model (§7.2).
+
+The method, written before the run. `fm-digi-chat` and its twin `fm-direct-chat` (the same path,
+30 dB CNR on a 12.5 kHz channel, the same script: a call, then 120 bytes from A, 120 from B, 120
+from A, 120 from B), three draws each (`--seeds 3`: seeds 11, 1011, 2011). A line's time is the
+harness's: from the `send` on the sender's control API to the last byte counted delivered at the
+other end, in air seconds, to the tenth (`session_matrix.py` had printed whole seconds). For each
+direction, the median of the six lines of the three draws, relayed over direct, is the ratio; both
+ratios at most 2.2 pass. A run that does not connect, deliver every line and end clean is a failed
+run, not a slow line, and fails D2. Judged on this build's daemon, no other change.
