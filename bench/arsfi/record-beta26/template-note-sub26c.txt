@@ -1,0 +1,32 @@
+Winlink Express templates changed before the sub26c run (2026-12-24, about 03:55Z)
+
+Change
+In C:\Dev\AetherBench\arsfi-wle\auto\templates, one line of each template's RMS Express.ini was
+changed: the "Last Registration Check" date of the copy's own callsign. Nothing else changed. Each
+file keeps its length, its encoding (no BOM) and its CRLF line ends. Each original is kept beside
+it as "RMS Express.ini.pre-sub26c", and a comparison with that backup shows exactly one line
+different.
+
+  a-base, a-120000, a-32000  [KK4ODA] Last Registration Check = 20261224034236
+    (were 20261222200640, 20261222214920, 20261222214836)
+  b, b-120000, b-32000       [WD5EMA] Last Registration Check = 20261224034213
+    (were 20261222200529, 20261224031858, 20261224031944)
+  The [KK4ODA] section in the b templates was not touched.
+
+Where the dates came from
+They are the checks the two copies made themselves at the start of sub26b-check trial 2, attempt
+2: rmsx-a's ini held [KK4ODA] 20261224034236, and rmsx-b's held [WD5EMA] 20261224034213, both UTC.
+
+Reason
+Winlink Express's registration reminder (its CheckRegistrationReminder routine, the "Winlink
+Express Registration" window) opened on KK4ODA in sub26-check and sub26b-check trial 2, on both
+attempts of each. The window opened only when KK4ODA started from a-base, whose date was over 30
+hours old (31 h 19 min). In trial 1 KK4ODA started from a-120000 (29 h 32 min) and no window
+opened. WD5EMA, at 31 h 15 min in trial 1, showed none either, so age alone is not proven to be
+the trigger. The operator closed both copies' windows by hand during sub26b-check, at about
+03:40Z. Both copies rewrite the date at every start.
+
+Status of the earlier attempts
+sub26 and sub26b are invalid attempts. Both stopped at a bench fault (the window) before the
+call of trial 2. Their clean checks are not scored and are not part of the record's results.
+Their folders, sub26-check and sub26b-check, are kept as they were left.
