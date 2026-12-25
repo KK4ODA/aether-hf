@@ -41,5 +41,3 @@ kk4oda@gmail.com.
 
 * The 99 % occupied bandwidth measured at the radio's RF output into a dummy load (Part B).
   The audio measurement above is Part A.
-* The author's confirmation of the limitations listed in [claim.md](claim.md). Both paths are
-  claimed.

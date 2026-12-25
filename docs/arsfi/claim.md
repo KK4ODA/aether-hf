@@ -3,7 +3,7 @@
 Aether HF 0.3.0-beta.26 claims both of the standard's paths: Path A (speed) and Path B (weak
 signal). Both passed our own run of the Appendix A screen
 ([bench/arsfi/SUBMISSION.md](../../bench/arsfi/SUBMISSION.md)), and the formal test can accept the
-modem on either. The limitations below are the author's draft, to be confirmed before submission.
+modem on either.
 
 ## The claim
 
