@@ -1,0 +1,35 @@
+name = "i6-fm-packet"
+description = """I6: an AX.25 connected-mode exchange (1200 Bd FX.25, 3 000 bytes each way) between a and b through their AGW ports; c, an Aether FM station that hears both at 20 dB CNR, calls a station that is not on the air for 400 s from the start. Each try must keep out of the packet exchange. Real time: the AX.25 timers run on the wall clock."""
+tags = ["channel-access", "fm"]
+air = "fm"
+bandwidth = 2300
+seconds = 700
+seed = 232
+realtime = true
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+agw = true
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+agw = true
+[stations.c]
+callsign = "N4DDD"
+bystander = true
+identify_by = "data"
+
+[access]
+caller = "c"
+called_callsign = "N0NE"
+
+[path]
+fm_profile = "wide"
+cnr_db = 20.0
+
+[script]
+steps = ["call c N0NE call_s=400", "agw-session 3000", "wait 60"]
+
+[expect]
+max_collisions = 1000

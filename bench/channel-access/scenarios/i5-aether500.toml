@@ -1,0 +1,40 @@
+name = "i5-aether500"
+description = """I5: an Aether session at 500 Hz between two other stations, a and b, from about 10 s; c hears a at 6 dB and b at 0 dB, on a moderate path, and is asked at 40 s to call a station that is not on the air. Its tries must keep out of the session and go once it has ended."""
+tags = ["channel-access"]
+bandwidth = 500
+seconds = 700
+seed = 222
+connect_within_s = 400
+transfer_s = 500
+
+[stations.a]
+callsign = "KE4QCM"
+[stations.b]
+callsign = "KK4ODA"
+[stations.c]
+callsign = "ND1J"
+bystander = true
+
+[access]
+caller = "c"
+called_callsign = "N0NE"
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+[path.a_to_c]
+profile = "moderate"
+snr_db = 6.0
+[path.b_to_c]
+profile = "moderate"
+snr_db = 0.0
+[path.c_to_a]
+profile = "moderate"
+snr_db = 6.0
+[path.c_to_b]
+profile = "moderate"
+snr_db = 0.0
+
+[script]
+steps = ["connect", "send 6000", "at 40", "call c N0NE call_s=150", "message 1500", "disconnect", "wait 200"]

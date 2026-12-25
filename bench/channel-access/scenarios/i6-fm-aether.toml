@@ -1,0 +1,30 @@
+name = "i6-fm-aether"
+description = """I6: an Aether FM session between a and b; c hears both at 20 dB CNR and calls, for 300 s from the session's start, a station that is not on the air. Each try must keep out of the session."""
+tags = ["channel-access", "fm"]
+air = "fm"
+bandwidth = 2300
+seconds = 700
+seed = 231
+transfer_s = 500
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+[stations.c]
+callsign = "N4DDD"
+bystander = true
+identify_by = "data"
+
+[access]
+caller = "c"
+called_callsign = "N0NE"
+
+[path]
+fm_profile = "wide"
+cnr_db = 20.0
+
+[script]
+steps = ["connect", "call c N0NE call_s=300", "message 20000", "disconnect", "wait 120"]

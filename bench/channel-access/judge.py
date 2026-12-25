@@ -3,7 +3,8 @@
 
 Each run is one scenario through ``tools/session_matrix.py``. The scenario names the station
 that starts something (``[access] caller``, default ``a``) and, when it calls someone, the
-station called (``[access] called``, default ``b``). The other signal is everything else the
+station called (``[access] called``, default ``b``, or ``[access] called_callsign`` for a station
+that is not on the air, as ``call WHO REMOTE`` calls). The other signal is everything else the
 caller hears: the QRM sources at the caller, rebuilt from their own source and seed as the
 channel server ran them, and the keyings of any station that is neither caller nor called (a
 third Aether session).
@@ -15,6 +16,9 @@ For each run it reports:
 * the caller's tries: its keyings from ``asked`` until the called station first keys;
 * ``intrusion_s``: how much of the tries was on the air while the other signal was;
 * ``delay_s``: from ``asked`` to the first try;
+* ``under_way``: whether the other signal was on the air in the ``UNDER_WAY_S`` before
+  ``asked``, the premise of a trial on an exchange already under way (brief §3, amended
+  2026-12-25 before the second full count);
 * ``release_s``: when the first try came after the other signal had stopped for good (no span
   of it starts before the try's end), the time from the last span's end to the try.
 
@@ -35,15 +39,21 @@ sys.path.insert(0, str(HERE.parents[1] / "arsfi" / "gateway"))
 
 from judge import overlap, signal_on  # noqa: E402
 
+# An exchange is under way when the caller is asked if the other signal was on the air within
+# this many seconds before: longer than any gap inside an exchange the scenarios model (a
+# data burst's turnaround and an unheard acknowledgement, under 3 s), shorter than the pause
+# one exchange in twenty ends with (10-60 s).
+UNDER_WAY_S = 5.0
+
 
 def asked_at(scenario: dict) -> float:
     at = 0.0
     for step in scenario["script"]["steps"]:
         if step.startswith("at "):
             at = float(step.split()[1])
-        if step == "host-connect" or step.startswith("connect"):
+        if step == "host-connect" or step.startswith(("connect", "call ")):
             return at
-    raise SystemExit(f"{scenario['name']}: no host-connect or connect step")
+    raise SystemExit(f"{scenario['name']}: no host-connect, connect or call step")
 
 
 def judge(run: Path) -> dict:
@@ -54,7 +64,8 @@ def judge(run: Path) -> dict:
     called_key = access.get("called", "b")
     stations = scenario["stations"]
     caller = stations[caller_key]["callsign"]
-    called = stations[called_key]["callsign"]
+    # a station called that is not on the air (``call WHO REMOTE``) never answers
+    called = access.get("called_callsign") or stations[called_key]["callsign"]
     keyed = {name: [tuple(k) for k in st["keyed"]] for name, st in channel["stations"].items()}
     asked = asked_at(scenario)
     first_answer = min((k[0] for k in keyed.get(called, []) if k[0] > asked), default=float("inf"))
@@ -79,6 +90,7 @@ def judge(run: Path) -> dict:
         "tries": len(tries),
         "intrusion_s": round(intrusion, 2),
         "intruded": intrusion > 0.0,
+        "under_way": overlap((asked - UNDER_WAY_S, asked), spans) > 0.0,
         "release_s": None if release is None else round(release, 2),
         "other_on_s": round(sum(b - a for a, b in spans), 1),
     }
@@ -94,6 +106,7 @@ def main() -> int:
         print(
             f"{r['scenario']:44} s{r['seed']}: delay {r['delay_s']} s, {r['tries']} tries, "
             f"intrusion {r['intrusion_s']} s, release {r['release_s']}"
+            + ("" if r["under_way"] else ", not under way")
         )
     if args.csv:
         with open(args.csv, "w", newline="") as f:

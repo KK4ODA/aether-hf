@@ -1160,10 +1160,8 @@ impl BusyDetector {
                 // once the hold has run out, what is there now is the environment, the gain
                 // included; a first floor is only a first estimate, drawn at the gain of the
                 // moment, and a cut then is no environment
-                if expired {
-                    if self.activity.is_none() {
-                        self.rebase(measured);
-                    }
+                if expired && self.activity.is_none() {
+                    self.rebase(measured);
                 }
             }
             false

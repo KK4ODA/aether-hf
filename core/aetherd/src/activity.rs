@@ -50,7 +50,7 @@ impl Default for ActivityConfig {
             off_db: 1.0,
             rise_db_s: 0.05,
             fall_db_s: 0.3,
-            hold_min_s: 4.0,
+            hold_min_s: 8.0,
             hold_max_s: 12.0,
             max_active_s: 360.0,
             settle_s: 3.0,
