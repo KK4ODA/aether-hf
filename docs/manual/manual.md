@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.100.0 |
+| **Version** | 1.101.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | Aether 0.3.0-beta.29 |
 | **Licence** | CC BY 4.0 |
@@ -2075,13 +2075,18 @@ window) and **Mail (RadioPost)**. With no known Wi-Fi network in range the box m
 A session in progress always finishes without the phone. When no phone has been heard from for
 10 minutes, the box stops answering calls and beaconing, and the box's page reads **Paused**; a
 phone back on puts it all back. If Aether stops, even in a crash, the box takes the radio out of
-transmit. [The Aether box](../user/box.md) has the steps and the details.
+transmit. [The Aether box](../user/box.md) has the steps and the details. Not yet tried: power
+use, a Pi Zero 2 W's load while receiving, and keying on the air from a box.
 
 RadioPost's manual covers the rest:
 [what you need](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#3-what-you-need),
 [calling a gateway](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#8-calling-a-gateway),
 [station to station](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#10-station-to-station),
 and [setting up a gateway](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#18-setting-up-the-gateway).
+RadioPost keeps mail moving when the Internet is down at your station, at a gateway or at a post
+office: its manual shows
+[ten such cases, with pictures](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#14-when-the-internet-is-down),
+and says which have run on the air and which only in automated tests.
 
 ## 24. KISS programs
 
@@ -2241,8 +2246,9 @@ either station. A frame it did not read is sent again by the station that sent i
 path. When the session says *delivered*, the far station has the data, not only the digipeater.
 
 What it costs: each exchange takes about twice as long, since everything crosses the air twice.
-A large transfer runs at about half the speed it would direct, and a chat line takes about 4 s
-where it takes 1.5 s direct (estimates from the model, not yet measured on the air). The
+A 20 kB transfer ran at 0.50 to 0.55 of its direct speed, and a chat line took about 4 s where it
+took 2 s direct. These figures come from automated tests on a simulated FM channel; the
+digipeater has not yet been run on the air or with Winlink Express on a real PC. The
 digipeater relays one session at a time, and a call goes through one digipeater, not two. The
 two stations set their levels as usual only on a direct path; through a digipeater each runs
 at the level its slider gives. Both stations and the digipeater need Aether 0.3.0-beta.6 or
@@ -2662,3 +2668,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.98.0 | 2026-12-25 | The United States rules file is checked: Setup says *Checked by KK4ODA on 2026-12-25* and the Rules list no longer marks it a draft; the United Kingdom file stays a draft ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
 | 1.99.0 | 2026-12-25 | On Aether FM's air the KISS port is a packet TNC: a program's frames go as one transmission, its TXDELAY is kept, and a program on the external programs port no longer holds them back ([KISS programs](#24-kiss-programs); ADR-0125 §7). |
 | 1.100.0 | 2026-12-25 | [AGW programs](#agw-programs): on an FM radio Setup step 5 opens an AGW port (8000), where Aether runs AX.25 connections for packet programs such as RMS Packet and Winlink Express's *Packet Winlink* (configuration schema 22, `[agw]`; ADR-0125 §8). |
+| 1.101.0 | 2026-12-25 | [A digipeater](#a-digipeater): the cost measured in automated tests on a simulated FM channel (a 20 kB transfer at half its direct speed, a chat line 4 s against 2 s), and not yet run on the air. [On a Raspberry Pi](#on-a-raspberry-pi-worked-from-a-phone): what the Aether box has not yet been tried with. [RadioPost](#23-radiopost): a link to RadioPost's ten cases of mail with the Internet down. |
