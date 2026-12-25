@@ -1,0 +1,535 @@
+Running breadth-first search Model-Checking with fp 108 and seed -6898927709509828569 with 4 workers on 4 cores with 3040MB heap and 64MB offheap memory [pid: 16799] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting...
+Computing initial states...
+Finished computing initial states: 1 distinct state generated.
+Error: Invariant NoOverlap is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 0
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 0
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 0
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 0
+/\ bXid = 0
+/\ cLen = 0
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 2: <AKey line 79, col 5 to line 85, col 43 of module RelaySlots>
+/\ aEnd = 1
+/\ cLo = 99999
+/\ now = 0
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 0
+/\ exchanges = 0
+/\ cXid = 0
+/\ bXid = 0
+/\ cLen = 0
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 3: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 1
+/\ cLo = 99999
+/\ now = 1
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 0
+/\ exchanges = 0
+/\ cXid = 0
+/\ bXid = 0
+/\ cLen = 0
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 4: <AEnd line 88, col 5 to line 92, col 49 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 1
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {[xid |-> 1, to |-> "C", from |-> "A", end |-> 1, len |-> 1, at |-> 3]}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 0
+/\ bXid = 0
+/\ cLen = 0
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 5: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 2
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {[xid |-> 1, to |-> "C", from |-> "A", end |-> 1, len |-> 1, at |-> 3]}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 0
+/\ bXid = 0
+/\ cLen = 0
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 6: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 3
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {[xid |-> 1, to |-> "C", from |-> "A", end |-> 1, len |-> 1, at |-> 3]}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 0
+/\ bXid = 0
+/\ cLen = 0
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 7: <CGets line 98, col 5 to line 106, col 38 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 3
+/\ now = 3
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 4
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 0
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 8: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 3
+/\ now = 4
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 4
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 0
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 9: <CKey line 110, col 5 to line 114, col 43 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 4
+/\ bHi = 99999
+/\ cStart = 4
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 0
+/\ cLen = 1
+/\ cEnd = 5
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 10: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 5
+/\ bHi = 99999
+/\ cStart = 4
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 0
+/\ cLen = 1
+/\ cEnd = 5
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 11: <CEnd line 117, col 5 to line 122, col 49 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 5
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {[xid |-> 1, to |-> "B", from |-> "A", end |-> 5, len |-> 1, at |-> 5]}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 0
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 12: <BGets line 127, col 5 to line 134, col 51 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 5
+/\ bHi = 7
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 6
+/\ cFrom = "A"
+
+State 13: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 6
+/\ bHi = 7
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 6
+/\ cFrom = "A"
+
+State 14: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 7
+/\ bHi = 7
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 6
+/\ cFrom = "A"
+
+State 15: <BKey line 137, col 5 to line 141, col 43 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 7
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 7
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 9
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 16: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 8
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 7
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 9
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 17: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 9
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 7
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 9
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 18: <BEnd line 144, col 5 to line 148, col 49 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 9
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {[xid |-> 1, to |-> "C", from |-> "B", end |-> 9, len |-> 2, at |-> 9]}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 1
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "A"
+
+State 19: <CGets line 98, col 5 to line 106, col 38 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 10
+/\ now = 9
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 12
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 2
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "B"
+
+State 20: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 10
+/\ now = 10
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 12
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 2
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "B"
+
+State 21: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 10
+/\ now = 11
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 12
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 2
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "B"
+
+State 22: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 10
+/\ now = 12
+/\ bHi = 99999
+/\ cStart = 99999
+/\ xid = 1
+/\ cHi = 12
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 2
+/\ cEnd = 99999
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "B"
+
+State 23: <CKey line 110, col 5 to line 114, col 43 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 12
+/\ bHi = 99999
+/\ cStart = 12
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 2
+/\ cEnd = 14
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "B"
+
+State 24: <Tick line 171, col 9 to line 173, col 70 of module RelaySlots>
+/\ aEnd = 99999
+/\ cLo = 99999
+/\ now = 13
+/\ bHi = 99999
+/\ cStart = 12
+/\ xid = 1
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 13
+/\ inbox = {}
+/\ aStart = 99999
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 2
+/\ cEnd = 14
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "B"
+
+State 25: <AKey line 79, col 5 to line 85, col 43 of module RelaySlots>
+/\ aEnd = 14
+/\ cLo = 99999
+/\ now = 13
+/\ bHi = 99999
+/\ cStart = 12
+/\ xid = 0
+/\ cHi = 99999
+/\ bStart = 99999
+/\ aNext = 26
+/\ inbox = {}
+/\ aStart = 13
+/\ exchanges = 0
+/\ cXid = 1
+/\ bXid = 1
+/\ cLen = 2
+/\ cEnd = 14
+/\ bEnd = 99999
+/\ bLo = 99999
+/\ cFrom = "B"
+
+2474 states generated, 1991 distinct states found, 229 states left on queue.
+The depth of the complete state graph search is 33.
+Finished in 00s at
+Trace exploration spec path: ./RelaySlots_TTrace_1798200421.tla
