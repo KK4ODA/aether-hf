@@ -267,6 +267,11 @@ pub struct FmSquelch {
     floor_db: f64,
     heard_s: f64,
     busy_until: f64,
+    /// The end of the last block loud enough to be someone on the frequency.
+    loud_until: f64,
+    /// A packet frame decoded and its audio not yet stopped: what follows the frame (FX.25's
+    /// check bytes, the closing flags) is its tail, not someone else.
+    packet_tail: bool,
     reason: Option<BusyReason>,
     /// Whether a block is a receiver's noise.
     noise: ReceiverNoise,
@@ -350,6 +355,8 @@ impl FmSquelch {
             floor_db: f64::INFINITY,
             heard_s: 0.0,
             busy_until: f64::NEG_INFINITY,
+            loud_until: f64::NEG_INFINITY,
+            packet_tail: false,
             reason: None,
             noise: ReceiverNoise::new(),
         }
@@ -372,11 +379,41 @@ impl FmSquelch {
             (self.floor_db + Self::RISE_DB_S * seconds).min(level)
         };
         if level > self.floor_db + Self::MARGIN_DB && !noise {
-            self.busy_until = self.busy_until.max(now + Self::HANG_S);
+            self.loud_until = now;
+            let hang = if self.packet_tail {
+                Self::PACKET_HANG_S
+            } else {
+                Self::HANG_S
+            };
+            self.busy_until = self.busy_until.max(now + hang);
             self.reason = Some(BusyReason::Level {
                 level_db: self.level_db,
                 floor_db: self.floor_db,
             });
+        } else {
+            self.packet_tail = false;
+        }
+    }
+}
+
+impl FmSquelch {
+    /// The hang after a packet frame the station decoded: its end is known, so the channel is
+    /// clear once its audio has stopped (P2, 12-packet-ports.md §6: the half second of
+    /// [`Self::HANG_S`] put a TNC's answer past Winlink Express's 2 s FRACK).
+    const PACKET_HANG_S: f64 = 0.1;
+
+    /// A packet frame decoded, ending at `end_s`. Unless an Aether FM frame holds the channel,
+    /// the hang after the audio that follows it (FX.25's check bytes, the closing flags) lasts
+    /// [`Self::PACKET_HANG_S`]: 0.6 to 0.7 s of it followed each frame on the harness.
+    fn packet_ended(&mut self, end_s: f64) {
+        // a native frame's hold (mark_frame) is the Aether FM link's, and stays as it is
+        let by_level = matches!(self.reason, Some(BusyReason::Level { .. }));
+        if by_level {
+            // the audio still sounding is the frame's tail; once it stops, the short hang
+            self.packet_tail = true;
+            self.busy_until = self
+                .busy_until
+                .min(self.loud_until.max(end_s) + Self::PACKET_HANG_S);
         }
     }
 }
@@ -671,9 +708,11 @@ impl FmAir {
     /// count every sample from the start, lost ones as silence.
     fn hear_packet(&mut self, samples: &[f64]) {
         for h in self.packet.push(samples) {
+            let end_s = h.end as f64 / AUDIO_RATE as f64;
+            self.squelch.packet_ended(end_s);
             self.packets.push(HeardPacket {
                 frame: h.frame,
-                end_s: h.end as f64 / AUDIO_RATE as f64,
+                end_s,
             });
         }
     }
@@ -1881,6 +1920,36 @@ mod tests {
     }
 
     #[test]
+    fn the_channel_clears_soon_after_a_decoded_packet_frame() {
+        let frame = aether_packet::ax25::ui_frame("KK4ODA-9", "APRS", b"!3349.00N/08423.00W-", &[])
+            .expect("a frame");
+        let mut tx = FmAir::new("KK4ODA");
+        tx.set_packet_format(PacketFormat::Fx25);
+        let audio = tx
+            .packet_audio(std::slice::from_ref(&frame), 0.0)
+            .expect("the FM air sends packet");
+        let mut rx = FmAir::new("W4ODA");
+        let mut heard: Vec<f32> = vec![0.0; AUDIO_RATE * 2];
+        heard.extend(&audio);
+        let end = heard.len() as f64 / AUDIO_RATE as f64;
+        heard.extend(vec![0.0f32; AUDIO_RATE]);
+        let mut clear_at = None;
+        let mut decoded = false;
+        for (i, chunk) in heard.chunks(960).enumerate() {
+            let now = (i + 1) as f64 * 960.0 / AUDIO_RATE as f64;
+            rx.take_block(chunk, Listening::Hearing { sense: true }, now);
+            let _ = rx.listen_next();
+            decoded |= !rx.take_packets().is_empty();
+            if now > end && clear_at.is_none() && !rx.squelch.busy(now) {
+                clear_at = Some(now);
+            }
+        }
+        assert!(decoded);
+        let after = clear_at.expect("clear") - end;
+        assert!(after < 0.2, "clear {after:.3} s after the frame's audio");
+    }
+
+    #[test]
     fn legacy_packet_on_the_same_audio_is_heard_and_timed() {
         let mut rx = FmAir::new("KK4ODA");
         let frame = aether_packet::ax25::ui_frame("KK4ODA-9", "APRS", b"!3349.00N/08423.00W-", &[])
@@ -1938,6 +2007,44 @@ mod tests {
                     as f32
             })
             .collect()
+    }
+
+    #[test]
+    fn a_decoded_packet_frame_ends_the_hang_sooner() {
+        let quiet = 10f64.powf(-9.0);
+        let loud = 10f64.powf(-3.0);
+        let at = |k: i32| f64::from(k) * 0.02;
+        let mut sense = FmSquelch::new();
+        for k in 0..50 {
+            sense.heard(quiet, false, at(k), 0.02);
+        }
+        // a frame from 1.0 s, decoded at 1.5 s, its tail sounding to 2.2 s, then quiet
+        for k in 50..75 {
+            sense.heard(loud, false, at(k), 0.02);
+        }
+        sense.packet_ended(1.49);
+        for k in 75..110 {
+            sense.heard(loud, false, at(k), 0.02);
+        }
+        sense.heard(quiet, false, at(110), 0.02);
+        assert!(sense.busy(2.25));
+        assert!(
+            !sense.busy(2.3),
+            "clear 0.1 s after the frame's audio stopped"
+        );
+
+        // once the tail has stopped, the next station's audio has the plain hang
+        for k in 111..130 {
+            sense.heard(loud, false, at(k), 0.02);
+        }
+        sense.heard(quiet, false, at(130), 0.02);
+        assert!(sense.busy(2.7), "another station: the plain hang");
+
+        // an Aether FM frame's hold is the link's and stays
+        let mut sense = FmSquelch::new();
+        sense.mark_frame(1.5, 3.0);
+        sense.packet_ended(1.49);
+        assert!(sense.busy(1.9));
     }
 
     #[test]
