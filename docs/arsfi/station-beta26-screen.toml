@@ -1,0 +1,89 @@
+schema_version = 21
+callsign = "KK4ODA"
+
+[operator]
+grid = ""
+rig = ""
+antenna = ""
+
+[audio]
+sample_rate = 48000
+tx_level = 0.25
+
+[ptt]
+kind = "none"
+
+[radio]
+air = "hf"
+max_key_s = 30.0
+wait_for_clear = true
+busy_threshold_db = 6.0
+bandwidth = 2300
+answer_only = false
+answer_gap_ms = 0
+turnaround_ms = 0
+call_tries = 2
+max_mode = 25
+compress = false
+cw_id = false
+cw_id_wpm = 20.0
+identify_by = "morse"
+rig_mode = "data"
+
+[control]
+enabled = true
+bind = "127.0.0.1:8550"
+
+[host]
+enabled = true
+bind = "127.0.0.1:8350"
+trace = true
+scans = false
+
+[kiss]
+enabled = false
+bind = "127.0.0.1:8100"
+rung = 1
+wait_for_clear = true
+max_clients = 4
+trace = false
+packet_format = "fx25"
+
+[digipeater]
+enabled = false
+callsign = ""
+
+[log]
+format = "text"
+keep = 500
+
+[update]
+channel = "beta"
+check = false
+
+[record]
+dir = "<the station's recording folder>"
+auto = true
+notes = ""
+tx_audio = false
+send_to_project = false
+
+[sim]
+snr_db = 30.0
+
+[panel.waterfall]
+auto = true
+floor_db = -90.0
+gain_db = 20.0
+speed = 8
+palette = "aether"
+
+[regulatory]
+profile = ""
+control = ""
+license_class = ""
+sideband = "usb"
+itu_region = 2
+edge_margin_hz = 50.0
+band_plan = true
+log_permitted = false

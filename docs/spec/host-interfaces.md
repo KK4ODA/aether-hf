@@ -1,4 +1,4 @@
-# Aether host interfaces — specification v0.1
+# Aether host interfaces: specification
 
 Status: **draft**, and implemented in `core/aetherd/src/host/`. This documents the
 compatibility interfaces that let software people already run — Winlink Express, Pat, VarAC,
