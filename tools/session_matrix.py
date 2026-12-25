@@ -1250,6 +1250,7 @@ def kiss_session(run: Run, arg: str) -> bool:
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
+            env={**os.environ, "KISS_LINK_TRACE": str(run.dir / "kiss-trace.txt")},
         )
         if not run.wait("KISS program connected", lambda: (read(), "C" in seen)[1], 120):
             program.kill()

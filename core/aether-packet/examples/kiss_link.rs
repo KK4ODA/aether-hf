@@ -7,9 +7,12 @@
 //! file's bytes, waits for EXPECT bytes back (written to `OUT_FILE`), disconnects, and prints one
 //! line of JSON: what came back, how the link ended, and how many times each I frame went out.
 //!
+//! With `KISS_LINK_TRACE` naming a file, every frame taken, gone and heard is written there with
+//! its time.
+//!
 //! Like the AGW port's links, the program takes a link's next frames only once the modem has
-//! said every frame handed over went: an N(R) taken late is the newest, and a window queued
-//! behind a busy channel is not doubled by T1.
+//! said every frame handed over went, and runs its timers only then: an N(R) taken late is the
+//! newest, and a window queued behind a busy channel is not doubled by T1.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -72,6 +75,30 @@ impl Decoder {
     }
 }
 
+/// A frame in a trace line: its addresses' end, then the control field read as AX.25 2.0 reads it.
+fn described(frame: &[u8]) -> String {
+    let Some(end) = frame.iter().position(|b| b & 1 == 1) else {
+        return "?".to_owned();
+    };
+    let Some(&c) = frame.get(end + 1) else {
+        return "?".to_owned();
+    };
+    let pf = if c & 0x10 == 0 { "" } else { " P/F" };
+    if c & 1 == 0 {
+        format!(
+            "I ns={} nr={} len={}{pf}",
+            (c >> 1) & 7,
+            c >> 5,
+            frame.len() - end - 3
+        )
+    } else if c & 3 == 1 {
+        let kind = ["RR", "RNR", "REJ", "SREJ"][usize::from((c >> 2) & 3)];
+        format!("{kind} nr={}{pf}", c >> 5)
+    } else {
+        format!("U {:#04x}{pf}", c & !0x10)
+    }
+}
+
 /// The information field of an I frame, for counting its transmissions; `None` for any other.
 fn information(frame: &[u8]) -> Option<&[u8]> {
     let end = frame.iter().position(|b| b & 1 == 1)?;
@@ -125,6 +152,13 @@ fn main() {
     let mut connected_at = None;
     let mut end: Option<End> = None;
     let mut frames_sent = 0u32;
+    let mut trace = std::env::var_os("KISS_LINK_TRACE")
+        .map(|path| std::fs::File::create(path).expect("the trace file"));
+    let mut note = |t: f64, what: &str, frame: &[u8]| {
+        if let Some(file) = trace.as_mut() {
+            let _ = writeln!(file, "{t:8.3} {what:5} {}", described(frame));
+        }
+    };
 
     loop {
         let t = now();
@@ -138,10 +172,14 @@ fn main() {
                     continue;
                 };
                 match kind & 0x0F {
-                    DATA => link.on_frame(now(), body),
+                    DATA => {
+                        note(now(), "heard", body);
+                        link.on_frame(now(), body);
+                    }
                     ACK_MODE if body.len() >= 2 => {
                         let id = u16::from_be_bytes([body[0], body[1]]);
                         if let Some(sent) = unsent.remove(&id) {
+                            note(now(), "gone", &sent);
                             frames_sent += 1;
                             if let Some(info) = information(&sent) {
                                 *times.entry(info.to_vec()).or_default() += 1;
@@ -155,7 +193,10 @@ fn main() {
                 }
             }
         }
-        link.tick(now());
+        // ACKMODE's point: the timers count from when the frames went, not while they wait
+        if unsent.is_empty() {
+            link.tick(now());
+        }
         got.extend(link.take_received());
         for event in link.take_events() {
             match event {
@@ -176,6 +217,7 @@ fn main() {
         }
         if unsent.is_empty() {
             for frame in link.take_frames() {
+                note(now(), "take", &frame);
                 next_id = next_id.wrapping_add(1);
                 let mut body = next_id.to_be_bytes().to_vec();
                 body.extend(&frame);
