@@ -1,8 +1,9 @@
 # The digipeater bench (ADR-0152 step 6)
 
-**Written:** 2026-12-25, before any run. **Where:** AriFacuPC (the author's choice of
-2026-12-25: scratch-copy testing moves off HAM-MiniPC, which stays the gateway). No live gateway
-or radio is touched.
+**Written:** 2026-12-25, before any run. **Where:** HAM-MiniPC once the ARSFI run there ends
+(the author's choice), its RadioPost Gateway and Aether stopped for the bench and started again
+after. Scratch-copy testing moves to AriFacuPC when the author says so; the list below holds on
+either PC.
 
 ## Goal
 
@@ -19,17 +20,19 @@ Winlink Express copies under `C:\Dev\AetherBench\`, their VARA FM path pointed a
 their first session (a scratch copy otherwise launches the real `C:\VARA FM\VaraFM.exe`), PSK
 Reporter and updates off, a callsign each (the author's two, as on earlier benches).
 
-## What AriFacuPC needs first
+## What the PC needs first
 
 Checked when the PC is on, before any trial; anything missing is installed into
 `C:\Dev\AetherBench\` only:
 
 - the Claude desktop app open (the session reaches the PC through it);
+- on HAM-MiniPC, the live gateway's Aether and RadioPost Gateway stopped first, its own
+  configuration and Winlink installs left as they are;
 - an `aetherd.exe` of the newest release (the Windows daemon zip), three configurations;
 - Python 3.12 with `uv`, and a checkout of this repository for `tools/channel_server.py`;
 - Winlink Express installed once and copied twice into scratch folders (never the author's own
   install, mail or ini), each copy's VARA FM path set to a stub before its first start;
-- no radio or sound card in use: the channel server carries the audio.
+- no radio or sound card used: the channel server carries the audio.
 
 ## Trials and pass lines
 
