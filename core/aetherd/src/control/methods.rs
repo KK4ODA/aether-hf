@@ -2412,6 +2412,11 @@ fn datagram_send<P: Ptt>(station: &mut Station<P>, params: &Value, id: Option<St
         persistence: number("persistence").unwrap_or(crate::kiss::DEFAULT_PERSISTENCE),
         slot_s: number("slot_s").unwrap_or(crate::kiss::DEFAULT_SLOT_S),
         dial_hz,
+        group: params
+            .get("group")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        txdelay_s: number("txdelay_s").unwrap_or(0.0).clamp(0.0, 3.0),
     };
     match station.send_datagram(request) {
         Ok(queued) => Response::ok(

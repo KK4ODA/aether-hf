@@ -64,6 +64,7 @@ const RETRY: Duration = Duration::from_millis(250);
 const QUIET: Duration = Duration::from_secs(60);
 
 /// How the KISS port is exposed.
+#[allow(clippy::struct_excessive_bools)] // four independent settings
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KissConfig {
     /// Whether to listen at all.
@@ -78,6 +79,10 @@ pub struct KissConfig {
     pub max_clients: usize,
     /// Log every frame, its type, length and queueing, not only the comings and goings.
     pub trace: bool,
+    /// The air sends legacy packet (the FM air): the port is a packet TNC (ADR-0124 §2.3). A
+    /// client's frames then go in one keying as a window, its TXDELAY is honoured, and Winlink
+    /// priority does not hold them back (ADR-0125 §7).
+    pub packet: bool,
 }
 
 impl Default for KissConfig {
@@ -89,6 +94,7 @@ impl Default for KissConfig {
             wait_for_clear: true,
             max_clients: 4,
             trace: false,
+            packet: false,
         }
     }
 }
@@ -236,8 +242,15 @@ impl Shared {
         }
     }
 
-    /// Why a client's frame may not go now, if it may not.
+    /// Why a client's frame may not go now, if it may not. On an air that sends legacy packet
+    /// the port is a packet TNC beside the VARA FM door, and RMS Packet runs both doors at once
+    /// without ever saying `CHAT ON`: Winlink priority would mute its packet channel whenever
+    /// its VARA FM channel is attached (03-rms-packet.md §3.2). An Aether FM session still holds
+    /// packet frames, at the station (ADR-0125 §7).
     fn paused(&self) -> Option<String> {
+        if self.config().packet {
+            return None;
+        }
         (self.host.attached.load(Ordering::SeqCst) && !self.host.chat.load(Ordering::SeqCst)).then(
             || {
                 "a host program holds the VARA-compatible command port and has not said CHAT ON \
@@ -553,6 +566,8 @@ fn forget(shared: &Shared, id: u64) {
 struct Access {
     persistence: f64,
     slot_s: f64,
+    /// TXDELAY, seconds; 0 until the client sets it.
+    txdelay_s: f64,
 }
 
 /// One client: frames in, until it goes or the port closes.
@@ -561,6 +576,7 @@ fn serve_client(mut reader: PolledStream, id: u64, shared: &Shared, handle: &Con
     let mut access = Access {
         persistence: DEFAULT_PERSISTENCE,
         slot_s: DEFAULT_SLOT_S,
+        txdelay_s: 0.0,
     };
     let mut buffer = [0u8; 4096];
     let mut acks: u64 = 0;
@@ -625,6 +641,10 @@ fn serve_client(mut reader: PolledStream, id: u64, shared: &Shared, handle: &Con
                             access.slot_s = slot_of(value);
                             shared.trace(|| format!("client {id}: SLOTTIME {value}"));
                         }
+                        KissInput::TxDelay(value) => {
+                            access.txdelay_s = slot_of(value);
+                            shared.trace(|| format!("client {id}: TXDELAY {value}"));
+                        }
                         KissInput::Ignored(what) => {
                             shared.trace(|| format!("client {id}: {what} (accepted, not used)"));
                         }
@@ -679,6 +699,8 @@ fn submit(
         "wait_for_clear": wait_for_clear,
         "persistence": access.persistence,
         "slot_s": access.slot_s,
+        "group": format!("kiss:{id}"),
+        "txdelay_s": if config.packet { access.txdelay_s } else { 0.0 },
     });
     loop {
         if !shared.running.load(Ordering::SeqCst) {
@@ -1343,6 +1365,43 @@ mod tests {
         wait_for(|| taken(&stub).len() == 1, "sent");
         assert_eq!(taken(&stub)[0]["wait_for_clear"].as_bool(), Some(false));
         assert!(server.status().paused.is_none());
+    }
+
+    #[test]
+    fn a_packet_tnc_sends_beside_a_host_without_chat_on_with_its_txdelay_and_group() {
+        // ADR-0125 §7: on the FM air the port is a packet TNC. RMS Packet holds the VARA FM door
+        // without CHAT ON, and Winlink priority would mute its packet door; TXDELAY sets the
+        // preamble and a client's frames carry one group so they go as a window in one keying
+        let host = HostFlags::default();
+        let config = KissConfig {
+            packet: true,
+            ..loopback()
+        };
+        let (server, stub) = server(16, Duration::from_secs(60), &config, host.clone());
+        let mut client = connect(&server);
+        host.attached.store(true, Ordering::SeqCst);
+        // TXDELAY 50 (500 ms), then a frame
+        client
+            .write_all(&framing::encode(0, 1, &[50]))
+            .expect("write");
+        client
+            .write_all(&framing::encode(0, 0, &ax25(4)))
+            .expect("write");
+        wait_for(|| taken(&stub).len() == 1, "sent despite the host");
+        let sent = &taken(&stub)[0];
+        assert!(server.status().paused.is_none());
+        assert!(
+            sent["txdelay_s"]
+                .as_f64()
+                .is_some_and(|t| (t - 0.5).abs() < 1e-9),
+            "{sent}"
+        );
+        assert!(
+            sent["group"]
+                .as_str()
+                .is_some_and(|g| g.starts_with("kiss:")),
+            "{sent}"
+        );
     }
 
     #[test]

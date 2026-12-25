@@ -64,6 +64,13 @@ pub struct DatagramRequest {
     /// goes there to send it (ADR-0129 §15); with no scan, or a dial the scan has not, it goes
     /// where the radio is.
     pub dial_hz: Option<u64>,
+    /// The program's name for the frames that may share a keying with this one: on an air that
+    /// sends legacy packet, frames of one group waiting back to back go in one transmission, as
+    /// a packet TNC sends a window (ADR-0125 §7). `None` goes alone.
+    pub group: Option<String>,
+    /// The program's TXDELAY in seconds, for legacy packet: the time from the key to the first
+    /// frame. 0 when it named none.
+    pub txdelay_s: f64,
 }
 
 /// What the station made of a request.
@@ -129,9 +136,9 @@ pub struct DatagramReport {
 pub(super) struct QueuedDatagram {
     pub(super) reference: Option<String>,
     pub(super) bursts: VecDeque<Vec<aether_link::TxFrame>>,
-    /// An AX.25 frame's audio, on an air that sends legacy packet: it goes whole, in place of
-    /// `bursts` (ADR-0125 stage P-b).
-    pub(super) packet: Option<Vec<f32>>,
+    /// An AX.25 frame, on an air that sends legacy packet: it goes whole, in place of `bursts`
+    /// (ADR-0125 stage P-b), and with the frames of its group behind it (§7).
+    pub(super) packet: Option<PacketItem>,
     pub(super) wait_for_clear: bool,
     pub(super) persistence: f64,
     pub(super) slot_s: f64,
@@ -141,10 +148,22 @@ pub(super) struct QueuedDatagram {
     pub(super) window: Option<(f64, f64)>,
 }
 
+/// An AX.25 frame waiting to go as legacy packet.
+#[derive(Debug, Clone)]
+pub(super) struct PacketItem {
+    pub(super) frame: Vec<u8>,
+    /// Flags asked for ahead of the first frame, seconds (TXDELAY less the key lead).
+    pub(super) flags_s: f64,
+    /// The frames it may share a keying with.
+    pub(super) group: Option<String>,
+}
+
 /// A datagram's last burst, on the air: what to report when it has left.
 #[derive(Debug, Clone)]
 pub(super) struct OnAir {
     pub(super) reference: Option<String>,
+    /// The references of the other packet frames that went in the same keying.
+    pub(super) also: Vec<String>,
 }
 
 /// The station's datagram state.
@@ -279,6 +298,56 @@ impl<P: Ptt> Station<P> {
         Some(pieces.len() as f64 * timing.data_frame_s_for(rung))
     }
 
+    /// On an air that sends legacy packet a plain AX.25 frame goes as packet, so that a packet
+    /// station hears it: a monitoring or APRS program on the KISS port works unchanged
+    /// (ADR-0125 stage P-b). Checked as AX.25 first: a TNC sends what it is given, but nothing
+    /// on the other end could read a frame that is not one. Hands the request back when it is
+    /// not packet's to send.
+    fn queue_packet(
+        &mut self,
+        request: DatagramRequest,
+        window: Option<(f64, f64)>,
+    ) -> Result<Result<DatagramQueued, DatagramRefusal>, Box<DatagramRequest>> {
+        // TXDELAY counts from the key; the station's own key lead already covers part of it
+        let flags_s = (request.txdelay_s - self.config.key_lead_s).max(0.0);
+        let audio = match request.frame_type {
+            0 => self
+                .air
+                .packet_audio(std::slice::from_ref(&request.frame), flags_s),
+            _ => None,
+        };
+        let Some(audio) = audio else {
+            return Err(Box::new(request));
+        };
+        if let Err(e) = aether_packet::ax25::decode(&request.frame) {
+            return Ok(Err(DatagramRefusal::Invalid(format!(
+                "not an AX.25 frame: {e}"
+            ))));
+        }
+        let air_s = audio.len() as f64 / self.air.info().audio_rate as f64;
+        self.datagrams.queue.push_back(QueuedDatagram {
+            reference: request.reference,
+            bursts: VecDeque::new(),
+            packet: Some(PacketItem {
+                frame: request.frame,
+                flags_s,
+                group: request.group,
+            }),
+            wait_for_clear: request.wait_for_clear,
+            persistence: request.persistence.clamp(0.05, 1.0),
+            slot_s: request.slot_s.clamp(0.02, 2.0),
+            dial_hz: request.dial_hz,
+            window,
+        });
+        Ok(Ok(DatagramQueued {
+            queued: self.datagrams.queue.len(),
+            fragments: 1,
+            bursts: 1,
+            air_s,
+            rung: 0,
+        }))
+    }
+
     fn queue_datagram(
         &mut self,
         request: DatagramRequest,
@@ -300,34 +369,10 @@ impl<P: Ptt> Station<P> {
         if self.datagrams.queue.len() >= DATAGRAM_QUEUE {
             return Err(DatagramRefusal::QueueFull);
         }
-        // On an air that sends legacy packet a plain AX.25 frame goes as packet, so that a
-        // packet station hears it: a monitoring or APRS program on the KISS port works
-        // unchanged (ADR-0125 stage P-b). Checked as AX.25 first: a TNC sends what it is given,
-        // but nothing on the other end could read a frame that is not one.
-        if request.frame_type == 0
-            && let Some(audio) = self.air.packet_audio(std::slice::from_ref(&request.frame))
-        {
-            aether_packet::ax25::decode(&request.frame)
-                .map_err(|e| DatagramRefusal::Invalid(format!("not an AX.25 frame: {e}")))?;
-            let air_s = audio.len() as f64 / self.air.info().audio_rate as f64;
-            self.datagrams.queue.push_back(QueuedDatagram {
-                reference: request.reference,
-                bursts: VecDeque::new(),
-                packet: Some(audio),
-                wait_for_clear: request.wait_for_clear,
-                persistence: request.persistence.clamp(0.05, 1.0),
-                slot_s: request.slot_s.clamp(0.02, 2.0),
-                dial_hz: request.dial_hz,
-                window,
-            });
-            return Ok(DatagramQueued {
-                queued: self.datagrams.queue.len(),
-                fragments: 1,
-                bursts: 1,
-                air_s,
-                rung: 0,
-            });
-        }
+        let request = match self.queue_packet(request, window) {
+            Ok(queued) => return queued,
+            Err(request) => *request,
+        };
         let timing = self.engine.timing().clone();
         let rungs = timing.data_capacity.len();
         let rung = request.rung.unwrap_or(1).min(rungs.saturating_sub(1));
@@ -450,14 +495,14 @@ impl<P: Ptt> Station<P> {
         let Some(front) = self.datagrams.queue.front_mut() else {
             return;
         };
-        if let Some(audio) = front.packet.take() {
-            let reference = front.reference.clone();
-            self.datagrams.queue.pop_front();
+        if front.packet.is_some() {
+            let (audio, reference, also) = self.take_packet_window();
             self.pending.push_back(Outgoing::Datagram {
                 frames: Vec::new(),
                 reference,
                 last: true,
                 packet: Some(audio),
+                also,
             });
             return;
         }
@@ -475,11 +520,67 @@ impl<P: Ptt> Station<P> {
             reference,
             last,
             packet: None,
+            also: Vec::new(),
         });
     }
 
+    /// The packet frame at the head of the queue and the frames of its group waiting right
+    /// behind it, as one transmission's audio, as long as it fits a keying: a packet TNC sends a
+    /// window of I frames in one keying, and AX.25's timers count on it. Sent one keying each,
+    /// with a wait for the channel and an answer between, a gateway's window took a minute and
+    /// its T1 ran out (03-rms-packet.md §3.2). Returns the audio, the first frame's reference
+    /// and the others'.
+    fn take_packet_window(&mut self) -> (Vec<f32>, Option<String>, Vec<String>) {
+        let rate = self.air.info().audio_rate as f64;
+        let limit_s = datagram_burst_limit_s(&self.config);
+        let Some(first) = self.datagrams.queue.pop_front() else {
+            return (Vec::new(), None, Vec::new());
+        };
+        let Some(item) = first.packet else {
+            return (Vec::new(), first.reference, Vec::new());
+        };
+        let flags_s = item.flags_s;
+        let group = item.group.clone();
+        let mut frames = vec![item.frame];
+        let mut audio = self.air.packet_audio(&frames, flags_s).unwrap_or_default();
+        let mut also = Vec::new();
+        while let Some(group) = &group
+            && let Some(next) = self.datagrams.queue.front()
+            && next.window.is_none()
+            && let Some(candidate) = &next.packet
+            && candidate.group.as_ref() == Some(group)
+        {
+            frames.push(candidate.frame.clone());
+            let Some(longer) = self.air.packet_audio(&frames, flags_s) else {
+                frames.pop();
+                break;
+            };
+            if longer.len() as f64 / rate > limit_s {
+                frames.pop();
+                break;
+            }
+            audio = longer;
+            if let Some(next) = self.datagrams.queue.pop_front()
+                && let Some(reference) = next.reference
+            {
+                also.push(reference);
+            }
+        }
+        (audio, first.reference, also)
+    }
+
     /// A datagram burst the gate refused: the rest of that datagram goes too, reported.
-    pub(super) fn refuse_datagram(&mut self, reference: Option<String>, last: bool, why: &str) {
+    pub(super) fn refuse_datagram(
+        &mut self,
+        reference: Option<String>,
+        last: bool,
+        also: Vec<String>,
+        why: &str,
+    ) {
+        for other in also {
+            self.datagrams
+                .report(Some(other), false, Some(why.to_owned()));
+        }
         if !last {
             // its remaining bursts are the front of the queue
             if let Some(front) = self.datagrams.queue.pop_front() {
@@ -494,18 +595,20 @@ impl<P: Ptt> Station<P> {
 
     /// A datagram's last burst left the transmitter — whole, or cut short.
     pub(super) fn datagram_transmitted(&mut self, cut: bool) {
-        let Some(OnAir { reference }) = self.datagrams.on_air.take() else {
+        let Some(OnAir { reference, also }) = self.datagrams.on_air.take() else {
             return;
         };
-        if cut {
-            self.datagrams.report(
-                reference,
-                false,
-                Some("the transmission was cut short".to_owned()),
-            );
-        } else {
-            self.datagrams.sent += 1;
-            self.datagrams.report(reference, true, None);
+        for reference in std::iter::once(reference).chain(also.into_iter().map(Some)) {
+            if cut {
+                self.datagrams.report(
+                    reference,
+                    false,
+                    Some("the transmission was cut short".to_owned()),
+                );
+            } else {
+                self.datagrams.sent += 1;
+                self.datagrams.report(reference, true, None);
+            }
         }
     }
 

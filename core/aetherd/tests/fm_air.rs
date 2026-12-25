@@ -115,8 +115,8 @@ impl Air for Watched {
     fn take_packets(&mut self) -> Vec<aetherd::air::HeardPacket> {
         self.air.take_packets()
     }
-    fn packet_audio(&self, frames: &[Vec<u8>]) -> Option<Vec<f32>> {
-        self.air.packet_audio(frames)
+    fn packet_audio(&self, frames: &[Vec<u8>], flags_s: f64) -> Option<Vec<f32>> {
+        self.air.packet_audio(frames, flags_s)
     }
     fn set_packet_format(&mut self, format: aetherd::config::PacketFormat) {
         self.air.set_packet_format(format);
@@ -374,6 +374,8 @@ fn a_kiss_clients_ax25_frame_goes_as_packet_and_is_heard() {
             persistence: 1.0,
             slot_s: 0.1,
             dial_hz: None,
+            group: None,
+            txdelay_s: 0.0,
         })
         .expect("queued");
     assert_eq!(queued.fragments, 1);
@@ -389,6 +391,64 @@ fn a_kiss_clients_ax25_frame_goes_as_packet_and_is_heard() {
     let reports = pair.a.take_datagram_reports();
     assert_eq!(reports.len(), 1);
     assert!(reports[0].sent, "{reports:?}");
+    assert_eq!(pair.overlaps, 0);
+}
+
+#[test]
+fn a_kiss_clients_window_goes_in_one_keying_and_each_frame_is_reported() {
+    // ADR-0125 §7: a packet TNC sends a client's frames queued together as one transmission
+    // (one preamble, frames back to back), and each is heard and reported on its own; a longer
+    // TXDELAY lengthens the preamble
+    let drive = 0.25f32;
+    let limit = drive * 10f32.powf(-12.0 / 20.0);
+    let mut pair = Pair::new(limit, limit * 0.01);
+    let frames: Vec<Vec<u8>> = (0..3u8)
+        .map(|n| {
+            aether_packet::ax25::ui_frame("W4ODA", "APRS", &[b'a' + n; 60], &[])
+                .expect("an AX.25 frame")
+        })
+        .collect();
+    let mut air_s = Vec::new();
+    for (n, frame) in frames.iter().enumerate() {
+        let queued = pair
+            .a
+            .send_datagram(aetherd::station::DatagramRequest {
+                frame_type: 0,
+                frame: frame.clone(),
+                reference: Some(format!("f{n}")),
+                rung: None,
+                wait_for_clear: true,
+                persistence: 1.0,
+                slot_s: 0.1,
+                dial_hz: None,
+                group: Some("kiss:1".to_owned()),
+                txdelay_s: if n == 0 { 0.8 } else { 0.0 },
+            })
+            .expect("queued");
+        air_s.push(queued.air_s);
+    }
+    // 0.8 s of TXDELAY asks for more flags than the air's own preamble
+    assert!(air_s[0] > air_s[1] + 0.2, "{air_s:?}");
+    let mut keyings = 0;
+    let mut was = false;
+    let mut count = |a: &Station<NullPtt>, _: &Station<NullPtt>| {
+        let now = a.transmitting();
+        if now && !was {
+            keyings += 1;
+        }
+        was = now;
+        false
+    };
+    pair.run(8.0, &mut count);
+    assert_eq!(keyings, 1, "the window went in one keying");
+    let heard = pair.b.take_packets();
+    assert_eq!(heard.len(), 3, "{heard:?}");
+    for (got, sent) in heard.iter().zip(&frames) {
+        assert_eq!(&got.frame, sent);
+    }
+    let reports = pair.a.take_datagram_reports();
+    assert_eq!(reports.len(), 3, "{reports:?}");
+    assert!(reports.iter().all(|r| r.sent), "{reports:?}");
     assert_eq!(pair.overlaps, 0);
 }
 
@@ -430,6 +490,8 @@ fn the_packet_format_setting_reaches_the_fm_air_and_every_format_is_heard() {
                 persistence: 1.0,
                 slot_s: 0.1,
                 dial_hz: None,
+                group: None,
+                txdelay_s: 0.0,
             })
             .expect("queued");
         air_s.push(queued.air_s);
@@ -457,6 +519,8 @@ fn a_frame_that_is_not_ax25_is_refused_on_the_fm_air() {
         persistence: 1.0,
         slot_s: 0.1,
         dial_hz: None,
+        group: None,
+        txdelay_s: 0.0,
     });
     assert!(
         matches!(&refused, Err(aetherd::station::DatagramRefusal::Invalid(why)) if why.contains("AX.25")),
