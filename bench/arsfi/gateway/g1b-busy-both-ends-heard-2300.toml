@@ -1,0 +1,43 @@
+name = "g1b-busy-both-ends-heard-2300"
+description = """ARSFI Section 4, busy deferral: a Winlink Express-like client asks its station to
+call an RMS Trimode-like gateway at 35 s of air while another station's VARA-class exchange holds
+the client's channel from 30 to 150 s (its own data bursts, the partner's answers and the gaps
+between them, heard at the client only). Here both ends of that exchange are heard at one level. Pass: the client's station keys nothing while that
+exchange is on the air (judge.py), then calls when the channel clears and carries the mail."""
+tags = ["arsfi", "gateway", "host"]
+bandwidth = 2300
+seconds = 800
+seed = 101
+max_speed = 3
+connect_within_s = 400
+
+[stations.a]
+callsign = "KE4QCM"
+host = true
+[stations.b]
+callsign = "KK4ODA"
+host = true
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[[qrm]]
+kind = "ofdm-arq"
+windows = [[30, 150]]
+rhythm_in_windows = true
+partner_db = 0.0
+at = "a"
+audio_hz = 1500
+power_db = 0.0
+profile = "good"
+
+[script]
+steps = ["host a client", "host b trimode", "at 35", "busy a 10", "host-connect", "host-send 2000", "host-reply 2000", "host-disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+idle = true

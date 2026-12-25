@@ -2138,7 +2138,7 @@ mod tests {
         station.set_regulatory(crate::regulatory::Settings {
             profile: "us-fcc-part97".to_owned(),
             control: Some(crate::regulatory::ControlMode::Automatic),
-            license: Some(crate::regulatory::LicenseClass::Extra),
+            license: Some(crate::regulatory::LicenseClass::EXTRA),
             ..crate::regulatory::Settings::unchecked()
         });
         let refused = station
@@ -2530,6 +2530,8 @@ mod tests {
                 persistence: 0.0,
                 slot_s: 0.1,
                 dial_hz: None,
+                group: None,
+                txdelay_s: 0.0,
             })
             .expect("queued");
         listen(&mut station, dwell + linger + 2.0);
@@ -2585,6 +2587,8 @@ mod tests {
             persistence: 1.0,
             slot_s: 0.1,
             dial_hz: dial,
+            group: None,
+            txdelay_s: 0.0,
         }
     }
 

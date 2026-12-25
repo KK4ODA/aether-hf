@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.92.0 |
-| **Updated** | 2026-12-23 |
-| **Describes** | Aether 0.3.0-beta.26 |
+| **Version** | 1.100.0 |
+| **Updated** | 2026-12-25 |
+| **Describes** | Aether 0.3.0-beta.29 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -437,7 +437,8 @@ hides it until there is something new to say.
 | Unsaved changes | Setup has changes the modem is not using yet | **Review in Setup** and save, or **Discard changes** |
 | Mismatch | A station called or probed in the other bandwidth, under another of your callsigns, or in another protocol version; or your call went unanswered while the operator was heard under another SSID; or a station called a program's callsign while that program is not running, or called this station while the external program that answers for it is not attached | Follow its buttons: **Setup step 4**, **Check for Updates**, **Answer as it too**, **Call it**, or **×** to hide it until the next one. For a program that is not running or not attached, start it, or check the port it uses |
 | Disconnect held | The external program asked to disconnect after minutes without writing anything, while its message is still going: Winlink Express does this 5 minutes after it sends a message. The transfer goes on, as it can finish within 40 minutes | Nothing, to let it finish. **Disconnect** closes once what is queued has gone; **Abort** closes now; **×** hides it for this disconnect (the session banner still shows the session) |
-| Clipping | More than 0.1 % of the audio heard over the last ten seconds clipped: it reached full scale, or sat flat at a lower peak, as a stereo card's clipped channel does once the sound server mixes it to mono at half | Turn the radio's audio output or the sound card's input down. **×** hides it until the audio stops clipping and clips again |
+| Clipping | More than 0.1 % of the audio heard over the last ten seconds clipped: it reached full scale, or sat flat at a lower peak, as a stereo card's clipped channel does once the sound server mixes it to mono at half | Turn the radio's audio output or the sound card's input down by about the decibels the banner names. The figure assumes noise-like audio; a constant-envelope signal (FM data, a carrier) needs less, so turn down that much at most and look again. **×** hides it until the audio stops clipping and clips again |
+| Sound-card volume | Windows' playback or recording volume for the radio's sound card is not what it was after the last good session (one that carried data, was not aborted, and whose receive audio did not clip). Windows sets a USB codec back to its own level after an update or when the card is plugged in again. The banner gives both values and the session they came from | **Put back** sets the volume to what it was. **Keep** takes the new value as the right one. **×** hides it until the volume changes again. Aether never changes the volume unless you press **Put back** or pick a radio in Setup step 2. Windows only |
 | Power | The radio's power setting, read over CAT from a Kenwood or a Yaesu, is above **Power** in Setup step 1 | Turn the radio's power down, or correct **Power**. **×** hides it until the radio's setting or Setup's changes |
 | Radio moved | During the last call, probe or session the radio's dial changed, read over CAT, rigctld or FLRig. Aether never moves the radio then, so another program moved it (a scanning linbpq or Trimode, a program tuning through FLRig or rigctld) or the knob did. Before each later transmission of the contact Aether puts the radio back on the contact's dial; while the radio will not go there (it refuses, or another program is transmitting on it) Aether sends nothing, and what is held is dropped when the contact ends. The log says each time it puts the radio back | Stop the other program's scan while you call (linbpq: `RADIO <port> SCANSTOP`), or leave the knob alone during a contact. **×** hides it until the radio is moved during another contact; the next contact clears it |
 | Scans channels | The external program steps the radio between channels and **Scans channels** is off. Aether sees it when the program asks for the other bandwidth as it turns its answering off and on, three times in ten minutes, as linbpq does over channels of 500 and 2300 Hz. A call heard as the radio steps can then be answered on the next channel, and the program is not told that a call is arriving | **Turn it on** ticks **Scans channels** in Setup step 5 and saves it, in effect at once. **×** hides it until the program connects again. A scan over channels of one bandwidth asks for no bandwidth and is not seen: tick the box yourself |
@@ -551,7 +552,14 @@ settings.
 
 *Figure 14. An external program attached: your settings greyed, what is in use beside them.*
 
-- **Rules**: *United States — FCC Part 97*, or *None — I check every transmission myself*. With
+- **Rules**: your country's rules file, *United States — FCC Part 97* or *United Kingdom — Ofcom
+  amateur licence*; *No rules file for
+  my country (safe mode)*; or *None — I check every transmission myself*. A file that no local
+  ham has checked yet says *(draft, not yet checked)* after its name; Aether uses all of it, and
+  the box below says it in amber. Safe mode is for a country Aether has no file for: Aether
+  checks only that an identifier carries your callsigns, and nothing your station begins by
+  itself goes out under automatic control. A file says which ITU region it covers, and Save sets
+  the station's region to it (the United Kingdom's file covers Region 1). With
   **Radio control** set to *External program* (step 2), the rules fields read **External program**: the external program
   owns the radio's dial, which Aether cannot read, so you check every transmission yourself. None
   of those settings acts then, **Control** included, whatever was set before.
@@ -560,7 +568,13 @@ settings.
   never guesses this. Under *Automatic*, Aether answers calls only for a program that holds the
   callsign called and is listening, such as RMS Trimode or a RadioPost gateway. With the US rules
   it also sends no beacon; with the rules at *None* it does.
-- **Licence class**: decides which frequencies are yours.
+- **Licence class**: decides which frequencies are yours. The list holds the classes of the rules
+  file chosen, in its own words.
+- **What this station may do**: under the file and class chosen, who wrote the file and whether a
+  local ham has checked it, whether and where the station may run unattended, whether it may pass
+  messages for other people, and a table of each band with your privileges, its data segments and
+  where unattended operation is allowed, all in kHz. Each line's tooltip names the rule it comes
+  from; **Rules file** opens the regulator's own text. Safe mode shows only its own sentences.
 - **Sideband**: USB, the convention for data. On LSB the signal lands below the dial, mirrored.
 - **Field log**: your grid (six characters lets the log work out distances), rig, power in watts
   and antenna. They go into every recording, so a report about the air needs no follow-up. Each
@@ -570,6 +584,10 @@ settings.
   a 200 W radio down for data is easy, and that much power into a mobile antenna puts RF into
   the CAT cable.
 
+![Setup step 1 under the US file for a General licensee: What this station may do says KK4ODA checked the file on 25 December 2026, that unattended operation is allowed only in the automatic segments, that messages for others may go to 49 countries, and lists each band's privileges, data segment and unattended range in kHz](screens/setup-rules.png)
+
+*Figure 15. Setup step 1: what this station may do under the rules file and class chosen.*
+
 What the rules check, and why, is in [The rules](#19-the-rules). Aether keys nothing the rules
 refuse, but you remain the control operator.
 
@@ -577,12 +595,12 @@ refuse, but you remain the control operator.
 
 ![Setup step 2: the preset, the sound card and its transmit level, the radio controlled by CAT command on a Yaesu's Enhanced COM port at 38400 baud, the Dial line reading Aether, over CAT, and Radio mode at Data mode with the radio reading DATA-U](screens/setup-radio.png)
 
-*Figure 15. Setup step 2, with a Yaesu keyed and tuned over CAT.*
+*Figure 16. Setup step 2, with a Yaesu keyed and tuned over CAT.*
 
 - **Air**: **HF** for an SSB radio, **FM (beta)** for an FM radio on its data port. A station
   with only an FM radio picks FM here and never sets up an HF one. Saving a change restarts the
-  modem on the new air. Choosing FM sets the rules in step 1 to **None**: the US rules Aether
-  carries cover HF and 6 m only. On FM, step 4 has no **Bandwidth** and this step no **Radio
+  modem on the new air. Choosing FM sets the rules in step 1 to **None**: the rules check
+  knows how much spectrum the HF signals occupy, and not yet the FM ones. On FM, step 4 has no **Bandwidth** and this step no **Radio
   mode**; put the radio in FM or its data FM mode yourself. On an Icom use FM-D: in plain FM an
   Icom transmits the input its DATA OFF MOD menu names, often the microphone, and the Log says
   so when it finds an Icom in plain FM.
@@ -594,6 +612,16 @@ refuse, but you remain the control operator.
   once. Each Icom fills in its own CI-V address. It is not a setting itself: the fields are
   what the modem uses, and you can change any of them afterwards. Changing one by hand shows
   *Manual*.
+- **Radio** (FM only): an FM radio Aether was measured with on the air, with the values that
+  worked. Pick the sound card under **Modem devices** first. Picking a radio sets the transmit
+  level and Windows' volume for that sound card, and lists the radio's own menu settings, which
+  you set at the radio. The line under the list says what was set. Only three radios are listed,
+  each from recorded sessions: a Kenwood TM-D710 on its data jack through a Digirig (−27 dB,
+  Windows playback 30 %, DATA SPEED 1200, squelch closed; 9600 needs more audio than a Digirig
+  gives), a Yaesu FTM-6000 on its data jack through a Digirig (−15 dB, Windows recording 30 %),
+  and an Icom IC-9700 on its USB audio (−22 dB, Windows playback 30 %, FM-D, FIL1, DATA MOD USB,
+  USB SEND on RTS, receive HPF and LPF off). **Other** sets nothing. Off Windows the volume is
+  left for you to set.
 - **Modem devices**: the sound card's **Capture** (the radio's receive audio) and **Playback**
   (the radio's transmit audio). The transmit level is shown here too; you set it on the Session
   tab.
@@ -622,7 +650,7 @@ about the other devices while they are listed stays out of the log too.
 
 ![Six ways to control the radio, each with a small wiring sketch and what it does with the dial: CAT command, serial line, rigctld or FLRig, CM108 interface, external program, VOX](fig/keying.svg)
 
-*Figure 16. The six ways to control the radio, and what each does with the dial.*
+*Figure 17. The six ways to control the radio, and what each does with the dial.*
 
 1. **CAT command**: the radio's own command on its CAT port. It needs no second port, reads the
    dial, which the rules need, and tunes the radio from the Session tab's dial list. Choose the
@@ -696,7 +724,7 @@ transmitting after three releases shows in the Fault banner, and Aether sends th
 
 ![Two panels: the receive level meter with its zones (very quiet, good, almost clipping), and the radio's power out against the transmit level, flat once the ALC acts](fig/levels.svg)
 
-*Figure 17. The two levels: what Aether hears, and what it sends.*
+*Figure 18. The two levels: what Aether hears, and what it sends.*
 
 With the radio on a quiet frequency, turn the radio's audio output (or the sound card's input in
 the computer's sound settings) until the meter says **Good**. Clipping is never acceptable. Too
@@ -706,7 +734,7 @@ quiet leaves the signal inside the sound card's own noise.
 
 ![Setup scrolled to step 4: bandwidth, answer only, fastest mode, compress, call tries, busy channel, turnaround, answer gap, longest key, identify by and band edges](screens/setup-modem.png)
 
-*Figure 18. Setup step 4: the modem's settings.*
+*Figure 19. Setup step 4: the modem's settings.*
 
 - **Bandwidth**: *2300 Hz* for Winlink, Pat and the most data; *500 Hz* for contacts between two
   stations and VarAC. Both stations of a session use the same. A change takes effect once the
@@ -822,6 +850,10 @@ quiet leaves the signal inside the sound card's own noise.
   `WD5EMA-4`; left empty, it is the station's own. Takes effect at once.
 - **KISS programs**: opens a KISS-over-TCP port for APRS and packet programs, and for VarAC's
   broadcasts and relay notifications ([KISS programs](#24-kiss-programs)).
+- **AGW programs** (FM radios only): opens an AGW port for packet programs that connect to other
+  stations, such as RMS Packet and Winlink Express's *Packet Winlink*
+  ([AGW programs](#agw-programs)). **AGW port** below it says whether it listens and how many
+  programs and connections it has.
 - **VarAC**: VarAC's folder (found by itself at `C:\VarAC`), the VarAC profile to copy, and
   **Set up**, which writes a VarAC profile that runs on Aether and saves the Aether profile
   *VarAC default* ([VarAC in one step](#varac-in-one-step)). Once they are made the button reads
@@ -854,7 +886,7 @@ every window.
 
 ![Setup step 2 with + Add a radio beside its title, an FM radio, the IC-9700, under Other radios, and the Add a radio window filled in for a TM-D710 on FM](screens/radios.png)
 
-*Figure 19. Step 2's + Add a radio, the radios added, and the Add a radio window.*
+*Figure 20. Step 2's + Add a radio, the radios added, and the Add a radio window.*
 
 **+ Add a radio**, beside step 2's title, asks for:
 
@@ -930,7 +962,7 @@ The Session tab is where you operate ([Figure 6](#6-the-window-at-a-glance)). It
 
 ![The Radio dial box while RadioPost Gateway scans three dials: the radio on the second](screens/scanning.png)
 
-*Figure 20. The Radio dial box while a program scans: the dial the radio is on, its place in the list, and Stop.*
+*Figure 21. The Radio dial box while a program scans: the dial the radio is on, its place in the list, and Stop.*
 
 Every dial in a scan has to suit your antenna without a tuning cycle: a resonant antenna for each
 band, or a tuner that remembers each band. A station calling one that scans needs more tries than
@@ -984,7 +1016,7 @@ Click the box's heading to open it.
 
 ![The Keying and drive box open: Key 1 s, Tuner tone, Set drive, the transmit level slider and the last transmit peak](screens/drive.png)
 
-*Figure 21. Keying and drive, open.*
+*Figure 22. Keying and drive, open.*
 
 - **Key 1 s**: keys the radio for one second with no audio, to check the keying. The Log then says
   whether the radio's receive audio changed while it was keyed. A radio that transmits goes quiet
@@ -1005,7 +1037,7 @@ Click the box's heading to open it.
   press it. Set Max drive at or a few dB above where your radio sounds right: the stations can
   turn the level down from there, never up past it.
 
-**How to set the drive** ([Figure 17](#step-3-receive-level), right):
+**How to set the drive** ([Figure 18](#step-3-receive-level), right):
 
 1. Press **Set drive** and watch the radio's ALC meter.
 2. Raise the transmit level until the ALC just begins to move.
@@ -1054,7 +1086,7 @@ session. The window has three parts:
 
 ![The chat window during an exercise: the striped EXERCISE bar naming the incident Ice storm and this station's tactical call SHELTER-2, the conversations on the left, and the conversation with W4ARES (EOC): a priority request answered Understood, a priority reply acknowledged by the operator at W4ARES, an ICS 213 form received by W4ARES's chat, and a message waiting for a session](screens/chat.png)
 
-*Figure 22. The chat window during an exercise.*
+*Figure 23. The chat window during an exercise.*
 
 
 - **Stations** on the left: **Find** filters the conversations, a callsign typed in the box with
@@ -1227,7 +1259,7 @@ the air should carry ([Reporting a problem](#29-reporting-a-problem)).
 
 ![The Status tab during a session: Link and Channel readings, the History chart with the speed, the Channel and activity chart, and the counters](screens/status.png)
 
-*Figure 23. The Status tab during a session.*
+*Figure 24. The Status tab during a session.*
 
 - **Link**: the mode, the SNR, the throughput and the session (who, and for how long). **Mode**
   has a row each way: **Sending**, the rung and frame of your data, and **Receiving**, the other
@@ -1263,7 +1295,7 @@ the air should carry ([Reporting a problem](#29-reporting-a-problem)).
 
 ![The Link card while your station sends and the other only answers: Receiving says Control, tone floor](screens/answering.png)
 
-*Figure 24. The Link card while the other station only answers.*
+*Figure 25. The Link card while the other station only answers.*
 
 What each reading means is in [What the readings mean](#27-what-the-readings-mean).
 
@@ -1271,7 +1303,7 @@ What each reading means is in [What the readings mean](#27-what-the-readings-mea
 
 ![The Stations tab: the stations heard, with their bandwidth, and the sessions with each](screens/stations.png)
 
-*Figure 25. The stations heard, and the sessions.*
+*Figure 26. The stations heard, and the sessions.*
 
 - **Stations heard**: every station whose frame carried a callsign (a beacon, a call, a probe, an
   answer, a KISS frame, or the other end of a session), one line per callsign, the 200 most recent.
@@ -1292,7 +1324,7 @@ touched.
 
 ![The Diagnostics tab: the constellation, the spectrum with two red lines at the signal's edges, the waterfall, the receiver's readings and the frames table](screens/diagnostics.png)
 
-*Figure 26. Diagnostics: the signal as the receiver sees it.*
+*Figure 27. Diagnostics: the signal as the receiver sees it.*
 
 - **Signal analysis**: the constellation, the spectrum and the waterfall.
   - The **constellation** shows the last OFDM frame's points. A tone frame has none.
@@ -1325,7 +1357,7 @@ Compact and Mini, the small button after **Tune** does the same.
 
 ![The undocked signal window: constellation, spectrum and waterfall, with a Busy lamp and a Tune button](screens/signal.png)
 
-*Figure 27. The signal window, undocked.*
+*Figure 28. The signal window, undocked.*
 
 - It has its own **Full** (the whole card), **Compact** (the spectrum and the waterfall) and
   **Mini** (the waterfall alone, with a frequency scale, for a corner of the screen while another
@@ -1339,7 +1371,7 @@ Compact and Mini, the small button after **Tune** does the same.
 
 ![The Log tab: one entry a line, with tags and filters](screens/log.png)
 
-*Figure 28. The Log tab.*
+*Figure 29. The Log tab.*
 
 The **Log** is everything the modem and the window reported since the window opened, newest last,
 one entry a line. Hold the mouse over a line for the whole of it. Filters: *All*, *Problems*,
@@ -1376,7 +1408,7 @@ nothing you typed in Send or Received is included.
 
 ![The Send files form, set to send my files to the Aether project: which station, how far back, and whether to include the audio](screens/share.png)
 
-*Figure 29. Send files: one zip of your logs and recordings.*
+*Figure 30. Send files: one zip of your logs and recordings.*
 
 Choose what to do:
 
@@ -1397,7 +1429,7 @@ that offer them: RadioPost and RadioPost Gateway do (`radiopost.log`, `gateway.l
 
 ![The Help tab: About with the version and folders, and short guides](screens/help.png)
 
-*Figure 30. The Help tab.*
+*Figure 31. The Help tab.*
 
 - **About** shows the version, the modem, the update channel and the latest release, and where
   this station keeps its settings, logs and recordings.
@@ -1431,7 +1463,7 @@ without the log.
 
 ![Report a problem: the station's setup and the Log tab's last lines, before GitHub opens](screens/report.png)
 
-*Figure 31. Report a problem.*
+*Figure 32. Report a problem.*
 
 A report on GitHub is public, and sending it needs a free GitHub account. A link cannot carry a
 recording or the full logs: send those with **Log › Send files… › Send my files to the Aether
@@ -1477,7 +1509,7 @@ You do not need this to operate, but it explains what you see on the lamps and i
 
 ![Two lanes over time: N1CALL calls on the tone floor, N2CALL accepts; N1CALL sends a header and data, N2CALL answers in its slot; at the end each says goodbye and the Morse IDs come last](fig/session.svg)
 
-*Figure 32. A session, transmission by transmission.*
+*Figure 33. A session, transmission by transmission.*
 
 - **The call** goes on the tone floor, which gets through the weakest paths. If it is not
   answered, Aether calls again. The called station accepts it.
@@ -1499,7 +1531,7 @@ the fast ones need a clean path.
 
 ![A chart of data rate against the signal each rung needs, for both bandwidths: the tone rungs on the left under the noise, the OFDM rungs climbing to the right](fig/ladder.svg)
 
-*Figure 33. Every rung's data rate against the signal it needs.*
+*Figure 34. Every rung's data rate against the signal it needs.*
 
 - The **SNR it needs** is where nine frames in ten get through on a steady path, in a 3 kHz noise
   bandwidth. A fading path needs several decibels more.
@@ -1578,7 +1610,7 @@ The tables below are made from the modem's own figures every time the manual is 
 
 ![Two strips over the radio's audio from 0 to 3500 Hz: the 2300 Hz signal fills most of a 2.4 kHz SSB filter, the 500 Hz signal sits in its middle](fig/bandwidth.svg)
 
-*Figure 34. Where Aether's two signals sit in the radio's audio.*
+*Figure 35. Where Aether's two signals sit in the radio's audio.*
 
 - **2300 Hz** carries the most data: use it for Winlink and Pat, and whenever both stations can.
   It needs a receive filter 2.4 kHz or wider, centred.
@@ -1624,7 +1656,7 @@ press **Test session**. The other station only has to be listening.
 
 ![Six steps in a row: probe, call, message, file, ladder, disconnect, over a time bar of about five minutes](fig/test.svg)
 
-*Figure 35. The six steps of a Test session.*
+*Figure 36. The six steps of a Test session.*
 
 1. **Probe.** If you probed the same station on the same dial in the last minute and were answered,
    that probe counts and no new one goes.
@@ -1639,7 +1671,7 @@ press **Test session**. The other station only has to be listening.
 
 ![The Session tab during a Test session: the progress bar, the step, and the rung under test](screens/session-test.png)
 
-*Figure 36. A Test session in progress.*
+*Figure 37. A Test session in progress.*
 
 The message and file go first, so the speeds the Test reports are the speeds you would get. It
 takes about five minutes and stops itself at ten. If you wait for a clear channel, the probe and the
@@ -1652,7 +1684,7 @@ bandwidths: the Test then runs at 500 Hz. The result is saved as two files endin
 
 ![A transmission goes to the rules check (licence class, band segment, both edges of the signal, control, its width); legal, the radio is keyed; not allowed, nothing goes out and the badge says why](fig/rules.svg)
 
-*Figure 37. Every transmission is judged against the rules before the radio is keyed.*
+*Figure 38. Every transmission is judged against the rules before the radio is keyed.*
 
 With *United States — FCC Part 97* chosen in Setup step 1, Aether judges every transmission before
 it keys the radio: your licence class, the band segment at the dial, both edges of the signal, the
@@ -1668,6 +1700,22 @@ transmission the rules refuse never goes out, and the header's badge says why.
 - **No encryption.** Aether never encrypts. Anyone who hears it can read what it carries.
 - **You remain the control operator.** Aether's check helps; it does not replace you.
 
+The rules come from a rules file, one for each country's regulator, written from the
+regulator's own published text with the rule each line rests on. A file is a draft until a local
+ham or the national society checks it line by line; a checked file names who checked it and
+when. Aether uses a draft in full, as it uses a checked file, and Setup says it is a draft. Where
+Aether has no file for your country, choose safe mode: you check every transmission, as with
+*None*, and Aether refuses any transmission your station would begin by itself under automatic
+control, because it cannot tell whether your licence allows unattended operation, or where.
+
+Aether has two files. *United States — FCC Part 97* is written from the e-CFR. *United Kingdom —
+Ofcom amateur licence* is written from Ofcom's licence conditions booklet (OFW611, published
+21 February 2024): the bands and classes of its Schedule 1, the 5 MHz ranges, and the conditions
+for unattended operation of Condition 6. The United States file is checked: KK4ODA read it
+against Part 97 on 25 December 2026. The United Kingdom file is a draft until a UK ham checks it. The licence's limits on power (a data
+station's 5 W ERP, for one) are conditions Aether cannot measure: the box *What this station may
+do* lists them in the tooltip of its *Automatic control* line.
+
 [FCC regulatory controls](../user/fcc-regulatory-controls.md) has every rule Aether checks, with the
 rule text it rests on, and [the frequency plan](../user/frequency-plan.md) suggests where to operate.
 
@@ -1681,7 +1729,7 @@ Programs reach Aether through ports on the same computer. Each kind has its own.
 
 ![Aether's window and RadioPost on the control port 8515; Winlink Express, Pat, VarAC and RMS Trimode on the external programs port 8300 and 8301; packet programs on the KISS port 8100; all into the modem, then the radio](fig/programs.svg)
 
-*Figure 38. The programs that use Aether and the ports they connect to.*
+*Figure 39. The programs that use Aether and the ports they connect to.*
 
 | Port | What it is | Who uses it |
 |---|---|---|
@@ -1689,6 +1737,7 @@ Programs reach Aether through ports on the same computer. Each kind has its own.
 | 8300 and 8301 | The external programs port, VARA-compatible (Setup step 5, *External programs*) | Winlink Express, Pat, VarAC, RMS Trimode |
 | 8600 | Aether's RPMI port, RadioPost's own language, on this computer only. Each added radio's is its control port plus 85 (8610, 8620, …) | RadioPost and RadioPost Gateway, which find it by themselves |
 | 8100 | The KISS port, off until you turn it on (Setup step 5, *KISS programs*) | APRS and packet programs, VarAC's broadcasts and relay notifications |
+| 8000 | The AGW port, FM radios only, off until you turn it on (Setup step 5, *AGW programs*); an added radio's is 8010, 8020, … | RMS Packet, Winlink Express's *Packet Winlink*, Pat, packet and APRS programs set up for AGWPE or Dire Wolf |
 | 8525, 8535, … | The control port of each radio added with **+ Add a radio**; its external programs and KISS ports are 8310 and 8110 for the first, and up by ten for each after ([Radios](#radios)) | RadioPost or RadioPost Gateway on that radio, such as an FM radio beside the HF one |
 
 RadioPost still asks for the control port's address (`ws://127.0.0.1:8515/v1`, or the added
@@ -1717,6 +1766,10 @@ bandwidth; your own come back when the program leaves. Setup always shows your o
 - The program's `MYCALL` names the callsigns it answers for. While it is attached, Aether answers no
   other callsign of its own.
 - A program's `CWID ON` turns the identifier on for its sessions, sent the way Setup step 4 says.
+- VarAC turns its PTT off after 25 seconds keyed, whatever the modem still sends. When VarAC keys
+  the radio, Aether holds every transmission of its sessions under 24 seconds: four tone frames
+  at most, not five. A session on the slow rungs takes about 4 to 8 % longer for it. With Aether
+  keying the radio, or with Winlink Express keying it, nothing changes.
 - VarAC's **TUNE** button plays Aether's **Tuner tone**: ten seconds at most, and VarAC can stop it
   sooner. It plays at Aether's transmit level: the level VarAC sends with it, and VarAC's drive
   level, change nothing here. Set the drive with **Set drive**.
@@ -1768,7 +1821,7 @@ stay as they are, and VARA HF stays one click away.
 
 ![Setup with the offer under the header, VarAC is on this computer, with Set up and ×; step 5 ends with the VarAC row (its folder, the profile to copy and Set up) and the VarAC profile row, not set up](screens/varac.png)
 
-*Figure 39. The offer to set VarAC up, and Setup step 5's VarAC rows.*
+*Figure 40. The offer to set VarAC up, and Setup step 5's VarAC rows.*
 
 1. Install Aether and do Setup steps 1 to 3 as usual: callsign, sound card, receive level.
 2. A banner says VarAC is on this computer. Press **Set up** (or use Setup step 5, **VarAC**).
@@ -1828,11 +1881,11 @@ says what will change before anything does. Untick the row to go back to VARA.
 
 ![Setup step 5's Winlink programs: Find, Add folder, and a table of four installs. Winlink Express in C:\RMS Express, set up for N1CALL and N2CALL, is ticked: set up for Aether, keyed by Winlink Express. A test copy of Winlink Express in D:\Radio\WLE test pointing at port 8310, and the RMS Trimode gateway N1CALL-1 are not ticked, each with a Keying list naming the program. RMS Packet's VARA FM channel and packet port for N1CALL-10 cannot be ticked](screens/hostapps.png)
 
-*Figure 40. Winlink's programs found. Winlink Express in C:\RMS Express is set up for Aether.*
+*Figure 41. Winlink's programs found. Winlink Express in C:\RMS Express is set up for Aether.*
 
 ![The window for the test copy of Winlink Express in D:\Radio\WLE test: an amber warning that Winlink Express's settings in that folder will change and the file is kept as RMS Express.ini.aether.bak; In Winlink Express, Auto Launch Vara True to False; the Aether profile Winlink Express WLE test with its callsign N1CALL, External programs on, bandwidth 2300 Hz, external programs port 8310, keyed by Winlink Express, sideband USB, and two notes; Switch to it now and set the dial to 7.082 MHz, ticked; the buttons Set up, Make a copy first and Cancel; and a line saying a copy goes to D:\Radio\WLE test Aether](screens/hostapps-setup.png)
 
-*Figure 41. What setting up the test copy will change.*
+*Figure 42. What setting up the test copy will change.*
 
 1. Setup step 5, **Winlink programs**. The list fills by itself when the window opens: one row per
    install, with the program, its callsigns (the one in use first), the version, whether it is
@@ -1851,7 +1904,7 @@ says what will change before anything does. Untick the row to go back to VARA.
      its radio is set to *Manual* too, because only one program can hold a port. The program then
      no longer tunes the radio, and a Trimode gateway no longer scans.
    - **as it is**: the program keys by VOX or controls no radio, and Aether's keying is left alone.
-3. Tick the row. A window shows what will happen ([Figure 41](#finding-winlinks-programs)):
+3. Tick the row. A window shows what will happen ([Figure 42](#finding-winlinks-programs)):
    - **In** *the program*: each of its settings Aether will change, as it is and as it will be.
      *Nothing to change* means it reaches Aether as it is.
    - **Aether profile** *name*: what the profile holds. It is named for the program and the
@@ -1895,7 +1948,7 @@ screen by screen.
 
 ![Two rows. Winlink: your station with Winlink Express and Aether, by radio to a gateway with RMS Trimode and Aether, then the Internet to Winlink's servers. RadioPost: your station with RadioPost and Aether, by radio to RadioPost Gateway and Aether, then the Internet to your post office](fig/mail.svg)
 
-*Figure 42. Mail by radio, through a gateway: Winlink above, RadioPost below.*
+*Figure 43. Mail by radio, through a gateway: Winlink above, RadioPost below.*
 
 An Aether gateway runs RMS Trimode beside Aether; a station in the field runs Winlink Express with
 Aether. Set the gateway's Aether to *Automatic* control (Setup step 1) when nobody is at its radio.
@@ -2010,6 +2063,20 @@ you choose, at every connection.
   through SSH: run `ssh -N -L 8516:127.0.0.1:8515 barn-pi` and open `http://127.0.0.1:8516/`.
   Port 8516 keeps clear of an Aether on the house computer itself.
 
+### On a Raspberry Pi, worked from a phone
+
+An **Aether box** is a Raspberry Pi beside the radio that runs Aether and the RadioPost client,
+worked from a phone's web browser (Safari on an iPhone too). One install command on Raspberry Pi
+OS Lite (64-bit) sets it up and, run again, updates it. Open `http://aether-box.local/` on the
+phone and sign in with the passcode chosen at install: the box's page links **Aether** (this
+window) and **Mail (RadioPost)**. With no known Wi-Fi network in range the box makes its own,
+`Aether-<callsign>`, at `http://10.42.0.1/`.
+
+A session in progress always finishes without the phone. When no phone has been heard from for
+10 minutes, the box stops answering calls and beaconing, and the box's page reads **Paused**; a
+phone back on puts it all back. If Aether stops, even in a crash, the box takes the radio out of
+transmit. [The Aether box](../user/box.md) has the steps and the details.
+
 RadioPost's manual covers the rest:
 [what you need](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#3-what-you-need),
 [calling a gateway](https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md#8-calling-a-gateway),
@@ -2036,6 +2103,12 @@ change.
   error-correcting blocks that a TNC without FX.25 still reads as plain AX.25. **HDLC** is plain
   AX.25. **IL2P** is heard only by a TNC that knows IL2P. A change takes effect with the next frame.
   On HF the row is hidden.
+- On Aether FM's air the KISS port works as a packet TNC. Frames a program writes together go in
+  one transmission, one after another, up to 25 seconds, as a hardware TNC sends a window. The
+  program's TXDELAY sets how long the radio is keyed before the first frame. A program on the
+  external programs port that has not said *CHAT ON* does not hold the KISS port's frames back
+  there, so RMS Packet's *Vara FM* and packet channels both work at once. An Aether FM session
+  still holds them until it ends.
 - On Aether FM's air, *Wait for a clear channel* reads the receive audio. A radio whose squelch is
   open gives its noise all the time, and Aether tells that noise from a station by its hiss above
   10 kHz: noise is never read as busy. Before this build, the noise coming back after another
@@ -2043,6 +2116,29 @@ change.
   whose audio is cut above the voice band cannot be read this way: keep its squelch closed.
 
 [KISS programs](../user/kiss.md) has the details for each program.
+
+### AGW programs
+
+On an FM radio, Setup step 5 also has **AGW programs**. It opens the port AGWPE and Dire Wolf
+serve, `127.0.0.1` port 8000, so a packet program set up for either needs no change. An added
+radio's AGW port is 8010 for the first, 8020 for the second, and so on: type it into the program.
+
+On this port the program asks for a connection to another station, and Aether runs the AX.25
+connection for it: the call, the acknowledgements, the frames sent again, and the end. The
+program only sends and receives its text. This suits a packet gateway or a Winlink client
+better than the KISS port, because Aether sizes the connection's timers for the radio.
+
+- A program registers its callsign, and Aether answers calls to it for that program. A callsign
+  one program registered is refused to another until the first lets it go or closes.
+- One callsign may have several connections at once, one for each station that calls it.
+- A connection's frames go in one transmission, up to four at a time, 128 bytes each.
+- *Monitor* in a program shows every frame heard; a program can also send and hear single
+  frames outside a connection, as APRS programs do.
+- An Aether FM session holds the port's frames until it ends, as it holds the KISS port's.
+- Keep the address at `127.0.0.1` unless the program runs on another computer of yours, on a
+  network you trust: anyone who can reach the port can make your station transmit.
+
+The port runs at 1200 Bd, in the format **Packet format** sets. 9600 Bd is not built yet.
 
 ## 25. Several programs on one station
 
@@ -2109,7 +2205,7 @@ the two stations setting their own levels. This is one path on one evening, not 
 
 ![Aether FM as planned: simplex between two FM radios through the voice path or a 9600 data port; the far station measuring your level and telling you; through a repeater, off by default; and packet radio](fig/fm.svg)
 
-*Figure 43. Aether FM as planned.*
+*Figure 44. Aether FM as planned.*
 
 What has been decided:
 
@@ -2243,7 +2339,7 @@ frames at a good SNR, check the receive level, the drive and the receive filter.
 
 ![Three panels: the radio's filter passing all of Aether's signal; a filter moved down that cuts the top; a filter moved up that cuts the bottom, with the knob to turn for each](fig/filter.svg)
 
-*Figure 44. When the radio's receive filter cuts the signal.*
+*Figure 45. When the radio's receive filter cuts the signal.*
 
 **Checking the radio's receive filter.** Open the Diagnostics tab and look at the waterfall. The red lines
 are the edges of Aether's signal, and the band's noise should look even between them. Aether does not
@@ -2558,3 +2654,11 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.90.0 | 2026-12-21 | [Step 5](#step-5-application-settings): **Debug mode** sends at most 250 MB of audio a day (UTC); past that, sessions go without their audio until the next day. |
 | 1.91.0 | 2026-12-22 | [Speeds: the rungs](#16-speeds-the-rungs): six faster rungs at 2300 Hz, 20 to 25, up to 9,905 bit/s, between two stations that both have them (ADR-0164, ADR-0165). |
 | 1.92.0 | 2026-12-23 | Winlink Express's five-minute timeout is held while its message can arrive within 40 minutes, not 15, so a 32 kB message at 0 dB is no longer cut ([Banners](#banners), [Winlink Express, Pat and VarAC](#21-winlink-express-pat-and-varac)). |
+| 1.93.0 | 2026-12-25 | When VarAC keys the radio, every transmission of its sessions stays under 24 seconds, inside VarAC's 25-second PTT limit ([Winlink Express, Pat and VarAC](#21-winlink-express-pat-and-varac); ADR-0166). |
+| 1.94.0 | 2026-12-25 | [RadioPost](#23-radiopost): the Aether box, Aether and the RadioPost client on a Raspberry Pi worked from a phone's browser behind one passcode ([The Aether box](../user/box.md)). |
+| 1.95.0 | 2026-12-25 | The **Sound-card volume** banner: Aether remembers Windows' volume for the radio's sound card after a good session and says when it changes, with **Put back** and **Keep** ([Banners](#banners)). The clipping banner and **Receive level** say about how many decibels to turn down. Setup step 2's **Radio** list on the FM air sets the level and Windows' volume for the TM-D710, FTM-6000 and IC-9700 ([Step 2. Radio interface](#step-2-radio-interface)). |
+| 1.96.0 | 2026-12-25 | Rules files for any country: Setup step 1's **Rules** offers safe mode where Aether has no file for your country, marks a file no local ham has checked as a draft, takes the licence classes from the file, and shows *What this station may do* under the file and class chosen ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules); ADR-0167). |
+| 1.97.0 | 2026-12-25 | A second rules file, *United Kingdom — Ofcom amateur licence*, a draft written from Ofcom's licence conditions; Save sets the ITU region to the file's; the United States file gains 2 m, 1.25 m and 70 cm (data on 70 cm from 430 MHz, §97.303(m)(1)), which RadioPost's forwarding windows read; the *Automatic control* line's tooltip lists the conditions Aether cannot check ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
+| 1.98.0 | 2026-12-25 | The United States rules file is checked: Setup says *Checked by KK4ODA on 2026-12-25* and the Rules list no longer marks it a draft; the United Kingdom file stays a draft ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
+| 1.99.0 | 2026-12-25 | On Aether FM's air the KISS port is a packet TNC: a program's frames go as one transmission, its TXDELAY is kept, and a program on the external programs port no longer holds them back ([KISS programs](#24-kiss-programs); ADR-0125 §7). |
+| 1.100.0 | 2026-12-25 | [AGW programs](#agw-programs): on an FM radio Setup step 5 opens an AGW port (8000), where Aether runs AX.25 connections for packet programs such as RMS Packet and Winlink Express's *Packet Winlink* (configuration schema 22, `[agw]`; ADR-0125 §8). |

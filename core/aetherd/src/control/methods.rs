@@ -206,6 +206,17 @@ pub struct DaemonState {
     /// When a port that would not open is tried again — whatever held it (VARA, a soundmodem
     /// on 8100) may have gone, and saving the same settings again changes nothing.
     pub kiss_retry_at: Option<std::time::Instant>,
+    /// The AGW port (ADR-0125 §8), when it is listening.
+    pub agw: Option<crate::agw::server::AgwServer>,
+    /// Why the AGW port is not listening when it should be.
+    pub agw_error: Option<String>,
+    /// The air the station runs: the file's `[radio] air`, or `--air` on the command line,
+    /// which the harness and the benches use. The packet ports follow it.
+    pub air: crate::config::AirKind,
+    /// The AGW settings last tried: a change starts the port again.
+    pub agw_tried: Option<crate::agw::server::AgwConfig>,
+    /// When an AGW port that would not open is tried again.
+    pub agw_retry_at: Option<std::time::Instant>,
     /// The RPMI port `RadioPost` programs reach the modem on (ADR-0153), when it listens.
     pub rpmi: Option<crate::rpmi::RpmiServer>,
     /// Why the RPMI port is not listening when it should be.
@@ -235,6 +246,11 @@ pub struct DaemonState {
     /// Aether Chat (ADR-0157): its journal beside the configuration, and the service that
     /// carries it in the station's own sessions.
     pub chat: crate::chat::Chat,
+    /// The sound card's own volumes (P10-7): those of the last good session, kept beside the
+    /// configuration, and the last reading of each device in use.
+    pub levels: crate::levels::LevelGuard,
+    /// The volumes' reads, off the run loop.
+    pub level_reads: crate::levels::Reads,
 }
 
 /// The network, for an upload.
@@ -263,6 +279,7 @@ impl DaemonState {
         path: std::path::PathBuf,
         log: crate::log::Log,
     ) -> Self {
+        let air = config.radio.air;
         Self {
             config,
             log,
@@ -309,6 +326,11 @@ impl DaemonState {
             kiss_error: None,
             kiss_tried: None,
             kiss_retry_at: None,
+            agw: None,
+            agw_error: None,
+            air,
+            agw_tried: None,
+            agw_retry_at: None,
             rpmi: None,
             rpmi_error: None,
             control_handle: None,
@@ -318,6 +340,8 @@ impl DaemonState {
                 path.with_file_name(crate::hostapps::state::STATE_FILE),
             )),
             profiles_changed: false,
+            levels: crate::levels::LevelGuard::open(Some(path.with_file_name(crate::levels::FILE))),
+            level_reads: crate::levels::Reads::default(),
             chat: crate::chat::Chat::new(crate::chat::Journal::open(
                 &path.with_file_name(crate::chat::journal::DIR),
             )),
@@ -428,6 +452,26 @@ impl DaemonState {
                 .ignore_dcd
                 .load(std::sync::atomic::Ordering::Relaxed)
         );
+        out
+    }
+
+    /// The AGW port's state (ADR-0125 §8): its clients, the callsigns they registered and the
+    /// links up, or why it does not listen.
+    #[must_use]
+    pub fn agw_json(&self) -> Value {
+        let mut out = match &self.agw {
+            Some(server) => serde_json::to_value(server.status()).unwrap_or(Value::Null),
+            None => json!({
+                "listening": false,
+                "address": Value::Null,
+                "error": self.agw_error,
+                "clients": [],
+                "links": 0,
+            }),
+        };
+        out["enabled"] = json!(self.config.agw.enabled);
+        out["bind"] = json!(self.config.agw.bind);
+        out["served"] = json!(self.air == crate::config::AirKind::Fm);
         out
     }
 }
@@ -647,6 +691,10 @@ fn daemon_status<P: Ptt>(station: &mut Station<P>, daemon: Option<&DaemonState>)
     result["host"]["steps_channels"] = station.channels_stepped_json();
     result["host"]["scans"] = json!(station.config().program_scans);
     result["kiss"] = kiss_status(daemon);
+    result["agw"] = daemon.map_or_else(
+        || json!({ "enabled": false, "listening": false, "clients": [], "links": 0 }),
+        DaemonState::agw_json,
+    );
     // where a RadioPost program reaches this modem in its own words, RPMI (ADR-0153): RadioPost
     // reads it here and connects there, rather than translating through this API
     result["rpmi"] = daemon.map_or_else(
@@ -666,6 +714,8 @@ fn daemon_status<P: Ptt>(station: &mut Station<P>, daemon: Option<&DaemonState>)
     );
     result["audio_fault"] = json!(daemon.and_then(|d| d.audio_fault.clone()));
     result["audio_card"] = json!(daemon.and_then(|d| d.audio_card.clone()));
+    // the sound card's own volumes against those of the last good session (P10-7)
+    result["levels"] = daemon.map_or(Value::Null, |d| d.levels.status());
     result["config_note"] = json!(daemon.and_then(|d| d.config_note.clone()));
     result["upload"] = json!(daemon.map(|d| d.upload.progress()));
     // debug mode (ADR-0050): whether it is on, what waits, what went, and whether the
@@ -734,7 +784,7 @@ fn config_get(daemon: Option<&mut DaemonState>, id: Option<String>) -> Response 
 }
 
 /// Milliseconds since the Unix epoch, for a `SystemTime`.
-fn unix_ms(time: std::time::SystemTime) -> u64 {
+pub(crate) fn unix_ms(time: std::time::SystemTime) -> u64 {
     time.duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
@@ -1444,6 +1494,7 @@ fn dispatch_station<P: Ptt>(station: &mut Station<P>, request: &Request) -> Resp
             Response::ok(id, station.identifier_check(call))
         }
         "regulatory.profile" => Response::ok(id, regulatory_profiles(station)),
+        "regulatory.view" => Response::ok(id, regulatory_view(station, params)),
         "beacon" => beacon(station, params, id, request.connection),
         "beacon.every" => beacon_every(station, params, id),
         "bandwidth.set" => bandwidth_set(station, params, id, request.connection),
@@ -2269,9 +2320,30 @@ fn refused_before_transmitting<P: Ptt>(
 fn regulatory_profiles<P: Ptt>(station: &Station<P>) -> Value {
     let known: Vec<Value> = crate::regulatory::profile::KNOWN
         .iter()
-        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .map(|(id, name)| {
+            let loaded = crate::regulatory::profile::load(id).ok();
+            let region = loaded.as_ref().map(|p| p.itu_region);
+            let check = loaded.map(|p| p.check);
+            json!({ "id": id, "name": name, "check": check, "itu_region": region })
+        })
         .collect();
     json!({ "profile": station.regulatory_profile(), "known": known })
+}
+
+/// `regulatory.view {profile?, class?}`: what a station may do under a rules file, band by
+/// band, for Setup's box (ADR-0167 §2.8). The profile is the station's unless one is named, so
+/// Setup can show a file before it is chosen.
+fn regulatory_view<P: Ptt>(station: &Station<P>, params: &Value) -> Value {
+    use crate::regulatory::{SAFE_MODE, profile, view};
+    let word = |key: &str| params.get(key).and_then(Value::as_str);
+    let id = word("profile").map_or_else(|| station.policy_id().to_owned(), str::to_owned);
+    if id == SAFE_MODE {
+        return view::safe_view();
+    }
+    match profile::load(&id) {
+        Ok(p) => view::view(&p, word("class")),
+        Err(_) => json!({ "id": id, "bands": [] }),
+    }
 }
 
 /// A clause as a sentence of its own: its first letter in capitals.
@@ -2381,6 +2453,11 @@ fn datagram_send<P: Ptt>(station: &mut Station<P>, params: &Value, id: Option<St
         persistence: number("persistence").unwrap_or(crate::kiss::DEFAULT_PERSISTENCE),
         slot_s: number("slot_s").unwrap_or(crate::kiss::DEFAULT_SLOT_S),
         dial_hz,
+        group: params
+            .get("group")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        txdelay_s: number("txdelay_s").unwrap_or(0.0).clamp(0.0, 3.0),
     };
     match station.send_datagram(request) {
         Ok(queued) => Response::ok(
@@ -2920,6 +2997,7 @@ pub fn metrics<P: Ptt>(station: &Station<P>) -> Value {
         "clipping": {
             "share": station.clipping().0,
             "clips": station.clipping().1,
+            "turn_down_db": station.clipping_turn_down_db(),
         },
         "link": link_json(station),
     })
@@ -3611,7 +3689,7 @@ mod tests {
         us.set_regulatory(Settings {
             profile: "us-fcc-part97".to_owned(),
             control: Some(ControlMode::Automatic),
-            license: Some(LicenseClass::General),
+            license: Some(LicenseClass::GENERAL),
             sideband: Some(Sideband::Usb),
             dial_hz: Some(14_105_000),
             ..Settings::unchecked()
@@ -3959,6 +4037,58 @@ mod tests {
         .expect("status");
         assert_eq!(status["debug"]["on"], true);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_volume_that_moved_is_put_back_or_kept_only_when_asked() {
+        // P10-7: the daemon says, the operator decides; keeping a volume makes it the one compared
+        use crate::levels::{Level, Side};
+        let mut daemon = daemon();
+        daemon.levels = crate::levels::LevelGuard::open(None);
+        let mut station = station();
+        let mut ask = |daemon: &mut DaemonState, method: &str, params: Value| {
+            dispatch_with(
+                &mut station,
+                Some(daemon),
+                &Request {
+                    id: Some("1".into()),
+                    method: method.to_owned(),
+                    params,
+                    connection: None,
+                },
+            )
+        };
+        let codec = "Speakers (USB Audio CODEC)";
+        let level = |scalar: f32, db: f32| Level {
+            scalar,
+            db,
+            muted: false,
+        };
+        // nothing remembered: nothing to put back
+        let none = ask(&mut daemon, "levels.keep", json!({}));
+        assert_eq!(none.error.expect("refused").code, "nothing_changed");
+        daemon.levels.read(Side::Playback, codec, level(0.3, -18.6));
+        daemon
+            .levels
+            .remember(None, 1, "after the session with WD5EMA")
+            .expect("no file");
+        daemon.levels.read(Side::Playback, codec, level(1.0, 0.0));
+        let status = ask(&mut daemon, "status", json!({}))
+            .result
+            .expect("status");
+        assert_eq!(status["levels"]["changed"][0]["device"], codec);
+        let bad = ask(&mut daemon, "levels.keep", json!({ "side": "sideways" }));
+        assert_eq!(bad.error.expect("refused").code, "bad_params");
+        let kept = ask(&mut daemon, "levels.keep", json!({ "side": "playback" }));
+        assert_eq!(kept.result.expect("kept")["levels"]["changed"], json!([]));
+        assert_eq!(
+            daemon
+                .levels
+                .kept(Side::Playback, codec)
+                .map(|k| k.why.as_str()),
+            Some("kept by the operator")
+        );
+        assert!(is_mutating("levels.restore") && is_mutating("levels.keep"));
     }
 
     #[test]

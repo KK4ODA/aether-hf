@@ -1,0 +1,12 @@
+Running breadth-first search Model-Checking with fp 54 and seed -3224542255390541791 with 4 workers on 4 cores with 3040MB heap and 64MB offheap memory [pid: 16767] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting...
+Computing initial states...
+Finished computing initial states: 1 distinct state generated.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 4.8E-12
+21937 states generated, 16638 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 87.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 3).
+Finished in 00s at

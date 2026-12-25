@@ -231,6 +231,115 @@ fn median_filter(values: &[f64], size: usize) -> Vec<f64> {
         .collect()
 }
 
+/// A [`NoiseBlanker`] for a live stream.
+///
+/// Blanking a live stream is not the same job as blanking a buffer, and doing it block by
+/// block is wrong in a way that is easy to miss: the reference is a *local* statistic, so a
+/// block that is half silence and half signal has a reference taken from the silence, and the
+/// blanker removes the start of every burst it hears. Worse, *which* samples it removes then
+/// depends on where the sound card happened to put its buffer boundaries — a receiver whose
+/// output depends on its buffer size cannot be measured at all. On a clean channel at the
+/// daemon's own block size that cost a frame 20 dB of signal-to-noise ratio: the blanker
+/// doing far more damage than the impulses it exists to remove.
+///
+/// The fix is to give the streaming path the same view the offline one has: a window centred
+/// on each sample, with real signal on both sides of it. That means holding samples back
+/// until their future has arrived, so this introduces a fixed latency of
+/// [`latency_samples`](Self::latency_samples) — one robust span, about 57 ms at 8 kHz with the
+/// default settings. Everything downstream sees a stream that is simply late by that much.
+#[derive(Debug, Clone)]
+pub struct StreamingBlanker {
+    blanker: NoiseBlanker,
+    /// Retained samples: history, then what is about to be emitted, then the lookahead.
+    pending: Vec<Complex>,
+    /// How far into `pending` has already been emitted.
+    emitted: usize,
+    span: usize,
+    history: usize,
+    /// Stream index of `pending[0]`, so the segment grid can be kept aligned to the stream.
+    absolute: usize,
+}
+
+impl Default for StreamingBlanker {
+    fn default() -> Self {
+        Self::new(NoiseBlanker::default())
+    }
+}
+
+impl StreamingBlanker {
+    /// Wrap a blanker for streaming use.
+    #[must_use]
+    pub fn new(blanker: NoiseBlanker) -> Self {
+        let span = blanker.robust_span_samples().max(1);
+        Self {
+            blanker,
+            pending: Vec::new(),
+            emitted: 0,
+            span,
+            // A centred window needs one span on each side, but the reference is a median of
+            // *segment* medians and the segment grid is laid out from the start of whatever
+            // buffer it is given: judged over a buffer barely wider than the window itself,
+            // every segment is an edge segment. Carrying several spans of history makes the
+            // statistics the same whatever size the sound card hands over — measured, that is
+            // the difference between a clean frame and one 18 dB down at small block sizes.
+            history: 4 * span,
+            absolute: 0,
+        }
+    }
+
+    /// How far behind its input the output runs, in samples.
+    #[must_use]
+    pub fn latency_samples(&self) -> usize {
+        self.span
+    }
+
+    /// The blanker being applied.
+    #[must_use]
+    pub fn blanker(&self) -> &NoiseBlanker {
+        &self.blanker
+    }
+
+    /// Feed a block; get back the samples whose windows are now complete.
+    pub fn process(&mut self, block: &[Complex]) -> Vec<Complex> {
+        self.pending.extend_from_slice(block);
+        if self.pending.len() < self.emitted + 2 * self.span {
+            return Vec::new(); // not enough future yet to judge anything new
+        }
+        let result = self.blanker.process(&self.pending);
+        let emit_to = self.pending.len() - self.span;
+        let out = result.samples[self.emitted..emit_to].to_vec();
+
+        // Drop history only down to a segment boundary of the *stream*. The envelope
+        // estimate lays its segments out from the start of the buffer it is handed, so a
+        // buffer that starts mid-segment produces different medians — and the blanked output
+        // would then depend on the size of the blocks the sound card happened to deliver.
+        let window = self.blanker.window();
+        let wanted = emit_to.saturating_sub(self.history);
+        let keep_from = wanted - (self.absolute + wanted) % window;
+        self.pending.drain(..keep_from);
+        self.absolute += keep_from;
+        self.emitted = emit_to - keep_from;
+        out
+    }
+
+    /// Emit everything still held back, judged against whatever context exists.
+    ///
+    /// For the end of a recording. A live receiver never calls this.
+    pub fn flush(&mut self) -> Vec<Complex> {
+        if self.pending.len() <= self.emitted {
+            self.pending.clear();
+            self.emitted = 0;
+            return Vec::new();
+        }
+        let result = self.blanker.process(&self.pending);
+        let out = result.samples[self.emitted..].to_vec();
+        self.absolute += self.pending.len();
+        self.pending.clear();
+        self.emitted = 0;
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -415,114 +524,5 @@ mod tests {
         let result = NoiseBlanker::default().process(&[]);
         assert!(result.samples.is_empty(), "{:?}", result.samples);
         assert!(result.fraction() == 0.0, "an empty block blanks nothing");
-    }
-}
-
-/// A [`NoiseBlanker`] for a live stream.
-///
-/// Blanking a live stream is not the same job as blanking a buffer, and doing it block by
-/// block is wrong in a way that is easy to miss: the reference is a *local* statistic, so a
-/// block that is half silence and half signal has a reference taken from the silence, and the
-/// blanker removes the start of every burst it hears. Worse, *which* samples it removes then
-/// depends on where the sound card happened to put its buffer boundaries — a receiver whose
-/// output depends on its buffer size cannot be measured at all. On a clean channel at the
-/// daemon's own block size that cost a frame 20 dB of signal-to-noise ratio: the blanker
-/// doing far more damage than the impulses it exists to remove.
-///
-/// The fix is to give the streaming path the same view the offline one has: a window centred
-/// on each sample, with real signal on both sides of it. That means holding samples back
-/// until their future has arrived, so this introduces a fixed latency of
-/// [`latency_samples`](Self::latency_samples) — one robust span, about 57 ms at 8 kHz with the
-/// default settings. Everything downstream sees a stream that is simply late by that much.
-#[derive(Debug, Clone)]
-pub struct StreamingBlanker {
-    blanker: NoiseBlanker,
-    /// Retained samples: history, then what is about to be emitted, then the lookahead.
-    pending: Vec<Complex>,
-    /// How far into `pending` has already been emitted.
-    emitted: usize,
-    span: usize,
-    history: usize,
-    /// Stream index of `pending[0]`, so the segment grid can be kept aligned to the stream.
-    absolute: usize,
-}
-
-impl Default for StreamingBlanker {
-    fn default() -> Self {
-        Self::new(NoiseBlanker::default())
-    }
-}
-
-impl StreamingBlanker {
-    /// Wrap a blanker for streaming use.
-    #[must_use]
-    pub fn new(blanker: NoiseBlanker) -> Self {
-        let span = blanker.robust_span_samples().max(1);
-        Self {
-            blanker,
-            pending: Vec::new(),
-            emitted: 0,
-            span,
-            // A centred window needs one span on each side, but the reference is a median of
-            // *segment* medians and the segment grid is laid out from the start of whatever
-            // buffer it is given: judged over a buffer barely wider than the window itself,
-            // every segment is an edge segment. Carrying several spans of history makes the
-            // statistics the same whatever size the sound card hands over — measured, that is
-            // the difference between a clean frame and one 18 dB down at small block sizes.
-            history: 4 * span,
-            absolute: 0,
-        }
-    }
-
-    /// How far behind its input the output runs, in samples.
-    #[must_use]
-    pub fn latency_samples(&self) -> usize {
-        self.span
-    }
-
-    /// The blanker being applied.
-    #[must_use]
-    pub fn blanker(&self) -> &NoiseBlanker {
-        &self.blanker
-    }
-
-    /// Feed a block; get back the samples whose windows are now complete.
-    pub fn process(&mut self, block: &[Complex]) -> Vec<Complex> {
-        self.pending.extend_from_slice(block);
-        if self.pending.len() < self.emitted + 2 * self.span {
-            return Vec::new(); // not enough future yet to judge anything new
-        }
-        let result = self.blanker.process(&self.pending);
-        let emit_to = self.pending.len() - self.span;
-        let out = result.samples[self.emitted..emit_to].to_vec();
-
-        // Drop history only down to a segment boundary of the *stream*. The envelope
-        // estimate lays its segments out from the start of the buffer it is handed, so a
-        // buffer that starts mid-segment produces different medians — and the blanked output
-        // would then depend on the size of the blocks the sound card happened to deliver.
-        let window = self.blanker.window();
-        let wanted = emit_to.saturating_sub(self.history);
-        let keep_from = wanted - (self.absolute + wanted) % window;
-        self.pending.drain(..keep_from);
-        self.absolute += keep_from;
-        self.emitted = emit_to - keep_from;
-        out
-    }
-
-    /// Emit everything still held back, judged against whatever context exists.
-    ///
-    /// For the end of a recording. A live receiver never calls this.
-    pub fn flush(&mut self) -> Vec<Complex> {
-        if self.pending.len() <= self.emitted {
-            self.pending.clear();
-            self.emitted = 0;
-            return Vec::new();
-        }
-        let result = self.blanker.process(&self.pending);
-        let out = result.samples[self.emitted..].to_vec();
-        self.absolute += self.pending.len();
-        self.pending.clear();
-        self.emitted = 0;
-        out
     }
 }

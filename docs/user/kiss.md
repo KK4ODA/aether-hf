@@ -174,8 +174,10 @@ Use direct access to TNC*, then *Packet Channels*, TNC type **KISS ACKMODE**, se
 (2026-11-19) a client's AX.25 session reached its welcome and B2F prompt and back through the KISS
 ports of two daemons: 212 s at rung 1, 43 s at rung 12. Its users are on VHF and UHF, which
 Aether HF does not reach: [RMS Packet with Aether](rms-packet.md) says what works today and what
-waits for Aether FM. With RMS Packet's *Vara FM* door on Aether's host port as well, Winlink
-priority (below) holds every frame it writes here: use one door at a time.
+waits for Aether FM. On HF, with RMS Packet's *Vara FM* door on Aether's host port as well,
+Winlink priority (below) holds every frame it writes here: use one door at a time. On an FM radio
+it does not, and an FM radio also has an **AGW port** (Setup step 5, *AGW programs*, port 8000)
+where Aether runs the AX.25 connections for RMS Packet ([the manual](../manual/manual.md#agw-programs)).
 
 ## What Aether does with a frame
 
@@ -197,16 +199,17 @@ priority (below) holds every frame it writes here: use one door at a time.
 * Nothing waits forever: sixteen datagrams can wait at most; past that the port stops reading the
   program until there is room, so a fast program is slowed down, not cut off.
 
-**On Aether FM's air** (a test build, `aetherd --air fm`, not yet released) a frame is not a
-datagram: it goes as 1200 Bd AFSK packet, which any packet TNC and APRS digipeater on the channel
+**On Aether FM's air** a frame is not a datagram: it goes as 1200 Bd AFSK packet, which any packet TNC and APRS digipeater on the channel
 hears, and every packet heard on the channel goes to the KISS programs (ADR-0125). Setup step 5's
 **Packet format** (`[kiss] packet_format`) chooses how it goes: `fx25` (the default: FX.25 blocks
 with 16 check bytes, which a TNC without FX.25 still reads as plain AX.25), `hdlc` (plain AX.25)
 or `il2p` (IL2P with its Max FEC bit set and no CRC, as Dire Wolf 1.7 reads it; a frame over
 1023 bytes goes as plain AX.25). Aether hears all three whatever it sends. A change takes effect
-with the next frame.
+with the next frame. There the port is a packet TNC: frames a program writes together go in one
+transmission (up to 25 s), its TXDELAY sets the preamble, and Winlink priority does not apply
+(ADR-0125 §7).
 
-**Winlink priority.** While a program holds Aether's host interface without having said
+**Winlink priority** (HF only). While a program holds Aether's host interface without having said
 `CHAT ON`, frames from KISS programs are **not sent** — so APRS beacons cannot key the radio in
 the middle of a Winlink station's listening, as VARA does it. Winlink Express never says
 `CHAT ON`; VarAC always does. Frames heard still go to the KISS programs. The KISS line in Setup

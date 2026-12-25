@@ -23,7 +23,7 @@ use std::{
 
 use crate::{
     audio::{AudioIo, DEVICE_LATENCY_S, Loopback, list_devices},
-    config::{Config, EXAMPLE, PttConfig},
+    config::{AirKind, Config, EXAMPLE, PttConfig},
     control::{
         ControlServer, channel,
         methods::{DaemonState, HostStatus, dispatch_with, frame_json, is_mutating, metrics},
@@ -167,6 +167,8 @@ struct Args {
     /// The air the station runs when `--air` names one; otherwise `[radio] air` says
     /// (ADR-0112 §2.5).
     fm: Option<bool>,
+    /// `--release-ptt`: open the configured keying, take the radio out of transmit, exit.
+    release_ptt: bool,
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
@@ -208,6 +210,7 @@ fn parse_args() -> Result<Option<Args>, String> {
                 return Ok(None);
             }
             "--dry-run" => args.dry_run = true,
+            "--release-ptt" => args.release_ptt = true,
             "--air" => match argv.next().as_deref() {
                 Some("fm") => args.fm = Some(true),
                 Some("hf") => args.fm = Some(false),
@@ -316,6 +319,8 @@ aetherd — the Aether HF station daemon
       --busy-variant plain  trace with the floor in dBFS, as before ADR-0078
       --channel HOST:PORT  take the audio from a scenario harness's channel server, in
                       lockstep, keying nothing (tools/session_matrix.py)
+      --release-ptt   with --config: take the radio out of transmit and exit (systemd runs
+                      it when the daemon stops, crash included: a CM108's pin holds its state)
       --list-devices  print the audio devices this machine offers
       --list-ports    print the serial ports this machine offers
       --example-config  print a commented configuration to start from
@@ -351,6 +356,13 @@ fn advice_trace(wav: &std::path::Path, args: &Args) -> Result<(), String> {
 /// A recording to work through instead of running the modem (`--busy-trace`, `--replay`):
 /// `None` when none was asked for.
 fn offline(args: &Args) -> Option<Result<(), String>> {
+    if args.release_ptt {
+        let path = args.config.as_deref();
+        return Some(
+            path.ok_or_else(|| "--release-ptt needs --config <path>".to_owned())
+                .and_then(release_ptt),
+        );
+    }
     if let Some(wav) = &args.busy_trace {
         return Some(busy_trace(wav, args));
     }
@@ -365,6 +377,11 @@ fn offline(args: &Args) -> Option<Result<(), String>> {
 }
 
 /// The station on HF's air, or on Aether FM's with the hidden `--air fm` (ADR-0112 §4, O8).
+/// Whether the station runs the FM air: `--air` on the command line, else the file's.
+fn runs_fm(asked: Option<bool>, config: &Config) -> bool {
+    asked.unwrap_or(config.radio.air == AirKind::Fm)
+}
+
 fn station_on_its_air<P: crate::ptt::Ptt>(
     config: &Config,
     path: &std::path::Path,
@@ -432,9 +449,8 @@ fn run() -> Result<Exit, String> {
         simulated,
         &mut daemon,
     )?;
-    let fm = args
-        .fm
-        .unwrap_or(config.radio.air == crate::config::AirKind::Fm);
+    let fm = runs_fm(args.fm, &config);
+    daemon.air = if fm { AirKind::Fm } else { AirKind::Hf };
     let mut station = station_on_its_air(&config, &daemon.path, simulated, ptt, fm);
     seed_from_heard(&mut station, &daemon.heard);
     // Aether Chat runs in every daemon (ADR-0157): the station offers its bit while no program
@@ -486,7 +502,7 @@ fn run() -> Result<Exit, String> {
     let (handle, control) = channel();
     daemon.control_handle = Some(handle.clone());
     let _servers = start_servers(&config, handle, &mut daemon)?;
-    sync_kiss(&mut station, &mut daemon);
+    sync_ports(&mut station, &mut daemon);
 
     if let Some(call) = &args.call {
         station.connect(call).map_err(str::to_owned)?;
@@ -582,7 +598,7 @@ pub fn run_embedded(embedded: Embedded) -> Result<Ended, String> {
     let (handle, control) = channel();
     daemon.control_handle = Some(handle.clone());
     let _servers = start_servers(&config, handle, &mut daemon)?;
-    sync_kiss(&mut station, &mut daemon);
+    sync_ports(&mut station, &mut daemon);
     serve(
         &config,
         &mut station,
@@ -931,7 +947,7 @@ fn sync_kiss(station: &mut Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
             daemon.log.record(level, "kiss", &note.text, &state);
         }
     }
-    let wanted = daemon.config.kiss_config();
+    let wanted = daemon.config.kiss_config(daemon.air == AirKind::Fm);
     let desired = wanted.enabled.then_some(wanted);
     let changed = desired != daemon.kiss_tried;
     let retry = !changed
@@ -985,6 +1001,74 @@ fn sync_kiss(station: &mut Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
             }
             daemon.kiss_error = Some(error);
             daemon.kiss_retry_at = Some(std::time::Instant::now() + KISS_RETRY);
+        }
+    }
+}
+
+/// Keep the KISS and AGW ports as the configuration says.
+fn sync_ports(station: &mut Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
+    sync_kiss(station, daemon);
+    sync_agw(station, daemon);
+}
+
+/// Keep the AGW port as the configuration says (ADR-0125 §8), as `sync_kiss` keeps the KISS
+/// port: started, stopped, or started again when its address changes; tried again every
+/// `KISS_RETRY` while its address is held; its notes to the log.
+fn sync_agw(station: &mut Station<Box<dyn Ptt>>, daemon: &mut DaemonState) {
+    let state = format!("{:?}", station.state());
+    let say = |daemon: &mut DaemonState| {
+        if let Some(server) = &daemon.agw {
+            for note in server.take_notes() {
+                let level = if note.warn { Level::Warn } else { Level::Info };
+                daemon.log.record(level, "agw", &note.text, &state);
+            }
+        }
+    };
+    say(daemon);
+    let wanted = daemon.config.agw_config(daemon.air == AirKind::Fm);
+    let desired = wanted.enabled.then_some(wanted);
+    let changed = desired != daemon.agw_tried;
+    let retry = !changed
+        && daemon.agw.is_none()
+        && desired.is_some()
+        && daemon
+            .agw_retry_at
+            .is_some_and(|at| std::time::Instant::now() >= at);
+    if !changed && !retry {
+        return;
+    }
+    if changed
+        && let (Some(server), Some(wanted)) = (&daemon.agw, &desired)
+        && server.retune(wanted)
+    {
+        daemon.agw_tried.clone_from(&desired);
+        return;
+    }
+    daemon.agw_tried.clone_from(&desired);
+    if daemon.agw.take().is_some() {
+        daemon
+            .log
+            .record(Level::Info, "agw", "the AGW port is closed", &state);
+    }
+    let previous = daemon.agw_error.take();
+    daemon.agw_retry_at = None;
+    let Some(config) = desired else {
+        return;
+    };
+    let Some(handle) = daemon.control_handle.clone() else {
+        return;
+    };
+    match crate::agw::server::AgwServer::start(&config, &handle) {
+        Ok(server) => {
+            daemon.agw = Some(server);
+            say(daemon);
+        }
+        Err(error) => {
+            if previous.as_deref() != Some(error.as_str()) {
+                daemon.log.record(Level::Error, "agw", &error, &state);
+            }
+            daemon.agw_error = Some(error);
+            daemon.agw_retry_at = Some(std::time::Instant::now() + KISS_RETRY);
         }
     }
 }
@@ -1713,7 +1797,7 @@ fn serve(
 
         let pass_began = std::time::Instant::now();
         answer_commands(station, control, daemon, stopping, restarting);
-        sync_kiss(station, daemon);
+        sync_ports(station, daemon);
         log_host_notes(station, control, daemon);
         log_rpmi_notes(station, daemon);
         // what the host program attached says about answering calls; one that has gone takes
@@ -1732,6 +1816,7 @@ fn serve(
             station.skip_captured(gap);
         }
         watch_card(station, audio, control, daemon, &mut last_ptt_fault);
+        watch_levels(control, daemon);
         let idle = captured.is_empty();
         if !idle {
             last_audio = std::time::Instant::now();
@@ -2620,6 +2705,7 @@ fn note_sessions(
                 );
             }
         }
+        remember_levels(station, daemon, &session, now_ms);
         daemon.sessions.add(session);
     }
     if let Err(error) = daemon.sessions.save() {
@@ -2805,6 +2891,87 @@ fn watch_card(
     }
 }
 
+/// The sound card's own volumes read off the loop, and a change said once (P10-7): the log, the
+/// `levels` event, and `status.levels` for the panel's banner.
+fn watch_levels(control: &crate::control::ControlChannel, daemon: &mut DaemonState) {
+    let in_use: Vec<(crate::levels::Side, String)> = daemon
+        .audio_card
+        .as_ref()
+        .filter(|card| card.fault.is_none())
+        .map(|card| {
+            [
+                card.output
+                    .clone()
+                    .map(|d| (crate::levels::Side::Playback, d)),
+                card.input
+                    .clone()
+                    .map(|d| (crate::levels::Side::Recording, d)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+        .unwrap_or_default();
+    daemon.levels.in_use(&in_use);
+    let Some(readings) = daemon.level_reads.poll(std::time::Instant::now(), &in_use) else {
+        return;
+    };
+    let mut said = false;
+    for (side, device, read) in readings {
+        match read {
+            Ok(level) => {
+                if let Some(change) = daemon.levels.read(side, &device, level) {
+                    daemon.log.record(
+                        Level::Warn,
+                        "levels",
+                        &format!(
+                            "{}. Windows resets a USB sound card's volume after an update or a \
+                             replug: the panel offers to put it back",
+                            change.sentence()
+                        ),
+                        "Idle",
+                    );
+                    said = true;
+                }
+            }
+            Err(why) => {
+                if let Some(why) = daemon.levels.unreadable(&why) {
+                    daemon.log.record(
+                        Level::Info,
+                        "levels",
+                        &format!("the sound card's volume cannot be read: {why}"),
+                        "Idle",
+                    );
+                }
+            }
+        }
+    }
+    if said {
+        control.publish(&Event::new("levels", daemon.levels.status()));
+    }
+}
+
+/// The volumes of a session that worked, kept as the ones to compare with (P10-7).
+fn remember_levels(
+    station: &Station<Box<dyn Ptt>>,
+    daemon: &mut DaemonState,
+    session: &crate::sessions::Session,
+    now_ms: u64,
+) {
+    if daemon.simulated || !crate::levels::good_session(session, station.clipping().1) {
+        return;
+    }
+    let why = format!("after the session with {}", session.remote);
+    if let Err(error) = daemon.levels.remember(None, now_ms, &why) {
+        daemon.log.record(
+            Level::Warn,
+            "levels",
+            &format!("the sound card's volumes were not saved: {error}"),
+            &state_name(station),
+        );
+    }
+}
+
 /// The `audio` event: the card's state as `status` has it.
 fn audio_event(daemon: &DaemonState) -> serde_json::Value {
     json!({ "fault": daemon.audio_fault, "card": daemon.audio_card })
@@ -2866,6 +3033,28 @@ fn apply_card_state(daemon: &mut DaemonState, state: &crate::card::CardState) ->
     }
     daemon.audio_card = Some(state.clone());
     true
+}
+
+/// `--release-ptt`: take the radio out of transmit through the configured keying, then exit.
+///
+/// A daemon killed while keyed cannot release the radio itself. A serial line drops with the
+/// process, but a CM108-class interface's GPIO pin holds its last state, so a radio on one
+/// would stay in transmit until somebody noticed. The box's unit runs this after every stop
+/// of the daemon (`ExecStopPost`), crash and `kill -9` included, and at boot. Opening a
+/// backend already puts it into receive (a GPIO pin low, RTS and DTR down, a CAT port's
+/// receive command); the explicit release covers what opening does not.
+fn release_ptt(path: &std::path::Path) -> Result<(), String> {
+    let (config, _) = Config::load_noting(path).map_err(|e| e.to_string())?;
+    if matches!(config.ptt, PttConfig::None | PttConfig::Host { .. }) {
+        println!("nothing to release: this station keys no radio itself");
+        return Ok(());
+    }
+    let mut ptt =
+        open_ptt(&config.ptt).map_err(|e| format!("cannot open the keying to release it: {e}"))?;
+    ptt.unkey()
+        .map_err(|e| format!("{}: the release was refused: {e}", ptt.describe()))?;
+    println!("released: {}", ptt.describe());
+    Ok(())
 }
 
 fn open_ptt(config: &PttConfig) -> Result<Box<dyn Ptt>, PttError> {
@@ -3107,12 +3296,36 @@ mod tests {
     }
 
     #[test]
+    fn release_ptt_needs_nothing_from_a_station_that_keys_nothing_and_fails_on_a_missing_port() {
+        let dir = std::env::temp_dir().join(format!("aetherd-release-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let none = dir.join("none.toml");
+        // the example keys through rigctld; these two key nothing and a port that is not there
+        let rigctld = "kind = \"rigctld\"                      # Hamlib's rig control daemon\n\
+                       address = \"127.0.0.1:4532\"\n";
+        assert!(EXAMPLE.contains(rigctld), "the example's [ptt] changed");
+        std::fs::write(&none, EXAMPLE.replacen(rigctld, "kind = \"none\"\n", 1)).expect("write");
+        assert_eq!(release_ptt(&none), Ok(()));
+        let serial = dir.join("serial.toml");
+        let text = EXAMPLE.replacen(
+            rigctld,
+            "kind = \"serial\"\nport = \"/dev/no-such-port-aether\"\nline = \"rts\"\n",
+            1,
+        );
+        std::fs::write(&serial, text).expect("write");
+        let refused = release_ptt(&serial).expect_err("a missing port cannot be released");
+        assert!(refused.contains("cannot open the keying"), "{refused}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn the_usage_text_mentions_every_flag_the_parser_takes() {
         for flag in [
             "--config",
             "--call",
             "--channel",
             "--dry-run",
+            "--release-ptt",
             "--air",
             "--list-devices",
             "--list-ports",

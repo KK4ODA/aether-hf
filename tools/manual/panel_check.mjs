@@ -120,6 +120,42 @@ const DEBUG_LOST = `(async () => {
 /// Problems found by an expression run in the page: each returns a list of sentences.
 const CHECKS = [
   {
+    scene: "setup-rules",
+    what: "Setup step 1's rules (ADR-0167): the checked US file says who checked it, What this station may do follows the licence class, safe mode needs no class and shows no bands",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const us = [...$("reg-profile").options].find((o) => o.value === "us-fcc-part97");
+      if (!us || us.textContent.includes("draft")) out.push("the checked US file is marked a draft: " + us?.textContent);
+      if (![...$("reg-profile").options].some((o) => o.value === "safe")) out.push("Rules offers no safe mode");
+      const box = $("reg-view");
+      if (box.hidden) return out.concat(["What this station may do is hidden under the US file"]);
+      if ($("reg-view-check").dataset.check !== "checked") out.push("the file's line is not marked checked");
+      if (!$("reg-view-check").textContent.startsWith("Checked by KK4ODA")) out.push("the file's line says " + $("reg-view-check").textContent);
+      for (const id of ["reg-view", "reg-view-check", "reg-view-automatic", "reg-view-third", "reg-view-table"])
+        if (!$(id).title && !$(id).closest("[title]")) out.push(id + " has no tooltip");
+      const classes = [...$("reg-license").options].map((o) => o.value).filter(Boolean);
+      if (classes.join() !== "extra,advanced,general,technician,novice") out.push("the classes are " + classes.join());
+      const rows = () => [...$("reg-view-body").rows].map((r) => r.cells[0].textContent);
+      if (!rows().includes("20 m")) out.push("no 20 m row for a General: " + rows().join());
+      $("reg-license").value = "technician";
+      $("reg-license").dispatchEvent(new Event("change"));
+      await sleep(400);
+      if (rows().includes("20 m")) out.push("a Technician is shown 20 m");
+      $("reg-profile").value = "safe";
+      $("reg-profile").dispatchEvent(new Event("change"));
+      await sleep(400);
+      if (box.hidden) out.push("safe mode hides the box");
+      else if (!$("reg-view-table").hidden) out.push("safe mode shows a table of bands");
+      if (!$("reg-view-automatic").textContent.includes("No automatic control")) out.push("safe mode says " + $("reg-view-automatic").textContent);
+      $("reg-profile").value = "none";
+      $("reg-profile").dispatchEvent(new Event("change"));
+      await sleep(200);
+      if (!box.hidden) out.push("None shows the box");
+      return out;
+    })()`,
+  },
+  {
     scene: "setup",
     what: "Setup step 2's + Add a radio and Other radios: the radios listed, and Add radio asks the shell for what the form says",
     page: `(async () => {
@@ -683,6 +719,56 @@ const CHECKS = [
     })()`,
   },
   {
+    // P10-7: Windows put a USB codec back to 100 after an update
+    scene: "a sound-card volume Windows changed",
+    define: {timeline: "idle", levelsChanged: [{
+      side: "playback", device: "Speakers (USB Audio CODEC)", by_db: 18.6, kept_at_ms: 1766000000000,
+      was: {scalar: 0.3, db: -18.6, muted: false}, now: {scalar: 1.0, db: 0.0, muted: false},
+      why: "after the session with WD5EMA"}]},
+    what: "a volume that moved since the last good session: the banner says both, and Put back answers it",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const banner = $("levels-banner");
+      if (banner.hidden) out.push("the levels banner is hidden");
+      const text = $("levels-banner-text").textContent;
+      if (!text.includes("Speakers (USB Audio CODEC) is 100 (+18.6 dB); it was 30 after the session with WD5EMA"))
+        out.push("the levels banner reads '" + text + "'");
+      for (const id of ["btn-levels-restore", "btn-levels-keep", "btn-levels-dismiss"])
+        if (!$(id).title) out.push(id + " has no tooltip");
+      $("btn-levels-restore").click();
+      await sleep(1500);
+      if (!banner.hidden) out.push("the levels banner stayed after Put back");
+      return out;
+    })()`,
+  },
+  {
+    // P10-8: the three FM radios measured in Phase A
+    scene: "a radio preset picked",
+    define: {timeline: "idle"},
+    what: "an FM radio picked in Setup step 2: the slider and Windows' volume are set, and the note says so with the radio's own settings",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const air = $("wz-air");
+      if (!$("radio-preset-row").hidden) out.push("the Radio row shows on HF");
+      air.value = "fm";
+      air.dispatchEvent(new Event("change"));
+      if ($("radio-preset-row").hidden) out.push("the Radio row is hidden on FM");
+      const pick = $("wz-radio");
+      if (!pick.title) out.push("the Radio list has no tooltip");
+      if (pick.options.length !== 4) out.push("the Radio list has " + pick.options.length + " entries");
+      pick.value = "ic-9700";
+      pick.dispatchEvent(new Event("change"));
+      await sleep(1500);
+      if ($("tx-level").value !== "-22") out.push("the slider is at " + $("tx-level").value);
+      const note = $("wz-radio-note").textContent;
+      if (!note.includes("volume for") || !note.includes("30 %") || !note.includes("FM-D"))
+        out.push("the note reads '" + note + "'");
+      return out;
+    })()`,
+  },
+  {
     // ADR-0138 §9: K5DAT's linbpq stepped between 500 and 2300 Hz channels with Scans channels
     // off, 2026-12-08
     scene: "a program scanning with Scans channels off",
@@ -718,7 +804,10 @@ const CHECKS = [
     what: "on the HF air, which sends no packet, Setup step 5 hides Packet format",
     page: `(async () => {
       await new Promise((r) => setTimeout(r, 3000));
-      return document.getElementById("kiss-packet-row").hidden ? [] : ["Packet format shows on the HF air"];
+      const out = [];
+      if (!document.getElementById("kiss-packet-row").hidden) out.push("Packet format shows on the HF air");
+      if (!document.getElementById("agw-row").hidden) out.push("AGW programs shows on the HF air");
+      return out;
     })()`,
   },
   {
@@ -736,6 +825,12 @@ const CHECKS = [
       if (!pick.title || !row.querySelector("label").title) out.push("Packet format has no tooltip");
       if ([...pick.options].map((o) => o.value).join() !== "fx25,hdlc,il2p")
         out.push("Packet format offers " + [...pick.options].map((o) => o.value).join());
+      // the AGW port (ADR-0125 §8): shown, off, at AGWPE's 8000, with its state
+      if ($("agw-row").hidden) out.push("AGW programs is hidden on the FM air");
+      if ($("agw-enabled").checked) out.push("AGW programs starts ticked");
+      if ($("agw-port").value !== "8000") out.push("the AGW port reads " + $("agw-port").value);
+      if ($("agw-state").textContent !== "off") out.push("the AGW port's state reads '" + $("agw-state").textContent + "'");
+      if (!$("agw-enabled").title || !$("agw-port").title) out.push("the AGW row has no tooltip");
       return out;
     })()`,
   },
@@ -1201,7 +1296,8 @@ async function main() {
   await cdp.open();
   let failed = 0;
   try {
-    for (const check of CHECKS) {
+    const only = process.argv[2];
+    for (const check of CHECKS.filter((c) => !only || c.scene === only)) {
       // a check's own scene, where the manual has no picture of it
       const scene = check.define ?? {...SCENES[check.scene], ...check.with};
       const opened = await openScene(cdp, origin, check.scene, scene);

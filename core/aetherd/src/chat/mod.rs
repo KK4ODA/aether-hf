@@ -439,6 +439,8 @@ fn hand<P: Ptt>(station: &mut Station<P>, outs: Vec<Out>) {
                     persistence: 1.0,
                     slot_s: 0.5,
                     dial_hz: None,
+                    group: None,
+                    txdelay_s: 0.0,
                 };
                 let queued = match going.slot {
                     Some(slot) => {

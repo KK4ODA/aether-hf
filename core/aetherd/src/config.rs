@@ -628,6 +628,39 @@ impl DigipeaterSection {
     }
 }
 
+/// The AGW port (ADR-0125 §8): AGWPE's TCP interface, which RMS Packet, Winlink Express's
+/// packet mode, Pat and APRS programs use to reach a TNC. Only the FM air serves it: there the
+/// station is a 1200 Bd packet TNC that runs AX.25 connected mode for its clients.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgwSection {
+    /// Whether to listen. Off by default: a station nobody asked to take frames from other
+    /// software should not be taking them.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Where to listen. 8000 is AGWPE's port, which packet programs assume; loopback, so only
+    /// programs on this computer can make the station transmit.
+    #[serde(default = "default_agw_bind")]
+    pub bind: String,
+    /// Log what each client asks and each link does, never what it carries.
+    #[serde(default)]
+    pub trace: bool,
+}
+
+fn default_agw_bind() -> String {
+    format!("127.0.0.1:{}", crate::agw::server::DEFAULT_PORT)
+}
+
+impl Default for AgwSection {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            bind: default_agw_bind(),
+            trace: false,
+        }
+    }
+}
+
 /// The KISS TCP port (ADR-0019): what APRS programs, `VarAC`'s broadcasts and packet programs
 /// that use VARA's KISS port connect to. Off by default, on loopback when on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1065,6 +1098,9 @@ pub struct Config {
     /// The FM digipeater (ADR-0152).
     #[serde(default)]
     pub digipeater: DigipeaterSection,
+    /// The AGW port (ADR-0125 §8).
+    #[serde(default)]
+    pub agw: AgwSection,
     /// The log.
     #[serde(default)]
     pub log: LogSection,
@@ -1100,7 +1136,7 @@ pub struct Config {
 /// step that changes nothing) so that version starts from the copy kept before the file was
 /// brought forward, and the shell's restore puts that copy back (beta.57), rather than the
 /// station refusing to start.
-pub const SCHEMA_VERSION: u32 = 21;
+pub const SCHEMA_VERSION: u32 = 22;
 
 /// The version a file is when it does not say: the first one shipped.
 pub(crate) const fn first_schema() -> u32 {
@@ -1133,6 +1169,7 @@ pub const MIGRATIONS: &[Migration] = &[
     radio_air,
     digipeater,
     dense_rungs,
+    agw_port,
 ];
 
 /// Schema 1 → 2, the tone floor (ADR-0013): `radio.max_mode` numbers the rungs of the air's
@@ -1333,6 +1370,10 @@ fn dense_rungs(table: &mut toml::Table) {
     }
 }
 
+/// Schema 21 → 22, the AGW port (ADR-0125 §8): nothing moves; `[agw]` is a new table, off by
+/// default, and the step is for going back (`<name>.bak-v21`).
+fn agw_port(_table: &mut toml::Table) {}
+
 /// Whether a callsign is one the FCC assigns: a prefix of one or two letters (K, N, W, or
 /// AA–AL), a digit, and one to three letters; an SSID or a `/` indicator after it is ignored.
 /// Schema 5 → 6's guess at a file's regulatory profile, and frozen with that step; whether a
@@ -1425,6 +1466,7 @@ impl Config {
             host: HostSection::default(),
             kiss: KissSection::default(),
             digipeater: DigipeaterSection::default(),
+            agw: AgwSection::default(),
             log: LogSection::default(),
             update: UpdateSection::default(),
             record: RecordSection::default(),
@@ -1750,9 +1792,10 @@ impl Config {
         }
     }
 
-    /// KISS-port settings in the form the server wants.
+    /// KISS-port settings in the form the server wants; `fm_air` is whether the station runs
+    /// the FM air, where a frame is a packet (`DaemonState::air`).
     #[must_use]
-    pub fn kiss_config(&self) -> crate::kiss::KissConfig {
+    pub fn kiss_config(&self, fm_air: bool) -> crate::kiss::KissConfig {
         crate::kiss::KissConfig {
             enabled: self.kiss.enabled,
             bind: self.kiss.bind.clone(),
@@ -1760,6 +1803,17 @@ impl Config {
             wait_for_clear: self.kiss.wait_for_clear,
             max_clients: self.kiss.max_clients,
             trace: self.kiss.trace,
+            packet: fm_air,
+        }
+    }
+
+    /// How the AGW port is to run: only on the FM air, the one that sends packet.
+    #[must_use]
+    pub fn agw_config(&self, fm_air: bool) -> crate::agw::server::AgwConfig {
+        crate::agw::server::AgwConfig {
+            enabled: self.agw.enabled && fm_air,
+            bind: self.agw.bind.clone(),
+            trace: self.agw.trace,
         }
     }
 
@@ -1874,6 +1928,10 @@ pub const LIVE_KEYS: &[&str] = &[
     // the digipeater is built or dropped between frames (ADR-0152)
     "digipeater.enabled",
     "digipeater.callsign",
+    // the AGW port restarts in place (ADR-0125 §8)
+    "agw.enabled",
+    "agw.bind",
+    "agw.trace",
 ];
 
 /// Whether two JSON values say the same thing, with `20` and `20.0` counting as the same:
@@ -2050,7 +2108,7 @@ pub const EXAMPLE: &str = r#"# Aether HF station configuration.
 # station on the default sound card, which is a good way to listen before transmitting.
 
 # The shape of this file. Leave it: a newer aetherd uses it to bring the file forward.
-schema_version = 21
+schema_version = 22
 
 # Up to nine characters of letters, digits, - and /: an SSID (KK4ODA-1) or a suffix
 # (KK4ODA/P) is part of it. A host program that names its own callsign is answered to too.
@@ -2204,6 +2262,16 @@ packet_format = "fx25"
 enabled = false
 callsign = ""
 
+[agw]
+# Aether FM only (ADR-0125 §8): AGWPE's TCP port, which RMS Packet, Winlink Express's packet
+# mode, Pat and APRS programs use to reach a TNC. The station is that TNC: 1200 Bd packet, in
+# kiss.packet_format, with AX.25 connected mode run here. Off unless asked for; loopback, so
+# only programs on this computer can make the station transmit. Changes take effect without a
+# restart.
+enabled = false
+bind = "127.0.0.1:8000"
+trace = false
+
 [log]
 # `text` for a terminal; `json` writes one object per line for a journal or a log shipper.
 format = "text"
@@ -2259,11 +2327,11 @@ snr_db = 30.0
 # The rules every transmission is judged against before the radio is keyed (ADR-0018,
 # docs/user/fcc-regulatory-controls.md). Until the profile, the control and the license
 # class are set, nothing is transmitted.
-# profile = "us-fcc-part97"           # or "none" under another administration's rules
+# profile = "us-fcc-part97"           # "uk-ofcom-ofw611", "safe" where no file, or "none"
 # control = "local"                   # local, remote or automatic (§97.109)
-# license_class = "general"           # novice, technician, general, advanced or extra
+# license_class = "general"           # a class the file names (US: novice … extra)
 sideband = "usb"                      # the sideband the radio sends the modem's audio on
-itu_region = 2
+itu_region = 2                        # the file's region (the UK's is 1)
 edge_margin_hz = 50.0                 # room kept at a segment's edges
 band_plan = true                      # say where the voluntary band plan differs
 # dial_hz = 14105000                  # the dial, when the radio cannot report it (serial keying)

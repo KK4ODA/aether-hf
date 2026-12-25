@@ -1,0 +1,27 @@
+# An FM station as 0.3.0-beta.28 wrote it: schema 21, the last before the AGW port (ADR-0125
+# §8), its KISS port on (a packet TNC on the FM air since ADR-0125 §7).
+schema_version = 21
+callsign = "KK4ODA"
+
+[operator]
+grid = "EM73"
+rig = "FTM-6000"
+power_w = 50.0
+
+[ptt]
+kind = "serial"
+port = "COM10"
+
+[radio]
+air = "fm"
+bandwidth = 2300
+max_mode = 14
+call_tries = 2
+rig_mode = "data"
+
+[digipeater]
+enabled = false
+
+[kiss]
+enabled = true
+bind = "127.0.0.1:8100"

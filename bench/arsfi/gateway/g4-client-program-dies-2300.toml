@@ -1,0 +1,29 @@
+name = "g4-client-program-dies-2300"
+description = """ARSFI Section 4, host failure at the client end: the client's program dies 30 s
+into sending 20 kB. Both stations must close the session and stop transmitting by themselves;
+the client's program is started again and calls, and the gateway, untouched, must answer."""
+tags = ["arsfi", "gateway", "host", "robustness"]
+bandwidth = 2300
+seconds = 900
+seed = 104
+max_speed = 3
+
+[stations.a]
+callsign = "KE4QCM"
+host = true
+[stations.b]
+callsign = "KK4ODA"
+host = true
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[script]
+steps = ["host a client", "host b trimode", "host-connect", "host-write 20000", "wait 30", "host-vanish a", "wait_idle 240", "host a client", "wait 5", "host-connect", "host-send 2000", "host-reply 2000", "host-disconnect"]
+
+[expect]
+connected = true
+delivered = true
+idle = true

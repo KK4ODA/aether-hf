@@ -11,6 +11,7 @@
 
 pub mod advice;
 pub mod advice_trace;
+pub mod agw;
 pub mod air;
 pub mod audio;
 pub mod busy;
@@ -33,6 +34,7 @@ pub mod host;
 pub mod hostapps;
 pub mod ini;
 pub mod kiss;
+pub mod levels;
 pub mod log;
 pub mod memories;
 pub mod polled;

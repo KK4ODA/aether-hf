@@ -86,6 +86,20 @@ impl<P: Ptt> Station<P> {
         if presence.cw_id != was.cw_id {
             self.refresh_identifier_length();
         }
+        if presence.chat != was.chat || presence.attached != was.attached {
+            // a program that keys the radio and cuts its PTT at 25 s holds every transmission
+            // under that (ADR-0166)
+            self.refresh_burst_cap(self.now());
+        }
+    }
+
+    /// Whether the radio is keyed by a program that turns its PTT off after 25 s: the station
+    /// is keyed by its external program (`[ptt] kind = "host"`), and the program attached said
+    /// `CHAT ON`, which `VarAC` says and the Winlink programs do not (ADR-0166). Measured on
+    /// `VarAC` 16.1.8 on 2026-12-24: PTT off 25.8 s after its PTT on, idle and in a session,
+    /// its log saying "PTT is ON for too long (25 seconds)".
+    pub(super) fn varac_keys(&self) -> bool {
+        self.config.keyed_by_host && self.host.presence.attached && self.host.presence.chat
     }
 
     /// Whether a program attached asked for the Morse identifier (`CWID ON`).

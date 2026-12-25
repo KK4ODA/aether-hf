@@ -143,8 +143,15 @@
       </div>
       <!-- the receive audio clips (ADR-0132): on every tab, Compact included -->
       <div class="note warn unsaved-banner" id="clip-banner" title="More than 0.1 % of the audio heard over the last ten seconds clipped, at full scale or flat at a lower peak (a stereo card's clipped channel mixed to mono at half): the radio's audio output or the sound card's input is overdriven, and what clips is lost to the receiver" role="alert" hidden>
-        <span id="clip-banner-text" title="What is clipping and what to turn">The receive audio is clipping: turn the radio's audio output or the sound card's input down.</span>
+        <span id="clip-banner-text" title="What is clipping, what to turn, and about how far: worked out from the share clipped as if the audio were noise, so a single strong steady signal reads too far">The receive audio is clipping: turn the radio's audio output or the sound card's input down.</span>
         <button type="button" class="banner-x" id="btn-clip-dismiss" aria-label="Dismiss" title="Dismiss: hide this warning until the audio stops clipping and starts again">×</button>
+      </div>
+      <!-- the sound card's own volume moved since the last good session (P10-7): on every tab, Compact included -->
+      <div class="note warn unsaved-banner" id="levels-banner" title="Windows keeps a volume for each sound card apart from Aether's drive, and resets a USB codec's to its default after an update or a replug. Aether remembers the volumes at the end of the last session that carried data with the receive audio unclipped, reads them again every 10 seconds, and says when one has moved by 1 dB or more. It changes nothing until you choose" role="alert" hidden>
+        <span id="levels-banner-text" title="The device, its volume now and the one remembered">Windows changed a sound card's volume since the last good session.</span>
+        <button class="small" id="btn-levels-restore" title="Set Windows' volume back to the one of the last good session">Put back</button>
+        <button class="small" id="btn-levels-keep" title="Take the volume now as right: it becomes the one compared from now on">Keep</button>
+        <button type="button" class="banner-x" id="btn-levels-dismiss" aria-label="Dismiss" title="Dismiss: hide this warning until the volume changes again">×</button>
       </div>
       <!-- the radio's power setting above Setup's (ADR-0143): on every tab, Compact included -->
       <div class="note warn unsaved-banner" id="power-banner" title="Aether reads the radio's power setting over CAT (a Kenwood's or a Yaesu's) and compares it with Power in Setup step 1, the power this station is meant to run. More power than that into a mobile or nearby antenna puts RF into the CAT and audio cables" role="alert" hidden>
@@ -798,7 +805,8 @@
                 <select id="reg-profile" title="The regulations Aether judges every transmission against before the radio is keyed">
                   <option value="">choose…</option>
                   <option value="us-fcc-part97">United States — FCC Part 97</option>
-                  <option value="none">None — I check every transmission myself</option>
+                  <option value="safe" title="Aether has no rules file for your country: you check every transmission, nothing runs under automatic control, and RadioPost hands no mail between the radio and the Internet">No rules file for my country (safe mode)</option>
+                  <option value="none" title="Aether checks nothing but the identifier's callsign: for a radio an external program keys, whose dial Aether cannot read">None — I check every transmission myself</option>
                 </select>
                 <span class="host-owned as-select" id="reg-profile-host" title="None: the external program keys the radio and owns its dial, which Aether cannot read; you check every transmission, as with VARA. Choose another radio control in step 2 to set the rules" hidden>External program</span>
               </div>
@@ -829,6 +837,25 @@
                   <option value="lsb">LSB</option>
                 </select>
                 <span class="host-owned" id="reg-sideband-host" title="Not used: the external program keys the radio, and Aether's rules are None. Choose another radio control in step 2 to set it" hidden>External program</span>
+              </div>
+              <div class="field-group" role="group" aria-labelledby="reg-view-title" id="reg-view" title="What the rules file chosen allows your licence class, band by band" hidden>
+                <h4 class="sub-heading" id="reg-view-title" title="What the rules file allows your licence class, read from the same ranges Aether judges every transmission by. Each rule links to the regulator's text">What this station may do</h4>
+                <div class="row">
+                  <span class="label-like" title="Who read the rules file, from what, and whether someone in the country has checked it. A draft is used as written; check it against the regulator's text">Rules file</span>
+                  <span class="reg-view-value" id="reg-view-check" title="Whether the rules file has been checked by a local ham or national society"></span>
+                </div>
+                <div class="row">
+                  <span class="label-like" title="Whether a station may run with nobody at the radio or its control point, and where">Unattended</span>
+                  <span class="reg-view-value" id="reg-view-automatic" title="Where automatic control is allowed"></span>
+                </div>
+                <div class="row">
+                  <span class="label-like" title="Whether RadioPost may pass messages on for people who are not licensed amateurs, and to which countries">Messages for others</span>
+                  <span class="reg-view-value" id="reg-view-third" title="Third-party traffic, as RadioPost reads it"></span>
+                </div>
+                <table class="reg-view" id="reg-view-table" title="Your privileges band by band: where you may transmit, where data is allowed, and where a station may run unattended">
+                  <thead><tr><th title="The band">Band</th><th title="The frequencies your licence class may use">Your privileges</th><th title="Where RTTY and data, Aether's signal, are allowed for your class">Data</th><th title="Where a station under automatic control may send data">Unattended</th></tr></thead>
+                  <tbody id="reg-view-body"></tbody>
+                </table>
               </div>
               <div class="field-group" role="group" aria-labelledby="field-log-title">
                 <h4 class="sub-heading" id="field-log-title" title="Details that go into every recording, so a report needs no follow-up">Field log</h4>
@@ -868,6 +895,11 @@
               <div class="row">
                 <label for="wz-profile" title="Known interfaces: picking one fills in the fields below, once">Preset</label>
                 <select id="wz-profile" title="Fill in the devices and radio control below for a known interface: picking one fills them in once, and you can change any of them afterwards; the fields below are what the modem uses, and changing them by hand shows Manual here"></select>
+              </div>
+              <div class="row" id="radio-preset-row" hidden>
+                <label for="wz-radio" title="FM radios measured on the air: picking one sets its starting level">Radio</label>
+                <select id="wz-radio" title="An FM radio Aether was measured with on the air: picking one sets the transmit level and Windows' volume for the sound card chosen below to the values that worked, and lists the radio's own menu settings. Pick the sound card first. Only radios with recorded sessions are listed"></select>
+                <span class="sub" id="wz-radio-note" title="The radio's own settings, which Aether cannot set for you"></span>
               </div>
               <div class="field-group" role="group" aria-labelledby="modem-devices-title">
                 <h4 class="sub-heading" id="modem-devices-title" title="The sound card's input and output, and the level the modem plays at">Modem devices</h4>
@@ -1108,6 +1140,16 @@
                   <option value="hdlc">HDLC</option>
                   <option value="il2p">IL2P</option>
                 </select>
+              </div>
+              <div class="row" id="agw-row" hidden>
+                <label for="agw-enabled" title="Packet programs on the AGW port: RMS Packet, Winlink Express's Packet Winlink, Pat and APRS programs set up for AGWPE or Dire Wolf">AGW programs</label>
+                <input id="agw-host" title="The address the AGW port listens on: 127.0.0.1 lets only programs on this computer in" type="text" class="address" value="127.0.0.1" spellcheck="false" aria-label="AGW listen address" />
+                <input id="agw-port" title="The AGW port: 8000 is AGWPE's and Dire Wolf's, so a program set up for either needs no change" type="text" inputmode="numeric" class="port" value="8000" aria-label="AGW port" />
+                <label class="check" title="Open an AGW port: packet programs register callsigns, make and answer AX.25 connections, and send and hear UI frames; the station runs the connections for them, with their timers sized for the radio"><input id="agw-enabled" title="Open an AGW port for packet programs" type="checkbox" /> On</label>
+              </div>
+              <div class="row" id="agw-state-row" hidden>
+                <label for="agw-state" title="The AGW port's state">AGW port</label>
+                <span class="kiss-state" id="agw-state" title="Whether the AGW port is listening, where, and how many programs and connections it has" role="status">off</span>
               </div>
               <div class="row" id="digipeater-row" hidden>
                 <label for="digipeater-enabled" title="Relay other stations' FM sessions, as VARA FM's digipeater does">Digipeater</label>

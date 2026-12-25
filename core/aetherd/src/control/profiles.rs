@@ -26,6 +26,7 @@ pub fn handles(method: &str) -> bool {
         || method == "config.schema"
         || crate::control::varac::handles(method)
         || crate::control::hostapps::handles(method)
+        || crate::control::levels::handles(method)
 }
 
 /// The methods that change something.
@@ -43,7 +44,7 @@ pub fn is_mutating(method: &str) -> bool {
             | "hostapps.setup"
             | "hostapps.restore"
             | "hostapps.copy"
-    )
+    ) || crate::control::levels::is_mutating(method)
 }
 
 /// Answer one of this module's methods.
@@ -54,6 +55,9 @@ pub fn dispatch<P: Ptt>(
     params: &Value,
     id: Option<String>,
 ) -> Response {
+    if crate::control::levels::handles(method) {
+        return crate::control::levels::dispatch(daemon, method, params, id);
+    }
     if crate::control::hostapps::handles(method) {
         return crate::control::hostapps::dispatch(station, daemon, method, params, id);
     }

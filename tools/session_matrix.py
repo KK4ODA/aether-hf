@@ -228,6 +228,10 @@ class Station:
     schema: int = 0
     """The configuration schema its build reads: 13 and up place the Morse identifier last
     (ADR-0075), which the account of the air is held to."""
+    agw_port: int = 0
+    """Its AGW port (schema 22, ADR-0125 §8), when the scenario station has ``agw = true``."""
+    kiss_port: int = 0
+    """Its KISS port, when the scenario station has ``kiss = true``."""
     identifies: bool | None = None
     """Whether it sends a closing identifier, by its own rule (``status.identifier``), read at
     the end of the run; ``None`` for a build that does not say."""
@@ -937,6 +941,8 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
         record.mkdir(parents=True, exist_ok=True)
         config = run.dir / who / "station.toml"
         schema = schema_of(binary)
+        agw_port = free_port() if cfg.get("agw") and schema >= 22 else 0
+        kiss_port = free_port() if cfg.get("kiss") and schema >= 7 else 0
         # a radio's declared turnaround (schema 12, granted slots): what its operator set
         turnaround = f"\nturnaround_ms = {int(cfg.get('turnaround_ms', 0))}" if schema >= 12 else ""
         # a call's tries (schema 14, link protocol 13: ADR-0126), the operator's setting
@@ -994,7 +1000,18 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
                 f'\n[digipeater]\nenabled = true\ncallsign = "{cfg["digipeater"]}"\n'
                 if cfg.get("digipeater") and schema >= 20
                 else ""
-            ),
+            )
+            # `agw = true`: the station's AGW port is open for the run's AGW programs (schema
+            # 22, ADR-0125 §8), on a port of the system's choosing
+            + (
+                f'\n[agw]\nenabled = true\nbind = "127.0.0.1:{agw_port}"\n'
+                f"trace = {'true' if cfg.get('agw') == 'trace' else 'false'}\n"
+                if agw_port
+                else ""
+            )
+            # `kiss = true`: the station's KISS port is open (schema 7); on the FM air its type-0
+            # frames are packet (ADR-0125 §7), for the run's packet programs
+            + (f'\n[kiss]\nenabled = true\nbind = "127.0.0.1:{kiss_port}"\n' if kiss_port else ""),
             encoding="utf-8",
         )
         log = run.dir / who / "aetherd.out"
@@ -1005,7 +1022,17 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
             stdout=log.open("wb"),
             stderr=subprocess.STDOUT,
         )
-        run.stations[who] = Station(who, callsign, control, process, log, host_port, schema)
+        run.stations[who] = Station(
+            who,
+            callsign,
+            control,
+            process,
+            log,
+            host_port,
+            schema,
+            agw_port=agw_port,
+            kiss_port=kiss_port,
+        )
     for st in run.stations.values():
         for _ in range(200):
             try:
@@ -1104,9 +1131,167 @@ def all_idle(run: Run) -> bool:
     return all(settled(st.status()) for st in run.stations.values())
 
 
+def agw_session(run: Run, arg: str) -> bool:
+    """``agw-session N``: an AGW program on station a calls one on station b through their AGW
+    ports, sends N bytes, gets N back, and ends (``12-packet-ports.md`` P1). Passes when both
+    directions arrive byte-identical and both programs hear the end."""
+    from agw_client import AgwClient
+
+    a, b = run.stations["a"], run.stations["b"]
+    n = int(arg or 10_000)
+    there = incompressible(n, 0xA6)
+    back = incompressible(n, 0xB7)
+    began = run.air_s()
+    caller, called = AgwClient(a.agw_port), AgwClient(b.agw_port)
+    got: dict[str, bytearray] = {"a": bytearray(), "b": bytearray()}
+    seen: dict[str, set[str]] = {"a": set(), "b": set()}
+    texts: list[str] = []
+
+    def read() -> None:
+        for who, program in (("a", caller), ("b", called)):
+            for f in program.take():
+                if f.kind == "D":
+                    got[who] += f.data
+                elif f.kind in "CdX":
+                    seen[who].add(f.kind)
+                    if f.kind != "X":
+                        texts.append(f"{who} {f.kind} {f.text().strip()}")
+
+    try:
+        caller.register(a.callsign)
+        called.register(b.callsign)
+        if not run.wait(
+            "AGW registered", lambda: (read(), "X" in seen["a"] and "X" in seen["b"])[1], 10
+        ):
+            return False
+        caller.connect(a.callsign, b.callsign)
+        if not run.wait(
+            "AGW connected", lambda: (read(), "C" in seen["a"] and "C" in seen["b"])[1], 120
+        ):
+            run.notes.append("; ".join(texts))
+            return False
+        up = run.air_s()
+        caller.send(a.callsign, b.callsign, there)
+        called.send(b.callsign, a.callsign, back)
+        # 10 kB each way at 1200 Bd is 67 s of bits each way; ten times that is the budget
+        budget = max(120.0, 2 * n * 8 / 1200 * 5)
+        moved = run.wait(
+            "AGW data both ways",
+            lambda: (read(), len(got["a"]) >= n and len(got["b"]) >= n)[1],
+            budget,
+        )
+        carried = run.air_s()
+        caller.disconnect(a.callsign, b.callsign)
+        ended = run.wait(
+            "AGW end heard", lambda: (read(), "d" in seen["a"] and "d" in seen["b"])[1], 120
+        )
+        ok = moved and bytes(got["b"]) == there and bytes(got["a"]) == back and ended
+        run.transfers.append(
+            f"agw {n} B each way: {'ok' if ok else 'FAILED'}; up {up - began:.1f} s, "
+            f"carried {carried - up:.1f} s, a got {len(got['a'])} b got {len(got['b'])}, "
+            f"identical {bytes(got['b']) == there and bytes(got['a']) == back}, end heard {ended}"
+        )
+        if not ok:
+            run.faults.append("agw-session: " + "; ".join(texts[-6:]))
+        return ok
+    finally:
+        caller.close()
+        called.close()
+
+
+def kiss_session(run: Run, arg: str) -> bool:
+    """``kiss-session N``: an AX.25 program on station a's KISS port (``aether-packet``'s
+    ``kiss_link`` example, set as Winlink Express sets its link: window 4, PACLEN 128, FRACK
+    2 s, 5 retries, ACKMODE) calls an AGW program on station b, N bytes each way
+    (``12-packet-ports.md`` P2). Passes when both directions arrive byte-identical, the end is
+    heard at both, and no I frame of the KISS program went out more than twice."""
+    from agw_client import AgwClient
+
+    a, b = run.stations["a"], run.stations["b"]
+    n = int(arg or 10_000)
+    there = incompressible(n, 0xC4)
+    back = incompressible(n, 0xD5)
+    client = ROOT / "core" / "target" / "release" / "examples" / "kiss_link"
+    if not client.exists():
+        run.faults.append("kiss-session: build core's kiss_link example first")
+        return False
+    send_file, out_file = run.dir / "kiss-send.bin", run.dir / "kiss-got.bin"
+    send_file.write_bytes(there)
+    budget = max(180.0, 2 * n * 8 / 1200 * 6)
+    called = AgwClient(b.agw_port)
+    got = bytearray()
+    seen: set[str] = set()
+    texts: list[str] = []
+
+    def read() -> None:
+        for f in called.take():
+            if f.kind == "D":
+                got.extend(f.data)
+            elif f.kind in "CdX":
+                seen.add(f.kind)
+                if f.kind != "X":
+                    texts.append(f"b {f.kind} {f.text().strip()}")
+
+    began = run.air_s()
+    try:
+        called.register(b.callsign)
+        if not run.wait("AGW registered", lambda: (read(), "X" in seen)[1], 10):
+            return False
+        program = subprocess.Popen(
+            [
+                str(client),
+                f"127.0.0.1:{a.kiss_port}",
+                a.callsign,
+                b.callsign,
+                str(send_file),
+                str(n),
+                str(out_file),
+                str(budget),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env={**os.environ, "KISS_LINK_TRACE": str(run.dir / "kiss-trace.txt")},
+        )
+        if not run.wait("KISS program connected", lambda: (read(), "C" in seen)[1], 120):
+            program.kill()
+            run.notes.append("; ".join(texts))
+            return False
+        called.send(b.callsign, a.callsign, back)
+        run.wait("KISS program done", lambda: (read(), program.poll() is not None)[1], budget + 30)
+        if program.poll() is None:
+            program.kill()
+        report_text = (program.communicate()[0] or b"").decode(errors="replace").strip()
+        run.wait("AGW end heard", lambda: (read(), "d" in seen)[1], 30)
+        try:
+            report = json.loads(report_text.splitlines()[-1])
+        except (ValueError, IndexError):
+            report = {}
+        came = out_file.read_bytes() if out_file.exists() else b""
+        identical = bytes(got) == there and came == back
+        most = int(report.get("most_sends", 99))
+        ok = identical and report.get("ended") == "Asked" and "d" in seen
+        ok = ok and most <= 2
+        run.transfers.append(
+            f"kiss {n} B each way: {'ok' if ok else 'FAILED'}; {run.air_s() - began:.1f} s, "
+            f"a got {len(came)} b got {len(got)}, identical {identical}, "
+            f"KISS end {report.get('ended')}, AGW end heard {'d' in seen}, "
+            f"I frames {report.get('i_frames')}, sent twice {report.get('sent_twice')}, "
+            f"most sends {most}"
+        )
+        if not ok:
+            run.faults.append("kiss-session: " + report_text[-300:] + "; " + "; ".join(texts[-4:]))
+        return ok
+    finally:
+        called.close()
+
+
 def step(run: Run, text: str) -> bool:
     a, b = run.stations["a"], run.stations["b"]
     word, _, arg = text.partition(" ")
+    if word == "agw-session":
+        return agw_session(run, arg)
+    if word == "kiss-session":
+        return kiss_session(run, arg)
     if word == "wait":
         run.wait("wait", lambda: False, float(arg), note=False)
         return True
@@ -1157,6 +1342,13 @@ def step(run: Run, text: str) -> bool:
         who, _, hz = arg.partition(" ")
         call(run.stations[who].control, "frequency.set", {"hz": int(hz)})
         return True
+    if word == "tuner":
+        # `tuner b 10`: a tuner tone of S seconds at station b (the control API's `tune`): with
+        # the station's `max_key_s` under S, the key watchdog's cut is what shows
+        who, _, seconds = arg.partition(" ")
+        answer = call(run.stations[who].control, "tune", {"duration_s": float(seconds)})
+        run.transfers.append(f"tuner tone: {answer.get('error') or 'accepted'}")
+        return "error" not in answer
     if word == "call":
         # `call c N0NE call_s=200`: station c calls one that is not there and the script goes
         # on: tries another station hears and may not read, on its dial (ADR-0129 §17)
@@ -1207,7 +1399,7 @@ def step(run: Run, text: str) -> bool:
         )
         took = max(run.air_s() - began, 0.1)
         run.transfers.append(
-            f"{word} {n} B {took:.0f} s {8 * n / took:.0f} bps" if ok else f"{word} {n} B lost"
+            f"{word} {n} B {took:.1f} s {8 * n / took:.0f} bps" if ok else f"{word} {n} B lost"
         )
         run.delivered_ok &= ok
         return ok
@@ -1251,6 +1443,11 @@ def step(run: Run, text: str) -> bool:
             greet=int(options.get("greet", 0)),
         )
         run.wait("host attached", lambda: False, 2, note=False)
+        return True
+    if word == "host-vanish":
+        # `host-vanish b`: the program dies, a crash or Task Manager: its connections close
+        # with no DISCONNECT; `host b trimode` again is the program started again
+        run.hosts[arg or "a"].close()
         return True
     if word == "host-connect":
         # `host-connect [c]`: a client (a unless named) calls the gateway, b
@@ -1398,7 +1595,7 @@ def step(run: Run, text: str) -> bool:
         )
         took = max(run.air_s() - began, 0.1)
         run.transfers.append(
-            f"{word} {n} B {took:.0f} s {8 * n / took:.0f} bps" if ok else f"{word} {n} B lost"
+            f"{word} {n} B {took:.1f} s {8 * n / took:.0f} bps" if ok else f"{word} {n} B lost"
         )
         run.delivered_ok &= ok
         return ok
@@ -2357,6 +2554,13 @@ def judge(run: Run, ends: list[str]) -> dict:
         failures.append(f"left {'/'.join(run.final_states)}")
     if "max_collisions" in expect and collisions > int(expect["max_collisions"]):
         failures.append(f"{collisions} collisions")
+    # `max_keyed_s`: no station keyed longer than this at once, as a program that cuts its PTT
+    # (VarAC at 25 s, ADR-0166) would have it
+    if "max_keyed_s" in expect:
+        for name, keyed in report.get("stations", {}).items():
+            longest = max((iv[1] - iv[0] for iv in keyed.get("keyed", [])), default=0.0)
+            if longest > float(expect["max_keyed_s"]):
+                failures.append(f"{name} keyed {longest:.1f} s at once")
     message_bps = ((run.test or {}).get("message") or {}).get("bps")
     if "min_message_bps" in expect and (
         message_bps is None or message_bps < float(expect["min_message_bps"])

@@ -34,7 +34,7 @@ fn station(
 }
 
 fn local(dial: f64) -> Situation {
-    station(dial, ControlMode::Local, LicenseClass::Extra, Sideband::Usb)
+    station(dial, ControlMode::Local, LicenseClass::EXTRA, Sideband::Usb)
 }
 
 /// A data emission of known audio edges, the same under both readings: exact arithmetic.
@@ -137,7 +137,7 @@ fn on_the_lower_sideband_the_signal_is_mirrored_below_the_dial() {
     let lsb = |dial: f64| {
         verdict(
             &policy,
-            &station(dial, ControlMode::Local, LicenseClass::Extra, Sideband::Lsb),
+            &station(dial, ControlMode::Local, LicenseClass::EXTRA, Sideband::Lsb),
             &tx,
         )
     };
@@ -212,7 +212,7 @@ fn the_margin_is_kept_at_the_edges() {
 fn an_operator_controls_the_station_locally_or_remotely_under_the_same_rules() {
     let policy = us();
     for control in [ControlMode::Local, ControlMode::Remote] {
-        let s = station(14_080_000.0, control, LicenseClass::General, Sideband::Usb);
+        let s = station(14_080_000.0, control, LicenseClass::GENERAL, Sideband::Usb);
         for (bandwidth, top) in [(500, 14), (2300, 19)] {
             for r in [0, top] {
                 for direction in [Direction::Originate, Direction::Respond] {
@@ -236,7 +236,7 @@ fn automatic(dial: f64) -> Situation {
     station(
         dial,
         ControlMode::Automatic,
-        LicenseClass::General,
+        LicenseClass::GENERAL,
         Sideband::Usb,
     )
 }
@@ -386,7 +386,7 @@ fn an_automatic_answer_never_climbs_past_500_hz() {
 fn sixty_metres_is_four_channels_and_a_segment() {
     let policy = us();
     let general =
-        |dial: f64, sideband| station(dial, ControlMode::Local, LicenseClass::General, sideband);
+        |dial: f64, sideband| station(dial, ControlMode::Local, LicenseClass::GENERAL, sideband);
     let wide = rung(2300, 10, Direction::Originate);
     // on the 5348 kHz channel: the dial on the carrier, 1.5 kHz below the centre
     let on = policy.evaluate(&general(5_346_500.0, Sideband::Usb), &wide);
@@ -462,7 +462,7 @@ fn sixty_metres_is_four_channels_and_a_segment() {
     let auto = station(
         5_346_500.0,
         ControlMode::Automatic,
-        LicenseClass::General,
+        LicenseClass::GENERAL,
         Sideband::Usb,
     );
     assert_eq!(
@@ -475,7 +475,7 @@ fn sixty_metres_is_four_channels_and_a_segment() {
     let tech = station(
         5_346_500.0,
         ControlMode::Local,
-        LicenseClass::Technician,
+        LicenseClass::TECHNICIAN,
         Sideband::Usb,
     );
     assert_eq!(policy.evaluate(&tech, &wide).code, "privilege");
@@ -490,25 +490,25 @@ fn a_license_class_reaches_only_its_privileges() {
     let wide = rung(2300, 10, Direction::Originate);
     // 7.020 MHz is Extra only
     assert_eq!(
-        verdict(&policy, &class(7_018_000.0, LicenseClass::Extra), &wide),
+        verdict(&policy, &class(7_018_000.0, LicenseClass::EXTRA), &wide),
         LEGAL
     );
     assert_eq!(
-        verdict(&policy, &class(7_018_000.0, LicenseClass::General), &wide),
+        verdict(&policy, &class(7_018_000.0, LicenseClass::GENERAL), &wide),
         (Verdict::Blocked, "privilege")
     );
     assert_eq!(
-        verdict(&policy, &class(7_080_000.0, LicenseClass::General), &wide),
+        verdict(&policy, &class(7_080_000.0, LicenseClass::GENERAL), &wide),
         LEGAL
     );
     // a Technician's 40 m is CW only; their HF data is 28.0–28.3 MHz
-    let tech = policy.evaluate(&class(7_080_000.0, LicenseClass::Technician), &wide);
+    let tech = policy.evaluate(&class(7_080_000.0, LicenseClass::TECHNICIAN), &wide);
     assert_eq!(tech.code, "privilege");
     assert!(tech.summary.contains("only CW"), "{}", tech.summary);
     assert_eq!(
         verdict(
             &policy,
-            &class(28_120_000.0, LicenseClass::Technician),
+            &class(28_120_000.0, LicenseClass::TECHNICIAN),
             &wide
         ),
         LEGAL
@@ -522,18 +522,18 @@ fn a_license_class_reaches_only_its_privileges() {
     };
     assert!(
         policy
-            .evaluate(&class(7_080_000.0, LicenseClass::Technician), &id)
+            .evaluate(&class(7_080_000.0, LicenseClass::TECHNICIAN), &id)
             .allowed()
     );
     assert!(
         policy
-            .evaluate(&class(14_300_000.0, LicenseClass::General), &id)
+            .evaluate(&class(14_300_000.0, LicenseClass::GENERAL), &id)
             .allowed(),
         "CW in the phone segment"
     );
     assert!(
         !policy
-            .evaluate(&class(14_300_000.0, LicenseClass::General), &wide)
+            .evaluate(&class(14_300_000.0, LicenseClass::GENERAL), &wide)
             .allowed(),
         "but no data there"
     );
@@ -560,7 +560,7 @@ fn the_band_plan_advises_and_never_forbids() {
     assert_eq!(outside.verdict, Verdict::Warning);
     assert!(outside.allowed());
     assert!(
-        outside.summary.contains("legal under Part 97"),
+        outside.summary.contains("legal under the FCC rules"),
         "{}",
         outside.summary
     );
@@ -618,7 +618,7 @@ fn the_safe_dial_range_is_the_segment_less_the_signal() {
     let s = station(
         0.0,
         ControlMode::Local,
-        LicenseClass::General,
+        LicenseClass::GENERAL,
         Sideband::Usb,
     );
     let dials = policy.safe_dials(&s, wide, Direction::Originate);
@@ -646,7 +646,7 @@ fn the_safe_dial_range_is_the_segment_less_the_signal() {
     let auto = station(
         0.0,
         ControlMode::Automatic,
-        LicenseClass::General,
+        LicenseClass::GENERAL,
         Sideband::Usb,
     );
     let auto_dials = policy.safe_dials(&auto, wide, Direction::Respond);
@@ -667,10 +667,10 @@ fn six_metres_carries_data_above_50_1_mhz_for_technicians_and_up() {
     let policy = us();
     let widest = rung(2300, 19, Direction::Originate);
     for class in [
-        LicenseClass::Technician,
-        LicenseClass::General,
-        LicenseClass::Advanced,
-        LicenseClass::Extra,
+        LicenseClass::TECHNICIAN,
+        LicenseClass::GENERAL,
+        LicenseClass::ADVANCED,
+        LicenseClass::EXTRA,
     ] {
         let s = station(50_690_000.0, ControlMode::Local, class, Sideband::Usb);
         let d = policy.evaluate(&s, &widest);
@@ -680,7 +680,7 @@ fn six_metres_carries_data_above_50_1_mhz_for_technicians_and_up() {
     let novice = station(
         50_690_000.0,
         ControlMode::Local,
-        LicenseClass::Novice,
+        LicenseClass::NOVICE,
         Sideband::Usb,
     );
     assert_eq!(policy.evaluate(&novice, &widest).verdict, Verdict::Blocked);
@@ -792,7 +792,7 @@ fn every_proposed_dial_carries_its_air_where_its_name_says() {
         let s = Situation {
             margin_hz: 50.0,
             band_plan: true,
-            ..station(dial, control, LicenseClass::General, Sideband::Usb)
+            ..station(dial, control, LicenseClass::GENERAL, Sideband::Usb)
         };
         for edges in &sent {
             let tx = Transmission {
@@ -822,4 +822,335 @@ fn every_proposed_dial_carries_its_air_where_its_name_says() {
             );
         }
     }
+}
+
+// ── rules files for any country, and safe mode (ADR-0167) ────────────
+
+/// The United States file with automatic control allowed as `allowed` says.
+fn us_automatic(allowed: profile::AutomaticAllowed) -> Policy {
+    let mut profile = profile::load("us-fcc-part97").expect("loads");
+    profile.automatic.allowed = allowed;
+    Policy::Rules(Arc::new(profile))
+}
+
+#[test]
+fn safe_mode_lets_an_attended_station_send_and_says_who_checks() {
+    let d = Policy::from_setting("safe").evaluate(
+        &local(7_101_000.0),
+        &data(1000.0, 2000.0, Direction::Originate),
+    );
+    assert_eq!((d.verdict, d.code), (Verdict::Legal, "safe_mode"));
+    assert!(d.detail.contains("control operator"), "{}", d.detail);
+}
+
+#[test]
+fn safe_mode_refuses_a_station_under_automatic_control() {
+    let safe = Policy::from_setting("safe");
+    for direction in [Direction::Originate, Direction::Respond] {
+        let d = safe.evaluate(&automatic(7_101_000.0), &data(1000.0, 2000.0, direction));
+        assert_eq!(
+            (d.verdict, d.code),
+            (Verdict::Blocked, "safe_mode"),
+            "{direction:?}"
+        );
+    }
+    // the operator's own test at an automatic station is the operator's
+    let d = safe.evaluate(
+        &automatic(7_101_000.0),
+        &data(1000.0, 2000.0, Direction::Operator),
+    );
+    assert_eq!(d.code, "safe_mode");
+    assert!(d.allowed());
+}
+
+#[test]
+fn none_still_lets_an_automatic_station_send() {
+    // `none` is the host-keyed station's and the operator's own word: unchanged (ADR-0167 §2.7)
+    let d = Policy::from_setting("none").evaluate(
+        &automatic(7_101_000.0),
+        &data(1000.0, 2000.0, Direction::Originate),
+    );
+    assert_eq!(d.code, "no_rules");
+    assert!(d.allowed());
+}
+
+#[test]
+fn a_class_the_file_does_not_know_transmits_nothing() {
+    let mut profile = profile::load("us-fcc-part97").expect("loads");
+    let novice = profile
+        .privileges
+        .by_class
+        .remove("novice")
+        .expect("a class");
+    profile
+        .privileges
+        .by_class
+        .insert("full".to_owned(), novice);
+    profile.classes.retain(|c| c.id != "novice");
+    let policy = Policy::Rules(Arc::new(profile));
+    let s = station(
+        7_101_000.0,
+        ControlMode::Local,
+        LicenseClass::NOVICE,
+        Sideband::Usb,
+    );
+    let (v, code) = verdict(&policy, &s, &data(1000.0, 2000.0, Direction::Originate));
+    assert_eq!((v, code), (Verdict::Blocked, "unknown_class"));
+}
+
+#[test]
+fn a_file_with_no_automatic_control_refuses_it_everywhere() {
+    let policy = us_automatic(profile::AutomaticAllowed::None);
+    // inside a §97.221(b) segment, where the US file allows it
+    let (v, code) = verdict(
+        &policy,
+        &automatic(14_105_000.0),
+        &data(1000.0, 2000.0, Direction::Respond),
+    );
+    assert_eq!((v, code), (Verdict::Blocked, "automatic_not_allowed"));
+    // and local control is still judged as before
+    assert_eq!(
+        verdict(
+            &policy,
+            &local(14_075_000.0),
+            &data(1000.0, 2000.0, Direction::Originate)
+        ),
+        LEGAL
+    );
+}
+
+#[test]
+fn a_file_with_automatic_control_wherever_data_is_allows_it_outside_the_us_segments() {
+    let segments = us_automatic(profile::AutomaticAllowed::Segments);
+    let data_anywhere = us_automatic(profile::AutomaticAllowed::Data);
+    // 14.075 MHz: inside the 20 m data segment, outside §97.221(b)'s 14.0950–14.0995 / 14.1005–14.112
+    let s = automatic(14_075_000.0);
+    let tx = data(1000.0, 2000.0, Direction::Originate);
+    assert!(!segments.evaluate(&s, &tx).allowed());
+    let d = data_anywhere.evaluate(&s, &tx);
+    assert_eq!((d.verdict, d.code), (Verdict::Legal, "automatic_data"));
+    // outside the data segment it is still refused
+    assert!(
+        !data_anywhere
+            .evaluate(&automatic(14_200_000.0), &tx)
+            .allowed()
+    );
+}
+
+#[test]
+fn the_decisions_name_the_files_authority() {
+    let mut profile = profile::load("us-fcc-part97").expect("loads");
+    "Ofwhat".clone_into(&mut profile.authority_short);
+    let policy = Policy::Rules(Arc::new(profile));
+    let d = policy.evaluate(
+        &local(14_075_000.0),
+        &data(1000.0, 2000.0, Direction::Originate),
+    );
+    assert!(
+        d.summary.starts_with("Ofwhat: data permitted"),
+        "{}",
+        d.summary
+    );
+    assert!(!d.summary.contains("FCC"), "{}", d.summary);
+}
+
+#[test]
+fn the_us_file_is_checked_by_kk4oda() {
+    let us = profile::load("us-fcc-part97").expect("loads");
+    assert_eq!(us.format, 2);
+    assert_eq!(us.check.status, profile::CheckStatus::Checked);
+    assert!(us.check().is_ok());
+    assert_eq!(us.check.sentence(), "Checked by KK4ODA on 2026-12-25.");
+}
+
+#[test]
+fn a_file_that_says_it_is_checked_must_name_who_checked_it() {
+    let mut us = profile::load("us-fcc-part97").expect("loads");
+    us.check.checked_by = None;
+    assert!(us.check().is_err());
+    us.check.checked_by = Some(profile::Checker {
+        name: "A Checker".to_owned(),
+        callsign: Some("N0CALL".to_owned()),
+        society: None,
+        on: "2026-12-25".to_owned(),
+        scope: "every range".to_owned(),
+    });
+    assert!(us.check().is_ok());
+    assert_eq!(
+        us.check.sentence(),
+        "Checked by A Checker N0CALL on 2026-12-25."
+    );
+    us.check.status = profile::CheckStatus::Draft;
+    assert!(us.check().is_err(), "a draft names nobody who checked it");
+}
+
+#[test]
+fn every_class_has_privileges_and_every_privilege_list_a_class() {
+    let mut us = profile::load("us-fcc-part97").expect("loads");
+    us.classes.pop();
+    assert!(us.check().is_err());
+}
+
+#[test]
+fn the_view_shows_a_class_its_data_and_automatic_segments() {
+    let us = profile::load("us-fcc-part97").expect("loads");
+    let v = view::view(&us, Some("general"));
+    assert_eq!(v["class"], "general");
+    assert_eq!(v["checked"], true);
+    let twenty = v["bands"]
+        .as_array()
+        .expect("bands")
+        .iter()
+        .find(|b| b["band"] == "20 m")
+        .expect("20 m");
+    assert_ne!(
+        twenty["data"].as_array().expect("data").len(),
+        0,
+        "{twenty}"
+    );
+    assert_ne!(
+        twenty["automatic"].as_array().expect("automatic").len(),
+        0,
+        "{twenty}"
+    );
+    // a Novice has no 20 m privileges, so no 20 m line
+    let v = view::view(&us, Some("novice"));
+    assert!(
+        v["bands"]
+            .as_array()
+            .expect("bands")
+            .iter()
+            .all(|b| b["band"] != "20 m")
+    );
+    // a class the file does not know shows its most privileged
+    assert_eq!(view::view(&us, Some("full"))["class"], "extra");
+    assert_eq!(v["third_party"]["rule"], "§97.115");
+}
+
+#[test]
+fn any_class_a_known_file_names_parses() {
+    for id in [
+        "extra",
+        "advanced",
+        "general",
+        "technician",
+        "novice",
+        "full",
+        "intermediate",
+        "foundation",
+    ] {
+        assert_eq!(LicenseClass::parse(id).map(LicenseClass::name), Some(id));
+    }
+    assert_eq!(LicenseClass::parse("amateur"), None);
+}
+
+// ── the United Kingdom's draft ───────────────────────────────────────
+
+fn uk() -> Policy {
+    Policy::Rules(Arc::new(profile::load("uk-ofcom-ofw611").expect("loads")))
+}
+
+fn uk_station(dial: f64, control: ControlMode, class: &str) -> Situation {
+    let mut s = station(
+        dial,
+        control,
+        LicenseClass::parse(class).expect("a UK class"),
+        Sideband::Usb,
+    );
+    s.itu_region = 1;
+    s
+}
+
+#[test]
+fn the_uk_file_loads_and_is_a_draft() {
+    let p = profile::load("uk-ofcom-ofw611").expect("loads");
+    assert_eq!(p.itu_region, 1);
+    assert_eq!(p.check.status, profile::CheckStatus::Draft);
+    assert!(p.check.checked_by.is_none());
+    assert_eq!(p.authority_short, "Ofcom");
+    assert!(p.data.max_bandwidth_hz.is_none(), "no limit outside 5 MHz");
+}
+
+#[test]
+fn a_uk_foundation_station_sends_data_on_20_m_attended_and_unattended() {
+    let policy = uk();
+    let tx = data(1000.0, 2000.0, Direction::Originate);
+    assert_eq!(
+        verdict(
+            &policy,
+            &uk_station(14_100_000.0, ControlMode::Local, "foundation"),
+            &tx
+        ),
+        LEGAL
+    );
+    let d = policy.evaluate(
+        &uk_station(14_100_000.0, ControlMode::Automatic, "foundation"),
+        &data(1000.0, 2000.0, Direction::Respond),
+    );
+    assert!(d.allowed(), "{} {}", d.code, d.summary);
+}
+
+#[test]
+fn only_a_uk_full_licence_has_60_m_and_only_inside_its_ranges() {
+    let policy = uk();
+    let tx = data(1000.0, 2000.0, Direction::Originate);
+    // 5354–5358 kHz: dial 5354.0 kHz, signal 5355.0–5356.0 kHz
+    assert_eq!(
+        verdict(
+            &policy,
+            &uk_station(5_354_000.0, ControlMode::Local, "full"),
+            &tx
+        ),
+        LEGAL
+    );
+    let (v, code) = verdict(
+        &policy,
+        &uk_station(5_354_000.0, ControlMode::Local, "foundation"),
+        &tx,
+    );
+    assert_eq!((v, code), (Verdict::Blocked, "privilege"));
+    // 5358–5362 kHz is a gap between two ranges
+    let gap = policy.evaluate(&uk_station(5_357_500.0, ControlMode::Local, "full"), &tx);
+    assert!(!gap.allowed(), "{} {}", gap.code, gap.summary);
+}
+
+#[test]
+fn a_uk_station_under_automatic_control_stays_off_60_m() {
+    let (v, code) = verdict(
+        &uk(),
+        &uk_station(5_354_000.0, ControlMode::Automatic, "full"),
+        &data(1000.0, 2000.0, Direction::Respond),
+    );
+    assert_eq!((v, code), (Verdict::Blocked, "automatic_excluded"));
+}
+
+#[test]
+fn a_uk_file_refuses_a_station_set_to_region_2() {
+    let mut s = uk_station(14_100_000.0, ControlMode::Local, "full");
+    s.itu_region = 2;
+    let (v, code) = verdict(&uk(), &s, &data(1000.0, 2000.0, Direction::Originate));
+    assert_eq!((v, code), (Verdict::Blocked, "region"));
+}
+
+#[test]
+fn a_us_station_sends_data_on_2_m_and_70_cm_above_430_mhz() {
+    let policy = Policy::Rules(Arc::new(profile::load("us-fcc-part97").expect("loads")));
+    let tx = data(1000.0, 2000.0, Direction::Originate);
+    let tech = |dial, control| station(dial, control, LicenseClass::TECHNICIAN, Sideband::Usb);
+    assert!(
+        policy
+            .evaluate(&tech(145_010_000.0, ControlMode::Automatic), &tx)
+            .allowed()
+    );
+    assert!(
+        policy
+            .evaluate(&tech(441_000_000.0, ControlMode::Local), &tx)
+            .allowed()
+    );
+    // 420–430 MHz: barred north of Line A, and Aether cannot tell where the station is
+    assert!(
+        !policy
+            .evaluate(&tech(425_000_000.0, ControlMode::Local), &tx)
+            .allowed()
+    );
 }

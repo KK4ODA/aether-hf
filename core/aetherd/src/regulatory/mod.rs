@@ -33,6 +33,7 @@
 
 pub mod occupancy;
 pub mod profile;
+pub mod view;
 
 use std::sync::Arc;
 
@@ -76,58 +77,53 @@ impl ControlMode {
     }
 }
 
-/// The operator's license class (§97.301).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LicenseClass {
-    /// Novice.
-    Novice,
-    /// Technician.
-    Technician,
-    /// General.
-    General,
-    /// Advanced.
-    Advanced,
-    /// Amateur Extra.
-    Extra,
-}
+/// The operator's licence class, as a rules file names it: `extra`, `full` (ADR-0167 §2.3).
+///
+/// Any class a known rules file names parses; whether the file in use knows it is the
+/// policy's question, and a class it does not know transmits nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LicenseClass(&'static str);
 
 impl LicenseClass {
-    /// Parse the configuration's word for it.
+    /// The United States' Amateur Extra.
+    pub const EXTRA: Self = Self("extra");
+    /// The United States' Advanced.
+    pub const ADVANCED: Self = Self("advanced");
+    /// The United States' General.
+    pub const GENERAL: Self = Self("general");
+    /// The United States' Technician.
+    pub const TECHNICIAN: Self = Self("technician");
+    /// The United States' Novice.
+    pub const NOVICE: Self = Self("novice");
+
+    /// Parse the configuration's word for it: any class a known rules file names.
     #[must_use]
     pub fn parse(word: &str) -> Option<Self> {
-        match word {
-            "novice" => Some(Self::Novice),
-            "technician" => Some(Self::Technician),
-            "general" => Some(Self::General),
-            "advanced" => Some(Self::Advanced),
-            "extra" => Some(Self::Extra),
-            _ => None,
-        }
+        profile::class_ids()
+            .iter()
+            .find(|id| **id == word)
+            .map(|id| Self(id))
     }
 
     /// The configuration's word for it.
     #[must_use]
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::Novice => "novice",
-            Self::Technician => "technician",
-            Self::General => "general",
-            Self::Advanced => "advanced",
-            Self::Extra => "extra",
-        }
+        self.0
     }
+}
 
-    /// Its name in a sentence.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Novice => "Novice",
-            Self::Technician => "Technician",
-            Self::General => "General",
-            Self::Advanced => "Advanced",
-            Self::Extra => "Amateur Extra",
-        }
+impl Serialize for LicenseClass {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for LicenseClass {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(deserializer)?;
+        Self::parse(&word).ok_or_else(|| {
+            serde::de::Error::custom(format!("no rules file knows the class {word:?}"))
+        })
     }
 }
 
@@ -415,6 +411,20 @@ pub const NO_PROFILE_DETAIL: &str = "The operator has chosen no regulatory profi
     makes no regulatory checks but one — an identifier carries only this station's callsigns \
     (§97.119(a)) — and the control operator is responsible for every transmission.";
 
+/// The configuration's word for safe mode (ADR-0167 §2.7).
+pub const SAFE_MODE: &str = "safe";
+
+/// What safe mode allows, said with every transmission it lets go.
+pub const SAFE_MODE_DETAIL: &str = "Aether has no rules file for this station's country, so it \
+    checks only that an identifier carries this station's callsigns. Stay at the radio or its \
+    control point: the control operator is responsible for every transmission, and nothing goes \
+    under automatic control.";
+
+/// Why safe mode refuses a station under automatic control.
+pub const SAFE_MODE_AUTOMATIC: &str = "Aether has no rules file for this station's country, so \
+    it cannot tell where, or whether, your licence allows a station to run unattended. Choose \
+    local or remote control in Setup, step 1, and stay at the radio or its control point.";
+
 /// The policy in force: an administration's rules, or the operator's word that none apply,
 /// or — failing either — nothing is sent.
 #[derive(Debug, Clone)]
@@ -426,6 +436,9 @@ pub enum Policy {
     /// an identifier names this station ([`Policy::wrong_identifier`]), and the control
     /// operator everything.
     NoProfile,
+    /// Safe mode: no rules file for the station's country (ADR-0167 §2.7). The operator checks
+    /// every transmission, and nothing goes under automatic control.
+    Safe,
     /// An administration's rules.
     Rules(Arc<Profile>),
     /// A profile that could not be loaded: nothing is sent.
@@ -473,6 +486,7 @@ impl Policy {
         match id.trim() {
             "" => Self::Unset,
             "none" => Self::NoProfile,
+            SAFE_MODE => Self::Safe,
             other => match profile::load(other) {
                 Ok(profile) => Self::Rules(Arc::new(profile)),
                 Err(error) => Self::Broken(error),
@@ -486,6 +500,7 @@ impl Policy {
         match self {
             Self::Unset => "",
             Self::NoProfile => "none",
+            Self::Safe => SAFE_MODE,
             Self::Rules(profile) => &profile.id,
             Self::Broken(_) => "broken",
         }
@@ -534,15 +549,32 @@ impl Policy {
                 "no_profile",
                 "",
                 "TX BLOCKED: choose a regulatory profile (Setup, step 1)",
-                "Aether does not know which rules this station operates under. Choose the \
-                 United States (FCC Part 97) profile, or \"none\" if another administration's \
-                 rules apply and you will check every transmission yourself.",
+                "Aether does not know which rules this station operates under. Choose your \
+                 country's rules file, or safe mode if Aether has none for your country (you \
+                 check every transmission yourself, and nothing runs unattended).",
             ),
             Self::Broken(error) => draft.blocked(
                 "profile_broken",
                 "",
                 "TX BLOCKED: the regulatory profile could not be read",
                 &format!("{error}. Nothing is sent until it can be."),
+            ),
+            Self::Safe
+                if s.control == Some(ControlMode::Automatic)
+                    && tx.direction != Direction::Operator =>
+            {
+                draft.blocked(
+                    "safe_mode",
+                    "",
+                    "TX BLOCKED: safe mode allows no automatic control",
+                    SAFE_MODE_AUTOMATIC,
+                )
+            }
+            Self::Safe => draft.legal(
+                "safe_mode",
+                "",
+                "Safe mode: no rules file for your country, you check every transmission",
+                SAFE_MODE_DETAIL,
             ),
             Self::NoProfile => draft.legal(
                 "no_rules",
@@ -749,7 +781,7 @@ impl Policy {
         }
         if let Some(channels) = &profile.channels
             && !automatic
-            && width <= profile.data.max_bandwidth_hz
+            && width <= profile.data.limit()
             && sideband == Sideband::Usb
             && privileges.iter().any(|p| {
                 channels
@@ -789,14 +821,16 @@ fn intersect(a: Range, b: Range) -> Option<Range> {
 }
 
 fn privileges_of(profile: &Profile, license: LicenseClass) -> &[profile::Privilege] {
-    let p = &profile.privileges;
-    match license {
-        LicenseClass::Extra => &p.extra,
-        LicenseClass::Advanced => &p.advanced,
-        LicenseClass::General => &p.general,
-        LicenseClass::Technician => &p.technician,
-        LicenseClass::Novice => &p.novice,
-    }
+    profile.privileges.of(license.name()).unwrap_or(&[])
+}
+
+/// The file's most privileged class: what a decision that names no class is judged by.
+fn top_class(profile: &Profile) -> LicenseClass {
+    profile
+        .classes
+        .first()
+        .and_then(|c| LicenseClass::parse(&c.id))
+        .unwrap_or(LicenseClass::EXTRA)
 }
 
 fn channel_range(channels: &profile::Channels, channel: profile::Channel) -> Range {
@@ -920,8 +954,8 @@ struct Case<'a> {
 /// A refusal before any rule is reached: something the question needs is not known.
 struct Missing {
     code: &'static str,
-    rule: &'static str,
-    summary: &'static str,
+    rule: String,
+    summary: String,
     detail: String,
 }
 
@@ -935,8 +969,8 @@ fn prerequisites<'a>(
     if s.itu_region != profile.itu_region {
         return Err(Missing {
             code: "region",
-            rule: "§97.301",
-            summary: "TX BLOCKED: this profile does not cover your ITU region",
+            rule: profile.cites.privileges.clone(),
+            summary: "TX BLOCKED: this profile does not cover your ITU region".to_owned(),
             detail: format!(
                 "The {} tables cover ITU Region {} only; this station is set to Region {}.",
                 profile.name, profile.itu_region, s.itu_region
@@ -946,28 +980,46 @@ fn prerequisites<'a>(
     let Some(control) = s.control else {
         return Err(Missing {
             code: "no_control",
-            rule: "§97.109",
-            summary: "TX BLOCKED: say how the station is controlled (Setup, step 1)",
-            detail: "Local, remote or automatic control decides which rules apply (§97.109); \
-                     Aether does not guess it."
-                .to_owned(),
+            rule: profile.cites.control.clone(),
+            summary: "TX BLOCKED: say how the station is controlled (Setup, step 1)".to_owned(),
+            detail: format!(
+                "Local, remote or automatic control decides which rules apply ({}); Aether does \
+                 not guess it.",
+                profile.cites.control
+            ),
         });
     };
     let Some(license) = s.license else {
         return Err(Missing {
             code: "no_license",
-            rule: "§97.301",
-            summary: "TX BLOCKED: set your license class (Setup, step 1)",
-            detail: "The frequencies a station may use depend on the control operator's license \
-                     class (§97.301); Aether does not assume one."
-                .to_owned(),
+            rule: profile.cites.privileges.clone(),
+            summary: "TX BLOCKED: set your license class (Setup, step 1)".to_owned(),
+            detail: format!(
+                "The frequencies a station may use depend on the control operator's license \
+                 class ({}); Aether does not assume one.",
+                profile.cites.privileges
+            ),
         });
     };
+    if profile.privileges.of(license.name()).is_none() {
+        let classes: Vec<&str> = profile.classes.iter().map(|c| c.id.as_str()).collect();
+        return Err(Missing {
+            code: "unknown_class",
+            rule: profile.cites.privileges.clone(),
+            summary: "TX BLOCKED: your licence class is not one this rules file knows".to_owned(),
+            detail: format!(
+                "The {} rules know the classes {}; Setup names {:?}.",
+                profile.name,
+                classes.join(", "),
+                license.name()
+            ),
+        });
+    }
     let Some(sideband) = s.sideband else {
         return Err(Missing {
             code: "no_sideband",
-            rule: "",
-            summary: "TX BLOCKED: set the sideband the radio transmits on",
+            rule: String::new(),
+            summary: "TX BLOCKED: set the sideband the radio transmits on".to_owned(),
             detail: "Where the signal lands depends on whether the radio sends the modem's audio \
                      on the upper or the lower sideband."
                 .to_owned(),
@@ -976,8 +1028,8 @@ fn prerequisites<'a>(
     let (Some(dial), Some((lo, hi))) = (s.dial_hz, d.rf) else {
         return Err(Missing {
             code: "no_dial",
-            rule: "",
-            summary: "TX BLOCKED: the dial frequency is not known",
+            rule: String::new(),
+            summary: "TX BLOCKED: the dial frequency is not known".to_owned(),
             detail: "Aether needs the radio's dial frequency to know where the signal lands. CAT \
                      or rigctld keying reads it from the radio; with serial-line keying, enter it \
                      on the Session tab (Dial)."
@@ -1016,7 +1068,12 @@ fn evaluate(profile: &Profile, s: &Situation, tx: &Transmission, mut d: Draft) -
     let c = match prerequisites(profile, s, tx, &d) {
         Ok(c) => c,
         Err(missing) => {
-            return d.blocked(missing.code, missing.rule, missing.summary, &missing.detail);
+            return d.blocked(
+                missing.code,
+                &missing.rule,
+                &missing.summary,
+                &missing.detail,
+            );
         }
     };
     let Some(band) = profile.band_holding(c.glo, c.ghi) else {
@@ -1035,7 +1092,7 @@ fn evaluate(profile: &Profile, s: &Situation, tx: &Transmission, mut d: Draft) -
         };
         return d.blocked(
             "out_of_band",
-            "§97.301",
+            &profile.cites.privileges,
             "TX BLOCKED: the signal is outside the amateur bands",
             &detail,
         );
@@ -1073,10 +1130,10 @@ fn judge_data(c: &Case, band: &str, mut d: Draft) -> Decision {
         .find(|seg| seg.range.holds(c.glo, c.ghi));
     // the segment's own limit where it has one (6 m: §97.307(f)(2), (5)), the profile's
     // general one elsewhere — and outside every segment, the general one decides the wording
-    let (limit, limit_rule) = segment.map_or(
-        (profile.data.max_bandwidth_hz, profile.data.rule.as_str()),
-        |seg| seg.data_limit(&profile.data),
-    );
+    let (limit, limit_rule) = segment
+        .map_or((profile.data.limit(), profile.data.rule.as_str()), |seg| {
+            seg.data_limit(&profile.data)
+        });
     if width > limit {
         let detail = format!(
             "{rf_text}: {width:.0} Hz is wider than the {limit:.0} Hz a RTTY or data emission may occupy."
@@ -1093,10 +1150,10 @@ fn judge_data(c: &Case, band: &str, mut d: Draft) -> Decision {
     };
     d.segment = Some((segment.range, segment.rule.clone()));
     let privileges = privileges_of(profile, c.license);
-    if let Some((rule, summary, detail)) =
-        privilege_refusal(privileges, c.license, c.glo, c.ghi, "data", rf_text)
-    {
-        return d.blocked("privilege", rule, summary, &detail);
+    if let Some((rule, summary, detail)) = privilege_refusal(
+        c.profile, privileges, c.license, c.glo, c.ghi, "data", rf_text,
+    ) {
+        return d.blocked("privilege", &rule, summary, &detail);
     }
     if c.automatic {
         return automatic_data(profile, c.s, c.tx, d, (c.glo, c.ghi), rf_text, segment);
@@ -1111,15 +1168,16 @@ fn judge_data(c: &Case, band: &str, mut d: Draft) -> Decision {
     // as a bare number it read as the mode being wrong: "why is it saying 709 Hz wide and not
     // 500?" (ND1J, 2026-10-05). It says which measure it is (ADR-0039).
     let summary = format!(
-        "FCC: data permitted — occupies {width:.0} Hz by the FCC's 26 dB measure, inside the \
-         {band} data segment"
+        "{short}: data permitted — occupies {width:.0} Hz by the {short}'s 26 dB measure, \
+         inside the {band} data segment",
+        short = c.profile.authority_short
     );
     let detail = format!(
         "{rf_text}: inside the {band} data segment {} ({}), within {} privileges, under \
          {control_word}.",
         segment.range.khz(),
         segment.rule,
-        c.license.title()
+        c.profile.class_name(c.license.name())
     );
     let decision = d.legal("permitted", &segment.rule, &summary, &detail);
     advise(profile, c.s, c.license, decision, (c.lo, c.hi))
@@ -1136,7 +1194,7 @@ fn judge_other(c: &Case, d: Draft) -> Decision {
                 "The dial, {}, is outside the {} privileges: the transmitter is not keyed there, \
                  even with no audio.",
                 at(c.dial),
-                c.license.title()
+                c.profile.class_name(c.license.name())
             );
             return d.blocked(
                 "privilege",
@@ -1151,29 +1209,33 @@ fn judge_other(c: &Case, d: Draft) -> Decision {
         } else {
             "test"
         };
-        if let Some((rule, summary, detail)) =
-            privilege_refusal(privileges, c.license, c.glo, c.ghi, emission, &c.rf_text)
-        {
-            return d.blocked("privilege", rule, summary, &detail);
+        if let Some((rule, summary, detail)) = privilege_refusal(
+            c.profile, privileges, c.license, c.glo, c.ghi, emission, &c.rf_text,
+        ) {
+            return d.blocked("privilege", &rule, summary, &detail);
         }
     }
+    let (cites, short) = (&c.profile.cites, &c.profile.authority_short);
     let (rule, summary) = match kind {
         EmissionKind::Cw => (
-            "§97.305(a)",
-            "FCC: CW permitted anywhere in your privileges",
+            cites.cw.as_str(),
+            format!("{short}: CW permitted anywhere in your privileges"),
         ),
         EmissionKind::Test => (
-            "§97.305(b)",
-            "FCC: a brief test emission, permitted in your privileges",
+            cites.test_emission.as_str(),
+            format!("{short}: a brief test emission, permitted in your privileges"),
         ),
-        _ => ("§97.301", "FCC: keying only — no emission"),
+        _ => (
+            cites.privileges.as_str(),
+            format!("{short}: keying only — no emission"),
+        ),
     };
     let detail = format!(
         "{}: within {} privileges ({rule}).",
         c.rf_text,
-        c.license.title()
+        c.profile.class_name(c.license.name())
     );
-    d.legal("permitted", rule, summary, &detail)
+    d.legal("permitted", rule, &summary, &detail)
 }
 
 /// Data outside every data segment: say how far outside, or that there is none here.
@@ -1205,7 +1267,10 @@ fn outside_segment(
         };
         let (summary, detail) = if by > 0.0 {
             (
-                format!("TX BLOCKED: signal extends {by:.0} Hz beyond the FCC data segment"),
+                format!(
+                    "TX BLOCKED: signal extends {by:.0} Hz beyond the {} data segment",
+                    profile.authority_short
+                ),
                 format!(
                     "{rf_text}: {by:.0} Hz beyond the {edge} edge of the {} data segment {} ({}).",
                     seg.band,
@@ -1215,7 +1280,10 @@ fn outside_segment(
             )
         } else {
             (
-                "TX BLOCKED: signal too close to the edge of the FCC data segment".to_owned(),
+                format!(
+                    "TX BLOCKED: signal too close to the edge of the {} data segment",
+                    profile.authority_short
+                ),
                 format!(
                     "{rf_text}: inside the {} data segment {} but closer than the {m:.0} Hz margin \
                      to its {edge} edge ({}).",
@@ -1230,12 +1298,12 @@ fn outside_segment(
         return d.blocked("outside_data_segment", &seg.rule, &summary, &detail);
     }
     let detail = format!(
-        "{rf_text}: RTTY and data emissions are not authorized there (§97.305(c)); the data \
-         segments are the lower parts of the bands."
+        "{rf_text}: RTTY and data emissions are not authorized there ({}).",
+        profile.cites.data_segments
     );
     d.blocked(
         "no_data_here",
-        "§97.305(c)",
+        &profile.cites.data_segments,
         "TX BLOCKED: data is not authorized on this frequency",
         &detail,
     )
@@ -1244,42 +1312,45 @@ fn outside_segment(
 /// The operator's privileges for an emission over `glo..=ghi`: the rule, the summary and the
 /// reasoning when they do not reach.
 fn privilege_refusal(
+    profile: &Profile,
     privileges: &[profile::Privilege],
     license: LicenseClass,
     glo: f64,
     ghi: f64,
     emission: &str,
     rf_text: &str,
-) -> Option<(&'static str, &'static str, String)> {
+) -> Option<(String, &'static str, String)> {
+    let cite = &profile.cites.privileges;
     let holding = privileges.iter().find(|p| p.range.holds(glo, ghi));
     match holding {
         Some(p) if p.allows(emission) => None,
         Some(p) => Some((
-            "§97.307(f)(9)",
+            p.rule.clone().unwrap_or_else(|| cite.clone()),
             "TX BLOCKED: your license class may send only CW here",
             format!(
                 "{rf_text}: {} privileges there allow {} only ({}).",
-                license.title(),
+                profile.class_name(license.name()),
                 p.emissions
                     .as_deref()
                     .unwrap_or_default()
                     .join(", ")
                     .to_uppercase(),
-                p.rule.as_deref().unwrap_or("§97.301")
+                p.rule.as_deref().unwrap_or(cite)
             ),
         )),
         None => Some((
-            "§97.301",
+            cite.clone(),
             "TX BLOCKED: outside your license class's privileges",
             format!(
-                "{rf_text}: outside the {} privileges (§97.301).",
-                license.title()
+                "{rf_text}: outside the {} privileges ({cite}).",
+                profile.class_name(license.name())
             ),
         )),
     }
 }
 
 /// Data from an automatically controlled station (§97.221).
+#[allow(clippy::too_many_lines)] // one case per kind of rule a file can state
 fn automatic_data(
     profile: &Profile,
     s: &Situation,
@@ -1290,6 +1361,52 @@ fn automatic_data(
     segment: &profile::Segment,
 ) -> Decision {
     let width = d.width();
+    let short = &profile.authority_short;
+    let rule = &profile.automatic.segments_rule;
+    match profile.automatic.allowed {
+        profile::AutomaticAllowed::None => {
+            let detail = format!(
+                "{rf_text}: the {} rules do not allow a station under automatic control to send \
+                 data ({rule}). Choose local or remote control in Setup, step 1, and stay at the \
+                 radio or its control point.",
+                profile.name
+            );
+            return d.blocked(
+                "automatic_not_allowed",
+                rule,
+                &format!("TX BLOCKED: the {short} rules allow no automatic control"),
+                &detail,
+            );
+        }
+        profile::AutomaticAllowed::Data => {
+            let summary = format!(
+                "{short}: automatic control — permitted wherever data is, inside the {} data \
+                 segment",
+                segment.band
+            );
+            let mut detail = format!(
+                "{rf_text}: inside the {} data segment {} ({}), where the {} rules allow \
+                 automatic control ({rule}).",
+                segment.band,
+                segment.range.khz(),
+                segment.rule,
+                profile.name
+            );
+            for condition in &profile.automatic.conditions {
+                detail.push(' ');
+                detail.push_str(condition);
+            }
+            let decision = d.legal("automatic_data", rule, &summary, &detail);
+            return advise(
+                profile,
+                s,
+                s.license.unwrap_or_else(|| top_class(profile)),
+                decision,
+                (glo + s.margin_hz, ghi - s.margin_hz),
+            );
+        }
+        profile::AutomaticAllowed::Segments => {}
+    }
     if let Some(auto) = profile
         .automatic
         .segments
@@ -1298,7 +1415,9 @@ fn automatic_data(
     {
         d.automatic_segment = Some(*auto);
         let summary = format!(
-            "FCC: automatic control — permitted inside the §97.221(b) segment {}",
+            "{}: automatic control — permitted inside the {} segment {}",
+            profile.authority_short,
+            profile.automatic.segments_rule,
             auto.khz()
         );
         let detail = format!(
@@ -1318,7 +1437,7 @@ fn automatic_data(
         return advise(
             profile,
             s,
-            s.license.unwrap_or(LicenseClass::Extra),
+            s.license.unwrap_or_else(|| top_class(profile)),
             decision,
             (glo + s.margin_hz, ghi - s.margin_hz),
         );
@@ -1338,7 +1457,7 @@ fn automatic_data(
     let responding = tx.direction == Direction::Respond;
     if width > elsewhere.max_bandwidth_hz {
         let summary = format!(
-            "TX BLOCKED: automatic station using a {width:.0} Hz emission outside the §97.221(b) \
+            "TX BLOCKED: automatic station using a {width:.0} Hz emission outside the {rule} \
              segments"
         );
         let detail = format!(
@@ -1360,14 +1479,14 @@ fn automatic_data(
             "automatic_originate",
             &elsewhere.rule,
             &format!(
-                "TX BLOCKED: {width:.0} Hz automatic transmission outside §97.221(b) may only respond to a locally or remotely controlled station"
+                "TX BLOCKED: {width:.0} Hz automatic transmission outside {rule} may only respond to a locally or remotely controlled station"
             ),
             &detail,
         );
     }
     let summary = format!(
-        "FCC: automatic control — answering at {width:.0} Hz, within §97.221(c)'s {:.0} Hz",
-        elsewhere.max_bandwidth_hz
+        "{short}: automatic control — answering at {width:.0} Hz, within {}'s {:.0} Hz",
+        elsewhere.rule, elsewhere.max_bandwidth_hz
     );
     let detail = format!(
         "{rf_text}: outside the automatic-control segments, responding to interrogation with \
@@ -1378,7 +1497,7 @@ fn automatic_data(
     advise(
         profile,
         s,
-        s.license.unwrap_or(LicenseClass::Extra),
+        s.license.unwrap_or_else(|| top_class(profile)),
         decision,
         (glo + s.margin_hz, ghi - s.margin_hz),
     )
@@ -1394,7 +1513,7 @@ fn sixty(c: &Case, channels: &profile::Channels, d: Draft) -> Decision {
     {
         let detail = format!(
             "{rf_text}: outside the {} privileges (§97.301).",
-            c.license.title()
+            c.profile.class_name(c.license.name())
         );
         return d.blocked(
             "privilege",
@@ -1406,8 +1525,8 @@ fn sixty(c: &Case, channels: &profile::Channels, d: Draft) -> Decision {
     if c.tx.kind == EmissionKind::Nothing {
         return d.legal(
             "permitted",
-            "§97.301",
-            "FCC: keying only — no emission",
+            &profile.cites.privileges,
+            &format!("{}: keying only — no emission", profile.authority_short),
             rf_text,
         );
     }
@@ -1521,7 +1640,10 @@ fn sixty_channel(
     let mut decision = d.legal(
         "sixty_channel",
         &channels.rule,
-        "FCC: 60 m channel — permitted on the channel",
+        &format!(
+            "{}: 60 m channel — permitted on the channel",
+            c.profile.authority_short
+        ),
         &detail,
     );
     decision.notes.push(
@@ -1540,7 +1662,7 @@ fn sixty_segment(c: &Case, segment: &profile::Segment, mut d: Draft) -> Decision
     let profile = c.profile;
     let rf_text = &c.rf_text;
     d.segment = Some((segment.range, segment.rule.clone()));
-    if c.tx.kind == EmissionKind::Data && d.width() > profile.data.max_bandwidth_hz {
+    if c.tx.kind == EmissionKind::Data && d.width() > profile.data.limit() {
         let detail = format!("{rf_text}: wider than 2.8 kHz ({}).", profile.data.rule);
         return d.blocked(
             "too_wide",
@@ -1558,7 +1680,10 @@ fn sixty_segment(c: &Case, segment: &profile::Segment, mut d: Draft) -> Decision
     let mut decision = d.legal(
         "sixty_segment",
         &segment.rule,
-        "FCC: 60 m segment — permitted (9.15 W ERP limit)",
+        &format!(
+            "{}: 60 m segment — permitted (9.15 W ERP limit)",
+            profile.authority_short
+        ),
         &detail,
     );
     if let Some(power) = c.s.power_w.filter(|&p| p > 9.15) {
@@ -1606,8 +1731,8 @@ fn advise(
         if let Some(avoid) = plan.avoid.iter().find(|a| a.range.overlaps(lo, hi)) {
             decision.verdict = Verdict::Warning;
             decision.guidance = Some(format!(
-                "Legal under Part 97, but on {} ({}, voluntary).",
-                avoid.label, plan.authority
+                "Legal under the {} rules, but on {} ({}, voluntary).",
+                profile.authority_short, avoid.label, plan.authority
             ));
         } else if let Some(area) = plan.data.iter().find(|a| a.range.holds(lo, hi)) {
             decision.guidance = Some(format!(
@@ -1616,11 +1741,15 @@ fn advise(
             ));
         } else {
             decision.verdict = Verdict::Warning;
-            "FCC warning: legal under Part 97, but outside the customary digital band plan"
-                .clone_into(&mut decision.summary);
+            decision.summary = format!(
+                "{short} warning: legal under the {short} rules, but outside the customary digital \
+                 band plan",
+                short = profile.authority_short
+            );
             decision.guidance = Some(format!(
-                "Legal under Part 97; the {} puts data elsewhere on this band. It is voluntary.",
-                plan.authority
+                "Legal under the {} rules; the {} puts data elsewhere on this band. It is \
+                 voluntary.",
+                profile.authority_short, plan.authority
             ));
         }
     }

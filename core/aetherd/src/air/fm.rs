@@ -64,6 +64,16 @@ pub const CEILING_DB: f64 = 0.0;
 /// default, so the far radio's squelch has opened before the first frame.
 pub const PACKET_PREAMBLE_FLAGS: usize = 45;
 
+/// The flags ahead of a packet transmission when a program asked for `flags_s` of them (KISS
+/// `TXDELAY`, less the radio's key lead): never fewer than [`PACKET_PREAMBLE_FLAGS`], since the
+/// far squelch and receiver need them whatever the program thinks, and at most 3 s of them.
+#[must_use]
+pub fn preamble_flags(flags_s: f64) -> usize {
+    // a flag is 8 bits at 1200 Bd: 150 a second
+    let asked = (flags_s.clamp(0.0, 3.0) * 150.0).ceil() as usize;
+    asked.max(PACKET_PREAMBLE_FLAGS)
+}
+
 /// Flags after it, so the last frame's closing flag is not the last thing the far radio
 /// passes before its squelch tail.
 pub const PACKET_POSTAMBLE_FLAGS: usize = 3;
@@ -257,6 +267,11 @@ pub struct FmSquelch {
     floor_db: f64,
     heard_s: f64,
     busy_until: f64,
+    /// The end of the last block loud enough to be someone on the frequency.
+    loud_until: f64,
+    /// A packet frame decoded and its audio not yet stopped: what follows the frame (FX.25's
+    /// check bytes, the closing flags) is its tail, not someone else.
+    packet_tail: bool,
     reason: Option<BusyReason>,
     /// Whether a block is a receiver's noise.
     noise: ReceiverNoise,
@@ -340,6 +355,8 @@ impl FmSquelch {
             floor_db: f64::INFINITY,
             heard_s: 0.0,
             busy_until: f64::NEG_INFINITY,
+            loud_until: f64::NEG_INFINITY,
+            packet_tail: false,
             reason: None,
             noise: ReceiverNoise::new(),
         }
@@ -362,11 +379,41 @@ impl FmSquelch {
             (self.floor_db + Self::RISE_DB_S * seconds).min(level)
         };
         if level > self.floor_db + Self::MARGIN_DB && !noise {
-            self.busy_until = self.busy_until.max(now + Self::HANG_S);
+            self.loud_until = now;
+            let hang = if self.packet_tail {
+                Self::PACKET_HANG_S
+            } else {
+                Self::HANG_S
+            };
+            self.busy_until = self.busy_until.max(now + hang);
             self.reason = Some(BusyReason::Level {
                 level_db: self.level_db,
                 floor_db: self.floor_db,
             });
+        } else {
+            self.packet_tail = false;
+        }
+    }
+}
+
+impl FmSquelch {
+    /// The hang after a packet frame the station decoded: its end is known, so the channel is
+    /// clear once its audio has stopped (P2, 12-packet-ports.md §6: the half second of
+    /// [`Self::HANG_S`] put a TNC's answer past Winlink Express's 2 s FRACK).
+    const PACKET_HANG_S: f64 = 0.1;
+
+    /// A packet frame decoded, ending at `end_s`. Unless an Aether FM frame holds the channel,
+    /// the hang after the audio that follows it (FX.25's check bytes, the closing flags) lasts
+    /// [`Self::PACKET_HANG_S`]: 0.6 to 0.7 s of it followed each frame on the harness.
+    fn packet_ended(&mut self, end_s: f64) {
+        // a native frame's hold (mark_frame) is the Aether FM link's, and stays as it is
+        let by_level = matches!(self.reason, Some(BusyReason::Level { .. }));
+        if by_level {
+            // the audio still sounding is the frame's tail; once it stops, the short hang
+            self.packet_tail = true;
+            self.busy_until = self
+                .busy_until
+                .min(self.loud_until.max(end_s) + Self::PACKET_HANG_S);
         }
     }
 }
@@ -661,9 +708,11 @@ impl FmAir {
     /// count every sample from the start, lost ones as silence.
     fn hear_packet(&mut self, samples: &[f64]) {
         for h in self.packet.push(samples) {
+            let end_s = h.end as f64 / AUDIO_RATE as f64;
+            self.squelch.packet_ended(end_s);
             self.packets.push(HeardPacket {
                 frame: h.frame,
-                end_s: h.end as f64 / AUDIO_RATE as f64,
+                end_s,
             });
         }
     }
@@ -1235,39 +1284,30 @@ impl Air for FmAir {
     /// the best guess there is of the drive the radio takes cleanly, and a packet TNC on the
     /// other end reads any deviation its limiter passes. [`PACKET_PREAMBLE_FLAGS`] of flags
     /// first, for the far squelch and its receiver's clock.
-    fn packet_audio(&self, frames: &[Vec<u8>]) -> Option<Vec<f32>> {
+    fn packet_audio(&self, frames: &[Vec<u8>], flags_s: f64) -> Option<Vec<f32>> {
+        let preamble = preamble_flags(flags_s);
         // a sine's peak is its RMS times the square root of two
         let amplitude = std::f64::consts::SQRT_2 * rms_of(self.sending.level.level.min(CEILING_DB));
         let rate = AUDIO_RATE as u32;
         let hdlc = || {
-            aether_packet::afsk::modulate(
-                frames,
-                rate,
-                PACKET_PREAMBLE_FLAGS,
-                PACKET_POSTAMBLE_FLAGS,
-                amplitude,
-            )
+            aether_packet::afsk::modulate(frames, rate, preamble, PACKET_POSTAMBLE_FLAGS, amplitude)
         };
         let audio = match self.packet_format {
             PacketFormat::Hdlc => hdlc(),
             PacketFormat::Fx25 => aether_packet::afsk::modulate_fx25(
                 frames,
                 rate,
-                PACKET_PREAMBLE_FLAGS,
+                preamble,
                 PACKET_POSTAMBLE_FLAGS,
                 FX25_CHECK_BYTES,
                 amplitude,
             )
             .expect("16 check bytes is an FX.25 offer"),
             // IL2P carries at most 1023 bytes a frame: a longer one goes as plain HDLC
-            PacketFormat::Il2p => aether_packet::afsk::modulate_il2p(
-                frames,
-                rate,
-                PACKET_PREAMBLE_FLAGS * 8,
-                false,
-                amplitude,
-            )
-            .unwrap_or_else(|_| hdlc()),
+            PacketFormat::Il2p => {
+                aether_packet::afsk::modulate_il2p(frames, rate, preamble * 8, false, amplitude)
+                    .unwrap_or_else(|_| hdlc())
+            }
         };
         Some(audio.iter().map(|&s| s as f32).collect())
     }
@@ -1852,7 +1892,7 @@ mod tests {
         for format in [PacketFormat::Hdlc, PacketFormat::Fx25, PacketFormat::Il2p] {
             tx.set_packet_format(format);
             let audio = tx
-                .packet_audio(std::slice::from_ref(&frame))
+                .packet_audio(std::slice::from_ref(&frame), 0.0)
                 .expect("the FM air sends packet");
             lengths.push(audio.len());
             let mut rx = FmAir::new("W4ODA");
@@ -1877,6 +1917,36 @@ mod tests {
             lengths[0]
         );
         assert_ne!(lengths[2], lengths[0]);
+    }
+
+    #[test]
+    fn the_channel_clears_soon_after_a_decoded_packet_frame() {
+        let frame = aether_packet::ax25::ui_frame("KK4ODA-9", "APRS", b"!3349.00N/08423.00W-", &[])
+            .expect("a frame");
+        let mut tx = FmAir::new("KK4ODA");
+        tx.set_packet_format(PacketFormat::Fx25);
+        let audio = tx
+            .packet_audio(std::slice::from_ref(&frame), 0.0)
+            .expect("the FM air sends packet");
+        let mut rx = FmAir::new("W4ODA");
+        let mut heard: Vec<f32> = vec![0.0; AUDIO_RATE * 2];
+        heard.extend(&audio);
+        let end = heard.len() as f64 / AUDIO_RATE as f64;
+        heard.extend(vec![0.0f32; AUDIO_RATE]);
+        let mut clear_at = None;
+        let mut decoded = false;
+        for (i, chunk) in heard.chunks(960).enumerate() {
+            let now = (i + 1) as f64 * 960.0 / AUDIO_RATE as f64;
+            rx.take_block(chunk, Listening::Hearing { sense: true }, now);
+            let _ = rx.listen_next();
+            decoded |= !rx.take_packets().is_empty();
+            if now > end && clear_at.is_none() && !rx.squelch.busy(now) {
+                clear_at = Some(now);
+            }
+        }
+        assert!(decoded);
+        let after = clear_at.expect("clear") - end;
+        assert!(after < 0.2, "clear {after:.3} s after the frame's audio");
     }
 
     #[test]
@@ -1937,6 +2007,44 @@ mod tests {
                     as f32
             })
             .collect()
+    }
+
+    #[test]
+    fn a_decoded_packet_frame_ends_the_hang_sooner() {
+        let quiet = 10f64.powf(-9.0);
+        let loud = 10f64.powf(-3.0);
+        let at = |k: i32| f64::from(k) * 0.02;
+        let mut sense = FmSquelch::new();
+        for k in 0..50 {
+            sense.heard(quiet, false, at(k), 0.02);
+        }
+        // a frame from 1.0 s, decoded at 1.5 s, its tail sounding to 2.2 s, then quiet
+        for k in 50..75 {
+            sense.heard(loud, false, at(k), 0.02);
+        }
+        sense.packet_ended(1.49);
+        for k in 75..110 {
+            sense.heard(loud, false, at(k), 0.02);
+        }
+        sense.heard(quiet, false, at(110), 0.02);
+        assert!(sense.busy(2.25));
+        assert!(
+            !sense.busy(2.3),
+            "clear 0.1 s after the frame's audio stopped"
+        );
+
+        // once the tail has stopped, the next station's audio has the plain hang
+        for k in 111..130 {
+            sense.heard(loud, false, at(k), 0.02);
+        }
+        sense.heard(quiet, false, at(130), 0.02);
+        assert!(sense.busy(2.7), "another station: the plain hang");
+
+        // an Aether FM frame's hold is the link's and stays
+        let mut sense = FmSquelch::new();
+        sense.mark_frame(1.5, 3.0);
+        sense.packet_ended(1.49);
+        assert!(sense.busy(1.9));
     }
 
     #[test]

@@ -165,5 +165,6 @@ The trials' logs, recordings and channel reports stay on HAM-MiniPC under
 
 ## Not covered here
 
-The standard's sections beyond Appendix A and Section 4 have not been checked against this record
-on this page.
+The rest of what the standard asks for (the build and its files, the settings, the host resources,
+the gateway behaviour, the sysop's page, occupied bandwidth, the claimed path and the limitations)
+is in [`docs/arsfi/`](../../docs/arsfi/README.md).

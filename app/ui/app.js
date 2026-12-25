@@ -58,6 +58,7 @@ function connect() {
     loadHeard();
     loadSessions();
     loadMemories();
+    labelRuleFiles();
     // devices first: the configuration selects among them, and a profile's guess must not
     // overwrite what the file says
     await loadDevices();
@@ -238,6 +239,10 @@ function onEvent(frame) {
     case "audio":
       // the sound card went or came back, or was found under another name (ADR-0137)
       refreshStatus();
+      break;
+    case "levels":
+      // Windows moved a sound card's own volume since the last good session (P10-7)
+      applyLevels(data);
       break;
     case "devices":
       // the daemon listed the devices again, off its loop, and found one plugged in or taken
@@ -687,6 +692,7 @@ async function refreshStatus() {
     ? `${host.command_address ?? ""} · data ${host.data_address ?? ""}`
     : "turn on External programs in Setup";
   applyKiss(status.kiss ?? null, host, status.datagrams ?? null);
+  applyAgw(status.agw ?? null);
 
   applyMetrics(status.metrics ?? {});
   renderCounters(status.counters ?? {});
@@ -1158,7 +1164,7 @@ function applyRxLevel(audio) {
   $("v-rx-level").textContent = `${audio.rms_dbfs.toFixed(0)} dBFS`;
   // clipping over the last ten seconds of the audio the station listened to (ADR-0105 §2.2)
   $("v-rx-level-sub").textContent = lastClipping?.clips
-    ? `clipping ${(lastClipping.share * 100).toFixed(1)}%: turn it down`
+    ? `clipping ${(lastClipping.share * 100).toFixed(1)}%: turn it down${clipStep(lastClipping)}`
     : `peak ${audio.peak_dbfs.toFixed(0)} dBFS`;
   $("d-audio").textContent = `${audio.rms_dbfs.toFixed(1)} dBFS`;
   $("d-audio-sub").textContent =
@@ -4024,8 +4030,10 @@ async function loadConfig() {
   // file leaves empty stays on "choose…"
   const rules = liveConfig.regulatory ?? {};
   select($("reg-profile"), rules.profile ?? "");
+  regLoadedRegion = rules.itu_region ?? null;
   select($("reg-control"), rules.control ?? "");
   select($("reg-license"), rules.license_class ?? "");
+  loadRegView(true, rules.license_class ?? "");
   select($("reg-sideband"), rules.sideband ?? "usb");
   select($("radio-mode"), liveConfig.radio?.rig_mode ?? "data");
   // the air of the file, which is what the modem runs unless it was started with --air
@@ -4062,6 +4070,10 @@ async function loadConfig() {
   select($("kiss-rung"), kissRungWanted);
   $("kiss-wait").checked = kiss.wait_for_clear !== false;
   select($("kiss-packet"), kiss.packet_format ?? "fx25");
+  const agw = liveConfig.agw ?? {};
+  $("agw-enabled").checked = agw.enabled === true;
+  $("agw-host").value = hostOf(agw.bind) || "127.0.0.1";
+  $("agw-port").value = String(portOf(agw.bind) ?? 8000);
   scopes.take(liveConfig.panel?.waterfall);
   noteMissingDevices();
   // the file's devices, not the profile's guess, are what the warning should be about
@@ -4091,7 +4103,7 @@ const SETUP_STEP_OF = [
   [/^(callsign$|operator\.|regulatory\.(profile|control|license_class|sideband)$)/, 1],
   [/^(audio\.(input|output)$|ptt\.|panel\.interface$|radio\.(rig_mode|air)$)/, 2],
   [/^(radio\.|regulatory\.(edge_margin_hz|band_plan|log_permitted)$)/, 4],
-  [/^(update\.|record\.|host\.|kiss\.)/, 5],
+  [/^(update\.|record\.|host\.|kiss\.|agw\.)/, 5],
 ];
 
 const SETTING_NAMES = {
@@ -4131,6 +4143,8 @@ const SETTING_NAMES = {
   "kiss.rung": "KISS rung",
   "kiss.wait_for_clear": "KISS clear channel",
   "kiss.packet_format": "Packet format",
+  "agw.enabled": "AGW programs",
+  "agw.bind": "AGW address",
   "update.channel": "update channel",
   "update.check": "update check",
 };
@@ -4578,8 +4592,15 @@ function formChanges() {
   changes["kiss.rung"] = Number($("kiss-rung").value);
   changes["kiss.wait_for_clear"] = $("kiss-wait").checked;
   changes["kiss.packet_format"] = $("kiss-packet").value;
+  changes["agw.enabled"] = $("agw-enabled").checked;
+  const agwPort = Number($("agw-port").value);
+  if (Number.isInteger(agwPort) && agwPort > 0 && agwPort <= 65535) {
+    changes["agw.bind"] = joinAddress($("agw-host").value.trim() || "127.0.0.1", agwPort);
+  }
   // the rules (live keys): an empty choice is sent as empty, and blocks transmitting
   changes["regulatory.profile"] = $("reg-profile").value;
+  const region = REG_KNOWN_REGION[$("reg-profile").value];
+  if (region && region !== regLoadedRegion) changes["regulatory.itu_region"] = region;
   changes["regulatory.control"] = $("reg-control").value;
   changes["regulatory.license_class"] = $("reg-license").value;
   changes["regulatory.sideband"] = $("reg-sideband").value;
@@ -5330,6 +5351,81 @@ const PROFILES = [
 /// would fill in.
 const MANUAL = PROFILES.findIndex((p) => p.id === "manual");
 
+// ── radio presets (P10-8) ─────────────────────────────────────────────
+// The FM radios Aether ran on the air in Phase A (docs/research/aether-fm/02-recording-plan.md and
+// 09-on-air-plan.md), with the values that worked: the transmit level (the slider, dB below full
+// scale) and Windows' volume for the side of the sound card that was measured. None is guessed:
+// a radio without recorded sessions is not listed.
+const RADIOS = [
+  {
+    id: "tm-d710",
+    name: "Kenwood TM-D710 (data jack, Digirig)",
+    txDb: -27,
+    windows: { side: "playback", percent: 30 },
+    note: "On the radio: the data jack on the band in use (DATA BAND), DATA SPEED 1200, and the squelch closed (an open squelch reads as a busy channel). 9600 needs about 24 dB more audio than a Digirig gives.",
+  },
+  {
+    id: "ftm-6000",
+    name: "Yaesu FTM-6000 (data jack, Digirig)",
+    txDb: -15,
+    windows: { side: "recording", percent: 30 },
+    note: "On the radio: data on its DATA jack. Its receive audio clips on low thumps at more than 30 % recording volume; its playback volume was not measured, so it is left as it is.",
+  },
+  {
+    id: "ic-9700",
+    name: "Icom IC-9700 (USB audio)",
+    txDb: -22,
+    windows: { side: "playback", percent: 30 },
+    note: "On the radio: FM-D, FIL1, DATA MOD set to USB, USB SEND on RTS, receive HPF and LPF off. It limits its own transmit audio, so the level is not critical.",
+  },
+];
+
+function fillRadios() {
+  const select = $("wz-radio");
+  select.replaceChildren();
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "Other";
+  select.append(none);
+  for (const radio of RADIOS) {
+    const option = document.createElement("option");
+    option.value = radio.id;
+    option.textContent = radio.name;
+    option.title = radio.note;
+    select.append(option);
+  }
+}
+
+/// A radio picked: its level and Windows' volume set at once, and said; its own menu settings
+/// shown beside the list.
+async function applyRadio() {
+  const radio = RADIOS.find((r) => r.id === $("wz-radio").value);
+  $("wz-radio-note").textContent = radio?.note ?? "";
+  if (!radio) return;
+  const said = [];
+  showTxLevel(10 ** (radio.txDb / 20));
+  try {
+    await call("config.set", { "audio.tx_level": txLevel() });
+    said.push(`transmit level ${$("tx-level-reading").textContent}`);
+  } catch (error) {
+    said.push(`the transmit level was not saved: ${error.message}`);
+  }
+  const { side, percent } = radio.windows;
+  const device = $(side === "playback" ? "dev-out" : "dev-in").value;
+  if (!device) {
+    said.push(`Windows' ${side} volume not set: no sound card chosen below (set it to ${percent} %)`);
+  } else {
+    try {
+      await call("levels.set", { side, device, percent, why: `set by the ${radio.name} preset` });
+      said.push(`Windows' ${side} volume for ${device} ${percent} %`);
+    } catch (error) {
+      said.push(`Windows' ${side} volume not set (set it to ${percent} % by hand): ${error.message}`);
+    }
+  }
+  log(`${radio.name}: ${said.join("; ")}.`);
+  $("wz-radio-note").textContent = `Set: ${said.join("; ")}. ${radio.note}`;
+}
+
 let devicesSeen = { devices: [], serial_ports: [], gpio_interfaces: [] };
 
 function fillProfiles() {
@@ -5516,7 +5612,7 @@ function hostPortClear() {
 
 function checkAppSettings() {
   const ok = numberWithin("host-port", 1024, 65535) && hostPortClear()
-    && Boolean($("update-channel").value) && kissFormOk();
+    && Boolean($("update-channel").value) && kissFormOk() && agwFormOk();
   showKissExposed();
   markStep(5, ok);
   return ok;
@@ -5568,6 +5664,33 @@ function fillKissRungs() {
     choice.append(option);
   }
   select(choice, before);
+}
+
+function agwFormOk() {
+  if (!$("agw-enabled").checked) return true;
+  return $("agw-host").value.trim() !== "" && numberWithin("agw-port", 1024, 65535);
+}
+
+// the daemon's `status.agw`: shown only on an air that sends packet (the FM air), where the
+// port is served
+function applyAgw(agw) {
+  const a = agw ?? { served: false };
+  $("agw-row").hidden = a.served !== true;
+  $("agw-state-row").hidden = a.served !== true;
+  const count = (a.clients ?? []).length;
+  const links = a.links ?? 0;
+  let state;
+  if (!a.enabled) state = "off";
+  else if (!a.listening) state = `not listening: ${a.error ?? "starting"}`;
+  else {
+    state = count === 0
+      ? `listening on ${a.address}`
+      : `${count} program${count === 1 ? "" : "s"} on ${a.address}`;
+    if (links > 0) state += ` · ${links} connection${links === 1 ? "" : "s"}`;
+  }
+  const line = $("agw-state");
+  line.textContent = state;
+  line.dataset.state = a.enabled && !a.listening ? "error" : "ok";
 }
 
 function kissFormOk() {
@@ -5854,9 +5977,18 @@ function writeStored(key, value) {
   }
 }
 
+/// " about N dB" when the modem worked out a step, else nothing.
+function clipStep(c) {
+  return c?.turn_down_db ? ` about ${c.turn_down_db} dB` : "";
+}
+
 function applyClipping(c) {
   lastClipping = c;
   const banner = $("clip-banner");
+  if (c?.clips) {
+    $("clip-banner-text").textContent =
+      `The receive audio is clipping: turn the radio's audio output or the sound card's input down${clipStep(c)}.`;
+  }
   if (!c?.clips) {
     // the audio stopped clipping: the next time it clips is said again
     clipDismissedHere = false;
@@ -6132,7 +6264,7 @@ function hostappsSetting(key, value, program) {
     "ptt.baud": ["Baud", String(value), "Setup step 2: the CAT port's speed, as the program had it"],
     "ptt.civ_address": ["CI-V", Number(value).toString(16).toUpperCase(), "Setup step 2: the Icom's CI-V address"],
     "ptt.line": ["Line", String(value).toUpperCase(), "Setup step 2: the serial line that keys the radio"],
-    "regulatory.profile": ["Rules", value === "none" ? "None" : value, "Setup step 1: the rules check"],
+    "regulatory.profile": ["Rules", value === "none" ? "None" : value === "safe" ? "Safe mode" : value, "Setup step 1: the rules check"],
     "regulatory.control": ["Control", String(value).charAt(0).toUpperCase() + String(value).slice(1), "Setup step 1: a gateway is under automatic control, so only its program answers calls"],
     "radio.wait_for_clear": ["Wait for clear", yes, "Setup step 4: nothing the station starts goes over another station"],
     "regulatory.sideband": ["Sideband", String(value).toUpperCase(), "Setup step 1: the dial is the program's channel less 1.5 kHz, on the upper sideband"],
@@ -6864,6 +6996,7 @@ function showAirRows() {
   // a digipeater relays FM sessions only (ADR-0152): HF answers every call through one "no"
   $("digipeater-row").hidden = !fm;
   if (fm) $("radio-mode-row").hidden = true;
+  $("radio-preset-row").hidden = !fm;
 }
 
 /// FM chosen: the rules go to None, since the US rules Aether carries have no VHF or UHF band
@@ -7073,6 +7206,115 @@ const VERDICT_WORD = {
   unknown: "—",
 };
 
+// ── what this station may do (ADR-0167): Setup step 1's box, read from the rules file ──
+//
+// The modem reads the file and hands the panel what the chosen licence class may do, band by
+// band; the panel only lays it out. A file nobody in the country has checked says so in
+// amber. The licence classes are the file's own, so a UK file lists Foundation,
+// Intermediate and Full where the US file lists its five.
+
+const REG_KNOWN_LABELS = {};
+/// Each rules file's ITU region, and the region the station's file says: a UK file covers
+/// Region 1, and a station still at the default 2 is set to it on Save.
+const REG_KNOWN_REGION = {};
+let regLoadedRegion = null;
+
+async function labelRuleFiles() {
+  try {
+    const answer = await call("regulatory.profile");
+    for (const known of answer.known ?? []) {
+      const option = [...$("reg-profile").options].find((o) => o.value === known.id);
+      const draft = known.check?.status === "draft";
+      const label = draft ? `${known.name} (draft, not yet checked)` : known.name;
+      REG_KNOWN_LABELS[known.id] = label;
+      if (known.itu_region) REG_KNOWN_REGION[known.id] = known.itu_region;
+      if (option) {
+        option.textContent = label;
+      } else {
+        const added = document.createElement("option");
+        added.value = known.id;
+        added.textContent = label;
+        $("reg-profile").insertBefore(added, $("reg-profile").querySelector('option[value="safe"]'));
+      }
+    }
+  } catch {
+    // an older modem: the static list stands
+  }
+}
+
+/// A rule's citation, linked to the regulator's text where the panel knows how.
+function ruleLink(rule, source) {
+  const a = document.createElement("a");
+  a.textContent = rule;
+  a.href = ecfrUrl(rule) ?? source ?? "#";
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.title = `Open ${rule} in the regulator's text`;
+  return a;
+}
+
+function rangesText(list) {
+  return (list ?? []).map((r) => r.khz).join(", ") || "—";
+}
+
+async function loadRegView(fillClasses, keepClass) {
+  const box = $("reg-view");
+  const profile = $("reg-profile").value;
+  if (!profile || profile === "none") {
+    box.hidden = true;
+    return;
+  }
+  let view;
+  try {
+    view = await call("regulatory.view", { profile, class: $("reg-license").value || undefined });
+  } catch {
+    box.hidden = true;
+    return;
+  }
+  if (fillClasses && Array.isArray(view.classes) && view.classes.length) {
+    const want = keepClass ?? $("reg-license").value;
+    const license = $("reg-license");
+    license.replaceChildren(new Option("choose…", ""));
+    for (const c of view.classes) license.append(new Option(c.name, c.id));
+    select(license, want);
+    if (license.value !== want) license.value = "";
+    if (license.value && view.class !== license.value) return loadRegView(false);
+  }
+  box.hidden = false;
+  const check = $("reg-view-check");
+  check.dataset.check = view.checked ? "checked" : "draft";
+  check.textContent = view.check_sentence ?? "";
+  $("reg-view-automatic").textContent = view.automatic?.sentence ?? "";
+  // the conditions Aether cannot check (power, closing down, who may use it) go in the tooltip
+  const conditions = view.automatic?.conditions ?? [];
+  $("reg-view-automatic").title = conditions.length
+    ? `Where automatic control is allowed. Conditions Aether cannot check:\n${conditions.map((c) => `• ${c}`).join("\n")}`
+    : "Where automatic control is allowed";
+  $("reg-view-third").textContent = view.third_party?.sentence ?? "Not said by this rules file.";
+  const body = $("reg-view-body");
+  body.replaceChildren();
+  $("reg-view-table").hidden = !(view.bands ?? []).length;
+  for (const band of view.bands ?? []) {
+    const row = document.createElement("tr");
+    const cells = [
+      band.band,
+      rangesText(band.privileges),
+      rangesText(band.data),
+      rangesText(band.automatic),
+    ];
+    for (const text of cells) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      row.append(td);
+    }
+    const rule = band.data?.[0]?.rule;
+    if (rule) {
+      row.cells[2].append(" (", ruleLink(rule, view.source), ")");
+    }
+    body.append(row);
+  }
+}
+
 function verdictOf(reg) {
   if (!reg) return "unknown";
   if (reg.policy === "none") return "none";
@@ -7220,7 +7462,7 @@ function renderRegDetail() {
   $("reg-detail-verdict").textContent = VERDICT_WORD[verdict];
   $("reg-detail-summary").textContent = regSummary(reg) || "The modem has not said yet.";
   $("reg-detail-text").textContent =
-    reg?.policy === "none"
+    reg?.policy === "none" || reg?.policy === "safe"
       ? (d?.detail || "The operator has chosen no regulatory profile: Aether makes no regulatory checks but one — an identifier carries only this station's callsigns (§97.119(a)) — and the control operator is responsible for every transmission.")
       : (d?.detail ?? "");
   const facts = $("reg-detail-facts");
@@ -7303,6 +7545,8 @@ function renderRegCard() {
     ? `${profile.name} · rules as of ${profile.rules_as_of}`
     : reg?.policy === "none"
       ? "no profile: the operator checks every transmission"
+      : reg?.policy === "safe"
+        ? "safe mode: no rules file for this country"
       : reg?.policy === "unset"
         ? "no profile chosen yet"
         : "";
@@ -7434,6 +7678,7 @@ async function setDeclaredDial(clear = false) {
 function rulesChosen() {
   const profile = $("reg-profile").value;
   if (profile === "none") return true;
+  if (profile === "safe") return Boolean($("reg-control").value);
   return Boolean(profile && $("reg-control").value && $("reg-license").value);
 }
 
@@ -7469,6 +7714,8 @@ function wireRules() {
   for (const id of ["reg-profile", "reg-control", "reg-license", "reg-sideband"]) {
     $(id).addEventListener("change", checkRulesStep);
   }
+  $("reg-profile").addEventListener("change", () => loadRegView(true));
+  $("reg-license").addEventListener("change", () => loadRegView(false));
   $("btn-declared-set").addEventListener("click", () => setDeclaredDial(false));
   $("btn-declared-clear").addEventListener("click", () => setDeclaredDial(true));
   $("declared-dial").addEventListener("keydown", (event) => {
@@ -7987,6 +8234,7 @@ function wire() {
   wireHostapps();
   wireRadios();
   wireClipping();
+  wireLevels();
   wirePower();
   wireDrive();
   wireDialMoved();
@@ -7994,6 +8242,8 @@ function wire() {
   $("radio-cwid-wpm").addEventListener("input", showCwidCap);
   $("radio-identify-by").addEventListener("change", showIdentifyBy);
   $("wz-air").addEventListener("change", airChanged);
+  fillRadios();
+  $("wz-radio").addEventListener("change", applyRadio);
   $("radio-cwid").addEventListener("change", () => {
     // the box is the setting only where the callsign leaves it to the operator
     if (cwidRequired === null) cwidSetting = $("radio-cwid").checked;
@@ -8176,7 +8426,7 @@ function wire() {
   for (const id of ["radio-busy-db", "radio-max-key", "radio-answer-gap", "radio-turnaround", "radio-cwid", "radio-cwid-wpm"]) {
     $(id).addEventListener("input", checkModemSettings);
   }
-  for (const id of ["host-port", "update-channel", "host-enabled", "host-scans", "digipeater-enabled", "digipeater-callsign", "kiss-enabled", "kiss-host", "kiss-port"]) {
+  for (const id of ["host-port", "update-channel", "host-enabled", "host-scans", "digipeater-enabled", "digipeater-callsign", "kiss-enabled", "kiss-host", "kiss-port", "agw-enabled", "agw-host", "agw-port"]) {
     $(id).addEventListener("input", checkAppSettings);
   }
   $("btn-kiss-disconnect").addEventListener("click", () => kissDisconnect(null));
@@ -8996,11 +9246,60 @@ function applyFaults(status) {
     : "Why the modem cannot hear or transmit, or which settings it had to start from, and what to do";
   applyAudioMoved(status.audio_card ?? null);
   applyPower(status.power ?? null);
+  applyLevels(status.levels ?? null);
   applyDialMoved(status.dial_moved ?? null);
   applyDrive(status.drive ?? null);
   applyAirTitle(status.air ?? "hf");
   applyRadioMode(status.radio_mode ?? null);
   applyScans(status.host ?? null);
+}
+
+// ── the sound card's own volumes (P10-7) ─────────────────────────────
+// Windows resets a USB codec's volume after an update or a replug. The modem remembers the
+// volumes of the last good session and says when one moved; the operator puts it back or keeps
+// it. × hides that change until the volume moves again.
+const LEVELS_DISMISSED_KEY = "aether.levelsDismissed";
+
+function levelSentence(c) {
+  const side = c.side === "playback" ? "playback (transmit)" : "recording (receive)";
+  const shown = (l) => Math.round(l.scalar * 100);
+  const sign = c.by_db >= 0 ? "+" : "−";
+  const mute =
+    c.now.muted && !c.was.muted ? ", and muted" : !c.now.muted && c.was.muted ? ", and unmuted" : "";
+  return `Windows' ${side} volume for ${c.device} is ${shown(c.now)} (${sign}${Math.abs(c.by_db).toFixed(1)} dB${mute}); it was ${shown(c.was)} ${c.why}.`;
+}
+
+function applyLevels(levels) {
+  const banner = $("levels-banner");
+  const changed = levels?.changed ?? [];
+  if (!changed.length) {
+    banner.hidden = true;
+    return;
+  }
+  const key = changed.map((c) => `${c.side}:${c.device}:${c.now.db.toFixed(1)}`).join("|");
+  $("levels-banner-text").textContent = changed.map(levelSentence).join(" ");
+  banner.dataset.key = key;
+  banner.hidden = readStored(LEVELS_DISMISSED_KEY) === key;
+}
+
+async function answerLevels(method) {
+  try {
+    const answer = await call(method, {});
+    applyLevels(answer.levels);
+    const did = method === "levels.restore" ? "put back" : "kept";
+    log(`Sound-card volume ${did}.`);
+  } catch (error) {
+    log(error.message, true);
+  }
+}
+
+function wireLevels() {
+  $("btn-levels-restore").addEventListener("click", () => answerLevels("levels.restore"));
+  $("btn-levels-keep").addEventListener("click", () => answerLevels("levels.keep"));
+  $("btn-levels-dismiss").addEventListener("click", () => {
+    writeStored(LEVELS_DISMISSED_KEY, $("levels-banner").dataset.key || null);
+    $("levels-banner").hidden = true;
+  });
 }
 
 // ── the radio's power setting against Setup's (ADR-0143) ─────────────

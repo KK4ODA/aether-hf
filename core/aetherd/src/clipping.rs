@@ -145,10 +145,82 @@ impl Clipping {
     pub fn clips(&self) -> bool {
         self.share() > CLIP_SHARE
     }
+
+    /// About how far to turn the audio down to stop clipping, whole decibels, while it clips.
+    #[must_use]
+    pub fn turn_down_db(&self) -> Option<u32> {
+        self.clips().then(|| turn_down_db(self.share()))
+    }
+}
+
+/// The share clipped that a level turned down far enough leaves: a hundredth of
+/// [`CLIP_SHARE`].
+pub const CLIP_TARGET: f64 = CLIP_SHARE / 100.0;
+
+/// About how many decibels to turn the audio down so that a `share` of it clipped falls to
+/// [`CLIP_TARGET`], rounded up, at least 1.
+///
+/// Receive audio full of noise and other stations' signals is close to Gaussian: a share `p`
+/// of its samples past full scale puts full scale `z(p)` standard deviations up, where
+/// `p = erfc(z / √2)`. The level that leaves [`CLIP_TARGET`] has full scale `z(target)` up, and
+/// the step between them is `20 log10(z(target) / z(p))`. A clipped share of 0.1 % gives 3 dB,
+/// 1.5 % 6 dB, 7 % 8 dB. Audio that is one strong steady signal (a tone frame on FM) clips
+/// all at once rather than in a tail, and the step it reads is too large: "about" says so.
+#[must_use]
+pub fn turn_down_db(share: f64) -> u32 {
+    let share = share.clamp(1e-12, 0.999);
+    let db = 20.0 * (sigmas(CLIP_TARGET) / sigmas(share)).log10();
+    (db.ceil().max(1.0)) as u32
+}
+
+/// How many standard deviations up a Gaussian's two tails together hold `p`: `erfc(z/√2) = p`,
+/// found by bisection.
+fn sigmas(p: f64) -> f64 {
+    let (mut low, mut high) = (0.0f64, 40.0f64);
+    for _ in 0..100 {
+        let mid = f64::midpoint(low, high);
+        if erfc(mid / std::f64::consts::SQRT_2) > p {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    f64::midpoint(low, high)
+}
+
+/// The complementary error function, to a fractional error under 1.2e-7 everywhere
+/// (the Chebyshev fit of Press et al., *Numerical Recipes*, §6.2).
+fn erfc(x: f64) -> f64 {
+    let z = x.abs();
+    let t = 1.0 / (1.0 + 0.5 * z);
+    let poly = -z * z - 1.265_512_23
+        + t * (1.000_023_68
+            + t * (0.374_091_96
+                + t * (0.096_784_18
+                    + t * (-0.186_288_06
+                        + t * (0.278_868_07
+                            + t * (-1.135_203_98
+                                + t * (1.488_515_87 + t * (-0.822_152_23 + t * 0.170_872_77))))))));
+    let value = t * poly.exp();
+    if x >= 0.0 { value } else { 2.0 - value }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_step_down_grows_with_the_share_clipped() {
+        assert_eq!(super::turn_down_db(0.0011), 3);
+        assert_eq!(super::turn_down_db(0.015), 6);
+        assert_eq!(super::turn_down_db(0.07), 8);
+        // noise at a known level, clipped: the step brings it back under the target
+        let sigma: f64 = 0.4; // full scale 2.5 sigma up: 1.2 % clipped
+        let p = super::erfc(1.0 / sigma / std::f64::consts::SQRT_2);
+        let down = f64::from(super::turn_down_db(p));
+        let after =
+            super::erfc(1.0 / (sigma * 10f64.powf(-down / 20.0)) / std::f64::consts::SQRT_2);
+        assert!(after <= super::CLIP_TARGET, "{p} {down} {after}");
+    }
+
     use super::*;
 
     #[test]

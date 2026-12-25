@@ -370,6 +370,8 @@ enum Outgoing {
         /// On an air that sends legacy packet, an AX.25 frame's audio, sent in place of
         /// `frames` (ADR-0125 stage P-b).
         packet: Option<Vec<f32>>,
+        /// The references of the other packet frames in the same keying (ADR-0125 §7).
+        also: Vec<String>,
     },
     /// Audio to play as it is: a keying test, or a tune tone.
     Audio {
@@ -1896,6 +1898,12 @@ impl<P: Ptt> Station<P> {
         (self.clipping.share(), self.clipping.clips())
     }
 
+    /// About how far to turn the receive audio down, while it clips.
+    #[must_use]
+    pub fn clipping_turn_down_db(&self) -> Option<u32> {
+        self.clipping.turn_down_db()
+    }
+
     /// A spectrum of the last window of captured audio, once one has been heard.
     #[must_use]
     pub fn spectrum(&self) -> Option<Spectrum> {
@@ -2750,10 +2758,13 @@ impl<P: Ptt> Station<P> {
         self.datagram_transmitted(true);
         for dropped in std::mem::take(&mut self.pending) {
             if let Outgoing::Datagram {
-                reference, last, ..
+                reference,
+                last,
+                also,
+                ..
             } = dropped
             {
-                self.refuse_datagram(reference, last, "the transmitter failed");
+                self.refuse_datagram(reference, last, also, "the transmitter failed");
             }
         }
         self.clock.flush_device = true;
@@ -5530,7 +5541,10 @@ impl<P: Ptt> Station<P> {
     /// A datagram's last piece going on the air: the datagram's report waits for its end.
     fn datagram_going(&mut self, reference: Option<String>, last: bool) {
         if last {
-            self.datagrams.on_air = Some(datagrams::OnAir { reference });
+            self.datagrams.on_air = Some(datagrams::OnAir {
+                reference,
+                also: Vec::new(),
+            });
         }
     }
 
@@ -5788,6 +5802,7 @@ impl<P: Ptt> Station<P> {
         let Some(Outgoing::Datagram {
             packet: Some(samples),
             reference,
+            also,
             ..
         }) = self.pending.pop_front()
         else {
@@ -5795,7 +5810,7 @@ impl<P: Ptt> Station<P> {
         };
         self.answer_rendered = None;
         // a packet is always its datagram's one and last transmission
-        self.datagrams.on_air = Some(datagrams::OnAir { reference });
+        self.datagrams.on_air = Some(datagrams::OnAir { reference, also });
         self.render_audio(samples, false);
         self.tx_tag = Some(self.tag(now, Origin::station("packet"), &[], false));
     }
@@ -6670,12 +6685,19 @@ impl<P: Ptt> Station<P> {
     /// Size the engine's transmissions to the key. The engine keeps the identifier's room
     /// itself, in the transmission it places one in (07-protocol-8.md §5.4), so the limit is
     /// the key's less its lead and tail. An explicit `max_burst_s` in the link settings stands.
+    ///
+    /// While `VarAC` keys the radio, the limit is `VarAC`'s too (ADR-0166): it turns its PTT off
+    /// after 25 s, whatever the modem still holds.
     fn refresh_burst_cap(&mut self, _now: f64) {
         if self.config.link.max_burst_s.is_some() {
             return;
         }
-        self.engine
-            .set_max_burst_s(Some(burst_limit_s(&self.config)));
+        let limit = if self.varac_keys() {
+            datagrams::datagram_burst_limit_s(&self.config)
+        } else {
+            burst_limit_s(&self.config)
+        };
+        self.engine.set_max_burst_s(Some(limit));
     }
 
     // ── the regulatory gate (ADR-0018) ───────────────────────────────────
@@ -7040,8 +7062,11 @@ impl<P: Ptt> Station<P> {
             }
             Some(Outgoing::Relay(..)) => self.relay_dropped(now),
             Some(Outgoing::Datagram {
-                reference, last, ..
-            }) => self.refuse_datagram(reference, last, &why),
+                reference,
+                last,
+                also,
+                ..
+            }) => self.refuse_datagram(reference, last, also, &why),
             Some(Outgoing::Frames(frames, _)) if is_beacon(&frames) => {
                 self.beacon_over(false, Some(why));
             }
@@ -7092,7 +7117,7 @@ impl<P: Ptt> Station<P> {
             .policy
             .ceiling(&s, air, direction, &|r| timing.is_floor(r));
         let rung = match self.policy {
-            Policy::NoProfile => None,
+            Policy::NoProfile | Policy::Safe => None,
             // nothing is allowed: the gate refuses whatever the engine offers, and the
             // engine offers the least
             _ => Some(ceiling.rung.unwrap_or(0)),
@@ -7191,12 +7216,14 @@ impl<P: Ptt> Station<P> {
         let policy_state = match &self.policy {
             Policy::Unset => "unset",
             Policy::NoProfile => "none",
+            Policy::Safe => "safe",
             Policy::Rules(_) => "rules",
             Policy::Broken(_) => "broken",
         };
         let profile = self.policy.profile().map(|p| {
             serde_json::json!({
                 "id": p.id, "name": p.name, "authority": p.authority,
+                "check": p.check, "check_sentence": p.check.sentence(),
                 "rules_as_of": p.rules_as_of, "source": p.source,
                 "bandwidth_reading": p.bandwidth.reading,
             })
@@ -7277,6 +7304,12 @@ impl<P: Ptt> Station<P> {
                 "floor": self.policy.safe_dials(&s, floor.audio, direction),
             },
         })
+    }
+
+    /// The policy's identifier: a profile's, `none`, `safe`, or `""` unset.
+    #[must_use]
+    pub fn policy_id(&self) -> &str {
+        self.policy.id()
     }
 
     /// The profile in force, as data.
@@ -9722,6 +9755,70 @@ mod tests {
         assert_eq!(longer.engine.burst_capacity(tone), 6);
     }
 
+    #[test]
+    fn a_session_varac_keys_stays_inside_its_25_s_ptt_limit() {
+        // VarAC 16.1.8 turned its PTT off 25.8 s after its PTT ON, idle and in a session
+        // (2026-12-24): five tone frames, 26.8 s, lost the end of the last (ADR-0166)
+        let mut station = Station::new(
+            StationConfig {
+                callsign: "KK4ODA-1".to_owned(),
+                keyed_by_host: true,
+                key_lead_s: 0.15,
+                ..StationConfig::default()
+            },
+            NullPtt::default(),
+            1,
+        );
+        let timing = station.engine.timing().clone();
+        let tone = timing.data_frame_s_for(0);
+        let header = timing.floor_control_frame_s.expect("a tone header");
+        assert_eq!(station.engine.burst_capacity(tone), 5);
+        let keyed = |station: &Station<NullPtt>, frames: f64, header_s: f64| {
+            station.config.key_lead_s + header_s + frames * tone + station.config.key_tail_s
+        };
+        // a Winlink program keys the radio and says no CHAT ON: the limit is the key's
+        station.set_host(HostPresence {
+            attached: true,
+            chat: false,
+            cw_id: false,
+        });
+        assert_eq!(station.engine.burst_capacity(tone), 5);
+        // VarAC says CHAT ON
+        station.set_host(HostPresence {
+            attached: true,
+            chat: true,
+            cw_id: false,
+        });
+        let cap = station.engine.config().max_burst_s.expect("a limit");
+        let frames = station.engine.burst_capacity(tone);
+        assert_eq!(frames, 4);
+        assert!(keyed(&station, 4.0, 0.0) < 25.0);
+        // with a header the engine fits what is left under the same limit
+        let with_header = (1..=5)
+            .filter(|&n| header + f64::from(n) * tone <= cap)
+            .count();
+        assert_eq!(with_header, 3);
+        assert!(keyed(&station, 3.0, header) < 25.0);
+        // the program leaves: the station's own limit again
+        station.set_host(HostPresence::default());
+        assert_eq!(station.engine.burst_capacity(tone), 5);
+        // a station Aether keys itself keeps its limit whatever a program says
+        let mut own = Station::new(
+            StationConfig {
+                callsign: "KK4ODA-1".to_owned(),
+                ..StationConfig::default()
+            },
+            NullPtt::default(),
+            1,
+        );
+        own.set_host(HostPresence {
+            attached: true,
+            chat: true,
+            cw_id: false,
+        });
+        assert_eq!(own.engine.burst_capacity(tone), 5);
+    }
+
     /// Run one station alone, hearing silence, for `seconds` or until `done`.
     pub(super) fn run_alone<P: Ptt>(
         station: &mut Station<P>,
@@ -10234,7 +10331,7 @@ mod tests {
         crate::regulatory::Settings {
             profile: "us-fcc-part97".to_owned(),
             control: Some(control),
-            license: Some(crate::regulatory::LicenseClass::General),
+            license: Some(crate::regulatory::LicenseClass::GENERAL),
             sideband: Some(crate::regulatory::Sideband::Usb),
             itu_region: 2,
             margin_hz: 50.0,
@@ -10396,7 +10493,12 @@ mod tests {
 
         let mut profile =
             crate::regulatory::profile::load("us-fcc-part97").expect("the profile reads");
-        for privilege in &mut profile.privileges.general {
+        for privilege in profile
+            .privileges
+            .by_class
+            .get_mut("general")
+            .expect("a class")
+        {
             if privilege.range.holds(14_078_000.0, 14_078_000.0) {
                 privilege.emissions = Some(vec!["data".to_owned()]);
             }
@@ -15684,6 +15786,8 @@ mod tests {
             persistence: 1.0,
             slot_s: 0.1,
             dial_hz: None,
+            group: None,
+            txdelay_s: 0.0,
         }
     }
 

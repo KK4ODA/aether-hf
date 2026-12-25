@@ -1,0 +1,28 @@
+name = "fm-kiss-session"
+description = "12-packet-ports.md P2: an AX.25 program set as Winlink Express sets its link (window 4, PACLEN 128, FRACK 2 s, 5 retries, ACKMODE) on one FM daemon's KISS port calls an AGW program on the other, 10 000 bytes each way at 1200 Bd FX.25. Real time: both ends' AX.25 timers run on the wall clock."
+tags = ["fm", "packet"]
+air = "fm"
+bandwidth = 2300
+seconds = 900
+seed = 51
+realtime = true
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+kiss = true
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+agw = true
+
+[path]
+fm_profile = "wide"
+cnr_db = 20.0
+
+[script]
+steps = ["kiss-session 10000"]
+
+[expect]
+# P2 judges the bytes, the end and the repeats (the kiss-session step); collisions are reported, not judged
+max_collisions = 1000

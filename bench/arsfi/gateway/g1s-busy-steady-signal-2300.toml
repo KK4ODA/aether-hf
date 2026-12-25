@@ -1,0 +1,41 @@
+name = "g1s-busy-steady-signal-2300"
+description = """ARSFI Section 4, busy deferral, the limit: the client's channel holds one wide
+signal keyed on without a break and at one level from 30 to 100 s of air (heard at the client
+only), and the client's program asks for a call at 35 s. No real station sends like that; it shows
+how long the busy detector takes a signal that never pauses or changes level for the noise floor.
+g1 is the realistic case."""
+tags = ["arsfi", "gateway", "host"]
+bandwidth = 2300
+seconds = 700
+seed = 101
+max_speed = 3
+connect_within_s = 300
+
+[stations.a]
+callsign = "KE4QCM"
+host = true
+[stations.b]
+callsign = "KK4ODA"
+host = true
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[[qrm]]
+kind = "ofdm-arq"
+windows = [[30, 100]]
+at = "a"
+audio_hz = 1500
+power_db = 0.0
+profile = "good"
+
+[script]
+steps = ["host a client", "host b trimode", "at 35", "busy a 10", "host-connect", "host-send 2000", "host-reply 2000", "host-disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+idle = true

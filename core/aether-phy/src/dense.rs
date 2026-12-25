@@ -421,7 +421,7 @@ impl DenseReceiver {
 
         let mean = |values: &mut dyn Iterator<Item = f64>| {
             let (sum, count) = values.fold((0.0, 0usize), |(s, n), v| (s + v, n + 1));
-            (count > 0).then(|| sum / count as f64)
+            (count > 0).then_some(sum / count as f64)
         };
         let typical = mean(&mut own.iter().flatten().filter_map(|&v| v)).unwrap_or(1.0);
         let sigma: Vec<f64> = own

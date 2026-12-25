@@ -1,0 +1,209 @@
+# Packet ports for Aether FM: the plan and the bench's criteria
+
+**Status:** plan, 2026-12-25. Roadmap rows P10-10 (an AGW port with AX.25 connected mode), P10-11
+(the KISS port as a packet TNC) and P10-12 (both of RMS Packet's doors on one radio). The criteria
+in §3 were written before any run, from the texts named beside each, as the project's rule asks.
+They change only by the author's decision, recorded here.
+
+## 1. What is built and what is missing
+
+Built (ADR-0125 §6, read in the code on 2026-12-25):
+
+- `aether-packet`: the 1200 Bd AFSK receiver and transmitter, HDLC, FX.25, IL2P, AX.25 addresses,
+  and AX.25 2.0 connected mode as a sans-IO `Link` (`connected.rs`, modulo 8, SABM, I, RR, RNR,
+  REJ, DISC, DM, UA; T1, T2, T3, N2). The `Link` has unit tests and drives RadioPost's packet
+  Winlink against a stand-in. It has never run against another implementation.
+- The FM air hears packet on every captured block and hands each frame to every KISS client.
+- A KISS client's type 0 frame goes in AFSK, one frame a keying, after 45 flags (300 ms) whatever
+  the client's TXDELAY, through the datagram queue: the client's DCD, P and SLOTTIME, the gate,
+  and ACKMODE when the keying ends.
+- Nothing of the station's own data goes while an Aether FM session is up (`feed_datagram`
+  returns while the engine is not idle).
+
+Missing:
+
+| Row | What | Where it is decided |
+|---|---|---|
+| P10-10 | An AGW port: TCP, port 8000 by default, SV2AGW's frames that RMS Packet and packet programs use; AX.25 connected mode run in the modem, a `Link` per connection | ADR-0125 §2.4, ADR-0124 §2.3 |
+| P10-11 | A window in one keying: a client's queued frames go together, up to the key limit, as a packet TNC sends them (03-rms-packet.md §3.2, decision 4) | 03-rms-packet.md §4 |
+| P10-11 | KISS `TXDELAY` honoured on the packet air (today ignored: the modem's 300 ms) | 03-rms-packet.md §4 |
+| P10-11 | 9600 Bd (G3RUH): not built at all, model or port | ADR-0125 §2.1 |
+| P10-12 | Winlink priority off for packet frames on the FM air: RMS Packet never says `CHAT ON`, so its packet door is muted today whenever its VARA FM door is attached | 03-rms-packet.md §3.2, §4 |
+| P10-12 | Packet heard holds an Aether FM call; an Aether FM session holds packet | ADR-0125 §2.3, K3 |
+
+## 2. Design
+
+### 2.1 The AGW port (P10-10)
+
+A server like the KISS port's: a client of the control API, so it keys nothing a script could not.
+`[agw] enabled` (off), `bind` (`127.0.0.1:8000`, never in a profile), only on an air that sends
+packet. It answers the AGWPE frames packet programs send:
+
+| Frame | Meaning | Answer |
+|---|---|---|
+| `R` | version | 2005.127, as AGWPE 2005 says |
+| `G` | ports | one port, named for the radio |
+| `g` | port capabilities | the port's baud rate and the client's settings |
+| `X` / `x` | register / unregister a callsign | `X` with 1 or 0; a callsign held by another program refused |
+| `C` / `v` | connect, connect via digipeaters | the `Link` connects; `C` "CONNECTED With Station" on UA |
+| `D` | data on a connection | the `Link` sends it |
+| `d` | disconnect | `d` "DISCONNECTED From Station" when the link ends |
+| `Y` / `y` | frames outstanding on a connection / the port | the `Link`'s count / the packet queue's |
+| `M` / `V` | unproto, unproto via | a UI frame |
+| `K` | raw frame out | sent as it is |
+| `k` / `m` | raw / monitored frames in | turned on for that client |
+| `H` | heard list | the station's heard list |
+
+Incoming connections: a SABM to a registered callsign makes a `Link` and a `C` frame to that client.
+Frames go out through the packet queue with the client's channel access, the gate and the session
+hold. AX.25's timers are the `Link`'s, sized by the frames' time on the air (T1) and held for the
+other station's transmission (T2), so they suit the radio, which is why packet gateways prefer AGW
+to KISS (03-rms-packet.md §4).
+
+### 2.2 The KISS port as a packet TNC (P10-11)
+
+- **A window in one keying.** Frames from one client waiting in the queue go in one transmission,
+  flags between them, up to the key limit (`DATAGRAM_KEYING_S`, 25 s; 1200 Bd carries about 3 kB
+  in that). ACKMODE acknowledges each frame when the keying ends.
+- **TXDELAY honoured** on the packet air, in 10 ms units, at least the modem's own key lead.
+- **9600 Bd** is a separate step (§4, question 1).
+
+### 2.3 Both doors on one radio (P10-12)
+
+- On the packet air, Winlink priority does not hold back packet frames. It stays as it is on HF.
+- A packet frame heard holds this station's Aether FM calls and probes (the channel is busy).
+- An Aether FM session holds packet frames (built; checked by K3).
+
+## 3. Criteria, written before any run
+
+Each says what is measured, how, the pass line, and what makes a trial valid.
+
+### 3.1 In the cloud container, on the harness
+
+Two FM daemons on the channel server, the packet air on, 1200 Bd AFSK, the default FX.25 format,
+the harness's FM channel at 20 dB CNR unless a criterion says otherwise.
+
+- **P1 (AGW connected session).** From ADR-0124 H3 and ADR-0125 K2's 10 kB. A scripted AGW client
+  on each daemon; one connects to the other, sends 10 000 random bytes, receives 10 000 back, and
+  disconnects. Pass: both directions byte-identical, both ends report the disconnect, in 3 of 3
+  draws. Reported, not judged: the time, against 10 kB at 1200 Bd (67 s of bits each way).
+- **P2 (KISS TNC with a window).** From 03-rms-packet.md §3.2 (Winlink Express at its defaults
+  failed). A scripted AX.25 client (`aether-packet`'s `Link`, window 4, PACLEN 128, T1 at Winlink
+  Express's FRACK 2 s and 5 retries) on one daemon's KISS port, the AGW port on the other; 10 000
+  bytes each way. Pass: byte-identical both ways in 3 of 3 draws, and no frame sent more than twice
+  on the clean channel.
+- **P3 (sharing, ADR-0125 K3).** On the same channel, an Aether FM session between two daemons and
+  a packet station sending a UI frame every 10 s. Pass: no Aether FM call or probe begins while a
+  packet frame is on the air, and no packet frame is lost to a transmission the station started
+  during it, over 3 draws of 10 minutes.
+- **P4 (both doors, the container's part).** One daemon with a VARA-door stand-in attached (no
+  `CHAT ON`) and a packet client on its AGW or KISS port. Pass: the packet client's frames go out
+  while the VARA door has no session, and wait while it has one.
+- **P5 (interoperability, ADR-0125 K2's Dire Wolf half).** Dire Wolf 1.7, built from source in the
+  container, as the other station through the channel server's audio. Pass: UI frames both ways,
+  and a connected session carrying 10 kB both ways byte-identical, in 1 of 1 trial each way.
+  Dire Wolf is run, never read for code.
+
+A trial is valid when both daemons ran the build under test, the channel server logged no dropped
+audio, and the scripts ran to their end. A failure is explained with its trace before anything
+changes.
+
+### 3.2 On a Windows PC, with the author
+
+Scratch copies only, never the author's installs (CLAUDE.md, the RMS Packet bench). Times arranged
+with the author: HAM-MiniPC is his live gateway.
+
+- **W1 (ADR-0124 H3, P10-10).** Scratch RMS Packet with *Use AGW Packet Engine* on one FM daemon's
+  AGW port; Winlink Express *Packet Winlink* through the other FM daemon's AGW or KISS port, its
+  default timers. Pass: secure login, `FF`/`FQ`, a clean end, in 2 of 2 tries.
+- **W2 (P10-11).** The same, RMS Packet on *KISS ACKMODE*. Pass as W1. This is the case that failed
+  at rung 1 on HF.
+- **W3 (P10-12).** Scratch RMS Packet on both doors of one FM daemon (VARA FM door on the host port,
+  packet on the AGW port). A Pat VARA FM session, then a Winlink Express packet session, then the
+  VARA session again. Pass: all three complete, and neither door is muted while the other is idle.
+
+Not in this plan: ADR-0125 K2's NinoTNC half (hardware the project lacks) and on-air tests. Both
+are the author's to schedule.
+
+## 4. Questions for the author
+
+Asked one at a time; answers recorded here.
+
+1. 9600 Bd (G3RUH) in this work, or after it?
+2. P5 builds and runs Dire Wolf (GPL) in the container as a test partner. Acceptable?
+3. W1 to W3 need a Windows PC: which one, and when?
+
+Answers so far (the project coordinator's calls, 2026-12-25; the author may change them):
+
+1. After it: 1200 Bd first, 9600 Bd a later step.
+2. Yes, as a test partner only: built and run, never read for code, nothing of it copied.
+3. Open.
+
+## 5. Built (2026-12-25)
+
+- P10-11 and the FM half of P10-12: ADR-0125 §7 (commits 19ace76, 224c997).
+- P10-10: ADR-0125 §8, the AGW port. Its library tests carry a connection between two ports over
+  a perfect radio.
+
+## 6. Results
+
+### P1, passed 3 of 3 (2026-12-25)
+
+`bench/scenarios/fm/packet/fm-agw-session.toml` with `tools/agw_client.py` on each daemon
+(`agw-session 10000`, real time, seeds 41, 1041 and 2041): 10 000 bytes each way byte-identical
+and the end heard at both ends in every draw. Reported, not judged: 508 s from the connection to
+both sides having everything (against 67 s of bits each way), 5 collisions a draw.
+
+The first draws failed, and the traces said why before anything changed (ADR-0125 §8):
+
+- T1 counted from when a frame was handed to the modem, not from when it went. A SABM waiting for
+  a clear channel timed out, a second SABM after the UA reset the link, and the sequence numbers
+  parted (one draw carried 10 kB in 523 s with 7 collisions; others not at all).
+- RRs made while the other station's window was still on the air went late and acknowledged only
+  its first frames.
+- T1 (4 s) ran out halfway through the other station's window of four frames (about 7 s at
+  1200 Bd), so polls piled up behind it: 17 to 27 collisions a draw, 7.9 to 9.9 kB of 10 kB within
+  the 667 s budget.
+
+Fixed: a link's timers stand still while its frames wait for the air and T1 restarts when they
+have gone; its next frames are made only then, each with that moment's N(R); T2 waits out the
+other station's burst; T1 stands still while frames are heard. The three draws above ran on that
+build.
+
+### P2, failed 0 of 3 (2026-12-25)
+
+`bench/scenarios/fm/packet/fm-kiss-session.toml` (`kiss-session 10000`, real time, seeds 51, 1051
+and 2051), with `core/aether-packet/examples/kiss_link.rs` on one daemon's KISS port (T1 2 s,
+5 retries) and `tools/agw_client.py` on the other's AGW port. In every draw the 10 000 bytes
+crossed byte-identical both ways, the link ended as asked, and the AGW side heard the end, in
+652 to 658 s. Each draw failed the second condition: of 79 I frames 15 were sent twice, and the
+most-sent frame went 3, 3 and 4 times.
+
+The traces say why. From the KISS station's release to its hearing the other station's answer took
+a median 2.17 s (90th percentile 2.86 s) in all three draws, against T1's 2 s. The AGW station keyed
+a median 1.5 s after the release: the channel's latency (0.25 s), the squelch's hang after the frame
+(0.5 s), the group gathering (0.15 s), p-persistence 0.25 in 0.1 s slots, and the key. Its answer
+then took about 0.6 s on the air. So T1 ran out before most answers arrived, the client polled
+again, and a poll and the answer to the one before it often began within a fraction of a second of
+each other (13 collisions in s1051). A window of four lost that way went again whole.
+
+The three draws ran side by side, and one traced draw run alone had passed (most sends 2), so load
+was suspected. It is not the cause: the three medians agree to 0.02 s, and the turnaround is the
+modem's channel access, which the same build has whatever the load. The client's own fault, found
+first, was fixed before these draws: it had let T1 run while its frames still waited in the modem.
+
+### P2 after the shorter hang, passed 3 of 3 (2026-12-25)
+
+The squelch held the channel busy 0.5 s after the last loud block of audio. A decoded FX.25 frame
+is followed by 0.6 to 0.7 s more of its own audio (check bytes, closing flags and the tail), so the
+hang began only after that. Now the loud blocks after a decoded packet frame, up to the first quiet
+block, get a hang of 0.1 s; the next station's audio has the plain 0.5 s again (ADR-0125 §8).
+Aether FM's own frames keep their hold, which the link sets.
+
+The same three draws: 10 000 bytes byte-identical both ways, ended as asked, heard at the AGW side,
+in 563, 579 and 570 s; of 79 I frames 16, 19 and 19 were sent twice, and none more than twice. The
+KISS station's turnaround fell to a median 1.72 to 1.74 s (90th percentile 2.38 to 2.48 s), under
+T1's 2 s. The failed draws above stay as the record of the build before. Frames sent twice remain
+where a turnaround's tail passes 2 s.
+
+P1 on the same build: passed 3 of 3, 10 000 bytes both ways in 516 to 529 s (508 s before).

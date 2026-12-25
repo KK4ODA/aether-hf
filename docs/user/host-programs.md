@@ -117,6 +117,9 @@ In **VarAC**, *Settings*:
   trying things out: the log is what to send with a report.
 * *RIG* tab: *PTT Configuration* **CAT** and *Frequency Control* **CAT**, for your radio. VarAC
   keys the radio when Aether says `PTT ON`, exactly as it does for VARA.
+  VarAC turns its PTT off after 25 s keyed (16.1.8, measured 2026-12-24), so while it keys the
+  radio and has said `CHAT ON`, Aether keeps every transmission of its sessions under 24 s
+  (ADR-0166).
 
 With no host program attached, Aether refuses to start anything (the Session tab says why):
 nobody would key the radio.

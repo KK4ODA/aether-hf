@@ -3,7 +3,7 @@
 **Status:** proposed, 2026-11-14. This is the Aether FM proposal's FM-13
 (`docs/research/aether-fm/00-proposal.md` §D.6, §L), with the author's decision 7 (legacy packet
 from the start). It is its own track: specified now, built in step 10.4 beside the core modem,
-and tested in step 10.5. Built so far (§6): stage P-a and the AFSK half of stage P-b.
+and tested in step 10.5. Built so far (§6): stage P-a and the AFSK half of stage P-b; §7 the KISS port as a packet TNC; §8 the AGW port.
 
 ## 1. Context
 
@@ -135,3 +135,77 @@ The crate, the model, the vectors, the two ports' packet modes, and Setup's pack
   while the air sends packet: `status.kiss.packet_format`, null on HF). FX.25 is the default
   because a TNC without it still reads the AX.25 frame inside. The air's own receiver hears each
   format once (`fm.rs` and `tests/fm_air.rs`).
+
+## 7. The KISS port as a packet TNC (2026-12-25, roadmap P10-11)
+
+On the FM air the KISS port is a packet TNC (`KissConfig.packet`), for programs that run one, such
+as RMS Packet's *KISS ACKMODE* channel. Three rules change there; HF is unchanged.
+
+- **A window in one keying.** Each client's frames carry a group (`kiss:<client>`), and frames of
+  one group queued back to back go as one transmission: one preamble, the frames, one postamble,
+  up to the datagram keying limit (25 s less the key's lead and tail). Each frame is still reported
+  on its own (`datagram-sent`, so ACKMODE answers each). One frame a keying, as before, cost
+  RMS Packet's Winlink Express client its sessions at FRACK 2 s (`03-rms-packet.md` §3.3). A
+  program hands a window over a frame at a time, each a round trip to the run loop, so packet
+  frames of a group wait 0.15 s after the newest of their run (1 s at most after the first)
+  before the keying starts; without the wait the first frame left alone.
+- **TXDELAY.** A one-byte TXDELAY (units of 10 ms) sets the preamble: its time less the station's
+  own key lead, in flags at 150 a second, never fewer than the air's own 45 flags.
+- **No Winlink priority.** RMS Packet holds the external programs port without `CHAT ON` and runs
+  its packet channel on the KISS port at the same time; Winlink priority had muted that channel
+  (`03-rms-packet.md` §3.2). An Aether FM session still holds packet frames at the station, so the
+  two doors never transmit over each other.
+
+Tests: `kiss::server` (`a_packet_tnc_sends_beside_a_host_without_chat_on_with_its_txdelay_and_group`),
+`tests/fm_air.rs` (`a_kiss_clients_window_goes_in_one_keying_and_each_frame_is_reported`: three
+frames in one keying, each heard and reported).
+
+## 8. The AGW port (2026-12-25, roadmap P10-10)
+
+`[agw]` (`enabled` off, `bind` `127.0.0.1:8000`, `trace`; never in a profile; configuration schema
+22) opens an AGWPE port on the FM air only. Like the KISS port it is a client of the control API:
+frames go out by `datagram.send` (type 0) and come in as `packet` events, so it keys nothing a
+script could not, and the gate and an Aether FM session hold its frames as they hold KISS's.
+
+- **AX.25 connected mode runs in the modem.** `agw::links::Links` keeps one listening
+  `aether_packet::connected::Link` for each callsign a client registers (`X`), and one `Link`
+  for each (callsign, station) pair once a call comes up, so one callsign holds connections to
+  several stations at once. A client's `C`, `c` or `v` calls; `D` sends; `d` ends. The client
+  hears `C` (`*** CONNECTED With Station X` when it called, `To Station X` when it was called),
+  `D` with what arrived, and `d` (`*** DISCONNECTED From Station X`, or `RETRYOUT With X` for a
+  call nobody answered), the words Dire Wolf's AGW port uses.
+- **A link's frames are one group** (`agw:link:<n>`), so a window goes in one keying (§7).
+  Window 4, PACLEN 128, T1 4 s, T2 1.5 s, T3 180 s, N2 10.
+- **The modem's queue is part of the link's timing** (found by `12-packet-ports.md` P1 on the
+  harness; AX.25 2.2 §6.7.1.1 starts T1 when a frame is sent). The station holds a frame until
+  the channel is clear and reports it with `datagram-sent` (`ref` `agw:link:<n>:<k>`); while any
+  of a link's frames wait, its timers stand still, and T1 restarts when the last has gone
+  (`Link::on_sent`). A link's next frames are made only once its last have gone, and each carries
+  the N(R) of that moment, a plain RR made redundant by a later frame left out
+  (`Link::take_frames`). T2 is its 1.5 s plus one full I frame's time on the air, restarted by
+  every frame from the other station, so an acknowledgement waits for the end of its burst.
+  Before, T1 ran out while a SABM still waited, a second SABM after the UA reset the link, and
+  RRs made during the other station's burst went late, acknowledging only its first frames.
+  Frames a modem never reports count as gone after 120 s.
+- **The channel clears sooner after a packet frame** (`12-packet-ports.md` P2). An FM receiver's
+  squelch holds the channel 0.5 s after its last loud audio; a decoded FX.25 frame is followed by
+  0.6 to 0.7 s of its own tail, so a station answering a poll keyed a median 1.5 s after the other
+  released, and a KISS client's FRACK of 2 s ran out first. The loud blocks after a decoded packet
+  frame, up to the first quiet block, hold it 0.1 s (`FmSquelch::packet_ended`); the next audio
+  has the plain hang, and an Aether FM frame's hold stays the link's.
+- **Registration is exclusive**: a callsign one client holds is refused (`X` with 0) to another
+  until the first unregisters or closes; a client that closes ends its links with a DISC.
+- `R` says 2005.127; `G` lists one port; `g`, `Y`, `y` answer; `M`, `V` send UI frames and `K`
+  raw ones; `k` and `m` turn on raw and monitored (AGWPE's `U` text) frames for that client.
+  `H` answers an empty heard list.
+- The panel's Setup step 5 shows **AGW programs** and **AGW port** on an FM radio; an added
+  radio's port is 8000 up by ten a radio (`radios.rs`), as its KISS port is 8100 up by ten.
+
+What it removes: nothing; the KISS port stays for programs that run AX.25 themselves.
+
+Tests: `agw::frame`, `agw::links` (data both ways, two links on one callsign, a call to an
+unregistered callsign ends in RETRYOUT, registration exclusive, a window as one group) and
+`agw::server` (two ports over a perfect radio: register, connect, 2 000 and 1 500 bytes, frames
+outstanding back to 0, the end heard at both; a callsign refused to a second client). It has
+not yet run against another AGW implementation or a real program (`12-packet-ports.md` P1, P5,
+W1 to W3).
