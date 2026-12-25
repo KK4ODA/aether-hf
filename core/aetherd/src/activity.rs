@@ -11,6 +11,16 @@
 
 use std::collections::VecDeque;
 
+/// Blocks (25 ms each) whose median shows a signal that has just begun, before the short
+/// reading (half a second) can.
+const ONSET_BLOCKS: usize = 6;
+/// How far over the floor those blocks' median must stand, at least, and in noise spreads.
+const ONSET_MIN_DB: f64 = 1.5;
+const ONSET_SPREADS: f64 = 2.3;
+/// How long an onset holds the channel: long enough for the short reading to confirm it as
+/// an activity, short enough that a static crash costs a call nothing.
+const ONSET_HOLD_S: f64 = 0.6;
+
 /// The candidate's numbers.
 #[derive(Clone, Copy, Debug)]
 pub struct ActivityConfig {
@@ -82,6 +92,8 @@ pub struct Activity {
     gap_from: Option<f64>,
     longest_gap: f64,
     reading_db: f64,
+    /// Until when a signal that has just begun holds the channel.
+    onset_until: f64,
 }
 
 impl Activity {
@@ -103,12 +115,25 @@ impl Activity {
             gap_from: None,
             longest_gap: 0.0,
             reading_db: f64::NEG_INFINITY,
+            onset_until: f64::NEG_INFINITY,
         }
     }
 
     /// Forget everything: another dial.
     pub fn reset(&mut self) {
         *self = Self::new(self.cfg);
+    }
+
+    /// The median of the last `ONSET_BLOCKS` blocks: a signal that has just begun, before the
+    /// short reading (half a second) can show it.
+    fn onset_db(&self) -> f64 {
+        let n = self.recent.len().min(ONSET_BLOCKS);
+        if n < ONSET_BLOCKS {
+            return f64::NEG_INFINITY;
+        }
+        let mut last: Vec<f64> = self.recent.iter().rev().take(n).copied().collect();
+        last.sort_by(f64::total_cmp);
+        f64::midpoint(last[n / 2 - 1], last[n / 2])
     }
 
     fn hold(&self) -> f64 {
@@ -155,6 +180,9 @@ impl Activity {
         };
         if lr < f {
             f = lr.max(f - self.cfg.fall_db_s * dt);
+        }
+        if self.onset_db() >= f + ONSET_MIN_DB.max(ONSET_SPREADS * self.spread_db) {
+            self.onset_until = t + ONSET_HOLD_S;
         }
         match self.since {
             None => {
@@ -205,7 +233,7 @@ impl Activity {
     /// Whether an activity is on as of `now`.
     #[must_use]
     pub fn busy(&self, now: f64) -> bool {
-        self.since.is_some() && now - self.last_on < self.hold()
+        now < self.onset_until || (self.since.is_some() && now - self.last_on < self.hold())
     }
 
     /// Whether a floor has been taken.

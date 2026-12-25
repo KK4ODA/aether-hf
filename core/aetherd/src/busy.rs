@@ -991,6 +991,7 @@ impl BusyDetector {
     }
 
     /// Feed received baseband, and get the occupancy as of the end of it.
+    #[allow(clippy::too_many_lines)] // the candidate's branch; the real build splits it
     pub fn push(&mut self, samples: &[Complex], now: f64) -> bool {
         self.partial.extend_from_slice(samples);
         let mut consumed = 0;

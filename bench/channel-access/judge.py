@@ -19,6 +19,8 @@ For each run it reports:
 * ``under_way``: whether the other signal was on the air in the ``UNDER_WAY_S`` before
   ``asked``, the premise of a trial on an exchange already under way (brief §3, amended
   2026-12-25 before the second full count);
+* ``quiet_before_s``: how long the other signal had been off when the first try began (a
+  try into a long pause of the other exchange; reported, the verdict is Facundo's call);
 * ``release_s``: when the first try came after the other signal had stopped for good (no span
   of it starts before the try's end), the time from the last span's end to the try.
 
@@ -78,6 +80,10 @@ def judge(run: Path) -> dict:
     spans.sort()
     intrusion = sum(overlap(k, spans) for k in tries)
     first = tries[0][0] if tries else None
+    before = [b for a, b in spans if a < first] if first is not None else []
+    quiet_before = None
+    if first is not None and before and not any(a < first < b for a, b in spans):
+        quiet_before = first - max(before)
     release = None
     if first is not None and spans and all(b <= first for _, b in spans):
         release = first - max(b for _, b in spans)
@@ -91,6 +97,7 @@ def judge(run: Path) -> dict:
         "intrusion_s": round(intrusion, 2),
         "intruded": intrusion > 0.0,
         "under_way": overlap((asked - UNDER_WAY_S, asked), spans) > 0.0,
+        "quiet_before_s": None if quiet_before is None else round(quiet_before, 2),
         "release_s": None if release is None else round(release, 2),
         "other_on_s": round(sum(b - a for a, b in spans), 1),
     }
@@ -105,7 +112,7 @@ def main() -> int:
     for r in rows:
         print(
             f"{r['scenario']:44} s{r['seed']}: delay {r['delay_s']} s, {r['tries']} tries, "
-            f"intrusion {r['intrusion_s']} s, release {r['release_s']}"
+            f"intrusion {r['intrusion_s']} s, release {r['release_s']}, quiet before {r['quiet_before_s']}"
             + ("" if r["under_way"] else ", not under way")
         )
     if args.csv:
