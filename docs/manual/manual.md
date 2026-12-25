@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.101.0 |
+| **Version** | 1.102.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | Aether 0.3.0-beta.29 |
 | **Licence** | CC BY 4.0 |
@@ -2114,6 +2114,9 @@ change.
   external programs port that has not said *CHAT ON* does not hold the KISS port's frames back
   there, so RMS Packet's *Vara FM* and packet channels both work at once. An Aether FM session
   still holds them until it ends.
+- On Aether FM's air, a frame that waits for a clear channel also waits 4 seconds past anything it
+  heard of another station's Aether FM session. Such a session goes quiet while one station waits
+  for the other's answer, and a frame sent into that quiet landed on the answer.
 - On Aether FM's air, *Wait for a clear channel* reads the receive audio. A radio whose squelch is
   open gives its noise all the time, and Aether tells that noise from a station by its hiss above
   10 kHz: noise is never read as busy. Before this build, the noise coming back after another
@@ -2669,3 +2672,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.99.0 | 2026-12-25 | On Aether FM's air the KISS port is a packet TNC: a program's frames go as one transmission, its TXDELAY is kept, and a program on the external programs port no longer holds them back ([KISS programs](#24-kiss-programs); ADR-0125 §7). |
 | 1.100.0 | 2026-12-25 | [AGW programs](#agw-programs): on an FM radio Setup step 5 opens an AGW port (8000), where Aether runs AX.25 connections for packet programs such as RMS Packet and Winlink Express's *Packet Winlink* (configuration schema 22, `[agw]`; ADR-0125 §8). |
 | 1.101.0 | 2026-12-25 | [A digipeater](#a-digipeater): the cost measured in automated tests on a simulated FM channel (a 20 kB transfer at half its direct speed, a chat line 4 s against 2 s), and not yet run on the air. [On a Raspberry Pi](#on-a-raspberry-pi-worked-from-a-phone): what the Aether box has not yet been tried with. [RadioPost](#23-radiopost): a link to RadioPost's ten cases of mail with the Internet down. |
+| 1.102.0 | 2026-12-25 | [KISS programs](#24-kiss-programs): on Aether FM's air a frame that waits for a clear channel also waits out another station's session heard in the last 4 seconds. |

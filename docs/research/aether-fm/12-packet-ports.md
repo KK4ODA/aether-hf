@@ -96,6 +96,20 @@ the harness's FM channel at 20 dB CNR unless a criterion says otherwise.
   a packet station sending a UI frame every 10 s. Pass: no Aether FM call or probe begins while a
   packet frame is on the air, and no packet frame is lost to a transmission the station started
   during it, over 3 draws of 10 minutes.
+  How it is judged, settled before the first run (2026-12-25): station c is a third FM daemon
+  whose KISS port gets one AX.25 UI frame (16 numbered bytes) every 10 s of air from the start;
+  stations a and b run probe, call, a 3 000-byte message, a 600-byte reply and a disconnect, over
+  and over, for 10 minutes. A packet frame's span is c's radiated interval for a transmission the
+  channel server records with cause `packet`. A station can hold for a frame only once it can hear
+  it: the channel's latency (0.25 s) and 0.1 s for the squelch and the key. So a fault is any
+  radiated overlap between c's packet frame and a transmission of a or b whose keying began more
+  than 0.35 s after the other's radiation began, either way round, or whose packet frame c keyed within 4 s of hearing the end of
+  a or b's transmission in a session (the reservation's hold past a frame heard, ADR-0120 §2.3).
+  That last clause was written into the judge after a 45 s try of one cycle, run to check the
+  judge, showed such a frame; the try is not a draw. Calls and probes
+  of a or b keyed inside a frame's span after those 0.35 s are counted apart. Pass: no fault in
+  any of 3 draws. Valid when c sent at least 55 frames, no station's audio was dropped
+  (`stall_dropped_s` 0) and the script ran to its end.
 - **P4 (both doors, the container's part).** One daemon with a VARA-door stand-in attached (no
   `CHAT ON`) and a packet client on its AGW or KISS port. Pass: the packet client's frames go out
   while the VARA door has no session, and wait while it has one.
@@ -207,3 +221,34 @@ T1's 2 s. The failed draws above stay as the record of the build before. Frames 
 where a turnaround's tail passes 2 s.
 
 P1 on the same build: passed 3 of 3, 10 000 bytes both ways in 516 to 529 s (508 s before).
+
+### P3 on the build before, failed 0 of 3 (2026-12-25)
+
+The three draws (seeds 61, 1061 and 2061) on master's build after the shorter hang: 20, 21 and 22
+faults. No call or probe of a or b was keyed inside a packet frame. Every fault was c keying its
+frame into the quiet of a session between a and b: an Aether FM session's master grants the other
+station a slot, and the channel is silent until that station answers, so c's busy reading saw a
+clear channel and keyed over the answer. The first fault of seed 61: c's frame radiated 24.51 to
+26.02 s, over KK4XYZ's slot answer keyed at 24.17 s. Calls and probes already wait out such a
+session: a station holds them 4 s past any frame of another session it hears (the reservation,
+ADR-0120 §2.3). Packet frames and datagrams did not ask it.
+
+### P3 after packet frames wait out a session, passed 3 of 3 (2026-12-25)
+
+A packet frame or datagram that waits for a clear channel now also waits while the reservation
+holds (`station/datagrams.rs`; ADR-0125 §8). The first three draws on it were invalid, not passed:
+the script ended at 527 to 533 s, before its 10 minutes, and c sent 53 or 54 frames, under the 55
+that make a draw valid. The script was lengthened (18 rounds, a 1 200 s budget) and the same seeds
+run again: 64 frames sent in each, every one heard by b and 57 by a (a hears none while it
+transmits), no fault, in 633 to 635 s. A frame that waits goes with the next ones, so the 64 went
+in 31 to 34 transmissions.
+
+The judge had a fault of its own, found in the second set: it counted the 4 s from the start of a
+heard transmission, not from its end as the rule above says, and so charged c's frame keyed 0.01 s
+after it could first hear W4ODA's call (seed 61, 420.55 s). Corrected before reading the verdict
+and all nine draws judged again with it: before the change 20, 21 and 22 faults as above, the
+invalid set invalid, the second set 0, 0 and 0.
+
+P1 and P2 on the same build, three draws each: both passed 3 of 3, P1 in 527 to 539 s (516 to 529
+before), P2 in 572 to 581 s (563 to 579 before). Neither has a third station, so nothing there
+holds for a reservation.
