@@ -138,6 +138,7 @@ function config({callsign = ME, configured = true, bandwidth = 2300} = {}) {
     host: {enabled: false, bind: "127.0.0.1:8300", trace: false},
     kiss: {enabled: false, bind: "127.0.0.1:8100", rung: 1, wait_for_clear: true,
            max_clients: 4, trace: false, packet_format: "fx25"},
+    agw: {enabled: false, bind: "127.0.0.1:8000", trace: false},
     log: {format: "text", file: "aetherd.log", keep: 500},
     update: {channel: "beta", check: true},
     record: {dir: null, auto: configured, notes: "", tx_audio: false, send_to_project: true},
@@ -916,6 +917,9 @@ function world(scene) {
            bind: "127.0.0.1:8100", rung: 1, wait_for_clear: true, ignore_dcd: false,
            // how the air sends packet: the FM air says, HF's says null (ADR-0125)
            packet_format: scene.packetFormat ?? null},
+    // the AGW port is served only on the FM air (ADR-0125 §8)
+    agw: {enabled: false, listening: false, address: null, error: null, clients: [], links: 0,
+          bind: "127.0.0.1:8000", served: scene.packetFormat != null},
     // the sound card's state (ADR-0137): a check's own scene sets these, no screenshot does
     audio_fault: scene.audioFault ?? null,
     audio_card: scene.audioCard ?? null,

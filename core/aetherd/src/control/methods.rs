@@ -206,6 +206,14 @@ pub struct DaemonState {
     /// When a port that would not open is tried again — whatever held it (VARA, a soundmodem
     /// on 8100) may have gone, and saving the same settings again changes nothing.
     pub kiss_retry_at: Option<std::time::Instant>,
+    /// The AGW port (ADR-0125 §8), when it is listening.
+    pub agw: Option<crate::agw::server::AgwServer>,
+    /// Why the AGW port is not listening when it should be.
+    pub agw_error: Option<String>,
+    /// The AGW settings last tried: a change starts the port again.
+    pub agw_tried: Option<crate::agw::server::AgwConfig>,
+    /// When an AGW port that would not open is tried again.
+    pub agw_retry_at: Option<std::time::Instant>,
     /// The RPMI port `RadioPost` programs reach the modem on (ADR-0153), when it listens.
     pub rpmi: Option<crate::rpmi::RpmiServer>,
     /// Why the RPMI port is not listening when it should be.
@@ -314,6 +322,10 @@ impl DaemonState {
             kiss_error: None,
             kiss_tried: None,
             kiss_retry_at: None,
+            agw: None,
+            agw_error: None,
+            agw_tried: None,
+            agw_retry_at: None,
             rpmi: None,
             rpmi_error: None,
             control_handle: None,
@@ -435,6 +447,26 @@ impl DaemonState {
                 .ignore_dcd
                 .load(std::sync::atomic::Ordering::Relaxed)
         );
+        out
+    }
+
+    /// The AGW port's state (ADR-0125 §8): its clients, the callsigns they registered and the
+    /// links up, or why it does not listen.
+    #[must_use]
+    pub fn agw_json(&self) -> Value {
+        let mut out = match &self.agw {
+            Some(server) => serde_json::to_value(server.status()).unwrap_or(Value::Null),
+            None => json!({
+                "listening": false,
+                "address": Value::Null,
+                "error": self.agw_error,
+                "clients": [],
+                "links": 0,
+            }),
+        };
+        out["enabled"] = json!(self.config.agw.enabled);
+        out["bind"] = json!(self.config.agw.bind);
+        out["served"] = json!(self.config.radio.air == crate::config::AirKind::Fm);
         out
     }
 }
@@ -654,6 +686,10 @@ fn daemon_status<P: Ptt>(station: &mut Station<P>, daemon: Option<&DaemonState>)
     result["host"]["steps_channels"] = station.channels_stepped_json();
     result["host"]["scans"] = json!(station.config().program_scans);
     result["kiss"] = kiss_status(daemon);
+    result["agw"] = daemon.map_or_else(
+        || json!({ "enabled": false, "listening": false, "clients": [], "links": 0 }),
+        DaemonState::agw_json,
+    );
     // where a RadioPost program reaches this modem in its own words, RPMI (ADR-0153): RadioPost
     // reads it here and connects there, rather than translating through this API
     result["rpmi"] = daemon.map_or_else(

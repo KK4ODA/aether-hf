@@ -3,7 +3,7 @@
 **Status:** proposed, 2026-11-14. This is the Aether FM proposal's FM-13
 (`docs/research/aether-fm/00-proposal.md` §D.6, §L), with the author's decision 7 (legacy packet
 from the start). It is its own track: specified now, built in step 10.4 beside the core modem,
-and tested in step 10.5. Built so far (§6): stage P-a and the AFSK half of stage P-b; §7 the KISS port as a packet TNC.
+and tested in step 10.5. Built so far (§6): stage P-a and the AFSK half of stage P-b; §7 the KISS port as a packet TNC; §8 the AGW port.
 
 ## 1. Context
 
@@ -159,3 +159,36 @@ as RMS Packet's *KISS ACKMODE* channel. Three rules change there; HF is unchange
 Tests: `kiss::server` (`a_packet_tnc_sends_beside_a_host_without_chat_on_with_its_txdelay_and_group`),
 `tests/fm_air.rs` (`a_kiss_clients_window_goes_in_one_keying_and_each_frame_is_reported`: three
 frames in one keying, each heard and reported).
+
+## 8. The AGW port (2026-12-25, roadmap P10-10)
+
+`[agw]` (`enabled` off, `bind` `127.0.0.1:8000`, `trace`; never in a profile; configuration schema
+22) opens an AGWPE port on the FM air only. Like the KISS port it is a client of the control API:
+frames go out by `datagram.send` (type 0) and come in as `packet` events, so it keys nothing a
+script could not, and the gate and an Aether FM session hold its frames as they hold KISS's.
+
+- **AX.25 connected mode runs in the modem.** `agw::links::Links` keeps one listening
+  `aether_packet::connected::Link` for each callsign a client registers (`X`), and one `Link`
+  for each (callsign, station) pair once a call comes up, so one callsign holds connections to
+  several stations at once. A client's `C`, `c` or `v` calls; `D` sends; `d` ends. The client
+  hears `C` (`*** CONNECTED With Station X` when it called, `To Station X` when it was called),
+  `D` with what arrived, and `d` (`*** DISCONNECTED From Station X`, or `RETRYOUT With X` for a
+  call nobody answered), the words Dire Wolf's AGW port uses.
+- **A link's frames are one group** (`agw:link:<n>`), so a window goes in one keying (§7).
+  Window 4, PACLEN 128, T1 4 s, T2 1.5 s, T3 180 s, N2 10.
+- **Registration is exclusive**: a callsign one client holds is refused (`X` with 0) to another
+  until the first unregisters or closes; a client that closes ends its links with a DISC.
+- `R` says 2005.127; `G` lists one port; `g`, `Y`, `y` answer; `M`, `V` send UI frames and `K`
+  raw ones; `k` and `m` turn on raw and monitored (AGWPE's `U` text) frames for that client.
+  `H` answers an empty heard list.
+- The panel's Setup step 5 shows **AGW programs** and **AGW port** on an FM radio; an added
+  radio's port is 8000 up by ten a radio (`radios.rs`), as its KISS port is 8100 up by ten.
+
+What it removes: nothing; the KISS port stays for programs that run AX.25 themselves.
+
+Tests: `agw::frame`, `agw::links` (data both ways, two links on one callsign, a call to an
+unregistered callsign ends in RETRYOUT, registration exclusive, a window as one group) and
+`agw::server` (two ports over a perfect radio: register, connect, 2 000 and 1 500 bytes, frames
+outstanding back to 0, the end heard at both; a callsign refused to a second client). It has
+not yet run against another AGW implementation or a real program (`12-packet-ports.md` P1, P5,
+W1 to W3).

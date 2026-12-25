@@ -692,6 +692,7 @@ async function refreshStatus() {
     ? `${host.command_address ?? ""} · data ${host.data_address ?? ""}`
     : "turn on External programs in Setup";
   applyKiss(status.kiss ?? null, host, status.datagrams ?? null);
+  applyAgw(status.agw ?? null);
 
   applyMetrics(status.metrics ?? {});
   renderCounters(status.counters ?? {});
@@ -4069,6 +4070,10 @@ async function loadConfig() {
   select($("kiss-rung"), kissRungWanted);
   $("kiss-wait").checked = kiss.wait_for_clear !== false;
   select($("kiss-packet"), kiss.packet_format ?? "fx25");
+  const agw = liveConfig.agw ?? {};
+  $("agw-enabled").checked = agw.enabled === true;
+  $("agw-host").value = hostOf(agw.bind) || "127.0.0.1";
+  $("agw-port").value = String(portOf(agw.bind) ?? 8000);
   scopes.take(liveConfig.panel?.waterfall);
   noteMissingDevices();
   // the file's devices, not the profile's guess, are what the warning should be about
@@ -4098,7 +4103,7 @@ const SETUP_STEP_OF = [
   [/^(callsign$|operator\.|regulatory\.(profile|control|license_class|sideband)$)/, 1],
   [/^(audio\.(input|output)$|ptt\.|panel\.interface$|radio\.(rig_mode|air)$)/, 2],
   [/^(radio\.|regulatory\.(edge_margin_hz|band_plan|log_permitted)$)/, 4],
-  [/^(update\.|record\.|host\.|kiss\.)/, 5],
+  [/^(update\.|record\.|host\.|kiss\.|agw\.)/, 5],
 ];
 
 const SETTING_NAMES = {
@@ -4138,6 +4143,8 @@ const SETTING_NAMES = {
   "kiss.rung": "KISS rung",
   "kiss.wait_for_clear": "KISS clear channel",
   "kiss.packet_format": "Packet format",
+  "agw.enabled": "AGW programs",
+  "agw.bind": "AGW address",
   "update.channel": "update channel",
   "update.check": "update check",
 };
@@ -4585,6 +4592,11 @@ function formChanges() {
   changes["kiss.rung"] = Number($("kiss-rung").value);
   changes["kiss.wait_for_clear"] = $("kiss-wait").checked;
   changes["kiss.packet_format"] = $("kiss-packet").value;
+  changes["agw.enabled"] = $("agw-enabled").checked;
+  const agwPort = Number($("agw-port").value);
+  if (Number.isInteger(agwPort) && agwPort > 0 && agwPort <= 65535) {
+    changes["agw.bind"] = joinAddress($("agw-host").value.trim() || "127.0.0.1", agwPort);
+  }
   // the rules (live keys): an empty choice is sent as empty, and blocks transmitting
   changes["regulatory.profile"] = $("reg-profile").value;
   const region = REG_KNOWN_REGION[$("reg-profile").value];
@@ -5600,7 +5612,7 @@ function hostPortClear() {
 
 function checkAppSettings() {
   const ok = numberWithin("host-port", 1024, 65535) && hostPortClear()
-    && Boolean($("update-channel").value) && kissFormOk();
+    && Boolean($("update-channel").value) && kissFormOk() && agwFormOk();
   showKissExposed();
   markStep(5, ok);
   return ok;
@@ -5652,6 +5664,33 @@ function fillKissRungs() {
     choice.append(option);
   }
   select(choice, before);
+}
+
+function agwFormOk() {
+  if (!$("agw-enabled").checked) return true;
+  return $("agw-host").value.trim() !== "" && numberWithin("agw-port", 1024, 65535);
+}
+
+// the daemon's `status.agw`: shown only on an air that sends packet (the FM air), where the
+// port is served
+function applyAgw(agw) {
+  const a = agw ?? { served: false };
+  $("agw-row").hidden = a.served !== true;
+  $("agw-state-row").hidden = a.served !== true;
+  const count = (a.clients ?? []).length;
+  const links = a.links ?? 0;
+  let state;
+  if (!a.enabled) state = "off";
+  else if (!a.listening) state = `not listening: ${a.error ?? "starting"}`;
+  else {
+    state = count === 0
+      ? `listening on ${a.address}`
+      : `${count} program${count === 1 ? "" : "s"} on ${a.address}`;
+    if (links > 0) state += ` · ${links} connection${links === 1 ? "" : "s"}`;
+  }
+  const line = $("agw-state");
+  line.textContent = state;
+  line.dataset.state = a.enabled && !a.listening ? "error" : "ok";
 }
 
 function kissFormOk() {
@@ -8387,7 +8426,7 @@ function wire() {
   for (const id of ["radio-busy-db", "radio-max-key", "radio-answer-gap", "radio-turnaround", "radio-cwid", "radio-cwid-wpm"]) {
     $(id).addEventListener("input", checkModemSettings);
   }
-  for (const id of ["host-port", "update-channel", "host-enabled", "host-scans", "digipeater-enabled", "digipeater-callsign", "kiss-enabled", "kiss-host", "kiss-port"]) {
+  for (const id of ["host-port", "update-channel", "host-enabled", "host-scans", "digipeater-enabled", "digipeater-callsign", "kiss-enabled", "kiss-host", "kiss-port", "agw-enabled", "agw-host", "agw-port"]) {
     $(id).addEventListener("input", checkAppSettings);
   }
   $("btn-kiss-disconnect").addEventListener("click", () => kissDisconnect(null));

@@ -804,7 +804,10 @@ const CHECKS = [
     what: "on the HF air, which sends no packet, Setup step 5 hides Packet format",
     page: `(async () => {
       await new Promise((r) => setTimeout(r, 3000));
-      return document.getElementById("kiss-packet-row").hidden ? [] : ["Packet format shows on the HF air"];
+      const out = [];
+      if (!document.getElementById("kiss-packet-row").hidden) out.push("Packet format shows on the HF air");
+      if (!document.getElementById("agw-row").hidden) out.push("AGW programs shows on the HF air");
+      return out;
     })()`,
   },
   {
@@ -822,6 +825,12 @@ const CHECKS = [
       if (!pick.title || !row.querySelector("label").title) out.push("Packet format has no tooltip");
       if ([...pick.options].map((o) => o.value).join() !== "fx25,hdlc,il2p")
         out.push("Packet format offers " + [...pick.options].map((o) => o.value).join());
+      // the AGW port (ADR-0125 §8): shown, off, at AGWPE's 8000, with its state
+      if ($("agw-row").hidden) out.push("AGW programs is hidden on the FM air");
+      if ($("agw-enabled").checked) out.push("AGW programs starts ticked");
+      if ($("agw-port").value !== "8000") out.push("the AGW port reads " + $("agw-port").value);
+      if ($("agw-state").textContent !== "off") out.push("the AGW port's state reads '" + $("agw-state").textContent + "'");
+      if (!$("agw-enabled").title || !$("agw-port").title) out.push("the AGW row has no tooltip");
       return out;
     })()`,
   },

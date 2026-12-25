@@ -132,3 +132,15 @@ Asked one at a time; answers recorded here.
 1. 9600 Bd (G3RUH) in this work, or after it?
 2. P5 builds and runs Dire Wolf (GPL) in the container as a test partner. Acceptable?
 3. W1 to W3 need a Windows PC: which one, and when?
+
+Answers so far (the project coordinator's calls, 2026-12-25; the author may change them):
+
+1. After it: 1200 Bd first, 9600 Bd a later step.
+2. Yes, as a test partner only: built and run, never read for code, nothing of it copied.
+3. Open.
+
+## 5. Built (2026-12-25)
+
+- P10-11 and the FM half of P10-12: ADR-0125 §7 (commits 19ace76, 224c997).
+- P10-10: ADR-0125 §8, the AGW port. Its library tests carry a connection between two ports over
+  a perfect radio; P1 to P5 have not run yet.

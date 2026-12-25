@@ -8,8 +8,10 @@ VARA FM or packet radios, and Aether HF cannot reach them. So:
 - **Today:** RMS Packet works with Aether on the bench. Use it to learn the setup, not on the air.
 - **On an FM radio** (0.3.0-beta.5 and later): the external programs port speaks VARA FM's
   commands (`CONNECTED … NARROW`, no `BW`). Set the channel width to *Narrow*. Its *Vara FM*
-  channel still stays off the air, for the listing reason below; the AGW port packet gateways use
-  is not built yet. What else Aether FM must offer is in [the FM plan's RMS Packet
+  channel still stays off the air, for the listing reason below. Its packet channels can use the
+  **KISS** port, a packet TNC there, or the **AGW** port (0.3.0-beta.28 and later), where Aether
+  runs the AX.25 connections; both send real 1200 Bd packet that any packet station hears. Neither
+  has been tried with RMS Packet yet. What else Aether FM must offer is in [the FM plan's RMS Packet
   note](../research/aether-fm/03-rms-packet.md).
 
 **Do not put RMS Packet on the air with Aether HF.** RMS Packet reports its VARA FM channel to
@@ -22,8 +24,8 @@ under the service code `AETHER`, never as VARA (see [the manual](../manual/manua
 | RMS Packet setting | What it connects to | Aether today |
 |---|---|---|
 | *Settings › Vara FM settings* | A VARA-style TNC: host, command port (default 8300; the data port is the next) | Aether's **host programs** port answers it (Setup step 5) |
-| *Packet Channels*, TNC type *KISS* or *KISS ACKMODE*, serial port *TCP* | A KISS TNC over TCP (default 127.0.0.1:8100) | Aether's **KISS** port answers it (Setup step 5). Frames go as Aether datagrams, heard by Aether stations only |
-| *Site Properties › Use AGW Packet Engine* | An AGW-protocol program (default port 8000) | Not served: Aether has no AGW port |
+| *Packet Channels*, TNC type *KISS* or *KISS ACKMODE*, serial port *TCP* | A KISS TNC over TCP (default 127.0.0.1:8100) | Aether's **KISS** port answers it (Setup step 5). On HF, frames go as Aether datagrams, heard by Aether stations only; on an FM radio, as 1200 Bd packet |
+| *Site Properties › Use AGW Packet Engine* | An AGW-protocol program (default port 8000) | On an FM radio, Aether's **AGW** port answers it (Setup step 5, *AGW programs*); not served on HF |
 | *Site Properties › Use BPQ32* | BPQ32 | Not served |
 | *Packet Channels*, a Kantronics, AEA/Timewave or SCS TNC | A hardware TNC on a COM port | Not Aether's |
 
