@@ -9,12 +9,12 @@
 //! that keep a station lawful and polite are checked in the test suite rather than on the
 //! air.
 
+pub mod activity;
 pub mod advice;
 pub mod advice_trace;
 pub mod agw;
 pub mod air;
 pub mod audio;
-pub mod activity;
 pub mod busy;
 pub mod busy_trace;
 pub mod card;

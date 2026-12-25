@@ -548,8 +548,9 @@ impl BusyDetector {
             peaked: [false, false],
             shape_db: f64::NAN,
             busy_until: f64::NEG_INFINITY,
-            activity: (std::env::var("AETHER_SENSE").as_deref() == Ok("activity"))
-                .then(|| crate::activity::Activity::new(crate::activity::ActivityConfig::default())),
+            activity: (std::env::var("AETHER_SENSE").as_deref() == Ok("activity")).then(|| {
+                crate::activity::Activity::new(crate::activity::ActivityConfig::default())
+            }),
             frame_until: f64::NEG_INFINITY,
             audio_blocks: std::collections::VecDeque::new(),
             audio_partial: Vec::new(),
@@ -802,7 +803,11 @@ impl BusyDetector {
                 }
             }
             self.audio_partial.drain(..used);
-            while self.audio_blocks.front().is_some_and(|&(t, _)| t < now - 2.0) {
+            while self
+                .audio_blocks
+                .front()
+                .is_some_and(|&(t, _)| t < now - 2.0)
+            {
                 self.audio_blocks.pop_front();
             }
         }
@@ -1022,7 +1027,13 @@ impl BusyDetector {
                 a.feed(power / 10f64.powf(cut / 10.0), block_end, false);
                 if std::env::var_os("AETHER_SENSE_TRACE").is_some() {
                     let (r, f) = a.levels();
-                    eprintln!("ACT {block_end:.3} {:.2} {cut:.2} {r:.2} {f:.2} {} {:.2} {:.2}", 10.0 * power.max(1e-20).log10(), a.busy(block_end), a.long_levels().0, a.long_levels().1);
+                    eprintln!(
+                        "ACT {block_end:.3} {:.2} {cut:.2} {r:.2} {f:.2} {} {:.2} {:.2}",
+                        10.0 * power.max(1e-20).log10(),
+                        a.busy(block_end),
+                        a.long_levels().0,
+                        a.long_levels().1
+                    );
                 }
             }
             // the floor learned before this block, at this block's gain

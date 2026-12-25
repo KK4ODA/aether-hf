@@ -260,7 +260,10 @@ impl OutsideGain {
     /// at `t`; `quiet` when nothing is on, so the levels on quiet may learn.
     pub fn feed(&mut self, t: f64, channel: f64, outside: &[f64], quiet: bool) {
         if self.sums.len() != outside.len() {
-            *self = Self { sums: vec![0.0; outside.len()], ..Self::default() };
+            *self = Self {
+                sums: vec![0.0; outside.len()],
+                ..Self::default()
+            };
         }
         for (s, p) in self.sums.iter_mut().zip(outside) {
             *s += p;
@@ -332,7 +335,9 @@ mod tests {
         let mut a = Activity::new(ActivityConfig::default());
         run(&mut a, 0.0, 30.0, |_| -20.0);
         // +4 dB with a dip to +0.5 dB every 5 s for a second
-        let out = run(&mut a, 30.0, 300.0, |t| if (t % 5.0) < 1.0 { -19.5 } else { -16.0 });
+        let out = run(&mut a, 30.0, 300.0, |t| {
+            if (t % 5.0) < 1.0 { -19.5 } else { -16.0 }
+        });
         assert!(out.iter().filter(|(t, _)| *t > 32.0).all(|(_, b)| *b));
         assert!((a.levels().1 + 20.0).abs() < 0.5);
         let out = run(&mut a, 300.0, 330.0, |_| -20.0);
