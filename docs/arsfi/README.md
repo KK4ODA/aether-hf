@@ -31,10 +31,14 @@ the invalid ones included, is under `bench/arsfi/record-beta26/`.
 | Winlink program dies mid-session, gateway side and client side | Session closes in order, station idle, next call answered | `bench/arsfi/gateway/` |
 | Busy-channel deferral | Fails in 9 of 9 draws; reported as a limitation | `bench/arsfi/gateway/` |
 
+## Support
+
+Issues: https://github.com/KK4ODA/aether-hf/issues. The developer: Facundo Fernández, KK4ODA,
+kk4oda@gmail.com.
+
 ## Not yet done
 
 * The 99 % occupied bandwidth measured at the radio's RF output into a dummy load (Part B).
   The audio measurement above is Part A.
-* A support contact.
 * The claimed path and the list of limitations, which the author writes. The busy-channel
   result above is one of them.
