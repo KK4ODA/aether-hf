@@ -282,6 +282,8 @@ class Run:
     # `ui-every`'s packet stations: their stop flags and the frames each handed its KISS port
     packet_senders: list[tuple[threading.Event, threading.Thread]] = field(default_factory=list)
     packet_sent: dict[str, int] = field(default_factory=dict)
+    # when each of a station's UI frames was written to its KISS port, in air seconds
+    packet_times: dict[str, list[float]] = field(default_factory=dict)
     outage_until: float = 0.0
     resources: dict[str, list[tuple[float, int, int]]] = field(default_factory=dict)
     air_read: float = 0.0
@@ -1303,6 +1305,7 @@ def ui_every(run: Run, arg: str) -> bool:
     sock = socket.create_connection(("127.0.0.1", st.kiss_port), timeout=10)
     stop = threading.Event()
     run.packet_sent[who] = 0
+    run.packet_times[who] = []
 
     def send() -> None:
         n, due = 0, run.air_s()
@@ -1316,6 +1319,7 @@ def ui_every(run: Run, arg: str) -> bool:
                         return
                     n += 1
                     run.packet_sent[who] = n
+                    run.packet_times[who].append(run.air_s())
                     due += every
                 stop.wait(0.05)
 
@@ -1393,6 +1397,55 @@ def packet_sharing_faults(run: Run, report: dict, who: str) -> list[str]:
     if sent < 55:
         faults.append(f"invalid: {who} sent {sent} packet frames, under 55")
     run.transfers.append(f"packet sharing: {sent} UI frames sent, {len(frames)} on the air")
+    return faults
+
+
+def packet_door_faults(run: Run, report: dict, who: str, peer: str) -> list[str]:
+    """``[expect] packet_door = "a"`` (``12-packet-ports.md`` P4): a's packet frames wait while
+    a has an Aether FM session and go out between sessions, with a program on its external
+    programs port that never says ``CHAT ON``. A fault is a transmission of a with cause
+    ``packet`` keyed while a's state was not ``Idle``, or fewer frames heard at the peer than a
+    wrote more than 30 s before its last write. Valid with 55 frames or more written, 5 sessions
+    or more up and ended, no ``CHAT ON``, no audio dropped."""
+    faults: list[str] = []
+    stations = report.get("stations", {})
+    st = run.stations[who]
+    acct = stations.get(st.callsign, {})
+    sent_tx = sorted(acct.get("transmissions", []), key=lambda t: t["air_s"])
+    frames = 0
+    for (k0, _k1), t in zip(acct.get("keyed", []), sent_tx, strict=False):
+        if t.get("cause") != "packet":
+            continue
+        frames += 1
+        if t.get("state") != "Idle":
+            faults.append(f"packet frame keyed at {k0:.2f} s while {who} was {t.get('state')}")
+    times = run.packet_times.get(who, [])
+    due = sum(1 for t in times if times and t < times[-1] - 30.0)
+    log = run.dir / peer / "aetherd.out"
+    text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+    heard = text.count(f"packet: heard {st.callsign}>")
+    if heard < due:
+        faults.append(f"{peer} heard {heard} of the {due} packet frames due")
+    host = run.hosts.get(who)
+    if host is not None:
+        with host.lock:
+            chat = any(what == "Out:" and line == "CHAT ON" for _t, what, line in host.log)
+        if chat:
+            faults.append(f"invalid: {who}'s program said CHAT ON")
+        sessions = min(host.heard("CONNECTED"), host.heard("DISCONNECTED"))
+        if sessions < 5:
+            faults.append(f"invalid: {sessions} sessions up and ended, under 5")
+    else:
+        faults.append(f"invalid: no program on {who}'s external programs port")
+    for call, other in stations.items():
+        dropped = float(other.get("stall_dropped_s") or 0.0)
+        if dropped:
+            faults.append(f"invalid: {call} dropped {dropped} s of audio")
+    if len(times) < 55:
+        faults.append(f"invalid: {who} wrote {len(times)} packet frames, under 55")
+    run.transfers.append(
+        f"packet door: {len(times)} UI frames written, {frames} on the air, {heard} heard"
+    )
     return faults
 
 
@@ -2667,6 +2720,9 @@ def judge(run: Run, ends: list[str]) -> dict:
         failures.append(f"left {'/'.join(run.final_states)}")
     if expect.get("packet_sharing"):
         failures += packet_sharing_faults(run, report, str(expect["packet_sharing"]))
+    if expect.get("packet_door"):
+        door = str(expect["packet_door"])
+        failures += packet_door_faults(run, report, door, "b" if door != "b" else "a")
     if "max_collisions" in expect and collisions > int(expect["max_collisions"]):
         failures.append(f"{collisions} collisions")
     # `max_keyed_s`: no station keyed longer than this at once, as a program that cuts its PTT
