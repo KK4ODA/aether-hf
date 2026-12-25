@@ -1,6 +1,6 @@
 # ADR-0152: The FM digipeater relays inside the master's schedule
 
-**Status:** proposed, 2026-12-16 (the author chose "one session, relay slots" on 2026-12-16, after
+**Status:** accepted, 2026-12-25, its §6 criteria met (§7.8); proposed 2026-12-16 (the author chose "one session, relay slots" on 2026-12-16, after
 the design proposal at <https://claude.ai/artifact/K67rP5WX55Ck3bc286k6FY>). Accepted when §6's
 criteria pass. Step 2, the model, and step 3, the port with its replay vectors and the relay
 words on the air, are built (§7, §7.4), step 5, the daemon, the
@@ -353,3 +353,17 @@ other end, in air seconds, to the tenth (`session_matrix.py` had printed whole s
 direction, the median of the six lines of the three draws, relayed over direct, is the ratio; both
 ratios at most 2.2 pass. A run that does not connect, deliver every line and end clean is a failed
 run, not a slow line, and fails D2. Judged on this build's daemon, no other change.
+
+The run (`0.3.0-beta.27`'s tree, 2026-12-25), every run connected, delivered every line, ended clean,
+with no collision and no radiated overlap:
+
+| Line | Through C, six lines | Direct, six lines | Median ratio |
+|---|---|---|---|
+| A to B (caller to called) | 4.0, 4.1 ×5 s | 2.0 ×6 s | 4.1 / 2.0 = 2.05 |
+| B to A (called to caller) | 4.5 ×3, 4.6 ×3 s | 2.4, 2.5 ×2, 2.6 ×3 s | 4.55 / 2.55 = 1.78 |
+
+Both directions pass. The three draws differ by a tenth of a second at 30 dB CNR, so the medians
+say little about a weak path, which D3 does not judge. The model's 7.25 s line from A (§7.2) came
+from lines typed at random moments of the session; the harness sends each line the moment the
+last one arrived, so its lines do not wait out an open window. With D1, D2, D4 and D5 met (§7.6,
+§7.7), the ADR is accepted; the bench (step 6) and the air (step 7) remain.
