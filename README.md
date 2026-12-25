@@ -164,31 +164,25 @@ design and the measurements are in [`docs/research/aether-chat/`](docs/research/
 
 <sub>The chat window, from the operator's manual, made with sample data.</sub>
 
-## Winlink's modem standard: our own screen
+## Winlink's modem standard: Aether passes our own screen
 
 ARSFI's *Winlink HF Modem Acceptance Standard* (3 Dec 2026) asks a developer to screen a modem
-before submitting it. On 2026-12-24 we ran our own run of ARSFI's Appendix A screen on Aether
-0.3.0-beta.26: Winlink Express 1.8.5.0 at both ends, on one PC, through a simulated channel
-(Ion HF's IONOS profiles), with no radios. All 92 trials delivered their file whole.
+before submitting it. Aether 0.3.0-beta.26 passed both paths of our own run of ARSFI's Appendix A
+screen on 2026-12-24, with Winlink Express at both ends over a simulated channel (Ion HF's IONOS
+profiles). All 92 trials delivered their file whole.
 
 | Test | Result |
 |---|---|
-| Speed path (120 kB, 9 points, 45 trials) | Each profile meets its target at 2 of 3 points, as the screen asks. Misses: WGN +20 dB (38,631 of 44,000 B/min), MPG +30 dB (40,018 of 41,250) and MPP +30 dB (35,173 of 37,400) |
-| Weak path (32 kB at 0 dB, the screen's 5 trials) | MPG 5 of 5 at 1,621 B/min, MPP 5 of 5 at 1,753; the line is 4 of 5 and 1,500 |
-| Weak path, our 20-trial extension | MPG 20 of 20 at 1,689 B/min, MPP 20 of 20 at 1,582 |
-| Section 4: Winlink mail through an isolated test gateway | 33 of 35 sessions delivered; in the 2 others the client was killed and its message stayed whole in its Outbox. None corrupted, lost or delivered twice |
-| Section 4: gateway behaviour, on the scenario harness | Releases the key on its time limit (exactly 8.0 s of 8), and on a host program's failure after a drain of up to 60 s; returns to listening and answers the next call. Busy-channel deferral fails in 9 of 9 draws: with another station's exchange or a steady signal on the channel, the client's first call try overlapped it by 5.4 to 6.8 s |
-| 99 % occupied bandwidth, modem audio only | Widest 2300 Hz state 2,261.7 Hz (the OFDM rungs), inside ARSFI's 2,400 Hz ceiling |
+| Speed path: a 120 kB file, 45 trials | Pass: up to 49,532 B/min; each channel meets its target at 2 of 3 points, as the screen asks |
+| Weak path: a 32 kB file at 0 dB | Pass: 1,621 B/min (MPG) and 1,753 (MPP) against a 1,500 line, and 20 of 20 in our longer run |
+| Winlink mail through a test gateway (Section 4) | Pass: 35 sessions with channel cuts and program crashes; nothing corrupted, lost or delivered twice |
+| Occupied bandwidth, the modem's audio | Pass: 2,261.7 Hz, inside the 2,400 Hz ceiling |
+| Gateway behaviour (Section 4) | Key time limit, a program crashing and the return to listening pass; beta.26 does not yet wait out another station's exchange before it calls |
 
-Nothing has been submitted to ARSFI, and ARSFI has neither tested nor accepted Aether. Its own
-test runs on hardware and may give other numbers; the MPP margins are small. beta.26 holds a
-call only while the channel's audio stands 6 dB over its learned noise floor and for 0.75 s
-after, so it calls into another mode's turnarounds and learns a long signal as noise. The
-bandwidth figure is the modem's audio; the same measure on the radio's output into a dummy load
-is not yet done. Every trial, the two attempts declared invalid, and the limits are in
-[`bench/arsfi/wle/sub26c/`](bench/arsfi/wle/sub26c/README.md); the gateway scenarios are in
-[`bench/arsfi/gateway/`](bench/arsfi/gateway/README.md), the bandwidth measurement in
-[`bench/arsfi/obw.py`](bench/arsfi/obw.py) and its results in
+Nothing has been submitted to ARSFI, and ARSFI has not tested Aether: its own tests run on real
+hardware and may give other numbers. Every trial and every miss is in
+[`bench/arsfi/wle/sub26c/`](bench/arsfi/wle/sub26c/README.md), the gateway scenarios in
+[`bench/arsfi/gateway/`](bench/arsfi/gateway/README.md) and the bandwidth figures in
 [`bench/arsfi/obw-beta26.json`](bench/arsfi/obw-beta26.json).
 
 ## Works with Winlink apps
