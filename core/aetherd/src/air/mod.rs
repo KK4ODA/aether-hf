@@ -308,8 +308,10 @@ pub trait Air {
     }
 
     /// The audio of AX.25 `frames` sent as legacy packet, for an air that sends it (ADR-0125
-    /// stage P-b); `None` where packet is not this air's.
-    fn packet_audio(&self, _frames: &[Vec<u8>]) -> Option<Vec<f32>> {
+    /// stage P-b); `None` where packet is not this air's. `flags_s` is the time of flags a
+    /// program asked for ahead of the first frame (KISS `TXDELAY`); the air sends at least its
+    /// own.
+    fn packet_audio(&self, _frames: &[Vec<u8>], _flags_s: f64) -> Option<Vec<f32>> {
         None
     }
 

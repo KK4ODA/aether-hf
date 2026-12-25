@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.98.0 |
+| **Version** | 1.99.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | Aether 0.3.0-beta.28 |
 | **Licence** | CC BY 4.0 |
@@ -2098,6 +2098,12 @@ change.
   error-correcting blocks that a TNC without FX.25 still reads as plain AX.25. **HDLC** is plain
   AX.25. **IL2P** is heard only by a TNC that knows IL2P. A change takes effect with the next frame.
   On HF the row is hidden.
+- On Aether FM's air the KISS port works as a packet TNC. Frames a program writes together go in
+  one transmission, one after another, up to 25 seconds, as a hardware TNC sends a window. The
+  program's TXDELAY sets how long the radio is keyed before the first frame. A program on the
+  external programs port that has not said *CHAT ON* does not hold the KISS port's frames back
+  there, so RMS Packet's *Vara FM* and packet channels both work at once. An Aether FM session
+  still holds them until it ends.
 - On Aether FM's air, *Wait for a clear channel* reads the receive audio. A radio whose squelch is
   open gives its noise all the time, and Aether tells that noise from a station by its hiss above
   10 kHz: noise is never read as busy. Before this build, the noise coming back after another
@@ -2626,3 +2632,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.96.0 | 2026-12-25 | Rules files for any country: Setup step 1's **Rules** offers safe mode where Aether has no file for your country, marks a file no local ham has checked as a draft, takes the licence classes from the file, and shows *What this station may do* under the file and class chosen ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules); ADR-0167). |
 | 1.97.0 | 2026-12-25 | A second rules file, *United Kingdom — Ofcom amateur licence*, a draft written from Ofcom's licence conditions; Save sets the ITU region to the file's; the United States file gains 2 m, 1.25 m and 70 cm (data on 70 cm from 430 MHz, §97.303(m)(1)), which RadioPost's forwarding windows read; the *Automatic control* line's tooltip lists the conditions Aether cannot check ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
 | 1.98.0 | 2026-12-25 | The United States rules file is checked: Setup says *Checked by KK4ODA on 2026-12-25* and the Rules list no longer marks it a draft; the United Kingdom file stays a draft ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
+| 1.99.0 | 2026-12-25 | On Aether FM's air the KISS port is a packet TNC: a program's frames go as one transmission, its TXDELAY is kept, and a program on the external programs port no longer holds them back ([KISS programs](#24-kiss-programs); ADR-0125 §7). |

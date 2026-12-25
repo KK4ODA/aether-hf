@@ -1760,6 +1760,7 @@ impl Config {
             wait_for_clear: self.kiss.wait_for_clear,
             max_clients: self.kiss.max_clients,
             trace: self.kiss.trace,
+            packet: self.radio.air == AirKind::Fm,
         }
     }
 

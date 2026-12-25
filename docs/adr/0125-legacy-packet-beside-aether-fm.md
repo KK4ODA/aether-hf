@@ -3,7 +3,7 @@
 **Status:** proposed, 2026-11-14. This is the Aether FM proposal's FM-13
 (`docs/research/aether-fm/00-proposal.md` §D.6, §L), with the author's decision 7 (legacy packet
 from the start). It is its own track: specified now, built in step 10.4 beside the core modem,
-and tested in step 10.5. Built so far (§6): stage P-a and the AFSK half of stage P-b.
+and tested in step 10.5. Built so far (§6): stage P-a and the AFSK half of stage P-b; §7 the KISS port as a packet TNC.
 
 ## 1. Context
 
@@ -135,3 +135,24 @@ The crate, the model, the vectors, the two ports' packet modes, and Setup's pack
   while the air sends packet: `status.kiss.packet_format`, null on HF). FX.25 is the default
   because a TNC without it still reads the AX.25 frame inside. The air's own receiver hears each
   format once (`fm.rs` and `tests/fm_air.rs`).
+
+## 7. The KISS port as a packet TNC (2026-12-25, roadmap P10-11)
+
+On the FM air the KISS port is a packet TNC (`KissConfig.packet`), for programs that run one, such
+as RMS Packet's *KISS ACKMODE* channel. Three rules change there; HF is unchanged.
+
+- **A window in one keying.** Each client's frames carry a group (`kiss:<client>`), and frames of
+  one group queued back to back go as one transmission: one preamble, the frames, one postamble,
+  up to the datagram keying limit (25 s less the key's lead and tail). Each frame is still reported
+  on its own (`datagram-sent`, so ACKMODE answers each). One frame a keying, as before, cost
+  RMS Packet's Winlink Express client its sessions at FRACK 2 s (`03-rms-packet.md` §3.3).
+- **TXDELAY.** A one-byte TXDELAY (units of 10 ms) sets the preamble: its time less the station's
+  own key lead, in flags at 150 a second, never fewer than the air's own 45 flags.
+- **No Winlink priority.** RMS Packet holds the external programs port without `CHAT ON` and runs
+  its packet channel on the KISS port at the same time; Winlink priority had muted that channel
+  (`03-rms-packet.md` §3.2). An Aether FM session still holds packet frames at the station, so the
+  two doors never transmit over each other.
+
+Tests: `kiss::server` (`a_packet_tnc_sends_beside_a_host_without_chat_on_with_its_txdelay_and_group`),
+`tests/fm_air.rs` (`a_kiss_clients_window_goes_in_one_keying_and_each_frame_is_reported`: three
+frames in one keying, each heard and reported).

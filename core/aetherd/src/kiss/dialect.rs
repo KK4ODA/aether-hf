@@ -13,7 +13,8 @@
 //! Also honoured: ACKMODE (0x0C: a two-byte identifier, then an AX.25 frame; the identifier is
 //! sent back once the frame has gone out — `QtTermTCP` and Winlink Express use it to
 //! pace their own AX.25 retries on a slow modem), P and SLOTTIME (they set the client's channel
-//! access). TXDELAY, TXTAIL, FULLDUPLEX, SETHARDWARE and RETURN are accepted and ignored: the
+//! access), and TXDELAY on an air that sends legacy packet (the flags ahead of the frames,
+//! ADR-0125 §7; elsewhere the modem keys with its own lead). TXTAIL, FULLDUPLEX, SETHARDWARE and RETURN are accepted and ignored: the
 //! modem keys the radio with its own lead and tail, is half duplex, and is a TCP port, not a
 //! serial TNC to leave. A frame for any port but 0 is refused: this modem has one.
 
@@ -35,6 +36,8 @@ pub enum KissInput {
     Persistence(u8),
     /// A channel-access parameter: the slot, in 10 ms units.
     SlotTime(u8),
+    /// The time from the key to the first frame, in 10 ms units: used for legacy packet only.
+    TxDelay(u8),
     /// A parameter this modem accepts and does not use, named for the log.
     Ignored(&'static str),
     /// Not something this modem takes, and why.
@@ -63,9 +66,7 @@ pub fn classify(frame: &KissFrame) -> KissInput {
     match frame.command {
         command::DATA => data(0, &frame.data, None),
         // VARA's frame types 1 and 2, unless it is the one-byte parameter of the same number
-        command::TX_DELAY if frame.data.len() == 1 => {
-            KissInput::Ignored("TXDELAY: the modem keys with its own lead")
-        }
+        command::TX_DELAY if frame.data.len() == 1 => KissInput::TxDelay(frame.data[0]),
         command::PERSISTENCE if frame.data.len() == 1 => KissInput::Persistence(frame.data[0]),
         command::TX_DELAY | command::PERSISTENCE => data(frame.command, &frame.data, None),
         command::SLOT_TIME if frame.data.len() == 1 => KissInput::SlotTime(frame.data[0]),
@@ -157,7 +158,7 @@ mod tests {
         // a real TXDELAY or P carries one byte
         assert!(matches!(
             classify(&frame(0, 1, &[50])),
-            KissInput::Ignored(_)
+            KissInput::TxDelay(50)
         ));
         assert_eq!(classify(&frame(0, 2, &[63])), KissInput::Persistence(63));
         assert_eq!(classify(&frame(0, 3, &[10])), KissInput::SlotTime(10));

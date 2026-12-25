@@ -370,6 +370,8 @@ enum Outgoing {
         /// On an air that sends legacy packet, an AX.25 frame's audio, sent in place of
         /// `frames` (ADR-0125 stage P-b).
         packet: Option<Vec<f32>>,
+        /// The references of the other packet frames in the same keying (ADR-0125 §7).
+        also: Vec<String>,
     },
     /// Audio to play as it is: a keying test, or a tune tone.
     Audio {
@@ -2756,10 +2758,13 @@ impl<P: Ptt> Station<P> {
         self.datagram_transmitted(true);
         for dropped in std::mem::take(&mut self.pending) {
             if let Outgoing::Datagram {
-                reference, last, ..
+                reference,
+                last,
+                also,
+                ..
             } = dropped
             {
-                self.refuse_datagram(reference, last, "the transmitter failed");
+                self.refuse_datagram(reference, last, also, "the transmitter failed");
             }
         }
         self.clock.flush_device = true;
@@ -5536,7 +5541,10 @@ impl<P: Ptt> Station<P> {
     /// A datagram's last piece going on the air: the datagram's report waits for its end.
     fn datagram_going(&mut self, reference: Option<String>, last: bool) {
         if last {
-            self.datagrams.on_air = Some(datagrams::OnAir { reference });
+            self.datagrams.on_air = Some(datagrams::OnAir {
+                reference,
+                also: Vec::new(),
+            });
         }
     }
 
@@ -5794,6 +5802,7 @@ impl<P: Ptt> Station<P> {
         let Some(Outgoing::Datagram {
             packet: Some(samples),
             reference,
+            also,
             ..
         }) = self.pending.pop_front()
         else {
@@ -5801,7 +5810,7 @@ impl<P: Ptt> Station<P> {
         };
         self.answer_rendered = None;
         // a packet is always its datagram's one and last transmission
-        self.datagrams.on_air = Some(datagrams::OnAir { reference });
+        self.datagrams.on_air = Some(datagrams::OnAir { reference, also });
         self.render_audio(samples, false);
         self.tx_tag = Some(self.tag(now, Origin::station("packet"), &[], false));
     }
@@ -7053,8 +7062,11 @@ impl<P: Ptt> Station<P> {
             }
             Some(Outgoing::Relay(..)) => self.relay_dropped(now),
             Some(Outgoing::Datagram {
-                reference, last, ..
-            }) => self.refuse_datagram(reference, last, &why),
+                reference,
+                last,
+                also,
+                ..
+            }) => self.refuse_datagram(reference, last, also, &why),
             Some(Outgoing::Frames(frames, _)) if is_beacon(&frames) => {
                 self.beacon_over(false, Some(why));
             }
@@ -15774,6 +15786,8 @@ mod tests {
             persistence: 1.0,
             slot_s: 0.1,
             dial_hz: None,
+            group: None,
+            txdelay_s: 0.0,
         }
     }
 

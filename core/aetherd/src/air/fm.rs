@@ -64,6 +64,16 @@ pub const CEILING_DB: f64 = 0.0;
 /// default, so the far radio's squelch has opened before the first frame.
 pub const PACKET_PREAMBLE_FLAGS: usize = 45;
 
+/// The flags ahead of a packet transmission when a program asked for `flags_s` of them (KISS
+/// `TXDELAY`, less the radio's key lead): never fewer than [`PACKET_PREAMBLE_FLAGS`], since the
+/// far squelch and receiver need them whatever the program thinks, and at most 3 s of them.
+#[must_use]
+pub fn preamble_flags(flags_s: f64) -> usize {
+    // a flag is 8 bits at 1200 Bd: 150 a second
+    let asked = (flags_s.clamp(0.0, 3.0) * 150.0).ceil() as usize;
+    asked.max(PACKET_PREAMBLE_FLAGS)
+}
+
 /// Flags after it, so the last frame's closing flag is not the last thing the far radio
 /// passes before its squelch tail.
 pub const PACKET_POSTAMBLE_FLAGS: usize = 3;
@@ -1235,39 +1245,30 @@ impl Air for FmAir {
     /// the best guess there is of the drive the radio takes cleanly, and a packet TNC on the
     /// other end reads any deviation its limiter passes. [`PACKET_PREAMBLE_FLAGS`] of flags
     /// first, for the far squelch and its receiver's clock.
-    fn packet_audio(&self, frames: &[Vec<u8>]) -> Option<Vec<f32>> {
+    fn packet_audio(&self, frames: &[Vec<u8>], flags_s: f64) -> Option<Vec<f32>> {
+        let preamble = preamble_flags(flags_s);
         // a sine's peak is its RMS times the square root of two
         let amplitude = std::f64::consts::SQRT_2 * rms_of(self.sending.level.level.min(CEILING_DB));
         let rate = AUDIO_RATE as u32;
         let hdlc = || {
-            aether_packet::afsk::modulate(
-                frames,
-                rate,
-                PACKET_PREAMBLE_FLAGS,
-                PACKET_POSTAMBLE_FLAGS,
-                amplitude,
-            )
+            aether_packet::afsk::modulate(frames, rate, preamble, PACKET_POSTAMBLE_FLAGS, amplitude)
         };
         let audio = match self.packet_format {
             PacketFormat::Hdlc => hdlc(),
             PacketFormat::Fx25 => aether_packet::afsk::modulate_fx25(
                 frames,
                 rate,
-                PACKET_PREAMBLE_FLAGS,
+                preamble,
                 PACKET_POSTAMBLE_FLAGS,
                 FX25_CHECK_BYTES,
                 amplitude,
             )
             .expect("16 check bytes is an FX.25 offer"),
             // IL2P carries at most 1023 bytes a frame: a longer one goes as plain HDLC
-            PacketFormat::Il2p => aether_packet::afsk::modulate_il2p(
-                frames,
-                rate,
-                PACKET_PREAMBLE_FLAGS * 8,
-                false,
-                amplitude,
-            )
-            .unwrap_or_else(|_| hdlc()),
+            PacketFormat::Il2p => {
+                aether_packet::afsk::modulate_il2p(frames, rate, preamble * 8, false, amplitude)
+                    .unwrap_or_else(|_| hdlc())
+            }
         };
         Some(audio.iter().map(|&s| s as f32).collect())
     }
@@ -1852,7 +1853,7 @@ mod tests {
         for format in [PacketFormat::Hdlc, PacketFormat::Fx25, PacketFormat::Il2p] {
             tx.set_packet_format(format);
             let audio = tx
-                .packet_audio(std::slice::from_ref(&frame))
+                .packet_audio(std::slice::from_ref(&frame), 0.0)
                 .expect("the FM air sends packet");
             lengths.push(audio.len());
             let mut rx = FmAir::new("W4ODA");
