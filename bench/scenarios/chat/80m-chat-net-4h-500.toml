@@ -5,9 +5,10 @@ bulletin, each station acknowledges it, two report a status, one is given a task
 accepted and then done, net control calls the roll of the net list, checks its net table against
 its own history, and exports the log. Judged on no collision, the net table agreeing with the
 journal at every check, every export holding the journal, and the daemons' memory, open files and
-threads flat from the first round's end to the last. Runs by hand only: the channel server takes
-all seven stations on one core and runs at about 0.6 times real time, 7.5 hours for this net,
-over the weekly's 5-hour limit, so it is kept out of `long/`."""
+threads flat from the first round's end to the last. Runs by hand only: in one process the
+channel server runs it at about 0.6 times real time; with `session_matrix.py --channel-workers 3`
+on four cores, 1.4 times (12132 s of air in 2 h 24 min on 2026-12-25, docs/research/aether-chat/
+05-four-hour-net.md)."""
 tags = ["80m", "chat", "datagram", "multi", "long"]
 bandwidth = 500
 seconds = 15600
