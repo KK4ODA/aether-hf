@@ -55,6 +55,8 @@ def rows(runs: Path) -> list[dict]:
 
 
 def session(kind: str, name: str, seed: int, args: argparse.Namespace) -> dict:
+    if (args.runs / name).exists():
+        raise SystemExit(f"{name} was run before: give --tag for fresh names")
     cmd = [
         sys.executable,
         str(HERE / "section4.py"),
@@ -87,7 +89,7 @@ def session(kind: str, name: str, seed: int, args: argparse.Namespace) -> dict:
 def one(kind: str, name: str, base_seed: int, args: argparse.Namespace) -> dict:
     """A session, run again while it is invalid (a fresh name and seed each time)."""
     for attempt in range(1, TRIES + 1):
-        r = session(kind, f"{name}-a{attempt}", base_seed + attempt, args)
+        r = session(kind, f"{name}{args.tag}-a{attempt}", base_seed + attempt, args)
         if "registration window" in (r.get("reason") or "").lower() or "Registration" in (
             r.get("reason") or ""
         ):
@@ -97,6 +99,10 @@ def one(kind: str, name: str, base_seed: int, args: argparse.Namespace) -> dict:
             )
         if r["verdict"] == "FAIL":
             raise SystemExit(f"FAIL in {name}-a{attempt}: stopping, as asked")
+        if kind == "seed" and r["verdict"] != "delivered":
+            # The session after a seed must have its mail waiting, or it has nothing to
+            # receive and every try of it ends before the cut (k6-3, 2026-12-25).
+            raise SystemExit(f"seed {name}-a{attempt} {r['verdict']}: stopping before its session")
         if r["verdict"] != "invalid":
             return r
     raise SystemExit(f"{name}: invalid {TRIES} times; stopping")
@@ -110,7 +116,19 @@ def main() -> int:
     ap.add_argument("--runs", type=Path, default=s4.RUNS)
     ap.add_argument("--daemon", type=Path, default=s4.DAEMON)
     ap.add_argument("--first", type=int, default=1, help="the first counted session's number")
+    ap.add_argument("--tag", default="", help="added to every session name, e.g. -r")
+    ap.add_argument(
+        "--no-seeds-first",
+        action="store_true",
+        help="send no seed messages before the first session (its mail already waits)",
+    )
+    ap.add_argument(
+        "--extra",
+        help="run one added session of the kind under this name (with its seeds), e.g. x1",
+    )
     args = ap.parse_args()
+    if (args.runs / "hold").exists():
+        raise SystemExit(f"{args.runs / 'hold'} exists: no kind started (remove it to go on)")
     if args.kind == "timing":
         kind = {"T5": "send", "T6": "receive"}[args.which]
         times = [
@@ -138,10 +156,19 @@ def main() -> int:
         one(args.kind, f"k-{args.kind}", 90000 + (1 if args.kind == "drain-b" else 0) * 100, args)
         return 0
     n = NUMBER[args.kind]
+    if args.extra:
+        base = n * 10000 + 900
+        for j in range(SEEDS[args.kind]):
+            one("seed", f"k{n}-{args.extra}-seed{j + 1}", base + 50 + j * 10, args)
+        r = one(args.kind, f"k{n}-{args.extra}", base, args)
+        print(
+            f"EXTRA {n} {args.kind}: {r['session']} {r['verdict']} {r.get('call_to_fq_s') or '-'} s"
+        )
+        return 0
     done = []
     for i in range(args.first, 6):
         base = n * 10000 + i * 100
-        for j in range(SEEDS[args.kind]):
+        for j in range(0 if (args.no_seeds_first and i == args.first) else SEEDS[args.kind]):
             one("seed", f"k{n}-{i}-seed{j + 1}", base + 50 + j * 10, args)
         done.append(one(args.kind, f"k{n}-{i}", base, args))
     print(

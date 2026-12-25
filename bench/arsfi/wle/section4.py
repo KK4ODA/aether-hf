@@ -149,6 +149,10 @@ FIELDS = [
 ]
 
 
+# How long a recall may go without connecting before the client calls again (s).
+RECALL_CONNECT_S = 120.0
+
+
 class RegistrationShown(RuntimeError):
     """Winlink Express showed its Registration window: the run ends here and nothing is closed
     or killed while the window is on screen (it is left for the operator)."""
@@ -625,6 +629,13 @@ class Session:
                     self.registration_shown = True
                     raise RegistrationShown(f"{self.call} shows {title!r}: stopping, as asked")
 
+    def connected_since(self, marks: dict[str, int]) -> bool:
+        assert self.c
+        events = [m for _, m in vara_events(self.c.log_since(marks))]
+        return any(
+            m.startswith("In:") and "CONNECTED" in m and "DISCONNECTED" not in m for m in events
+        )
+
     def disconnected_since(self, marks: dict[str, int]) -> bool:
         assert self.c
         events = [m for _, m in vara_events(self.c.log_since(marks))]
@@ -750,15 +761,26 @@ class Session:
             self.row["cut_after_s"] = f"{(now() - connect).total_seconds():.1f}"
             self.interrupt(kind)
             deadline = connect + dt.timedelta(seconds=self.args.retry_s)
+            recalled = False
             while now() < deadline:
-                self.session_over(max(1.0, (deadline - now()).total_seconds()))
+                left = max(1.0, (deadline - now()).total_seconds())
+                # a recall that has not connected within RECALL_CONNECT_S is made again, up to
+                # the limit: the method says the client calls again until delivered or 20 min,
+                # and a call Winlink Express itself cancels (its busy-channel check, k7-2)
+                # brings no DISCONNECTED to wait for
+                ended = self.session_over(min(left, RECALL_CONNECT_S) if recalled else left)
                 if self.mail_through() and self.c and self.c.alive():
                     # through: let this session end by itself before judging
                     self.session_over(max(1.0, (deadline - now()).total_seconds()))
                     break
                 if now() >= deadline:
                     break
+                if recalled and not ended and self.connected_since(self.try_marks):
+                    # the recall connected: wait for that session to end
+                    self.session_over(max(1.0, (deadline - now()).total_seconds()))
+                    continue
                 self.recall()
+                recalled = True
             if not self.mail_through():
                 self.note(f"the mail is not through {self.args.retry_s:.0f} s after the call")
         else:
@@ -809,10 +831,13 @@ class Session:
             self.start_client()
         time.sleep(self.args.recall_wait_s)
         self.watch_dialogs()
+        assert self.c
+        self.try_marks = self.c.log_marks()
         try:
             self.place_call()
             self.note(f"called again ({self.calls})")
         except AutomationError as error:
+            self.call_marks = self.try_marks
             self.note(f"calling again: {error}")
             time.sleep(10)
 
