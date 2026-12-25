@@ -1,6 +1,8 @@
 """The modem side of one Winlink Express trial of ARSFI's Appendix A screen: two `aetherd` over
 the IONOS channel, held to the wall clock, until ``RUN/stop`` appears or ``--life-s`` passes.
 Winlink Express itself is driven by ``batch.py`` (unattended) or by hand (``WINLINK-EXPRESS.md``).
+A file ``outage`` written in the run's folder, holding a number of seconds, cuts the channel both
+ways for that long (ARSFI Section 4's interruption); each cut is logged in ``outages.log``.
 
     python -m uv run python bench/arsfi/wle/drive.py NAME [WGN|MPG|MPP [0|20|25|30]]
         [--seed N] [--life-s S] [--ports A_CONTROL,A_HOST,B_CONTROL,B_HOST] [--runs DIR]
@@ -83,7 +85,20 @@ def main() -> None:
         found = {w: {"control": st.control, "host": st.host_port} for w, st in run.stations.items()}
         (run_dir / "ports.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
         began = time.monotonic()
+        outages = 0
         while not (run_dir / "stop").exists() and time.monotonic() - began < args.life_s:
+            # Section 4's interruptions: a file ``outage`` holding seconds cuts the path both
+            # ways for that long (the channel server's ``outage S``); it is consumed when read
+            cut = run_dir / "outage"
+            if cut.exists():
+                with contextlib.suppress(OSError, ValueError):
+                    seconds = float(cut.read_text(encoding="utf-8").strip())
+                    cut.unlink()
+                    outages += 1
+                    run.command(f"outage {seconds:g}")
+                    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    with (run_dir / "outages.log").open("a", encoding="utf-8") as f:
+                        f.write(f"{stamp} outage {seconds:g} s (number {outages})\n")
             time.sleep(0.2)
         status, diagnostics = {}, {}
         for w, st in run.stations.items():
