@@ -1453,6 +1453,7 @@ fn dispatch_station<P: Ptt>(station: &mut Station<P>, request: &Request) -> Resp
             Response::ok(id, station.identifier_check(call))
         }
         "regulatory.profile" => Response::ok(id, regulatory_profiles(station)),
+        "regulatory.view" => Response::ok(id, regulatory_view(station, params)),
         "beacon" => beacon(station, params, id, request.connection),
         "beacon.every" => beacon_every(station, params, id),
         "bandwidth.set" => bandwidth_set(station, params, id, request.connection),
@@ -2278,9 +2279,30 @@ fn refused_before_transmitting<P: Ptt>(
 fn regulatory_profiles<P: Ptt>(station: &Station<P>) -> Value {
     let known: Vec<Value> = crate::regulatory::profile::KNOWN
         .iter()
-        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .map(|(id, name)| {
+            let loaded = crate::regulatory::profile::load(id).ok();
+            let region = loaded.as_ref().map(|p| p.itu_region);
+            let check = loaded.map(|p| p.check);
+            json!({ "id": id, "name": name, "check": check, "itu_region": region })
+        })
         .collect();
     json!({ "profile": station.regulatory_profile(), "known": known })
+}
+
+/// `regulatory.view {profile?, class?}`: what a station may do under a rules file, band by
+/// band, for Setup's box (ADR-0167 §2.8). The profile is the station's unless one is named, so
+/// Setup can show a file before it is chosen.
+fn regulatory_view<P: Ptt>(station: &Station<P>, params: &Value) -> Value {
+    use crate::regulatory::{SAFE_MODE, profile, view};
+    let word = |key: &str| params.get(key).and_then(Value::as_str);
+    let id = word("profile").map_or_else(|| station.policy_id().to_owned(), str::to_owned);
+    if id == SAFE_MODE {
+        return view::safe_view();
+    }
+    match profile::load(&id) {
+        Ok(p) => view::view(&p, word("class")),
+        Err(_) => json!({ "id": id, "bands": [] }),
+    }
 }
 
 /// A clause as a sentence of its own: its first letter in capitals.
@@ -3621,7 +3643,7 @@ mod tests {
         us.set_regulatory(Settings {
             profile: "us-fcc-part97".to_owned(),
             control: Some(ControlMode::Automatic),
-            license: Some(LicenseClass::General),
+            license: Some(LicenseClass::GENERAL),
             sideband: Some(Sideband::Usb),
             dial_hz: Some(14_105_000),
             ..Settings::unchecked()

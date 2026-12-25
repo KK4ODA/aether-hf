@@ -120,6 +120,41 @@ const DEBUG_LOST = `(async () => {
 /// Problems found by an expression run in the page: each returns a list of sentences.
 const CHECKS = [
   {
+    scene: "setup-rules",
+    what: "Setup step 1's rules (ADR-0167): a draft file says so, What this station may do follows the licence class, safe mode needs no class and shows no bands",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const us = [...$("reg-profile").options].find((o) => o.value === "us-fcc-part97");
+      if (!us || !us.textContent.includes("draft, not yet checked")) out.push("the US file is not marked a draft: " + us?.textContent);
+      if (![...$("reg-profile").options].some((o) => o.value === "safe")) out.push("Rules offers no safe mode");
+      const box = $("reg-view");
+      if (box.hidden) return out.concat(["What this station may do is hidden under the US file"]);
+      if ($("reg-view-check").dataset.check !== "draft") out.push("the file's line is not marked draft");
+      for (const id of ["reg-view", "reg-view-check", "reg-view-automatic", "reg-view-third", "reg-view-table"])
+        if (!$(id).title && !$(id).closest("[title]")) out.push(id + " has no tooltip");
+      const classes = [...$("reg-license").options].map((o) => o.value).filter(Boolean);
+      if (classes.join() !== "extra,advanced,general,technician,novice") out.push("the classes are " + classes.join());
+      const rows = () => [...$("reg-view-body").rows].map((r) => r.cells[0].textContent);
+      if (!rows().includes("20 m")) out.push("no 20 m row for a General: " + rows().join());
+      $("reg-license").value = "technician";
+      $("reg-license").dispatchEvent(new Event("change"));
+      await sleep(400);
+      if (rows().includes("20 m")) out.push("a Technician is shown 20 m");
+      $("reg-profile").value = "safe";
+      $("reg-profile").dispatchEvent(new Event("change"));
+      await sleep(400);
+      if (box.hidden) out.push("safe mode hides the box");
+      else if (!$("reg-view-table").hidden) out.push("safe mode shows a table of bands");
+      if (!$("reg-view-automatic").textContent.includes("No automatic control")) out.push("safe mode says " + $("reg-view-automatic").textContent);
+      $("reg-profile").value = "none";
+      $("reg-profile").dispatchEvent(new Event("change"));
+      await sleep(200);
+      if (!box.hidden) out.push("None shows the box");
+      return out;
+    })()`,
+  },
+  {
     scene: "setup",
     what: "Setup step 2's + Add a radio and Other radios: the radios listed, and Add radio asks the shell for what the form says",
     page: `(async () => {
@@ -1251,7 +1286,8 @@ async function main() {
   await cdp.open();
   let failed = 0;
   try {
-    for (const check of CHECKS) {
+    const only = process.argv[2];
+    for (const check of CHECKS.filter((c) => !only || c.scene === only)) {
       // a check's own scene, where the manual has no picture of it
       const scene = check.define ?? {...SCENES[check.scene], ...check.with};
       const opened = await openScene(cdp, origin, check.scene, scene);

@@ -307,7 +307,7 @@ pub const RULES: &[Rule] = &[
     },
     // ── the regulatory policy (ADR-0018) ───────────────────────────────────────────
     Rule {
-        options: &["", "none", "us-fcc-part97"],
+        options: &["", "none", "safe", "us-fcc-part97", "uk-ofcom-ofw611"],
         why: "those are the regulatory profiles this version has (empty: not chosen yet)",
         ..rule("regulatory.profile")
     },

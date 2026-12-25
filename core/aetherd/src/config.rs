@@ -2259,11 +2259,11 @@ snr_db = 30.0
 # The rules every transmission is judged against before the radio is keyed (ADR-0018,
 # docs/user/fcc-regulatory-controls.md). Until the profile, the control and the license
 # class are set, nothing is transmitted.
-# profile = "us-fcc-part97"           # or "none" under another administration's rules
+# profile = "us-fcc-part97"           # "uk-ofcom-ofw611", "safe" where no file, or "none"
 # control = "local"                   # local, remote or automatic (§97.109)
-# license_class = "general"           # novice, technician, general, advanced or extra
+# license_class = "general"           # a class the file names (US: novice … extra)
 sideband = "usb"                      # the sideband the radio sends the modem's audio on
-itu_region = 2
+itu_region = 2                        # the file's region (the UK's is 1)
 edge_margin_hz = 50.0                 # room kept at a segment's edges
 band_plan = true                      # say where the voluntary band plan differs
 # dial_hz = 14105000                  # the dial, when the radio cannot report it (serial keying)

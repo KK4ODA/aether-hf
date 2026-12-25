@@ -34,7 +34,9 @@ The voluntary [ARRL band plan](https://www.arrl.org/band-plan) is kept separate:
 
 ## What you tell Aether (Setup, step 1)
 
-* **Rules** — *United States — FCC Part 97*, or *None — I check every transmission myself*.
+* **Rules** — *United States — FCC Part 97*, *No rules file for my country (safe mode)*, or
+  *None — I check every transmission myself*. The US file is a draft: written from the e-CFR,
+  not yet checked line by line by a local ham, and Setup says so; Aether uses all of it.
   Until you choose, nothing is transmitted. (A configuration from before the rules were added, beta.60, is
   brought forward once: an FCC-assigned callsign gets the US profile, and an answer-only station
   gets *Automatic* control. Nothing else is assumed.)
@@ -334,6 +336,15 @@ automatic station also logs the basis for each transmission it was allowed to ma
 
 ## Other countries
 
-The rules live in a profile (`core/aetherd/data/regulatory/us-fcc-part97.json`), and another
-administration's rules are another profile. Until one exists for your country, choose **None** —
-and check every transmission yourself.
+The rules live in a rules file (`core/aetherd/data/regulatory/us-fcc-part97.json`), and another
+administration's rules are another file, written from that regulator's own text and marked a
+draft until a local ham or the national society checks it (ADR-0167). Until one exists for your
+country, choose **No rules file for my country (safe mode)**: you check every transmission, and
+Aether refuses any transmission your station begins by itself under automatic control, since it
+cannot tell where your licence allows unattended operation. Setup step 1's *What this station may
+do* shows what a file allows your licence class, band by band. The United Kingdom's file,
+`uk-ofcom-ofw611.json`, is a draft written from Ofcom's *Amateur Radio Wireless Telegraphy Licence
+Conditions Booklet* (OFW611, 21 February 2024): Schedule 1's bands for the Full, Intermediate and
+Foundation licences, the eleven 5 MHz ranges for Full licensees, and data under automatic control
+wherever the licence allows data, off 5 MHz, with Condition 6's power limits for unattended,
+data and gateway stations as conditions Aether shows but cannot check.

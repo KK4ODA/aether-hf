@@ -7105,7 +7105,7 @@ impl<P: Ptt> Station<P> {
             .policy
             .ceiling(&s, air, direction, &|r| timing.is_floor(r));
         let rung = match self.policy {
-            Policy::NoProfile => None,
+            Policy::NoProfile | Policy::Safe => None,
             // nothing is allowed: the gate refuses whatever the engine offers, and the
             // engine offers the least
             _ => Some(ceiling.rung.unwrap_or(0)),
@@ -7204,12 +7204,14 @@ impl<P: Ptt> Station<P> {
         let policy_state = match &self.policy {
             Policy::Unset => "unset",
             Policy::NoProfile => "none",
+            Policy::Safe => "safe",
             Policy::Rules(_) => "rules",
             Policy::Broken(_) => "broken",
         };
         let profile = self.policy.profile().map(|p| {
             serde_json::json!({
                 "id": p.id, "name": p.name, "authority": p.authority,
+                "check": p.check, "check_sentence": p.check.sentence(),
                 "rules_as_of": p.rules_as_of, "source": p.source,
                 "bandwidth_reading": p.bandwidth.reading,
             })
@@ -7290,6 +7292,12 @@ impl<P: Ptt> Station<P> {
                 "floor": self.policy.safe_dials(&s, floor.audio, direction),
             },
         })
+    }
+
+    /// The policy's identifier: a profile's, `none`, `safe`, or `""` unset.
+    #[must_use]
+    pub fn policy_id(&self) -> &str {
+        self.policy.id()
     }
 
     /// The profile in force, as data.
@@ -10311,7 +10319,7 @@ mod tests {
         crate::regulatory::Settings {
             profile: "us-fcc-part97".to_owned(),
             control: Some(control),
-            license: Some(crate::regulatory::LicenseClass::General),
+            license: Some(crate::regulatory::LicenseClass::GENERAL),
             sideband: Some(crate::regulatory::Sideband::Usb),
             itu_region: 2,
             margin_hz: 50.0,
@@ -10473,7 +10481,12 @@ mod tests {
 
         let mut profile =
             crate::regulatory::profile::load("us-fcc-part97").expect("the profile reads");
-        for privilege in &mut profile.privileges.general {
+        for privilege in profile
+            .privileges
+            .by_class
+            .get_mut("general")
+            .expect("a class")
+        {
             if privilege.range.holds(14_078_000.0, 14_078_000.0) {
                 privilege.emissions = Some(vec!["data".to_owned()]);
             }

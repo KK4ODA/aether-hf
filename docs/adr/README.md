@@ -171,3 +171,4 @@ context → decision → alternatives considered → consequences.
 | [0164](0164-the-dense-rungs.md) | The dense rungs, 20 to 25 at 2300 Hz: 64- and 256-QAM on a layout with fewer pilots, and a channel estimate that needs fewer of them | accepted, built; model and harness only |
 | [0165](0165-the-fast-session.md) | The fast session: one capability bit each way agrees on the dense rungs and twelve data frames a transmission, with no link protocol change | accepted, built; model and harness only |
 | [0166](0166-a-session-varac-keys-stays-under-25-s.md) | A session VarAC keys stays under its 25 s PTT limit: four tone frames a transmission, not five, while VarAC keys the radio | accepted, built; harness only |
+| [0167](0167-country-rules-files.md) | Rules files for every country: a format both Aether and RadioPost read, drafts that work fully but say no local ham has checked them, and safe mode (no automatic control) where no file exists | proposed |
