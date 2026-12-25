@@ -177,12 +177,19 @@ before submitting it. On 2026-12-24 we ran our own run of ARSFI's Appendix A scr
 | Weak path (32 kB at 0 dB, the screen's 5 trials) | MPG 5 of 5 at 1,621 B/min, MPP 5 of 5 at 1,753; the line is 4 of 5 and 1,500 |
 | Weak path, our 20-trial extension | MPG 20 of 20 at 1,689 B/min, MPP 20 of 20 at 1,582 |
 | Section 4: Winlink mail through an isolated test gateway | 33 of 35 sessions delivered; in the 2 others the client was killed and its message stayed whole in its Outbox. None corrupted, lost or delivered twice |
+| Section 4: gateway behaviour, on the scenario harness | Releases the key on its time limit (exactly 8.0 s of 8), and on a host program's failure after a drain of up to 60 s; returns to listening and answers the next call. Busy-channel deferral fails in 9 of 9 draws: with another station's exchange or a steady signal on the channel, the client's first call try overlapped it by 5.4 to 6.8 s |
+| 99 % occupied bandwidth, modem audio only | Widest 2300 Hz state 2,261.7 Hz (the OFDM rungs), inside ARSFI's 2,400 Hz ceiling |
 
 Nothing has been submitted to ARSFI, and ARSFI has neither tested nor accepted Aether. Its own
-test runs on hardware and may give other numbers; the MPP margins are small. The 99 % occupied
-bandwidth report and the gateway demonstrations are not yet done. Every trial, the two attempts
-declared invalid, and the limits are in
-[`bench/arsfi/wle/sub26c/`](bench/arsfi/wle/sub26c/README.md).
+test runs on hardware and may give other numbers; the MPP margins are small. beta.26 holds a
+call only while the channel's audio stands 6 dB over its learned noise floor and for 0.75 s
+after, so it calls into another mode's turnarounds and learns a long signal as noise. The
+bandwidth figure is the modem's audio; the same measure on the radio's output into a dummy load
+is not yet done. Every trial, the two attempts declared invalid, and the limits are in
+[`bench/arsfi/wle/sub26c/`](bench/arsfi/wle/sub26c/README.md); the gateway scenarios are in
+[`bench/arsfi/gateway/`](bench/arsfi/gateway/README.md), the bandwidth measurement in
+[`bench/arsfi/obw.py`](bench/arsfi/obw.py) and its results in
+[`bench/arsfi/obw-beta26.json`](bench/arsfi/obw-beta26.json).
 
 ## Works with Winlink apps
 
