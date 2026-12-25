@@ -143,4 +143,29 @@ Answers so far (the project coordinator's calls, 2026-12-25; the author may chan
 
 - P10-11 and the FM half of P10-12: ADR-0125 §7 (commits 19ace76, 224c997).
 - P10-10: ADR-0125 §8, the AGW port. Its library tests carry a connection between two ports over
-  a perfect radio; P1 to P5 have not run yet.
+  a perfect radio.
+
+## 6. Results
+
+### P1, passed 3 of 3 (2026-12-25)
+
+`bench/scenarios/fm/packet/fm-agw-session.toml` with `tools/agw_client.py` on each daemon
+(`agw-session 10000`, real time, seeds 41, 1041 and 2041): 10 000 bytes each way byte-identical
+and the end heard at both ends in every draw. Reported, not judged: 508 s from the connection to
+both sides having everything (against 67 s of bits each way), 5 collisions a draw.
+
+The first draws failed, and the traces said why before anything changed (ADR-0125 §8):
+
+- T1 counted from when a frame was handed to the modem, not from when it went. A SABM waiting for
+  a clear channel timed out, a second SABM after the UA reset the link, and the sequence numbers
+  parted (one draw carried 10 kB in 523 s with 7 collisions; others not at all).
+- RRs made while the other station's window was still on the air went late and acknowledged only
+  its first frames.
+- T1 (4 s) ran out halfway through the other station's window of four frames (about 7 s at
+  1200 Bd), so polls piled up behind it: 17 to 27 collisions a draw, 7.9 to 9.9 kB of 10 kB within
+  the 667 s budget.
+
+Fixed: a link's timers stand still while its frames wait for the air and T1 restarts when they
+have gone; its next frames are made only then, each with that moment's N(R); T2 waits out the
+other station's burst; T1 stands still while frames are heard. The three draws above ran on that
+build.

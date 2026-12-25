@@ -17,6 +17,10 @@ use aether_packet::connected::{Config, End, Event, Link, State};
 
 use super::frame::{Frame, PID_NONE};
 
+/// Frames handed to the modem that it has not reported in this long count as gone: a modem
+/// that lost its report must not hold a link still for good.
+const UNSENT_GIVE_UP_S: f64 = 120.0;
+
 /// Something the links want done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Out {
@@ -48,6 +52,11 @@ struct Item {
     link: Link,
     /// This end called.
     outgoing: bool,
+    /// Frames handed to the modem and not yet reported sent ([`Links::sent`]). While any wait,
+    /// the link's timers stand still: a repeat made then would only queue behind its frame.
+    unsent: usize,
+    /// When the oldest of them was handed over.
+    unsent_since: f64,
 }
 
 /// A callsign a client registered, and the link that answers calls to it.
@@ -170,6 +179,8 @@ impl Links {
             peer,
             link,
             outgoing: true,
+            unsent: 0,
+            unsent_since: now,
         });
         self.settle(now);
         Ok(())
@@ -229,7 +240,13 @@ impl Links {
             return;
         };
         let (me, peer) = (frame.dest.to_string(), frame.source.to_string());
-        if let Some(index) = self.find(&me, &peer) {
+        let found = self.find(&me, &peer);
+        for (index, item) in self.items.iter_mut().enumerate() {
+            if Some(index) != found {
+                item.link.channel_busy(now);
+            }
+        }
+        if let Some(index) = found {
             self.items[index].link.on_frame(now, bytes);
             self.settle(now);
             return;
@@ -270,6 +287,8 @@ impl Links {
             peer,
             link,
             outgoing: false,
+            unsent: pending.len(),
+            unsent_since: now,
         });
         if !pending.is_empty() {
             self.out.push(Out::Air {
@@ -282,21 +301,48 @@ impl Links {
         self.settle(now);
     }
 
-    /// When [`Links::tick`] next has something to do.
+    /// When [`Links::tick`] next has something to do: links with frames still waiting for the
+    /// air have nothing to do until they go, or until the modem is given up on.
     #[must_use]
     pub fn deadline(&self) -> Option<f64> {
         self.items
             .iter()
-            .filter_map(|i| i.link.deadline())
+            .filter_map(|i| {
+                if i.unsent == 0 {
+                    i.link.deadline()
+                } else {
+                    Some(i.unsent_since + UNSENT_GIVE_UP_S)
+                }
+            })
             .min_by(f64::total_cmp)
     }
 
     /// Run the timers due at `now`.
     pub fn tick(&mut self, now: f64) {
         for item in &mut self.items {
-            if item.link.deadline().is_some_and(|d| now >= d) {
+            if item.unsent > 0 && now >= item.unsent_since + UNSENT_GIVE_UP_S {
+                // the modem never said: the frames count as gone, and the link's own repeats
+                // recover what did not go
+                item.unsent = 0;
+                item.link.on_sent(now);
+            }
+            if item.unsent == 0 && item.link.deadline().is_some_and(|d| now >= d) {
                 item.link.tick(now);
             }
+        }
+        self.settle(now);
+    }
+
+    /// One frame of `link`'s left the transmitter, or will never go (the modem refused it or
+    /// cut it short: the link's own repeats then recover it). When the link has none left
+    /// waiting, its T1 counts from now.
+    pub fn sent(&mut self, now: f64, link: u64) {
+        let Some(item) = self.items.iter_mut().find(|i| i.id == link) else {
+            return;
+        };
+        item.unsent = item.unsent.saturating_sub(1);
+        if item.unsent == 0 {
+            item.link.on_sent(now);
         }
         self.settle(now);
     }
@@ -310,11 +356,19 @@ impl Links {
         self.find(&me, &peer)
     }
 
-    /// Collect every link's frames, data and events, and drop the links that ended.
-    fn settle(&mut self, _now: f64) {
+    /// Collect every link's frames, data and events, and drop the links that ended. A link
+    /// whose last frames have not gone keeps its next ones until they have: they are made
+    /// as they leave, with what the link knows then (`Link::take_frames`), one keying at a time.
+    fn settle(&mut self, now: f64) {
         for index in 0..self.items.len() {
-            let frames = self.items[index].link.take_frames();
+            let frames = if self.items[index].unsent == 0 {
+                self.items[index].link.take_frames()
+            } else {
+                Vec::new()
+            };
             if !frames.is_empty() {
+                self.items[index].unsent = frames.len();
+                self.items[index].unsent_since = now;
                 self.out.push(Out::Air {
                     link: self.items[index].id,
                     frames,
@@ -405,12 +459,14 @@ mod tests {
                     for o in out {
                         moved = true;
                         match o {
-                            Out::Air { frames, .. } => {
+                            Out::Air { link, frames } => {
                                 self.keyings += 1;
                                 for f in frames {
                                     if from_a {
+                                        self.a.sent(self.now, link);
                                         self.b.heard(self.now, &f);
                                     } else {
+                                        self.b.sent(self.now, link);
                                         self.a.heard(self.now, &f);
                                     }
                                 }

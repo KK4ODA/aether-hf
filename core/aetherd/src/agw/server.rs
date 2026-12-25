@@ -146,6 +146,8 @@ struct Shared {
     notes: Mutex<Vec<Note>>,
     quiet: Mutex<Vec<(String, Instant)>>,
     next_id: AtomicU64,
+    /// The next frame's reference, by which the modem's `datagram-sent` names it.
+    next_ref: AtomicU64,
     /// Frames for the modem, a link's (or a client's) at a time, to the sending thread.
     air: Mutex<mpsc::Sender<(String, Vec<Vec<u8>>)>>,
 }
@@ -216,8 +218,10 @@ impl Shared {
         for o in out {
             match o {
                 Out::Air { link, frames } => {
-                    let count = frames.len();
-                    self.trace(|| format!("link {link}: {count} frame(s) to the modem"));
+                    self.trace(|| {
+                        let said: Vec<String> = frames.iter().map(|f| describe(f)).collect();
+                        format!("link {link}: to the modem {}", said.join(", "))
+                    });
                     self.to_air(format!("agw:link:{link}"), frames);
                 }
                 Out::Client { client, frame } => {
@@ -250,6 +254,38 @@ impl Shared {
             target.closer.close();
         }
     }
+}
+
+/// A frame as a trace line names it: `SRC>DST` and its kind, with N(S), N(R) and P/F, the way
+/// AX.25 2.0 §4.3 lays out the control byte.
+fn describe(bytes: &[u8]) -> String {
+    let Ok(frame) = aether_packet::ax25::decode(bytes) else {
+        return format!("{} undecodable bytes", bytes.len());
+    };
+    let c = frame.control;
+    let pf = if c & 0x10 == 0 { "" } else { " P/F" };
+    let kind = if c & 0x01 == 0 {
+        format!("I ns={} nr={} {}B", (c >> 1) & 7, c >> 5, frame.info.len())
+    } else if c & 0x03 == 0x01 {
+        let name = match c & 0x0F {
+            0x01 => "RR",
+            0x05 => "RNR",
+            0x09 => "REJ",
+            _ => "S?",
+        };
+        format!("{name} nr={}", c >> 5)
+    } else {
+        match c & !0x10 {
+            0x2F => "SABM".to_owned(),
+            0x43 => "DISC".to_owned(),
+            0x63 => "UA".to_owned(),
+            0x0F => "DM".to_owned(),
+            0x87 => "FRMR".to_owned(),
+            0x03 => "UI".to_owned(),
+            other => format!("U {other:#04x}"),
+        }
+    };
+    format!("{}>{} {kind}{pf}", frame.source, frame.dest)
 }
 
 /// A running AGW port. Stops, and disconnects its clients, when dropped.
@@ -333,6 +369,7 @@ impl AgwServer {
             notes: Mutex::new(Vec::new()),
             quiet: Mutex::new(Vec::new()),
             next_id: AtomicU64::new(1),
+            next_ref: AtomicU64::new(1),
             air: Mutex::new(air),
         });
         shared.note(false, format!("listening on {address}"));
@@ -817,8 +854,22 @@ fn spawn_sender(
         .map_err(|e| format!("cannot start the AGW sending thread: {e}"))
 }
 
+/// A link's frame reported gone, sent or not, from its reference (`agw:link:<id>:<n>`) or
+/// its group (`agw:link:<id>`): the link's timers run again once none wait (`Links::sent`).
+fn frame_gone(shared: &Shared, reference: &str) {
+    let mut parts = reference.split(':');
+    if parts.next() != Some("agw") || parts.next() != Some("link") {
+        return;
+    }
+    if let Some(link) = parts.next().and_then(|id| id.parse::<u64>().ok()) {
+        shared.with_links(|links, now| links.sent(now, link));
+    }
+}
+
 fn send_one(shared: &Shared, handle: &ControlHandle, group: &str, frame: &[u8]) {
+    let reference = format!("{group}:{}", shared.next_ref.fetch_add(1, Ordering::SeqCst));
     let params = json!({
+        "ref": reference,
         "data": to_base64(frame),
         "frame_type": 0,
         "wait_for_clear": true,
@@ -849,6 +900,7 @@ fn send_one(shared: &Shared, handle: &ControlHandle, group: &str, frame: &[u8]) 
                     true,
                     format!("a frame was not sent: {why}"),
                 );
+                frame_gone(shared, group);
                 return;
             }
             Err(error) => {
@@ -870,13 +922,21 @@ fn spawn_hub(shared: Arc<Shared>, handle: &ControlHandle) -> Result<(), String> 
         .name("aetherd-agw-hub".to_owned())
         .spawn(move || {
             while shared.running.load(Ordering::SeqCst) {
-                if let Ok(event) = events.recv_timeout(POLL)
-                    && event.event == "packet"
-                    && let Some(bytes) = event.data["data"].as_str().and_then(from_base64)
-                {
-                    shared.with_status(|s| s.frames_in += 1);
-                    monitor(&shared, &bytes);
-                    shared.with_links(|links, now| links.heard(now, &bytes));
+                match events.recv_timeout(POLL) {
+                    Ok(event) if event.event == "packet" => {
+                        if let Some(bytes) = event.data["data"].as_str().and_then(from_base64) {
+                            shared.with_status(|s| s.frames_in += 1);
+                            monitor(&shared, &bytes);
+                            shared.trace(|| format!("heard {}", describe(&bytes)));
+                            shared.with_links(|links, now| links.heard(now, &bytes));
+                        }
+                    }
+                    Ok(event) if event.event == "datagram-sent" => {
+                        if let Some(reference) = event.data["ref"].as_str() {
+                            frame_gone(&shared, reference);
+                        }
+                    }
+                    _ => {}
                 }
                 shared.with_links(|links, now| {
                     if links.deadline().is_some_and(|d| now >= d) {
@@ -988,6 +1048,13 @@ mod tests {
                             to.publish(&Event {
                                 event: "packet".to_owned(),
                                 data: json!({"data": command.request.params["data"].clone()}),
+                            });
+                            from.publish(&Event {
+                                event: "datagram-sent".to_owned(),
+                                data: json!({
+                                    "ref": command.request.params["ref"].clone(),
+                                    "sent": true,
+                                }),
                             });
                         }
                         let _ = command
