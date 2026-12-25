@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aether-box"
-version = "0.3.0-beta.27"
+version = "0.3.0-beta.28"
 dependencies = [
  "ring",
  "serde_json",
@@ -19,21 +19,21 @@ dependencies = [
 
 [[package]]
 name = "aether-chat"
-version = "0.3.0-beta.27"
+version = "0.3.0-beta.28"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "aether-fec"
-version = "0.3.0-beta.27"
+version = "0.3.0-beta.28"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "aether-link"
-version = "0.3.0-beta.27"
+version = "0.3.0-beta.28"
 dependencies = [
  "aether-phy",
  "serde_json",
@@ -41,14 +41,14 @@ dependencies = [
 
 [[package]]
 name = "aether-packet"
-version = "0.3.0-beta.27"
+version = "0.3.0-beta.28"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "aether-phy"
-version = "0.3.0-beta.27"
+version = "0.3.0-beta.28"
 dependencies = [
  "aether-fec",
  "rustfft",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "aether-phy-fm"
-version = "0.3.0-beta.27"
+version = "0.3.0-beta.28"
 dependencies = [
  "aether-fec",
  "aether-phy",
@@ -67,7 +67,7 @@ dependencies = [
 
 [[package]]
 name = "aetherd"
-version = "0.3.0-beta.27"
+version = "0.3.0-beta.28"
 dependencies = [
  "aether-chat",
  "aether-fec",
