@@ -144,6 +144,7 @@ class _Source:
         profile: str | None,
         *,
         windows: Sequence[tuple[float, float]] | None = None,
+        rhythm_in_windows: bool = False,
     ) -> None:
         self.fs = float(fs)
         self.offset_hz = float(offset_hz)
@@ -151,8 +152,16 @@ class _Source:
         ss = np.random.SeedSequence(seed)
         sched, wave, fade = ss.spawn(3)
         self._rng_wave = np.random.default_rng(wave)
-        pattern = self._pattern if windows is None else _windows_pattern(windows)
+        # ``rhythm_in_windows``: the kind's own rhythm, heard only inside the windows (another
+        # station's exchange that starts and ends), where windows alone key it steadily
+        gated = windows is not None and rhythm_in_windows
+        pattern = self._pattern if windows is None or gated else _windows_pattern(windows)
         self._schedule = _Schedule(self.fs, np.random.default_rng(sched), pattern)
+        self._gate = (
+            _Schedule(self.fs, np.random.default_rng(0), _windows_pattern(windows))
+            if gated and windows is not None
+            else None
+        )
         self._fading = (
             WattersonChannel(profile, self.fs, seed=int(fade.generate_state(1)[0]))
             if profile is not None
@@ -172,6 +181,8 @@ class _Source:
         if n <= 0:
             return np.zeros(0, dtype=np.complex128)
         env = self._schedule.envelope(self._n, n)
+        if self._gate is not None:
+            env = env * self._gate.envelope(self._n, n)
         x = self._waveform(n) * env
         t = (self._n + np.arange(n)) / self.fs
         x = x * np.exp(2j * np.pi * self.offset_hz * t)
@@ -203,13 +214,22 @@ class OfdmArqStation(_Source):
         seed: int = 0,
         profile: str | None = None,
         windows: Sequence[tuple[float, float]] | None = None,
+        rhythm_in_windows: bool = False,
     ) -> None:
         self.partner = 10.0 ** (partner_db / 20.0)
         self.freqs = (np.arange(carriers) - (carriers - 1) / 2.0) * spacing_hz
         self.useful = round(fs / spacing_hz)
         self.cp = self.useful // 4
         self._symbol: ComplexArray = np.zeros(0, dtype=np.complex128)
-        super().__init__(fs, offset_hz, power_db, seed, profile, windows=windows)
+        super().__init__(
+            fs,
+            offset_hz,
+            power_db,
+            seed,
+            profile,
+            windows=windows,
+            rhythm_in_windows=rhythm_in_windows,
+        )
 
     def _pattern(self, rng: np.random.Generator) -> list[tuple[float, float]]:
         out = [
@@ -259,13 +279,22 @@ class PactorStation(_Source):
         seed: int = 0,
         profile: str | None = None,
         windows: Sequence[tuple[float, float]] | None = None,
+        rhythm_in_windows: bool = False,
     ) -> None:
         self.partner = 10.0 ** (partner_db / 20.0)
         self.sps = round(fs / self.BAUD)
         self._phase = np.zeros(2)
         self._pending: ComplexArray = np.zeros(0, dtype=np.complex128)
         self._t = 0
-        super().__init__(fs, offset_hz, power_db, seed, profile, windows=windows)
+        super().__init__(
+            fs,
+            offset_hz,
+            power_db,
+            seed,
+            profile,
+            windows=windows,
+            rhythm_in_windows=rhythm_in_windows,
+        )
 
     def _pattern(self, rng: np.random.Generator) -> list[tuple[float, float]]:
         gap = (self.CYCLE_S - self.PACKET_S - self.CONTROL_S) / 2.0

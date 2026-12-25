@@ -1,0 +1,31 @@
+name = "g2-key-watchdog-2300"
+description = """ARSFI Section 4, PTT release on timeout: the gateway station's key watchdog set to
+8 s (`max_key_s`), then a 10 s tuner tone asked of it. The watchdog must release the key at 8 s;
+the gateway must then answer a call and carry mail with nobody touching it."""
+tags = ["arsfi", "gateway", "host"]
+bandwidth = 2300
+seconds = 700
+seed = 102
+max_speed = 3
+
+[stations.a]
+callsign = "KE4QCM"
+host = true
+[stations.b]
+callsign = "KK4ODA"
+host = true
+max_key_s = 8.0
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[script]
+steps = ["host a client", "host b trimode", "wait 10", "tuner b 10", "wait 20", "host-connect", "host-send 2000", "host-reply 2000", "host-disconnect"]
+
+[expect]
+connected = true
+delivered = true
+clean_end = true
+idle = true

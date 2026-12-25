@@ -129,6 +129,26 @@ def test_a_source_keyed_on_windows_is_on_exactly_through_them() -> None:
         assert (power[outside] == 0.0).all(), name
 
 
+def test_a_source_keeps_its_rhythm_inside_windows_when_asked() -> None:
+    # Another station's exchange that starts and ends: its own bursts, answers and gaps,
+    # heard only inside the windows, silent outside them
+    windows = [(2.0, 14.0)]
+    block = int(0.01 * FS)
+    for source in (
+        OfdmArqStation(FS, 200.0, 0.0, seed=5, windows=windows, rhythm_in_windows=True),
+        PactorStation(FS, -600.0, 0.0, seed=6, windows=windows, rhythm_in_windows=True),
+    ):
+        x = source.next(int(16 * FS))
+        power = np.mean(np.abs(x.reshape(-1, block)) ** 2, axis=1)
+        t = (np.arange(len(power)) + 0.5) * block / FS
+        inside = (t >= 2.02) & (t < 13.98)
+        outside = (t < 1.98) | (t >= 14.02)
+        name = type(source).__name__
+        assert (power[outside] == 0.0).all(), name
+        assert (power[inside] > 0.05).mean() > 0.5, name
+        assert (power[inside] == 0.0).any(), name  # its own gaps
+
+
 def test_a_carrier_is_one_steady_tone_at_its_offset_and_power() -> None:
     x = Carrier(FS, -800.0, 6.0).next(int(2 * FS))[100:]  # past its 5 ms rise
     assert np.allclose(np.abs(x), 10 ** (6.0 / 20.0))

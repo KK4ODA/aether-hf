@@ -403,13 +403,19 @@ def extras_for(scenario: dict, at: str, snr_db: float | None, seed: int) -> list
                     partner_db=q.get("partner_db", -6.0),
                     carriers=int(q.get("carriers", 48)),
                     spacing_hz=float(q.get("spacing_hz", 50.0)),
+                    rhythm_in_windows=bool(q.get("rhythm_in_windows", False)),
                     **common,
                 )
             )
         elif kind == "pactor":
             out.append(
                 PactorStation(
-                    BASEBAND_RATE, offset, power, partner_db=q.get("partner_db", -6.0), **common
+                    BASEBAND_RATE,
+                    offset,
+                    power,
+                    partner_db=q.get("partner_db", -6.0),
+                    rhythm_in_windows=bool(q.get("rhythm_in_windows", False)),
+                    **common,
                 )
             )
         elif kind == "rtty":

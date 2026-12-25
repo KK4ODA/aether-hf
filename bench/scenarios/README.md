@@ -87,6 +87,8 @@ kind = "ofdm-arq"           # ofdm-arq (VARA-class), pactor, rtty, ft8 (`count` 
                             # carrier (a steady tone: a broadcast carrier, a key held down)
 windows = [[60, 80]]        # on exactly through these [start, end] seconds of air, steady,
                             # instead of the kind's own rhythm
+rhythm_in_windows = false   # ofdm-arq, pactor: keep the kind's own rhythm (bursts, the
+                            # partner's answers, gaps) and hear it only inside `windows`
 at = "both"
 audio_hz = 2600             # its centre, in the receiver's audio
 power_db = -6.0             # against this session's signal

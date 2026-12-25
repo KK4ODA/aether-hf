@@ -1342,6 +1342,13 @@ def step(run: Run, text: str) -> bool:
         who, _, hz = arg.partition(" ")
         call(run.stations[who].control, "frequency.set", {"hz": int(hz)})
         return True
+    if word == "tuner":
+        # `tuner b 10`: a tuner tone of S seconds at station b (the control API's `tune`): with
+        # the station's `max_key_s` under S, the key watchdog's cut is what shows
+        who, _, seconds = arg.partition(" ")
+        answer = call(run.stations[who].control, "tune", {"duration_s": float(seconds)})
+        run.transfers.append(f"tuner tone: {answer.get('error') or 'accepted'}")
+        return "error" not in answer
     if word == "call":
         # `call c N0NE call_s=200`: station c calls one that is not there and the script goes
         # on: tries another station hears and may not read, on its dial (ADR-0129 §17)
@@ -1436,6 +1443,11 @@ def step(run: Run, text: str) -> bool:
             greet=int(options.get("greet", 0)),
         )
         run.wait("host attached", lambda: False, 2, note=False)
+        return True
+    if word == "host-vanish":
+        # `host-vanish b`: the program dies, a crash or Task Manager: its connections close
+        # with no DISCONNECT; `host b trimode` again is the program started again
+        run.hosts[arg or "a"].close()
         return True
     if word == "host-connect":
         # `host-connect [c]`: a client (a unless named) calls the gateway, b

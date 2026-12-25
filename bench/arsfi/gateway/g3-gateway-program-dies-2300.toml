@@ -1,0 +1,30 @@
+name = "g3-gateway-program-dies-2300"
+description = """ARSFI Section 4, PTT release on host failure and return to listening: the
+gateway's program dies 30 s into sending 20 kB (its connections close with no DISCONNECT). The
+station must close the session and stop transmitting by itself; the program is then started
+again and the next call must be answered and carry mail with nobody touching the modem."""
+tags = ["arsfi", "gateway", "host", "robustness"]
+bandwidth = 2300
+seconds = 900
+seed = 103
+max_speed = 3
+
+[stations.a]
+callsign = "KE4QCM"
+host = true
+[stations.b]
+callsign = "KK4ODA"
+host = true
+
+[path]
+profile = "good"
+snr_db = 10.0
+cfo_hz = 2.0
+
+[script]
+steps = ["host a client", "host b trimode", "host-connect", "host-send 200", "host-write 20000 b", "wait 30", "host-vanish b", "wait_idle 240", "host b trimode", "wait 5", "host-connect", "host-send 2000", "host-reply 2000", "host-disconnect"]
+
+[expect]
+connected = true
+delivered = true
+idle = true
