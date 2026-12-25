@@ -129,8 +129,8 @@ did on their second call. It is an addition, not a substitute.
 ## Where this record differs from ARSFI's own run
 
 These are differences in the bench, not in the modem, stated so that ARSFI's own run can be
-compared item by item. The first two are settled by ARSFI: its own test on its hardware IONOS SIM,
-and an agreed S:N calibration at 0 dB. The others are bench steps that cannot move a figure.
+compared item by item. ARSFI's own test on its hardware IONOS SIM settles the first two. The others
+are bench steps that cannot move a figure.
 
 - **The channel runs in software**, through two resamplers (48 to 44.1 kHz and back), not in an
   IONOS SIM box between two sound cards. The firmware's code is the same. ARSFI's own test on its
@@ -140,7 +140,7 @@ and an agreed S:N calibration at 0 dB. The others are bench steps that cannot mo
   more than its OFDM frames under the same fixed noise. The noise itself was set as A2 calibrates
   it, against the measured mean square of the modem's transmit audio with the noise off (within
   0.5 dB of the OFDM frames' level on both channels and both directions). The calibration is
-  stated in full so that it can be agreed with ARSFI.
+  stated in full so that ARSFI can compare its own setting with it.
 - **Twenty weak trials a channel**, not five. All twenty delivered on both channels.
 - **Bench steps during Section 4** (each in `record-beta26/section4-notes.md`, with its time):
   - Winlink Express's registration reminder opened at k2-4 before the call. Its three tries are
