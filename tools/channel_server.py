@@ -1175,7 +1175,7 @@ def path_out(
     x = audio[tx] if heard else np.zeros_like(audio[tx])
     if tx != main_peer(rx):
         x = x * gain
-    return path.process(x, keyed=keyed and heard)  # type: ignore[no-any-return]
+    return path.process(x, keyed=keyed and heard)
 
 
 def path_worker(conn: object, paths: dict, gains: dict) -> None:
