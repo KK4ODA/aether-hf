@@ -1,6 +1,6 @@
 # Aether Chat: the four-hour net
 
-Status: criteria written 2026-12-25, before any run. Results follow below them.
+Status: criteria written 2026-12-25, before any run; run the same day: pass on all eight.
 
 The four-hour net (`bench/scenarios/chat/80m-chat-net-4h-500.toml`, ADR-0162 §5) is step 6's
 last gate. On 2026-12-19 it stopped at 4497 of its 15600 s of air (`04-gates-5b-6.md`): the
@@ -52,3 +52,48 @@ Before the long run, a one-round copy of the net runs on the server as it was an
 with 3 workers. The harness takes its steps by the air clock read in wall time, so two runs are
 two draws, not copies: they are compared on C1 to C8 and on air time, and the bit-for-bit check
 above is what says the channel is the same.
+
+## One round on both servers
+
+`80m-chat-net-4h-500` with `repeat = 1`, the same daemon:
+
+| | Server as it was | 3 workers |
+|---|---|---|
+| Verdict | PASS | PASS |
+| Air | 1013.4 s | 1013.4 s |
+| Wall | 1354 s (0.75 times real time) | 715 s (1.42 times real time) |
+| Roll call | 6 of 6 in 90.5 s | 6 of 6 in 90.5 s |
+| Net check | 6 rows, 6 with a status, 1 with a task, 6 acknowledged | the same |
+| Export | 19 rows | 19 rows |
+| Collisions | 0 | 0 |
+| Keyings | net control 11, the others 2 to 5 each | the same counts, each within 60 ms |
+
+The keyings differ by up to 60 ms because the harness lands a step a block or so apart from one run
+to the next.
+
+## The run
+
+2026-12-25, 19:41 to 22:05 UTC, 8660 s of wall time for 12132 s of air (1.40 times real time).
+All twelve rounds' steps ran in 12132 s of air. The scenario's 15600 s is its budget, so the net
+ended there, 3 h 22 min of air.
+
+| | Criterion | Result | |
+|---|---|---|---|
+| C1 | Collisions | 0; radiated, VOX and guard overlap 0.0 s; no dial fault | pass |
+| C2 | Harness invariants | none broken | pass |
+| C3 | Rounds run | 12 of 12, in 12132 s of 15600 | pass |
+| C4 | Roll calls | 12, each 6 of 6 in 90.5 s | pass |
+| C5 | Net table | agreed with the journal at all 12 checks | pass |
+| C6 | Net table filled | every check: 6 rows, 6 with a status, 1 with a task, 6 acknowledged the bulletin | pass |
+| C7 | Exports | 12, 19 to 228 rows, each holding the journal | pass |
+| C8 | Resources | memory −6 to +2 MB a daemon, open files 7 to 7, threads 5 to 5 | pass |
+
+Net control keyed 132 times, WC4Y (the task's station) 60, ND1J and KE4QCM (the status
+reports) 36 each, the other three stations 24 each.
+
+## Verdict
+
+The four-hour net passes on every criterion: twelve rounds with seven stations, no collision, every
+roll call 6 of 6, the net table right and full at each check, and no daemon growing. Step 6's gate
+is met. The scenario now runs in under two and a half hours of wall time with `--channel-workers
+3` on a four-core machine, so it fits the weekly's 5-hour `long` job if it is wanted there.
