@@ -97,3 +97,36 @@ station's, from the channel's record (`channel.json`), lead and tail included.
   author with its numbers; it does not pass by rule.
 - **K4 passes:** the unit test holds the station's own limit for a Winlink program (no `CHAT
   ON`), for a program that leaves, and for a station Aether keys itself.
+
+## 5. Ten more draws at 500 Hz (rule written before they ran)
+
+K3's miss at 500 Hz is tested again on ten new draws of `80m-varac-keyed-weak-file-500`
+(variants 3 to 12, seeds 3166 to 12166), each run on both builds. They are judged on their own:
+the median of their ten paired air-time ratios must be at most 1.10, and K1 and K2 must hold on
+them. The first three draws are reported beside them and not pooled in. If the ten pass, the
+change merges; if they miss, it waits for the author, since moving a line after seeing a result
+is the author's decision.
+
+Results (2026-12-25, both builds, the ten draws on their own):
+
+| Draw | Longest keying before | Now | Air before | Air now | Ratio | 3 kB file before | Now |
+|---|---|---|---|---|---|---|---|
+| 3166 | 25.1 s | 19.8 s | 439.2 s | 458.7 s | 1.044 | 259 s | 257 s |
+| 4166 | 25.1 s | 19.8 s | 432.2 s | 455.7 s | 1.054 | 253 s | 278 s |
+| 5166 | 25.1 s | 19.8 s | 417.6 s | 496.3 s | 1.188 | 232 s | 257 s |
+| 6166 | 25.1 s | 21.9 s | 472.9 s | 473.8 s | 1.002 | 283 s | 273 s |
+| 7166 | 25.1 s | 19.8 s | 430.6 s | 450.2 s | 1.046 | 256 s | 273 s |
+| 8166 | 27.7 s | 19.8 s | 450.5 s | 473.2 s | 1.050 | 246 s | 257 s |
+| 9166 | 25.1 s | 21.9 s | 470.0 s | 353.6 s | 0.752 | 264 s | over 300 s |
+| 10166 | 25.1 s | 19.8 s | 416.7 s | 431.6 s | 1.036 | 256 s | 254 s |
+| 11166 | 25.1 s | 19.8 s | 427.6 s | 452.0 s | 1.057 | 253 s | 270 s |
+| 12166 | 27.7 s | 19.8 s | 431.5 s | 478.9 s | 1.110 | 257 s | 267 s |
+
+- **K1 passes:** the build before keyed 25.1 or 27.7 s in all ten draws; now 21.9 s at most.
+- **K3 passes:** the median ratio of the ten is 1.048 (1.050 without draw 9166).
+- **K2 misses by one draw.** No overlap on either build, but in draw 9166 the 3 kB file took
+  302 s of air, past the scenario's 300 s budget (`transfer_s`), so the harness counts it as not
+  delivered and its run ended there (hence its short air). All 3,000 bytes reached the program, at
+  317.6 s on its clock against the send at 15.3 s. The build before delivered ten of ten.
+
+By §5's rule a miss waits for the author.
