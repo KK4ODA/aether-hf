@@ -113,6 +113,17 @@ the harness's FM channel at 20 dB CNR unless a criterion says otherwise.
 - **P4 (both doors, the container's part).** One daemon with a VARA-door stand-in attached (no
   `CHAT ON`) and a packet client on its AGW or KISS port. Pass: the packet client's frames go out
   while the VARA door has no session, and wait while it has one.
+  How it is judged, settled before the first run (2026-12-25): station a is one FM daemon with a
+  program on its external programs port that opens as Winlink Express does (`PUBLIC ON`,
+  `MYCALL`, `LISTEN ON`, never `CHAT ON`) and a KISS client that writes one AX.25 UI frame every
+  10 s of air from the start. Station b is a second FM daemon with the same kind of program,
+  listening. a's program calls b's, sends 3 000 bytes, gets 600 back and hangs up; then 30 s of
+  idle; over and over for 10 minutes. A fault is any transmission of a with cause `packet` keyed
+  while a's own state was not `Idle` (the channel server records the station's state at each
+  keying). The frames must also go out between sessions: every UI frame written more than 30 s
+  before the script's end is heard at b (b's `packet: heard W4ODA` lines), else a fault. Pass: no
+  fault in 3 draws. Valid when 55 frames or more were written, 5 or more sessions came up and
+  ended, the program never said `CHAT ON`, no audio was dropped and the script ran to its end.
 - **P5 (interoperability, ADR-0125 K2's Dire Wolf half).** Dire Wolf 1.7, built from source in the
   container, as the other station through the channel server's audio. Pass: UI frames both ways,
   and a connected session carrying 10 kB both ways byte-identical, in 1 of 1 trial each way.
@@ -252,3 +263,12 @@ invalid set invalid, the second set 0, 0 and 0.
 P1 and P2 on the same build, three draws each: both passed 3 of 3, P1 in 527 to 539 s (516 to 529
 before), P2 in 572 to 581 s (563 to 579 before). Neither has a third station, so nothing there
 holds for a reservation.
+
+### P4, passed 3 of 3 (2026-12-25)
+
+Seeds 71, 1071 and 2071 on the build with packet frames waiting out a session. In each, a's program
+(no `CHAT ON` in any draw) brought up and ended 12 sessions; the KISS client wrote 61 UI frames;
+none was keyed while a's state was other than `Idle`; b heard 61, 60 and 61 of them, all of the
+due ones. The frames that met a session waited for its end and went out together after it: 61
+frames in 46 to 48 transmissions. 605 to 607 s each. A one-cycle try ran first to check the judge
+and the scenario (it found the stations needed `host = true`); it is not a draw.
