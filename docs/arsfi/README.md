@@ -29,7 +29,7 @@ the invalid ones included, is under `bench/arsfi/record-beta26/`.
 | 99 % occupied bandwidth, audio | Widest 2300 Hz state 2,261.7 Hz, under the 2,400 Hz ceiling | `bench/arsfi/obw.py`, `bench/arsfi/obw-beta26.json` |
 | Key-time watchdog | Released at exactly the 8.0 s limit set | `bench/arsfi/gateway/` |
 | Winlink program dies mid-session, gateway side and client side | Session closes in order, station idle, next call answered | `bench/arsfi/gateway/` |
-| Busy-channel deferral | Fails in 9 of 9 draws | `bench/arsfi/gateway/` |
+| Busy-channel deferral | Fails in 9 of 9 draws; reported as a limitation | `bench/arsfi/gateway/` |
 
 ## Not yet done
 
@@ -37,5 +37,4 @@ the invalid ones included, is under `bench/arsfi/record-beta26/`.
   The audio measurement above is Part A.
 * A support contact.
 * The claimed path and the list of limitations, which the author writes. The busy-channel
-  result above is one of them unless a new build fixes it, and a new build would mean running
-  the screen again on it.
+  result above is one of them.

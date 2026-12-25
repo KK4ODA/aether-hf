@@ -36,9 +36,8 @@ longer than the 0.75 s hangover, so the call goes in the gap and the next burst 
 and a burst longer than a few seconds is learned as the floor, after which it no longer reads
 as busy.
 
-**Status.** Open: the author decides whether the package reports this as a limitation of
-0.3.0-beta.26 or a new build fixes it. A new build would mean running the screen again on it,
-since the standard asks for one build and fixed settings throughout.
+**Status.** Reported as a limitation of 0.3.0-beta.26 (the author's decision, 2026-12-25). The
+submitted build is not changed: the standard asks for one build and fixed settings throughout.
 
 ## Releases push-to-talk on timeout
 
