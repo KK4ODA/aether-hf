@@ -164,6 +164,26 @@ design and the measurements are in [`docs/research/aether-chat/`](docs/research/
 
 <sub>The chat window, from the operator's manual, made with sample data.</sub>
 
+## Winlink's modem standard: our own screen
+
+ARSFI's *Winlink HF Modem Acceptance Standard* (3 Dec 2026) asks a developer to screen a modem
+before submitting it. On 2026-12-24 we ran our own run of ARSFI's Appendix A screen on Aether
+0.3.0-beta.26: Winlink Express 1.8.5.0 at both ends, on one PC, through a simulated channel
+(Ion HF's IONOS profiles), with no radios. All 92 trials delivered their file whole.
+
+| Test | Result |
+|---|---|
+| Speed path (120 kB, 9 points, 45 trials) | Each profile meets its target at 2 of 3 points, as the screen asks. Misses: WGN +20 dB (38,631 of 44,000 B/min), MPG +30 dB (40,018 of 41,250) and MPP +30 dB (35,173 of 37,400) |
+| Weak path (32 kB at 0 dB, the screen's 5 trials) | MPG 5 of 5 at 1,621 B/min, MPP 5 of 5 at 1,753; the line is 4 of 5 and 1,500 |
+| Weak path, our 20-trial extension | MPG 20 of 20 at 1,689 B/min, MPP 20 of 20 at 1,582 |
+| Section 4: Winlink mail through an isolated test gateway | 33 of 35 sessions delivered; in the 2 others the client was killed and its message stayed whole in its Outbox. None corrupted, lost or delivered twice |
+
+Nothing has been submitted to ARSFI, and ARSFI has neither tested nor accepted Aether. Its own
+test runs on hardware and may give other numbers; the MPP margins are small. The 99 % occupied
+bandwidth report and the gateway demonstrations are not yet done. Every trial, the two attempts
+declared invalid, and the limits are in
+[`bench/arsfi/wle/sub26c/`](bench/arsfi/wle/sub26c/README.md).
+
 ## Works with Winlink apps
 
 Winlink's own programs talk to Aether as they talk to VARA. They use VARA HF's published host
@@ -352,8 +372,9 @@ cover everything else it does.
 * **★ It checks the rules before it keys.** Every transmission, of every kind, is judged
   against the licence's rules at the dial the radio is on, before the key goes down: band,
   licence class, data segment, the signal's measured occupied bandwidth against the segment's
-  edges, and local, remote or automatic control. FCC Part 97 is built in, 160 m to 6 m with
-  the 60 m channels. Until Setup says which rules apply, nothing transmits.
+  edges, and local, remote or automatic control. The rules come from a file for each country:
+  FCC Part 97 from 160 m to 70 cm, and a draft for the United Kingdom. Until Setup says which
+  rules apply, nothing transmits.
   ([ADR-0018](docs/adr/0018-the-regulatory-gate.md),
   [`docs/user/fcc-regulatory-controls.md`](docs/user/fcc-regulatory-controls.md))
 * **★ Collision-free by design.** The calling station grants every transmission slot; the
@@ -553,9 +574,14 @@ cover everything else it does.
 
 ### The rules, built in
 
-* ★ **FCC Part 97** as data: the bands from 160 m to 6 m in ITU Region 2, the data segments,
-  privileges by licence class, the 60 m channels, the automatic-control sub-bands, power limits
-  and the voluntary band plan, read from the e-CFR.
+* ★ **A rules file for each country.** The United States file is FCC Part 97 as data: the
+  bands from 160 m to 70 cm in ITU Region 2, the data segments, privileges by licence class, the
+  60 m channels, the automatic-control sub-bands, power limits and the voluntary band plan, read
+  from the e-CFR and checked by KK4ODA on 2026-12-25. A United Kingdom file, written from
+  Ofcom's licence booklet OFW611, is a draft until a UK amateur checks it. Each file says who
+  wrote and who checked it, and Setup shows what the station may do under it
+  ([ADR-0167](docs/adr/0167-country-rules-files.md)). The 2 m to 70 cm bands and the UK
+  file come with the release after 0.3.0-beta.28.
 * ★ **What each rung occupies** is measured, both ways the rule can be read, and the wider
   decides; it is judged against the segment's edges with a margin, and near an edge the link is
   held to the rungs that fit.
@@ -565,8 +591,9 @@ cover everything else it does.
 * A **rules badge** in the header (*Legal*, *Warning*, *TX blocked*) with its reasoning, a
   Rules card in Diagnostics, and band-plan guidance where a legal transmission sits outside
   the band plan's digital areas.
-* *None* for operators under another administration's rules, who check every transmission
-  themselves.
+* **Safe mode** for a country with no rules file yet: the operator checks every transmission,
+  and nothing the station begins itself goes under automatic control. *None* stays for a station
+  whose radio an external program keys.
 
 ### External programs and other software
 
@@ -694,6 +721,10 @@ cover everything else it does.
 * Updates and uninstalls ask the modem to stop rather than kill it, so a CAT-keyed radio is not
   left keyed; the window asks before closing over a session, a call or a Test, and a stopping
   modem ends its session with a goodbye and its identifier.
+* The **Aether box** (from 0.3.0-beta.28): a Raspberry Pi at the radio runs Aether and the
+  RadioPost client, and a phone's web browser works both behind a passcode, with nothing
+  installed on the phone ([`docs/user/box.md`](docs/user/box.md)). Not yet tried: power
+  use, a Pi Zero 2 W's load while receiving, and keying on the air.
 * A **gateway kit**: headless install, a systemd unit, cross-compiling for ARM64, automatic
   control inside the §97.221(b) sub-bands, and step-by-step RMS Trimode and Winlink Express
   setups ([`docs/user/gateway-kit.md`](docs/user/gateway-kit.md),
@@ -837,7 +868,7 @@ distilled from how the community has received other open HF modems are in
 | 6 — Field validation | recordings, replay, simulated channel, field protocol, the air, on-air crowdsourcing (the Test session) | **in progress**: on the air with other stations since 2026-09-23, Winlink through an Aether gateway since 2026-10-25, RadioPost mail since 2026-11-12; granted slots (link protocol 8 onwards), the scenario harness and the rate controller's reviews came from those sessions |
 | 7 — The 500 Hz waveform and the link probe | the bandwidth peer-to-peer contacts use, the bandwidth in the handshake, answer-only, a two-way probe | done |
 | 9 — The modem's second rung | a faster start, the tone floor and the middle tone kinds, fading and NVIS receivers, an A/B bench against another modem, the deferred pilot/prefix/2750 Hz experiments, time diversity — each with its curve | **in progress**: the tone floor, fast tones and four-tone kinds, fast-fading and echo-aware receivers, stuck frames in pieces done; the A/B runs and P9-3 open; time diversity paused |
-| 8 — Aether on a phone | the modem in a Pi-sized box the phone talks to, then a phone app, then the modem in the phone | back burner |
+| 8 — Aether on a phone | the modem in a Pi-sized box the phone talks to, then a phone app, then the modem in the phone | **started**: the Aether box, a Raspberry Pi worked from a phone's browser, ships from `0.3.0-beta.28` and is not yet tried on the air; the phone app and the modem in the phone are not started |
 | 10 — Aether FM | an FM modem on the same link layer, with legacy packet and the level set by the far station's measurement | **started 2026-11-13**: radios recorded on the air and the channel model fitted (2026-12-12), the waveform chosen, the modem built, simplex sessions on the air from 2026-12-12 and RadioPost mail from 2026-12-14; in beta from `0.3.0-beta.1` (2026-12-16), a window per radio ([beside VARA FM](#aether-fm-beside-vara-fm-work-in-progress)) |
 
 ## Architecture in one paragraph
