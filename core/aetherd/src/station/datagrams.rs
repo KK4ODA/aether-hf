@@ -38,6 +38,13 @@ pub const DATAGRAM_QUEUE: usize = 16;
 /// never drains them loses the oldest rather than growing a heap.
 const MAX_UNTAKEN: usize = 256;
 
+/// How long packet frames of one group wait for the next of their window, seconds: a
+/// program's frames come a round trip to the run loop apart (a block, 20 ms or so).
+const GROUP_GATHER_S: f64 = 0.15;
+
+/// The longest a window's first frame waits for the rest, seconds.
+const GROUP_GATHER_MAX_S: f64 = 1.0;
+
 /// How long a datagram's pieces are waited for once the first has arrived. Bursts of one
 /// datagram follow each other within a key's length and a channel's wait; two minutes covers
 /// both with room, and a piece lost for good is not waited for longer.
@@ -156,6 +163,8 @@ pub(super) struct PacketItem {
     pub(super) flags_s: f64,
     /// The frames it may share a keying with.
     pub(super) group: Option<String>,
+    /// When it was queued, on the station's clock.
+    pub(super) queued_s: f64,
 }
 
 /// A datagram's last burst, on the air: what to report when it has left.
@@ -325,6 +334,7 @@ impl<P: Ptt> Station<P> {
             ))));
         }
         let air_s = audio.len() as f64 / self.air.info().audio_rate as f64;
+        let queued_s = self.now();
         self.datagrams.queue.push_back(QueuedDatagram {
             reference: request.reference,
             bursts: VecDeque::new(),
@@ -332,6 +342,7 @@ impl<P: Ptt> Station<P> {
                 frame: request.frame,
                 flags_s,
                 group: request.group,
+                queued_s,
             }),
             wait_for_clear: request.wait_for_clear,
             persistence: request.persistence.clamp(0.05, 1.0),
@@ -434,6 +445,26 @@ impl<P: Ptt> Station<P> {
 
     /// Put the next datagram burst on the transmit queue, when nothing else is on it, no
     /// session is up, and the channel access allows. Called from `start_pending`.
+    /// Whether the packet frames at the head of the queue wait a moment for more of their
+    /// group. A program hands its window over a frame at a time, each a round trip to this
+    /// thread, so the first frame would leave alone if it went at once (ADR-0125 §7). The wait
+    /// ends `GROUP_GATHER_S` after the newest frame of the run, and at most
+    /// `GROUP_GATHER_MAX_S` after the first.
+    fn gathering_window(&self, now: f64) -> bool {
+        let mut run = self.datagrams.queue.iter().map_while(|q| q.packet.as_ref());
+        let Some(first) = run.next() else {
+            return false;
+        };
+        let Some(group) = first.group.as_ref() else {
+            return false;
+        };
+        let newest = run
+            .take_while(|p| p.group.as_ref() == Some(group))
+            .map(|p| p.queued_s)
+            .fold(first.queued_s, f64::max);
+        now < newest + GROUP_GATHER_S && now < first.queued_s + GROUP_GATHER_MAX_S
+    }
+
     pub(super) fn feed_datagram(&mut self, now: f64) {
         // The reassembler drops a datagram whose pieces stopped coming only when it is next
         // asked to add one, so `incomplete_dropped` stood at 0 three minutes after two
@@ -467,6 +498,9 @@ impl<P: Ptt> Station<P> {
             }
         }
         let slotted = front.window.is_some();
+        if self.gathering_window(now) {
+            return;
+        }
         // one that belongs on another of the scan's dials waits for the scan to get there
         if self.scan_goes_elsewhere_for(front.dial_hz) {
             return;
