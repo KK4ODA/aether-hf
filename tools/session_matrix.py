@@ -279,6 +279,9 @@ class Run:
     # a program's connection to a station that scans, held for the scan's life (ADR-0129)
     scanners: dict[str, object] = field(default_factory=dict)
     scan_s: float | None = None
+    # `ui-every`'s packet stations: their stop flags and the frames each handed its KISS port
+    packet_senders: list[tuple[threading.Event, threading.Thread]] = field(default_factory=list)
+    packet_sent: dict[str, int] = field(default_factory=dict)
     outage_until: float = 0.0
     resources: dict[str, list[tuple[float, int, int]]] = field(default_factory=dict)
     air_read: float = 0.0
@@ -1285,6 +1288,114 @@ def kiss_session(run: Run, arg: str) -> bool:
         called.close()
 
 
+def ui_every(run: Run, arg: str) -> bool:
+    """``ui-every c 10``: station c's KISS port gets one AX.25 UI frame, 16 numbered bytes, every
+    10 s of air until the run ends, from a thread of its own (``12-packet-ports.md`` P3: a packet
+    station beside an Aether FM session)."""
+    from kiss_test_client import ax25_ui, kiss_encode
+
+    who, _, every_text = arg.partition(" ")
+    st = run.stations[who]
+    every = float(every_text or 10)
+    if not st.kiss_port:
+        run.faults.append(f"ui-every: station {who} has no KISS port (kiss = true)")
+        return False
+    sock = socket.create_connection(("127.0.0.1", st.kiss_port), timeout=10)
+    stop = threading.Event()
+    run.packet_sent[who] = 0
+
+    def send() -> None:
+        n, due = 0, run.air_s()
+        with sock:
+            while not stop.is_set():
+                if run.air_s() >= due:
+                    info = f"P3 {st.callsign} {n:05d}".encode().ljust(16)[:16]
+                    try:
+                        sock.sendall(kiss_encode(ax25_ui(st.callsign, "BEACON", info)))
+                    except OSError:
+                        return
+                    n += 1
+                    run.packet_sent[who] = n
+                    due += every
+                stop.wait(0.05)
+
+    thread = threading.Thread(target=send, daemon=True)
+    thread.start()
+    run.packet_senders.append((stop, thread))
+    return True
+
+
+# how long a session's frame heard holds the channel for what a station starts (reserve.rs)
+RESERVE_GAP_S = 4.0
+
+
+def packet_sharing_faults(run: Run, report: dict, who: str) -> list[str]:
+    """``[expect] packet_sharing = "c"`` (``12-packet-ports.md`` P3): every radiated overlap
+    between station c's packet frames and another station's transmission is a fault unless
+    the one keyed second began within the channel's latency and 0.1 s of the other's radiation
+    (it could not yet hear it). Calls and probes keyed inside a packet frame after that are
+    counted apart. Also the trial's validity: 55 frames or more sent, no audio dropped."""
+    faults: list[str] = []
+    stations = report.get("stations", {})
+    me = run.stations[who].callsign
+    grace = float(report.get("latency_s", 0.25)) + 0.1
+
+    def spans(call: str) -> list[tuple[float, float, float, str]]:
+        return [x[:4] for x in spans_in(call)]
+
+    def spans_in(call: str) -> list[tuple[float, float, float, str, bool]]:
+        acct = stations.get(call, {})
+        out = []
+        sent = sorted(acct.get("transmissions", []), key=lambda t: t["air_s"])
+        for (k0, _k1), (r0, r1), t in zip(
+            acct.get("keyed", []), acct.get("radiated", []), sent, strict=False
+        ):
+            in_session = t.get("state") != "Idle" or t.get("role") not in (None, "None")
+            out.append((k0, r0, r1, str(t.get("cause")), in_session))
+        return out
+
+    # the end of each transmission of a session between the others, heard at the packet
+    # station, and the 4 s it holds the channel after (from, to)
+    session_heard = [
+        (r1 + grace - 0.1, r1 + grace - 0.1 + RESERVE_GAP_S)
+        for call in stations
+        if call != me
+        for (_k0, _r0, r1, _cause, in_session) in spans_in(call)
+        if in_session
+    ]
+
+    frames = [x for x in spans(me) if x[3] == "packet"]
+    calls = 0
+    for call, acct in stations.items():
+        if call == me:
+            continue
+        for k0, r0, r1, cause in spans(call):
+            for pk0, pr0, pr1, _ in frames:
+                if r1 <= pr0 or r0 >= pr1:
+                    continue
+                late = (k0 - pr0 > grace) or (pk0 - r0 > grace)
+                # keyed into a session the packet station had heard moments before: the
+                # reservation's to hold (a frame heard holds 4 s past it, ADR-0120 §2.4)
+                late = late or any(h0 <= pk0 <= h1 for h0, h1 in session_heard)
+                if late:
+                    faults.append(
+                        f"packet frame {pr0:.2f}-{pr1:.2f} s overlapped by {call}'s {cause} "
+                        f"keyed {k0:.2f} s, radiated {r0:.2f}-{r1:.2f} s"
+                    )
+                if cause in ("connect", "probe") and k0 - pr0 > grace and k0 < pr1:
+                    calls += 1
+        dropped = float(acct.get("stall_dropped_s") or 0.0)
+        if dropped:
+            faults.append(f"invalid: {call} dropped {dropped} s of audio")
+    if calls:
+        faults.append(f"{calls} calls or probes keyed inside a packet frame")
+    sent = run.packet_sent.get(who, 0)
+    if sent < 55:
+        faults.append(f"invalid: {who} sent {sent} packet frames, under 55")
+    run.transfers.append(f"packet sharing: {sent} UI frames sent, {len(frames)} on the air")
+    return faults
+
+
 def step(run: Run, text: str) -> bool:
     a, b = run.stations["a"], run.stations["b"]
     word, _, arg = text.partition(" ")
@@ -1292,6 +1403,8 @@ def step(run: Run, text: str) -> bool:
         return agw_session(run, arg)
     if word == "kiss-session":
         return kiss_session(run, arg)
+    if word == "ui-every":
+        return ui_every(run, arg)
     if word == "wait":
         run.wait("wait", lambda: False, float(arg), note=False)
         return True
@@ -2552,6 +2665,8 @@ def judge(run: Run, ends: list[str]) -> dict:
         failures.append(f"ended {'/'.join(ends)}")
     if expect.get("idle") and not idle:
         failures.append(f"left {'/'.join(run.final_states)}")
+    if expect.get("packet_sharing"):
+        failures += packet_sharing_faults(run, report, str(expect["packet_sharing"]))
     if "max_collisions" in expect and collisions > int(expect["max_collisions"]):
         failures.append(f"{collisions} collisions")
     # `max_keyed_s`: no station keyed longer than this at once, as a program that cuts its PTT
@@ -2734,6 +2849,9 @@ def run_one(
     finally:
         for owner in run.scanners.values():
             owner.close()  # type: ignore[attr-defined]
+        for stop, thread in run.packet_senders:
+            stop.set()
+            thread.join(timeout=2)
         for who, host in run.hosts.items():
             host.close()
             with contextlib.suppress(OSError):

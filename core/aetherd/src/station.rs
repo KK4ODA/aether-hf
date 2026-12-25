@@ -15874,6 +15874,37 @@ mod tests {
     }
 
     #[test]
+    fn a_datagram_that_waits_for_clear_waits_out_another_session() {
+        let mut station = lone_station(crate::regulatory::Settings::unchecked());
+        run_alone(&mut station, 6.0, |_| false);
+        // a frame of a session between two other stations, heard just now: its quiet is the
+        // other station's slot (12-packet-ports.md P3)
+        let heard_at = station.now();
+        station
+            .reservation
+            .heard(heard_at, super::reserve::Heard::Session);
+        station
+            .send_datagram(DatagramRequest {
+                wait_for_clear: true,
+                ..datagram(vec![3; 20], Some("r3"))
+            })
+            .expect("queued");
+        let mut went = None;
+        run_alone(&mut station, 30.0, |s| {
+            if went.is_none() && s.transmitting() {
+                went = Some(s.now());
+            }
+            went.is_some()
+        });
+        let went = went.expect("the datagram never went");
+        assert!(
+            went - heard_at >= reserve::RESERVE_GAP_S - 0.1,
+            "keyed {:.2} s after the other session's frame",
+            went - heard_at
+        );
+    }
+
+    #[test]
     fn a_kiss_frame_waits_while_a_session_is_up() {
         let mut station = lone_station(crate::regulatory::Settings::unchecked());
         station.connect("KK4XYZ").expect("idle");
