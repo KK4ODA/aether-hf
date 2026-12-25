@@ -114,25 +114,33 @@ attachment hashed, each collected message's id counted in the Inbox when the ses
 
 ### k7-2 and k7-5
 
-Winlink Express's busy-channel check cancelled the recall while the gateway still held the session
-the kill left open; the driver did not call again. After the kill, the client's daemon closed the
-open session as a Disconnect does, sending what it could for 60 s: it ended 69 s (k7-2) and 73 s
-(k7-5) after the kill, by the client's own disconnect, not a link timeout. The restarted Winlink
-Express attached meanwhile and never sent `CONNECT`: its Busy Channel dialog counted down and
-cancelled. The driver waited for a disconnect a cancelled call never brings, until the 20-minute
-limit. The driver was fixed after kind 7 (a recall that has not connected within 120 s calls
-again, commit `a0df1ea5`); both rows stay in the count as recorded. One added kill-client session
-run after the fix, k7-x1, delivered in 194 s. It is an addition, not a substitute.
+In both sessions the modem did what the standard asks: nothing was lost, doubled or marked sent,
+and the message waited whole in the Outbox for the next call. What stopped the mail was the test
+driver. After the kill, the client's daemon closed the open session as a Disconnect does, sending
+what it could for 60 s; it ended 69 s (k7-2) and 73 s (k7-5) after the kill, by the client's own
+disconnect, not a link timeout. The restarted Winlink Express attached meanwhile and, seeing the
+channel busy with that closing, let its own Busy Channel dialog cancel the call. The driver then
+waited for a disconnect that a cancelled call never brings, and did not call again, as an operator
+would have, until the 20-minute limit. The driver was fixed after kind 7 (a recall that has not
+connected within 120 s calls again, commit `a0df1ea5`). Both rows stay in the count as recorded.
+One added kill-client session run after the fix, k7-x1, delivered in 194 s, as k7-1, k7-3 and k7-4
+did on their second call. It is an addition, not a substitute.
 
 ## Where this record differs from ARSFI's own run
 
+These are differences in the bench, not in the modem, stated so that ARSFI's own run can be
+compared item by item. The first two are settled by ARSFI: its own test on its hardware IONOS SIM,
+and an agreed S:N calibration at 0 dB. The others are bench steps that cannot move a figure.
+
 - **The channel runs in software**, through two resamplers (48 to 44.1 kHz and back), not in an
-  IONOS SIM box between two sound cards. The firmware's code is the same.
+  IONOS SIM box between two sound cards. The firmware's code is the same. ARSFI's own test on its
+  hardware IONOS SIM settles this difference.
 - **The weak screen's trial S:N reads above 0 dB in the data's direction** (MPG 0.52 to 4.42 dB,
   MPP 0.54 to 3.85 dB), because at 0 dB the link falls back to its tone frames, which carry 5.5 dB
   more than its OFDM frames under the same fixed noise. The noise itself was set as A2 calibrates
   it, against the measured mean square of the modem's transmit audio with the noise off (within
-  0.5 dB of the OFDM frames' level on both channels and both directions).
+  0.5 dB of the OFDM frames' level on both channels and both directions). The calibration is
+  stated in full so that it can be agreed with ARSFI.
 - **Twenty weak trials a channel**, not five. All twenty delivered on both channels.
 - **Bench steps during Section 4** (each in `record-beta26/section4-notes.md`, with its time):
   - Winlink Express's registration reminder opened at k2-4 before the call. Its three tries are
