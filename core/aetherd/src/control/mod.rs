@@ -12,6 +12,7 @@
 
 pub mod chat;
 pub mod hostapps;
+pub mod levels;
 pub mod methods;
 pub mod profiles;
 pub mod protocol;

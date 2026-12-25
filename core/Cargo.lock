@@ -57,6 +57,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aether-volume"
+version = "0.3.0-beta.27"
+dependencies = [
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "aetherd"
 version = "0.3.0-beta.27"
 dependencies = [
@@ -66,6 +73,7 @@ dependencies = [
  "aether-packet",
  "aether-phy",
  "aether-phy-fm",
+ "aether-volume",
  "alsa",
  "cpal",
  "ctrlc",

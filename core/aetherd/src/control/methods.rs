@@ -235,6 +235,11 @@ pub struct DaemonState {
     /// Aether Chat (ADR-0157): its journal beside the configuration, and the service that
     /// carries it in the station's own sessions.
     pub chat: crate::chat::Chat,
+    /// The sound card's own volumes (P10-7): those of the last good session, kept beside the
+    /// configuration, and the last reading of each device in use.
+    pub levels: crate::levels::LevelGuard,
+    /// The volumes' reads, off the run loop.
+    pub level_reads: crate::levels::Reads,
 }
 
 /// The network, for an upload.
@@ -318,6 +323,8 @@ impl DaemonState {
                 path.with_file_name(crate::hostapps::state::STATE_FILE),
             )),
             profiles_changed: false,
+            levels: crate::levels::LevelGuard::open(Some(path.with_file_name(crate::levels::FILE))),
+            level_reads: crate::levels::Reads::default(),
             chat: crate::chat::Chat::new(crate::chat::Journal::open(
                 &path.with_file_name(crate::chat::journal::DIR),
             )),
@@ -666,6 +673,8 @@ fn daemon_status<P: Ptt>(station: &mut Station<P>, daemon: Option<&DaemonState>)
     );
     result["audio_fault"] = json!(daemon.and_then(|d| d.audio_fault.clone()));
     result["audio_card"] = json!(daemon.and_then(|d| d.audio_card.clone()));
+    // the sound card's own volumes against those of the last good session (P10-7)
+    result["levels"] = daemon.map_or(Value::Null, |d| d.levels.status());
     result["config_note"] = json!(daemon.and_then(|d| d.config_note.clone()));
     result["upload"] = json!(daemon.map(|d| d.upload.progress()));
     // debug mode (ADR-0050): whether it is on, what waits, what went, and whether the
@@ -734,7 +743,7 @@ fn config_get(daemon: Option<&mut DaemonState>, id: Option<String>) -> Response 
 }
 
 /// Milliseconds since the Unix epoch, for a `SystemTime`.
-fn unix_ms(time: std::time::SystemTime) -> u64 {
+pub(crate) fn unix_ms(time: std::time::SystemTime) -> u64 {
     time.duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
@@ -3959,6 +3968,58 @@ mod tests {
         .expect("status");
         assert_eq!(status["debug"]["on"], true);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_volume_that_moved_is_put_back_or_kept_only_when_asked() {
+        // P10-7: the daemon says, the operator decides; keeping a volume makes it the one compared
+        use crate::levels::{Level, Side};
+        let mut daemon = daemon();
+        daemon.levels = crate::levels::LevelGuard::open(None);
+        let mut station = station();
+        let mut ask = |daemon: &mut DaemonState, method: &str, params: Value| {
+            dispatch_with(
+                &mut station,
+                Some(daemon),
+                &Request {
+                    id: Some("1".into()),
+                    method: method.to_owned(),
+                    params,
+                    connection: None,
+                },
+            )
+        };
+        let codec = "Speakers (USB Audio CODEC)";
+        let level = |scalar: f32, db: f32| Level {
+            scalar,
+            db,
+            muted: false,
+        };
+        // nothing remembered: nothing to put back
+        let none = ask(&mut daemon, "levels.keep", json!({}));
+        assert_eq!(none.error.expect("refused").code, "nothing_changed");
+        daemon.levels.read(Side::Playback, codec, level(0.3, -18.6));
+        daemon
+            .levels
+            .remember(None, 1, "after the session with WD5EMA")
+            .expect("no file");
+        daemon.levels.read(Side::Playback, codec, level(1.0, 0.0));
+        let status = ask(&mut daemon, "status", json!({}))
+            .result
+            .expect("status");
+        assert_eq!(status["levels"]["changed"][0]["device"], codec);
+        let bad = ask(&mut daemon, "levels.keep", json!({ "side": "sideways" }));
+        assert_eq!(bad.error.expect("refused").code, "bad_params");
+        let kept = ask(&mut daemon, "levels.keep", json!({ "side": "playback" }));
+        assert_eq!(kept.result.expect("kept")["levels"]["changed"], json!([]));
+        assert_eq!(
+            daemon
+                .levels
+                .kept(Side::Playback, codec)
+                .map(|k| k.why.as_str()),
+            Some("kept by the operator")
+        );
+        assert!(is_mutating("levels.restore") && is_mutating("levels.keep"));
     }
 
     #[test]

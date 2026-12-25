@@ -1,0 +1,32 @@
+[package]
+name = "aether-volume"
+description = "The operating system's own volume of a sound card, read and set (P10-7)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+# Not `[lints] workspace = true`: Windows' endpoint volume is reached only through COM, and every
+# COM call through the `windows` crate is `unsafe`. This crate alone may use it (the author's
+# decision of 2026-12-25); every other lint is the workspace's, repeated here.
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }

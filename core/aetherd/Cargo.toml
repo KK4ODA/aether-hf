@@ -15,6 +15,7 @@ workspace = true
 aether-fec = { path = "../aether-fec" }
 aether-chat = { path = "../aether-chat" }
 aether-link = { path = "../aether-link" }
+aether-volume = { path = "../aether-volume" }
 aether-phy = { path = "../aether-phy" }
 aether-phy-fm = { path = "../aether-phy-fm" }
 aether-packet = { path = "../aether-packet" }

@@ -1732,6 +1732,7 @@ fn serve(
             station.skip_captured(gap);
         }
         watch_card(station, audio, control, daemon, &mut last_ptt_fault);
+        watch_levels(control, daemon);
         let idle = captured.is_empty();
         if !idle {
             last_audio = std::time::Instant::now();
@@ -2620,6 +2621,7 @@ fn note_sessions(
                 );
             }
         }
+        remember_levels(station, daemon, &session, now_ms);
         daemon.sessions.add(session);
     }
     if let Err(error) = daemon.sessions.save() {
@@ -2802,6 +2804,87 @@ fn watch_card(
     }
     if changed {
         control.publish(&Event::new("audio", audio_event(daemon)));
+    }
+}
+
+/// The sound card's own volumes read off the loop, and a change said once (P10-7): the log, the
+/// `levels` event, and `status.levels` for the panel's banner.
+fn watch_levels(control: &crate::control::ControlChannel, daemon: &mut DaemonState) {
+    let in_use: Vec<(crate::levels::Side, String)> = daemon
+        .audio_card
+        .as_ref()
+        .filter(|card| card.fault.is_none())
+        .map(|card| {
+            [
+                card.output
+                    .clone()
+                    .map(|d| (crate::levels::Side::Playback, d)),
+                card.input
+                    .clone()
+                    .map(|d| (crate::levels::Side::Recording, d)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+        .unwrap_or_default();
+    daemon.levels.in_use(&in_use);
+    let Some(readings) = daemon.level_reads.poll(std::time::Instant::now(), &in_use) else {
+        return;
+    };
+    let mut said = false;
+    for (side, device, read) in readings {
+        match read {
+            Ok(level) => {
+                if let Some(change) = daemon.levels.read(side, &device, level) {
+                    daemon.log.record(
+                        Level::Warn,
+                        "levels",
+                        &format!(
+                            "{}. Windows resets a USB sound card's volume after an update or a \
+                             replug: the panel offers to put it back",
+                            change.sentence()
+                        ),
+                        "Idle",
+                    );
+                    said = true;
+                }
+            }
+            Err(why) => {
+                if let Some(why) = daemon.levels.unreadable(&why) {
+                    daemon.log.record(
+                        Level::Info,
+                        "levels",
+                        &format!("the sound card's volume cannot be read: {why}"),
+                        "Idle",
+                    );
+                }
+            }
+        }
+    }
+    if said {
+        control.publish(&Event::new("levels", daemon.levels.status()));
+    }
+}
+
+/// The volumes of a session that worked, kept as the ones to compare with (P10-7).
+fn remember_levels(
+    station: &Station<Box<dyn Ptt>>,
+    daemon: &mut DaemonState,
+    session: &crate::sessions::Session,
+    now_ms: u64,
+) {
+    if daemon.simulated || !crate::levels::good_session(session, station.clipping().1) {
+        return;
+    }
+    let why = format!("after the session with {}", session.remote);
+    if let Err(error) = daemon.levels.remember(None, now_ms, &why) {
+        daemon.log.record(
+            Level::Warn,
+            "levels",
+            &format!("the sound card's volumes were not saved: {error}"),
+            &state_name(station),
+        );
     }
 }
 

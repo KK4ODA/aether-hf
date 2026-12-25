@@ -33,6 +33,7 @@ pub mod host;
 pub mod hostapps;
 pub mod ini;
 pub mod kiss;
+pub mod levels;
 pub mod log;
 pub mod memories;
 pub mod polled;
