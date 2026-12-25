@@ -1347,7 +1347,7 @@ pub fn echo_share(
         spill += e[a] + e[c] - 2.0 * noise;
         own += (e[b] - noise).max(0.0);
     }
-    (own > 0.0).then(|| spill / own)
+    (own > 0.0).then_some(spill / own)
 }
 
 /// A tone frame's soft information, ready to decode or to combine.
