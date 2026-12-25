@@ -169,3 +169,25 @@ Fixed: a link's timers stand still while its frames wait for the air and T1 rest
 have gone; its next frames are made only then, each with that moment's N(R); T2 waits out the
 other station's burst; T1 stands still while frames are heard. The three draws above ran on that
 build.
+
+### P2, failed 0 of 3 (2026-12-25)
+
+`bench/scenarios/fm/packet/fm-kiss-session.toml` (`kiss-session 10000`, real time, seeds 51, 1051
+and 2051), with `core/aether-packet/examples/kiss_link.rs` on one daemon's KISS port (T1 2 s,
+5 retries) and `tools/agw_client.py` on the other's AGW port. In every draw the 10 000 bytes
+crossed byte-identical both ways, the link ended as asked, and the AGW side heard the end, in
+652 to 658 s. Each draw failed the second condition: of 79 I frames 15 were sent twice, and the
+most-sent frame went 3, 3 and 4 times.
+
+The traces say why. From the KISS station's release to its hearing the other station's answer took
+a median 2.17 s (90th percentile 2.86 s) in all three draws, against T1's 2 s. The AGW station keyed
+a median 1.5 s after the release: the channel's latency (0.25 s), the squelch's hang after the frame
+(0.5 s), the group gathering (0.15 s), p-persistence 0.25 in 0.1 s slots, and the key. Its answer
+then took about 0.6 s on the air. So T1 ran out before most answers arrived, the client polled
+again, and a poll and the answer to the one before it often began within a fraction of a second of
+each other (13 collisions in s1051). A window of four lost that way went again whole.
+
+The three draws ran side by side, and one traced draw run alone had passed (most sends 2), so load
+was suspected. It is not the cause: the three medians agree to 0.02 s, and the turnaround is the
+modem's channel access, which the same build has whatever the load. The client's own fault, found
+first, was fixed before these draws: it had let T1 run while its frames still waited in the modem.
