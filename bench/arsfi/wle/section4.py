@@ -93,7 +93,7 @@ KINDS = {
     "cut-send": ("b", "to-a", True),
     "cut-receive": ("a", None, True),
     "kill-client": ("b", "to-a", True),
-    "kill-gateway": ("b", "to-a", True),
+    "kill-gateway": ("a", None, True),
 }
 FIELDS = [
     "session",
@@ -110,11 +110,17 @@ FIELDS = [
     "calls",
     "outages",
     "kills",
+    "cut_planned_s",
+    "cut_after_s",
+    "call_to_fq_s",
+    "expected_ids",
     "sent_ids",
     "sent_sha_ok",
     "gateway_new_ids",
     "received_ids",
     "received_sha_ok",
+    "gateway_counts",
+    "inbox_counts",
     "duplicates",
     "partials",
     "sent_not_held",
@@ -141,6 +147,11 @@ FIELDS = [
     "reason",
     "run_dir",
 ]
+
+
+class RegistrationShown(RuntimeError):
+    """Winlink Express showed its Registration window: the run ends here and nothing is closed
+    or killed while the window is on screen (it is left for the operator)."""
 
 
 class S4Error(RuntimeError):
@@ -243,6 +254,17 @@ def renumber(copy: Path, call: str, old: str, new: str) -> str:
     return new
 
 
+def count_id(folder: Path, mid: str) -> int:
+    """How many message files in ``folder`` hold the id ``mid`` (under any file name)."""
+    want = mid.encode()
+    n = 0
+    for p in folder.glob("*.mime"):
+        with contextlib.suppress(OSError):
+            if p.stem == mid or want in p.read_bytes():
+                n += 1
+    return n
+
+
 def kill(pid: int) -> None:
     subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], check=False, capture_output=True)
 
@@ -296,6 +318,9 @@ class Session:
         self.ui: Ui | None = None
         self.c: Copy | None = None
         self.call_placed = False
+        self.connect_at: dt.datetime | None = None
+        self.registration_shown = False
+        self.invalid_reason = ""
 
     def note(self, text: str) -> None:
         line = f"{utc(now())} {self.args.name}: {text}"
@@ -356,6 +381,10 @@ class Session:
             # (B2F's duplicate check): give this one an id of its own, drawn from the seed
             mid = renumber(self.copy, self.call, held[0], self.fresh_id())
             to = self.other["call"] if self.holds == "to-b" else CLIENTS["a"]["call"]
+            # the payload as a file of its own: every check of this message is against it
+            payloads = self.out / "payloads"
+            payloads.mkdir(exist_ok=True)
+            (payloads / f"{mid}.dat").write_bytes(data)
             self.ledger[mid] = {
                 "from": self.call,
                 "to": to,
@@ -475,6 +504,9 @@ class Session:
                 break
             time.sleep(0.5)
         left = self.c.unexpected()
+        if any("Registration" in str(t) for t in left or []):
+            self.registration_shown = True
+            raise RegistrationShown(f"{self.call} shows {left}: stopping, as asked")
         if left:
             raise S4Error(f"{self.call} shows {left}")
         text = self.c.log_since(self.marks)
@@ -530,7 +562,10 @@ class Session:
         )
         self.call_marks = marks
         self.calls = getattr(self, "calls", 0) + 1
-        return now()
+        at = now()
+        if self.connect_at is None:
+            self.connect_at = at
+        return at
 
     def answer_known(self) -> bool:
         """Answer the two prompts an operator answers on this bench: the propagation update
@@ -548,8 +583,15 @@ class Session:
                     b = c.button(d["hwnd"], name)
                     if b:
                         self.ui.click(b)
-                        self.note(f"{self.call}: {title!r} answered {name}")
-                        self.answered.append(name)
+                        # the time after the call, so the time a prompt held the session shows
+                        # apart from the modem's (negative: before the call)
+                        after = (
+                            f"{(now() - self.connect_at).total_seconds():+.1f} s"
+                            if self.connect_at
+                            else "before the call"
+                        )
+                        self.note(f"{self.call}: {title!r} answered {name} ({after})")
+                        self.answered.append(f"{name} at {after}")
                         answered = True
                         gone = d["hwnd"]
                         with contextlib.suppress(AutomationError):
@@ -580,7 +622,8 @@ class Session:
                     self.dialogs_seen.append(entry)
                     self.note(f"dialog open on {self.call}: {entry}")
                 if "Registration" in title:
-                    raise S4Error(f"{self.call} shows {title!r}: stopping, as asked")
+                    self.registration_shown = True
+                    raise RegistrationShown(f"{self.call} shows {title!r}: stopping, as asked")
 
     def disconnected_since(self, marks: dict[str, int]) -> bool:
         assert self.c
@@ -592,7 +635,9 @@ class Session:
         began = time.monotonic()
         while time.monotonic() - began < limit_s:
             self.watch_dialogs()
-            if self.c and self.c.alive() and self.disconnected_since(self.call_marks):
+            if not (self.c and self.c.alive()):
+                return True
+            if self.disconnected_since(self.call_marks):
                 return True
             time.sleep(1)
         return False
@@ -604,18 +649,36 @@ class Session:
             held = mime_ids(RELAY_DIR / "Messages")
             if not all(m in held for m in self.sent_ids):
                 return False
-        if self.side == "a":
-            waiting = [
-                m
-                for m, e in self.ledger.items()
-                if e["to"] == self.call
-                and m in self.waiting_before
-                and f"inbox:{self.call}" not in e.get("seen", [])
-            ]
-            inbox = mime_ids(self.copy / self.call / "Messages")
-            if not all(m in inbox for m in waiting):
-                return False
-        return True
+        inbox = mime_ids(self.copy / self.call / "Messages")
+        return all(m in inbox for m in getattr(self, "expected", set()))
+
+    def payload_sha(self, mid: str) -> str:
+        """The SHA-256 of the payload file the driver wrote for ``mid``, or '' if none."""
+        p = self.out / "payloads" / f"{mid}.dat"
+        return sha(p.read_bytes()) if p.exists() else ""
+
+    def outbox_whole(self, mid: str, want: str) -> bool:
+        p = self.copy / self.call / "Messages" / f"{mid}.mime"
+        return p.exists() and bool(want) and (SIZE, want) in attachment_hashes(p)
+
+    def call_to_fq(self) -> str:
+        """Seconds from the first call to the first FQ after it (the program log's whole
+        seconds, so to about a second)."""
+        if not self.connect_at:
+            return ""
+        times = self.fq_seen().split()
+        if not times:
+            return ""
+        day = self.connect_at.date()
+        for t in times:
+            hh, mm, ss = (int(x) for x in t.split(":"))
+            at = dt.datetime(day.year, day.month, day.day, hh, mm, ss, tzinfo=dt.UTC)
+            if at < self.connect_at - dt.timedelta(hours=12):
+                at += dt.timedelta(days=1)
+            secs = (at - self.connect_at).total_seconds()
+            if secs > -2:
+                return f"{secs:.0f}"
+        return ""
 
     # ---- the session as a whole ---------------------------------------------------------
     def run(self) -> dict:
@@ -626,8 +689,18 @@ class Session:
             self.preflight()
             self.prepare_copy()
             self.relay_before = mime_ids(RELAY_DIR / "Messages")
-            self.waiting_before = set(self.relay_before)
             self.inbox_before = mime_ids(self.copy / self.call / "Messages")
+            # the mail waiting for this client: messages of this test addressed to it, held
+            # once at the gateway, not yet collected
+            self.expected = {
+                m
+                for m, e in self.ledger.items()
+                if e["to"] == self.call
+                and f"inbox:{self.call}" not in e.get("seen", [])
+                and count_id(RELAY_DIR / "Messages", m) == 1
+            }
+            if self.expected:
+                self.note(f"waiting for {self.call}: {' '.join(sorted(self.expected))}")
             self.start_drive()
             self.start_relay()
             self.ui = Ui()
@@ -637,7 +710,7 @@ class Session:
             self.row["connect_utc"] = utc(connect)
             self.note(f"call placed {utc(connect)}")
             self.events(connect)
-        except (S4Error, AutomationError, UiError, OSError, ValueError) as error:
+        except (S4Error, RegistrationShown, AutomationError, UiError, OSError, ValueError) as error:
             self.row["reason"] = f"{type(error).__name__}: {error}"
             self.note(self.row["reason"])
         finally:
@@ -661,24 +734,33 @@ class Session:
         self.outages = self.kills = 0
         if kind in ("cut-send", "cut-receive", "kill-client", "kill-gateway"):
             at = self.args.cut_at
+            self.row["cut_planned_s"] = f"{at:.1f}"
             while (now() - connect).total_seconds() < at:
                 self.watch_dialogs()
                 if self.disconnected_since(self.call_marks):
-                    self.note("the session ended before the interruption was due")
                     break
-                time.sleep(0.5)
-            else:
-                self.interrupt(kind)
+                time.sleep(0.2)
+            # a fast draw that reached FQ before the cut tests nothing: invalid, run again
+            if self.fq_seen() or self.disconnected_since(self.call_marks):
+                self.invalid_reason = "transfer ended before the cut"
+                self.note(self.invalid_reason)
+                self.session_over(self.args.limit_s)
+                self.wait_identifiers()
+                return
+            self.row["cut_after_s"] = f"{(now() - connect).total_seconds():.1f}"
+            self.interrupt(kind)
             deadline = connect + dt.timedelta(seconds=self.args.retry_s)
             while now() < deadline:
-                ended = self.session_over(max(1.0, (deadline - now()).total_seconds()))
-                if self.mail_through():
+                self.session_over(max(1.0, (deadline - now()).total_seconds()))
+                if self.mail_through() and self.c and self.c.alive():
+                    # through: let this session end by itself before judging
+                    self.session_over(max(1.0, (deadline - now()).total_seconds()))
                     break
-                if not ended and not (self.c and self.c.alive()):
-                    pass
                 if now() >= deadline:
                     break
                 self.recall()
+            if not self.mail_through():
+                self.note(f"the mail is not through {self.args.retry_s:.0f} s after the call")
         else:
             ended = self.session_over(self.args.limit_s)
             if not ended:
@@ -749,6 +831,21 @@ class Session:
 
     def finish(self) -> None:
         self.row["ended_utc"] = utc(now())
+        # whatever ended the session, look for the window before closing anything
+        if self.c and not self.registration_shown:
+            with contextlib.suppress(Exception):
+                if self.c.alive() and any(
+                    "Registration" in (d.get("text") or "") for d in self.c.dialogs()
+                ):
+                    self.registration_shown = True
+        if self.registration_shown:
+            if not self.call_placed:
+                self.invalid_reason = "registration window before the call"
+            # kill nothing while the Registration window is on screen: leave it all as it is
+            self.note(
+                "Registration window on screen: nothing closed or killed, left for the operator"
+            )
+            return
         if self.c:
             try:
                 self.note(f"{self.call}: {self.c.close()}")
@@ -789,72 +886,88 @@ class Session:
         r["calls"] = getattr(self, "calls", 0)
         r["dialogs"] = "; ".join(self.dialogs_seen)
         r["prompts_answered"] = "; ".join(self.answered)
-        problems = []
-        relay_now = mime_ids(RELAY_DIR / "Messages")
-        new = sorted(relay_now - getattr(self, "relay_before", relay_now))
-        r["gateway_new_ids"] = " ".join(new)
-        # what the client sent: at the gateway once, whole, marked sent only if held
-        sent_ok = []
+        problems: list[str] = []
+        relay = RELAY_DIR / "Messages"
+        inbox_dir = self.copy / self.call / "Messages"
+        relay_now = mime_ids(relay)
+        r["gateway_new_ids"] = " ".join(
+            sorted(relay_now - getattr(self, "relay_before", relay_now))
+        )
         folders = registry(self.copy, self.call)
         r["client_outbox_after"] = sum(1 for f in folders.values() if f == "Outbox")
         r["client_sent_after"] = sum(1 for f in folders.values() if f.startswith("Sent"))
-        sent_not_held, still = [], []
-        for mid in getattr(self, "sent_ids", []):
-            entry = self.ledger.get(mid, {})
-            at_gateway = RELAY_DIR / "Messages" / f"{mid}.mime"
+        # every check is on raw facts: each id counted in the gateway's store and the inbox
+        # (any file holding it, under any name), and each attachment's SHA-256 against the
+        # payload file the driver wrote for that message
+        sent = list(getattr(self, "sent_ids", []))
+        expected = sorted(getattr(self, "expected", set()))
+        received = sorted(mime_ids(inbox_dir) - getattr(self, "inbox_before", set()))
+        gw_counts, in_counts = {}, {}
+        sent_ok, sent_not_held, partial, dup, still = [], [], [], [], []
+        whole_or_waiting = True
+        for mid in sent:
+            n = count_id(relay, mid)
+            gw_counts[mid] = n
+            want = self.payload_sha(mid)
             folder = folders.get(mid, "")
-            if at_gateway.exists():
-                hashes = attachment_hashes(at_gateway)
-                ok = (entry.get("size"), entry.get("sha256")) in hashes
+            if n > 1:
+                dup.append(f"{mid} x{n} at the gateway")
+            elif n == 1:
+                got = attachment_hashes(relay / f"{mid}.mime")
+                ok = bool(want) and (SIZE, want) in got
                 sent_ok.append(ok)
                 if not ok:
-                    problems.append(f"{mid} at the gateway with another or no attachment")
-                if "gateway" not in entry.get("seen", []):
-                    entry.setdefault("seen", []).append("gateway")
+                    partial.append(f"{mid} at the gateway")
             elif folder.startswith("Sent"):
                 sent_not_held.append(mid)
-            elif folder == "Outbox":
-                still.append(mid)
-        r["sent_ids"] = " ".join(getattr(self, "sent_ids", []))
+                whole_or_waiting = False
+            elif folder == "Outbox" and self.outbox_whole(mid, want):
+                still.append(f"{mid} in the Outbox")
+            else:
+                whole_or_waiting = False
+        for mid in sorted(set(expected) | set(received)):
+            n = count_id(inbox_dir, mid)
+            in_counts[mid] = n
+            want = self.payload_sha(mid)
+            if n > 1:
+                dup.append(f"{mid} x{n} in the Inbox")
+            elif n == 1:
+                got = attachment_hashes(inbox_dir / f"{mid}.mime")
+                if not want:
+                    self.note(f"collected {mid}: no payload file for it")
+                elif (SIZE, want) not in got:
+                    partial.append(f"{mid} in the Inbox")
+                elif mid in self.ledger:
+                    seen = self.ledger[mid].setdefault("seen", [])
+                    if f"inbox:{self.call}" not in seen:
+                        seen.append(f"inbox:{self.call}")
+            elif mid in expected:
+                if count_id(relay, mid) == 1:
+                    still.append(f"{mid} at the gateway")
+                else:
+                    whole_or_waiting = False
+        for mid in sent:
+            if mid in self.ledger and gw_counts.get(mid) == 1:
+                seen = self.ledger[mid].setdefault("seen", [])
+                if "gateway" not in seen:
+                    seen.append("gateway")
+        self.save_ledger()
+        r["sent_ids"] = " ".join(sent)
         r["sent_sha_ok"] = "" if not sent_ok else all(sent_ok)
         r["sent_not_held"] = " ".join(sent_not_held)
-        # what the client collected: each message for it, whole, exactly once
-        inbox_dir = self.copy / self.call / "Messages"
-        received = sorted(mime_ids(inbox_dir) - getattr(self, "inbox_before", set()))
+        r["expected_ids"] = " ".join(expected)
         r["received_ids"] = " ".join(received)
-        recv_ok, partial, dup = [], [], []
-        for mid in received:
-            entry = self.ledger.get(mid)
-            hashes = attachment_hashes(inbox_dir / f"{mid}.mime")
-            if entry:
-                ok = (entry["size"], entry["sha256"]) in hashes
-                recv_ok.append(ok)
-                if not ok:
-                    partial.append(mid)
-                seen = entry.setdefault("seen", [])
-                if f"inbox:{self.call}" in seen:
-                    dup.append(mid)
-                seen.append(f"inbox:{self.call}")
-            else:
-                self.note(f"collected {mid}, not in the ledger (mail from before Section 4)")
-        # a second copy under another file name: the same attachment twice
-        hashes_in = [h for m in received for h in attachment_hashes(inbox_dir / f"{m}.mime")]
-        if len(hashes_in) != len(set(hashes_in)):
-            dup.append("same attachment twice")
-        r["received_sha_ok"] = "" if not recv_ok else all(recv_ok)
+        r["received_sha_ok"] = (
+            ""
+            if not in_counts
+            else not any("Inbox" in p for p in partial)
+            and all(in_counts.get(m) == 1 for m in expected)
+        )
+        r["gateway_counts"] = " ".join(f"{m}:{n}" for m, n in gw_counts.items())
+        r["inbox_counts"] = " ".join(f"{m}:{n}" for m, n in in_counts.items())
         r["partials"] = " ".join(partial)
         r["duplicates"] = " ".join(dup)
-        if self.side == "a":
-            for mid, e in self.ledger.items():
-                if (
-                    e["to"] == self.call
-                    and mid in getattr(self, "waiting_before", set())
-                    and mid not in received
-                    and f"inbox:{self.call}" not in e.get("seen", [])
-                ):
-                    still.append(mid)
         r["still_waiting"] = " ".join(still)
-        self.save_ledger()
         problems += [f"partial {m}" for m in partial]
         problems += [f"duplicate {m}" for m in dup]
         problems += [f"marked sent, not held: {m}" for m in sent_not_held]
@@ -882,6 +995,7 @@ class Session:
         text_t = tv.read_text(encoding="utf-8", errors="replace") if tv.exists() else ""
         r["trimode_disconnected"] = "DISCONNECTED" in text_t
         r["fq_seen"] = self.fq_seen()
+        r["call_to_fq_s"] = self.call_to_fq()
         with contextlib.suppress(OSError, ValueError):
             audio = json.loads((self.run_dir / "audio_end.json").read_text())
             r["starved_client"] = audio.get("a", {}).get("starved_samples", "")
@@ -890,38 +1004,29 @@ class Session:
             r["capture_lost_ms_gateway"] = audio.get("b", {}).get("capture_skipped_ms", "")
         with contextlib.suppress(OSError, ValueError):
             ionos = json.loads((self.run_dir / "channel.json").read_text()).get("ionos", {})
-            data_way, back = (
-                ("b_to_a", "a_to_b")
-                if self.side == "a" and not self.sent_ids
-                else (
-                    "a_to_b",
-                    "b_to_a",
-                )
-            )
+            # the data's way: gateway to client when the client only collects
+            data_way, back = ("b_to_a", "a_to_b") if not sent else ("a_to_b", "b_to_a")
             r["snr_data_db"] = ionos.get(data_way, {}).get("snr_db", "")
             r["snr_return_db"] = ionos.get(back, {}).get("snr_db", "")
-        if not self.call_placed:
+        through = (
+            all(gw_counts.get(m) == 1 for m in sent)
+            and all(in_counts.get(m) == 1 for m in expected)
+            and not partial
+        )
+        if not self.call_placed or self.invalid_reason:
+            r["valid"] = False
             r["verdict"] = "invalid"
+            if self.invalid_reason:
+                r["reason"] = self.invalid_reason
         elif problems:
             r["verdict"] = "FAIL"
             r["reason"] = "; ".join(problems + ([r.get("reason")] if r.get("reason") else []))
-        elif self.mail_through_final(received):
+        elif through:
             r["verdict"] = "delivered"
+        elif whole_or_waiting:
+            r["verdict"] = "not delivered, no loss"
         else:
             r["verdict"] = "not delivered"
-
-    def mail_through_final(self, received: list[str]) -> bool:
-        if any(not (RELAY_DIR / "Messages" / f"{m}.mime").exists() for m in self.sent_ids):
-            return False
-        if self.side == "a":
-            for mid, e in self.ledger.items():
-                if (
-                    e["to"] == self.call
-                    and mid in self.waiting_before
-                    and f"inbox:{self.call}" not in e.get("seen", [])
-                ):
-                    return False
-        return True
 
     def fq_seen(self) -> str:
         """The times (UTC) of the B2F FQ lines in the client's program log since the first
