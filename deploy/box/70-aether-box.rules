@@ -1,0 +1,4 @@
+# CM108-class interfaces (the DigiRig Lite, and boards built on the SSS chip): the keying pin is
+# a HID report, so the daemon's user needs the hidraw device. aetherd runs in group plugdev.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c76", MODE="0660", GROUP="plugdev"
