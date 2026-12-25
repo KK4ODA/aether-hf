@@ -876,6 +876,11 @@
                 <label for="wz-profile" title="Known interfaces: picking one fills in the fields below, once">Preset</label>
                 <select id="wz-profile" title="Fill in the devices and radio control below for a known interface: picking one fills them in once, and you can change any of them afterwards; the fields below are what the modem uses, and changing them by hand shows Manual here"></select>
               </div>
+              <div class="row" id="radio-preset-row" hidden>
+                <label for="wz-radio" title="FM radios measured on the air: picking one sets its starting level">Radio</label>
+                <select id="wz-radio" title="An FM radio Aether was measured with on the air: picking one sets the transmit level and Windows' volume for the sound card chosen below to the values that worked, and lists the radio's own menu settings. Pick the sound card first. Only radios with recorded sessions are listed"></select>
+                <span class="sub" id="wz-radio-note" title="The radio's own settings, which Aether cannot set for you"></span>
+              </div>
               <div class="field-group" role="group" aria-labelledby="modem-devices-title">
                 <h4 class="sub-heading" id="modem-devices-title" title="The sound card's input and output, and the level the modem plays at">Modem devices</h4>
                 <div class="row">

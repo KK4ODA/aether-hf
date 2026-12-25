@@ -707,6 +707,32 @@ const CHECKS = [
     })()`,
   },
   {
+    // P10-8: the three FM radios measured in Phase A
+    scene: "a radio preset picked",
+    define: {timeline: "idle"},
+    what: "an FM radio picked in Setup step 2: the slider and Windows' volume are set, and the note says so with the radio's own settings",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const air = $("wz-air");
+      if (!$("radio-preset-row").hidden) out.push("the Radio row shows on HF");
+      air.value = "fm";
+      air.dispatchEvent(new Event("change"));
+      if ($("radio-preset-row").hidden) out.push("the Radio row is hidden on FM");
+      const pick = $("wz-radio");
+      if (!pick.title) out.push("the Radio list has no tooltip");
+      if (pick.options.length !== 4) out.push("the Radio list has " + pick.options.length + " entries");
+      pick.value = "ic-9700";
+      pick.dispatchEvent(new Event("change"));
+      await sleep(1500);
+      if ($("tx-level").value !== "-22") out.push("the slider is at " + $("tx-level").value);
+      const note = $("wz-radio-note").textContent;
+      if (!note.includes("volume for") || !note.includes("30 %") || !note.includes("FM-D"))
+        out.push("the note reads '" + note + "'");
+      return out;
+    })()`,
+  },
+  {
     // ADR-0138 §9: K5DAT's linbpq stepped between 500 and 2300 Hz channels with Scans channels
     // off, 2026-12-08
     scene: "a program scanning with Scans channels off",

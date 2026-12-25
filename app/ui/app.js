@@ -5334,6 +5334,81 @@ const PROFILES = [
 /// would fill in.
 const MANUAL = PROFILES.findIndex((p) => p.id === "manual");
 
+// ── radio presets (P10-8) ─────────────────────────────────────────────
+// The FM radios Aether ran on the air in Phase A (docs/research/aether-fm/02-recording-plan.md and
+// 09-on-air-plan.md), with the values that worked: the transmit level (the slider, dB below full
+// scale) and Windows' volume for the side of the sound card that was measured. None is guessed:
+// a radio without recorded sessions is not listed.
+const RADIOS = [
+  {
+    id: "tm-d710",
+    name: "Kenwood TM-D710 (data jack, Digirig)",
+    txDb: -27,
+    windows: { side: "playback", percent: 30 },
+    note: "On the radio: the data jack on the band in use (DATA BAND), DATA SPEED 1200, and the squelch closed (an open squelch reads as a busy channel). 9600 needs about 24 dB more audio than a Digirig gives.",
+  },
+  {
+    id: "ftm-6000",
+    name: "Yaesu FTM-6000 (data jack, Digirig)",
+    txDb: -15,
+    windows: { side: "recording", percent: 30 },
+    note: "On the radio: data on its DATA jack. Its receive audio clips on low thumps at more than 30 % recording volume; its playback volume was not measured, so it is left as it is.",
+  },
+  {
+    id: "ic-9700",
+    name: "Icom IC-9700 (USB audio)",
+    txDb: -22,
+    windows: { side: "playback", percent: 30 },
+    note: "On the radio: FM-D, FIL1, DATA MOD set to USB, USB SEND on RTS, receive HPF and LPF off. It limits its own transmit audio, so the level is not critical.",
+  },
+];
+
+function fillRadios() {
+  const select = $("wz-radio");
+  select.replaceChildren();
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "Other";
+  select.append(none);
+  for (const radio of RADIOS) {
+    const option = document.createElement("option");
+    option.value = radio.id;
+    option.textContent = radio.name;
+    option.title = radio.note;
+    select.append(option);
+  }
+}
+
+/// A radio picked: its level and Windows' volume set at once, and said; its own menu settings
+/// shown beside the list.
+async function applyRadio() {
+  const radio = RADIOS.find((r) => r.id === $("wz-radio").value);
+  $("wz-radio-note").textContent = radio?.note ?? "";
+  if (!radio) return;
+  const said = [];
+  showTxLevel(10 ** (radio.txDb / 20));
+  try {
+    await call("config.set", { "audio.tx_level": txLevel() });
+    said.push(`transmit level ${$("tx-level-reading").textContent}`);
+  } catch (error) {
+    said.push(`the transmit level was not saved: ${error.message}`);
+  }
+  const { side, percent } = radio.windows;
+  const device = $(side === "playback" ? "dev-out" : "dev-in").value;
+  if (!device) {
+    said.push(`Windows' ${side} volume not set: no sound card chosen below (set it to ${percent} %)`);
+  } else {
+    try {
+      await call("levels.set", { side, device, percent, why: `set by the ${radio.name} preset` });
+      said.push(`Windows' ${side} volume for ${device} ${percent} %`);
+    } catch (error) {
+      said.push(`Windows' ${side} volume not set (set it to ${percent} % by hand): ${error.message}`);
+    }
+  }
+  log(`${radio.name}: ${said.join("; ")}.`);
+  $("wz-radio-note").textContent = `Set: ${said.join("; ")}. ${radio.note}`;
+}
+
 let devicesSeen = { devices: [], serial_ports: [], gpio_interfaces: [] };
 
 function fillProfiles() {
@@ -6877,6 +6952,7 @@ function showAirRows() {
   // a digipeater relays FM sessions only (ADR-0152): HF answers every call through one "no"
   $("digipeater-row").hidden = !fm;
   if (fm) $("radio-mode-row").hidden = true;
+  $("radio-preset-row").hidden = !fm;
 }
 
 /// FM chosen: the rules go to None, since the US rules Aether carries have no VHF or UHF band
@@ -8008,6 +8084,8 @@ function wire() {
   $("radio-cwid-wpm").addEventListener("input", showCwidCap);
   $("radio-identify-by").addEventListener("change", showIdentifyBy);
   $("wz-air").addEventListener("change", airChanged);
+  fillRadios();
+  $("wz-radio").addEventListener("change", applyRadio);
   $("radio-cwid").addEventListener("change", () => {
     // the box is the setting only where the callsign leaves it to the operator
     if (cwidRequired === null) cwidSetting = $("radio-cwid").checked;

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.93.0 |
+| **Version** | 1.94.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | Aether 0.3.0-beta.27 |
 | **Licence** | CC BY 4.0 |
@@ -437,7 +437,8 @@ hides it until there is something new to say.
 | Unsaved changes | Setup has changes the modem is not using yet | **Review in Setup** and save, or **Discard changes** |
 | Mismatch | A station called or probed in the other bandwidth, under another of your callsigns, or in another protocol version; or your call went unanswered while the operator was heard under another SSID; or a station called a program's callsign while that program is not running, or called this station while the external program that answers for it is not attached | Follow its buttons: **Setup step 4**, **Check for Updates**, **Answer as it too**, **Call it**, or **×** to hide it until the next one. For a program that is not running or not attached, start it, or check the port it uses |
 | Disconnect held | The external program asked to disconnect after minutes without writing anything, while its message is still going: Winlink Express does this 5 minutes after it sends a message. The transfer goes on, as it can finish within 40 minutes | Nothing, to let it finish. **Disconnect** closes once what is queued has gone; **Abort** closes now; **×** hides it for this disconnect (the session banner still shows the session) |
-| Clipping | More than 0.1 % of the audio heard over the last ten seconds clipped: it reached full scale, or sat flat at a lower peak, as a stereo card's clipped channel does once the sound server mixes it to mono at half | Turn the radio's audio output or the sound card's input down. **×** hides it until the audio stops clipping and clips again |
+| Clipping | More than 0.1 % of the audio heard over the last ten seconds clipped: it reached full scale, or sat flat at a lower peak, as a stereo card's clipped channel does once the sound server mixes it to mono at half | Turn the radio's audio output or the sound card's input down by about the decibels the banner names. The figure assumes noise-like audio; a constant-envelope signal (FM data, a carrier) needs less, so turn down that much at most and look again. **×** hides it until the audio stops clipping and clips again |
+| Sound-card volume | Windows' playback or recording volume for the radio's sound card is not what it was after the last good session (one that carried data, was not aborted, and whose receive audio did not clip). Windows sets a USB codec back to its own level after an update or when the card is plugged in again. The banner gives both values and the session they came from | **Put back** sets the volume to what it was. **Keep** takes the new value as the right one. **×** hides it until the volume changes again. Aether never changes the volume unless you press **Put back** or pick a radio in Setup step 2. Windows only |
 | Power | The radio's power setting, read over CAT from a Kenwood or a Yaesu, is above **Power** in Setup step 1 | Turn the radio's power down, or correct **Power**. **×** hides it until the radio's setting or Setup's changes |
 | Radio moved | During the last call, probe or session the radio's dial changed, read over CAT, rigctld or FLRig. Aether never moves the radio then, so another program moved it (a scanning linbpq or Trimode, a program tuning through FLRig or rigctld) or the knob did. Before each later transmission of the contact Aether puts the radio back on the contact's dial; while the radio will not go there (it refuses, or another program is transmitting on it) Aether sends nothing, and what is held is dropped when the contact ends. The log says each time it puts the radio back | Stop the other program's scan while you call (linbpq: `RADIO <port> SCANSTOP`), or leave the knob alone during a contact. **×** hides it until the radio is moved during another contact; the next contact clears it |
 | Scans channels | The external program steps the radio between channels and **Scans channels** is off. Aether sees it when the program asks for the other bandwidth as it turns its answering off and on, three times in ten minutes, as linbpq does over channels of 500 and 2300 Hz. A call heard as the radio steps can then be answered on the next channel, and the program is not told that a call is arriving | **Turn it on** ticks **Scans channels** in Setup step 5 and saves it, in effect at once. **×** hides it until the program connects again. A scan over channels of one bandwidth asks for no bandwidth and is not seen: tick the box yourself |
@@ -594,6 +595,16 @@ refuse, but you remain the control operator.
   once. Each Icom fills in its own CI-V address. It is not a setting itself: the fields are
   what the modem uses, and you can change any of them afterwards. Changing one by hand shows
   *Manual*.
+- **Radio** (FM only): an FM radio Aether was measured with on the air, with the values that
+  worked. Pick the sound card under **Modem devices** first. Picking a radio sets the transmit
+  level and Windows' volume for that sound card, and lists the radio's own menu settings, which
+  you set at the radio. The line under the list says what was set. Only three radios are listed,
+  each from recorded sessions: a Kenwood TM-D710 on its data jack through a Digirig (−27 dB,
+  Windows playback 30 %, DATA SPEED 1200, squelch closed; 9600 needs more audio than a Digirig
+  gives), a Yaesu FTM-6000 on its data jack through a Digirig (−15 dB, Windows recording 30 %),
+  and an Icom IC-9700 on its USB audio (−22 dB, Windows playback 30 %, FM-D, FIL1, DATA MOD USB,
+  USB SEND on RTS, receive HPF and LPF off). **Other** sets nothing. Off Windows the volume is
+  left for you to set.
 - **Modem devices**: the sound card's **Capture** (the radio's receive audio) and **Playback**
   (the radio's transmit audio). The transmit level is shown here too; you set it on the Session
   tab.
@@ -2563,3 +2574,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.91.0 | 2026-12-22 | [Speeds: the rungs](#16-speeds-the-rungs): six faster rungs at 2300 Hz, 20 to 25, up to 9,905 bit/s, between two stations that both have them (ADR-0164, ADR-0165). |
 | 1.92.0 | 2026-12-23 | Winlink Express's five-minute timeout is held while its message can arrive within 40 minutes, not 15, so a 32 kB message at 0 dB is no longer cut ([Banners](#banners), [Winlink Express, Pat and VarAC](#21-winlink-express-pat-and-varac)). |
 | 1.93.0 | 2026-12-25 | When VarAC keys the radio, every transmission of its sessions stays under 24 seconds, inside VarAC's 25-second PTT limit ([Winlink Express, Pat and VarAC](#21-winlink-express-pat-and-varac); ADR-0166). |
+| 1.94.0 | 2026-12-25 | The **Sound-card volume** banner: Aether remembers Windows' volume for the radio's sound card after a good session and says when it changes, with **Put back** and **Keep** ([Banners](#banners)). The clipping banner and **Receive level** say about how many decibels to turn down. Setup step 2's **Radio** list on the FM air sets the level and Windows' volume for the TM-D710, FTM-6000 and IC-9700 ([Step 2. Radio interface](#step-2-radio-interface)). |

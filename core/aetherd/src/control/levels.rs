@@ -21,7 +21,7 @@ pub fn handles(method: &str) -> bool {
 /// The methods that change something: both do.
 #[must_use]
 pub fn is_mutating(method: &str) -> bool {
-    matches!(method, "levels.restore" | "levels.keep")
+    matches!(method, "levels.restore" | "levels.keep" | "levels.set")
 }
 
 /// `levels.restore {side, device}` puts a sound card's volume back to the one of the last good
@@ -59,6 +59,12 @@ pub fn dispatch(
         }
     };
     let device = params.get("device").and_then(Value::as_str);
+    if method == "levels.set" {
+        return match set(daemon, side, device, params) {
+            Ok(value) => Response::ok(id, value),
+            Err(error) => Response::failed(id, error),
+        };
+    }
     let changed: Vec<_> = daemon
         .levels
         .changed()
@@ -148,4 +154,70 @@ fn keep(daemon: &mut DaemonState, change: &Changed, now: u64) {
         ),
         "Idle",
     );
+}
+
+/// `levels.set {side, device, percent, why}`: set Windows' volume for a device, as a radio
+/// preset does (P10-8), and take it as the one compared from now on, `why` saying where it came
+/// from ("set by the TM-D710 preset").
+fn set(
+    daemon: &mut DaemonState,
+    side: Option<crate::levels::Side>,
+    device: Option<&str>,
+    params: &Value,
+) -> Result<Value, ApiError> {
+    let (Some(side), Some(device), Some(percent)) =
+        (side, device, params.get("percent").and_then(Value::as_f64))
+    else {
+        return Err(ApiError::new(
+            "bad_params",
+            "levels.set needs side (playback or recording), device and percent (0 to 100)",
+            false,
+        ));
+    };
+    if !(0.0..=100.0).contains(&percent) {
+        return Err(ApiError::new(
+            "bad_params",
+            format!("percent is 0 to 100, not {percent}"),
+            false,
+        ));
+    }
+    let why = params
+        .get("why")
+        .and_then(Value::as_str)
+        .unwrap_or("set from the panel");
+    #[allow(clippy::cast_possible_truncation)]
+    let volume = aether_volume::set_scalar(device, side.direction(), (percent / 100.0) as f32)
+        .map_err(|error| {
+            ApiError::new(
+                "volume",
+                format!(
+                    "Windows' {} volume for {device} was not set: {error}",
+                    side.word()
+                ),
+                matches!(error, aether_volume::Error::System(_)),
+            )
+        })?;
+    let level = crate::levels::Level::from(volume);
+    daemon.levels.read(side, device, level);
+    let now = crate::control::methods::unix_ms(std::time::SystemTime::now());
+    if let Err(error) = daemon.levels.remember(Some(side), now, why) {
+        daemon.log.record(
+            Level::Warn,
+            "levels",
+            &format!("the volumes were not saved: {error}"),
+            "Idle",
+        );
+    }
+    daemon.log.record(
+        Level::Info,
+        "levels",
+        &format!(
+            "Windows' {} volume for {device} set to {}, {why}",
+            side.word(),
+            level.shown()
+        ),
+        "Idle",
+    );
+    daemon.level_reads.soon();
+    Ok(json!({ "level": level, "levels": daemon.levels.status() }))
 }

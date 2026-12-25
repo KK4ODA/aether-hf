@@ -1141,6 +1141,10 @@ function pageWorld(D) {
         return D.devices;
       case "config.get":
         return {config: D.config, path: D.configPath, live_keys: []};
+      case "levels.set":
+        // a radio preset's volume (P10-8), set as asked
+        S.levelSet = params;
+        return {level: {scalar: params.percent / 100, db: 0, muted: false}, levels: levelsNow()};
       case "levels.restore":
       case "levels.keep":
         // put back or kept, as the daemon does: nothing differs any more
