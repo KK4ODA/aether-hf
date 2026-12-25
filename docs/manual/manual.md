@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.101.0 |
+| **Version** | 1.100.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | Aether 0.3.0-beta.29 |
 | **Licence** | CC BY 4.0 |
@@ -2661,5 +2661,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.97.0 | 2026-12-25 | A second rules file, *United Kingdom — Ofcom amateur licence*, a draft written from Ofcom's licence conditions; Save sets the ITU region to the file's; the United States file gains 2 m, 1.25 m and 70 cm (data on 70 cm from 430 MHz, §97.303(m)(1)), which RadioPost's forwarding windows read; the *Automatic control* line's tooltip lists the conditions Aether cannot check ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
 | 1.98.0 | 2026-12-25 | The United States rules file is checked: Setup says *Checked by KK4ODA on 2026-12-25* and the Rules list no longer marks it a draft; the United Kingdom file stays a draft ([Step 1](#step-1-callsign-and-rules); [The rules](#19-the-rules)). |
 | 1.99.0 | 2026-12-25 | On Aether FM's air the KISS port is a packet TNC: a program's frames go as one transmission, its TXDELAY is kept, and a program on the external programs port no longer holds them back ([KISS programs](#24-kiss-programs); ADR-0125 §7). |
-| 1.100.0 | 2026-12-25 | On Aether FM's air the KISS port is a packet TNC: a program's frames go as one transmission, its TXDELAY is kept, and a program on the external programs port no longer holds them back ([KISS programs](#24-kiss-programs); ADR-0125 §7). |
-| 1.101.0 | 2026-12-25 | [AGW programs](#agw-programs): on an FM radio Setup step 5 opens an AGW port (8000), where Aether runs AX.25 connections for packet programs such as RMS Packet and Winlink Express's *Packet Winlink* (configuration schema 22, `[agw]`; ADR-0125 §8). |
+| 1.100.0 | 2026-12-25 | [AGW programs](#agw-programs): on an FM radio Setup step 5 opens an AGW port (8000), where Aether runs AX.25 connections for packet programs such as RMS Packet and Winlink Express's *Packet Winlink* (configuration schema 22, `[agw]`; ADR-0125 §8). |
