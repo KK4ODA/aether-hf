@@ -83,14 +83,17 @@ Zero in 60 bounds the true intrusion rate under 5 % at 95 % confidence; zero in 
 Signals weaker than −3 dB are not promised: below that an energy detector cannot hear them
 without crying busy on noise, and the line between the two is what I3 and F1 together hold.
 
-**Amendment, 2026-12-25, before the second full count.** The first count found draws of I2
+**A second rule, proposed 2026-12-25 and not adopted.** The first count found draws of I2
 whose premise was not met: the other exchange was in one of its 10-60 s pauses when the
 caller was asked, so the channel was free and the exchange started again over a correct call
-(8 of 30 draws; two of them intruded). A trial of I1, I2, I3, I5 or I6 is **valid** only when
-the other signal was on the air in the 5 s before the caller was asked (`judge.py`'s
-`under_way`). Draws run in seed order until the line has its count of valid trials, at most
-twice that count; invalid trials are listed in the result, never dropped silently. The
-first count's results stay as recorded; the second count is the verdict.
+(8 of 30 draws; two of them intruded). The proposal: a trial of I1, I2, I3, I5 or I6 counts
+only when the other signal was on the air in the 5 s before the caller was asked
+(`judge.py`'s `under_way`). It came after the misses were seen, so it is not the verdict.
+**The verdict is the rule as agreed: every draw counts.** Each result shows the proposed
+rule's count beside it, with how many draws it leaves out. If a line passes only under the
+proposed rule, Facundo decides on it before the gate is called passed. The first count's
+results stay as recorded. The verdict count runs on draws not seen while the design was
+tuned (scenario seeds + 50000).
 
 ### Release: the station calls when the channel is really free
 
