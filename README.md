@@ -164,7 +164,7 @@ design and the measurements are in [`docs/research/aether-chat/`](docs/research/
 
 <sub>The chat window, from the operator's manual, made with sample data.</sub>
 
-## Winlink's modem standard: Aether passes our own screen
+## Winlink's modem standard: Aether passes our own Appendix A screen
 
 ARSFI's *Winlink HF Modem Acceptance Standard* (3 Dec 2026) asks a developer to screen a modem
 before submitting it. Aether 0.3.0-beta.26 passed both paths of our own run of ARSFI's Appendix A
@@ -175,9 +175,9 @@ profiles). All 92 trials delivered their file whole.
 |---|---|
 | Speed path: a 120 kB file, 45 trials | Pass: up to 49,532 B/min; each channel meets its target at 2 of 3 points, as the screen asks |
 | Weak path: a 32 kB file at 0 dB | Pass: 1,621 B/min (MPG) and 1,753 (MPP) against a 1,500 line, and 20 of 20 in our longer run |
-| Winlink mail through a test gateway (Section 4) | Pass: 35 sessions with channel cuts and program crashes; nothing corrupted, lost or delivered twice |
+| Winlink mail through a test gateway (Section 4) | Pass: 33 of 35 sessions delivered, through channel cuts and program crashes; nothing corrupted, lost or delivered twice |
 | Occupied bandwidth, the modem's audio | Pass: 2,261.7 Hz, inside the 2,400 Hz ceiling |
-| Gateway behaviour (Section 4) | Key time limit, a program crashing and the return to listening pass; beta.26 does not yet wait out another station's exchange before it calls |
+| Gateway behaviour (Section 4) | 3 of 4 demonstrations pass (the key time limit, a program crashing, the return to listening); beta.26 does not yet wait out another station's exchange before it calls |
 
 Nothing has been submitted to ARSFI, and ARSFI has not tested Aether: its own tests run on real
 hardware and may give other numbers. Every trial and every miss is in
