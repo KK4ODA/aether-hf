@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.102.0 |
-| **Updated** | 2026-12-25 |
+| **Version** | 1.103.0 |
+| **Updated** | 2026-12-26 |
 | **Describes** | Aether 0.3.0-beta.29 |
 | **Licence** | CC BY 4.0 |
 
@@ -763,6 +763,9 @@ quiet leaves the signal inside the sound card's own noise.
   as busy (6 dB by default). With it on, a call, probe or beacon also waits while Aether hears two
   other stations in a session, through the pauses between their transmissions, at least 4 s after
   the last one it heard. Aether's own answers never wait: they go in their slot.
+  On Aether FM's air a call, probe or beacon also waits until nothing has been heard for 8 s, so
+  that it does not land in the short gaps of a packet exchange; a packet frame or an answer still
+  goes 0.1 s after the channel clears.
 - **Turnaround**: how long after your radio stops sending it hears again. 0 for a radio keyed by
   CAT, a serial line or an external program. With VOX (a SignaLink), set its delay time plus 100 ms.
   Aether tells the other station, which waits that long before it answers. Up to 1500 ms.
@@ -2673,3 +2676,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.100.0 | 2026-12-25 | [AGW programs](#agw-programs): on an FM radio Setup step 5 opens an AGW port (8000), where Aether runs AX.25 connections for packet programs such as RMS Packet and Winlink Express's *Packet Winlink* (configuration schema 22, `[agw]`; ADR-0125 §8). |
 | 1.101.0 | 2026-12-25 | [A digipeater](#a-digipeater): the cost measured in automated tests on a simulated FM channel (a 20 kB transfer at half its direct speed, a chat line 4 s against 2 s), and not yet run on the air. [On a Raspberry Pi](#on-a-raspberry-pi-worked-from-a-phone): what the Aether box has not yet been tried with. [RadioPost](#23-radiopost): a link to RadioPost's ten cases of mail with the Internet down. |
 | 1.102.0 | 2026-12-25 | [KISS programs](#24-kiss-programs): on Aether FM's air a frame that waits for a clear channel also waits out another station's session heard in the last 4 seconds. |
+| 1.103.0 | 2026-12-26 | [Step 4. Modem settings](#step-4-modem-settings): on Aether FM's air a call, probe or beacon waits until nothing has been heard for 8 s; packet frames and answers keep their 0.1 s. |

@@ -94,3 +94,19 @@ The other lines (I4, I5, I6, F1 to F4, N1 to N3) are being counted.
 ## 7. Consequences
 
 To be completed with the results.
+
+## 8. FM: an exchange of one's own waits for 8 s of quiet
+
+FM keeps its squelch, not the HF detector. After a decoded packet frame the squelch releases
+0.1 s after the signal ends, so that an answer goes in an AX.25 station's turnaround (Aether FM
+packet ports, P2). A call, probe or beacon used the same release. On the fresh I6 draws the call
+was keyed into the packet exchange in 18 of 19: the caller's try started 0.5 to 0.6 s after a
+packet frame ended, as the next frame started. An AX.25 station answers 0.2 to 2 s after a frame
+and repeats an unanswered one after its FRACK, 4 to 6 s; in that run the gaps between keyings had
+a median of 0.66 s and a largest of 8.58 s.
+
+So the squelch keeps when it last heard a signal (`FmSquelch::heard_until`), and a station's own
+start (`own_start`: a call, a probe, a beacon) waits until that is 8 s past
+(`ChannelSense::quiet_for_start`, `START_QUIET_S`). 8 s is the author's line for a free channel
+(F1). Answers, datagrams and packet frames keep the 0.1 s release. HF's detector answers `true`:
+its hold already covers the case.

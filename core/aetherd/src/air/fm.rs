@@ -269,6 +269,8 @@ pub struct FmSquelch {
     busy_until: f64,
     /// The end of the last block loud enough to be someone on the frequency.
     loud_until: f64,
+    /// The last moment anyone else was heard: a loud block, or a frame acquired.
+    heard_until: f64,
     /// A packet frame decoded and its audio not yet stopped: what follows the frame (FX.25's
     /// check bytes, the closing flags) is its tail, not someone else.
     packet_tail: bool,
@@ -356,6 +358,7 @@ impl FmSquelch {
             heard_s: 0.0,
             busy_until: f64::NEG_INFINITY,
             loud_until: f64::NEG_INFINITY,
+            heard_until: f64::NEG_INFINITY,
             packet_tail: false,
             reason: None,
             noise: ReceiverNoise::new(),
@@ -380,6 +383,7 @@ impl FmSquelch {
         };
         if level > self.floor_db + Self::MARGIN_DB && !noise {
             self.loud_until = now;
+            self.heard_until = self.heard_until.max(now);
             let hang = if self.packet_tail {
                 Self::PACKET_HANG_S
             } else {
@@ -401,6 +405,15 @@ impl FmSquelch {
     /// clear once its audio has stopped (P2, 12-packet-ports.md §6: the half second of
     /// [`Self::HANG_S`] put a TNC's answer past Winlink Express's 2 s FRACK).
     const PACKET_HANG_S: f64 = 0.1;
+
+    /// How long the channel must have been quiet before this station starts an exchange of its
+    /// own. The hangs above are short so that an answer and a TNC's next frame go in their
+    /// turn; another exchange's turnaround is longer (an AX.25 station answers 0.2-2 s after a
+    /// frame, a FRACK retry comes 4-6 s after it on the harness), and a call keyed into it
+    /// lands on the next frame: 18 of 19 draws of I6's packet exchange (ADR-0168 §8). Eight
+    /// seconds is the author's line for a free channel (00-brief.md, 2026-12-26), the HF
+    /// candidate's hold.
+    const START_QUIET_S: f64 = 8.0;
 
     /// A packet frame decoded, ending at `end_s`. Unless an Aether FM frame holds the channel,
     /// the hang after the audio that follows it (FX.25's check bytes, the closing flags) lasts
@@ -439,7 +452,12 @@ impl ChannelSense for FmSquelch {
         self.floor_db.is_finite().then_some(self.floor_db)
     }
 
+    fn quiet_for_start(&self, now: f64) -> bool {
+        now >= self.heard_until + Self::START_QUIET_S
+    }
+
     fn mark_frame(&mut self, now: f64, detect_confidence: f64) {
+        self.heard_until = self.heard_until.max(now);
         self.busy_until = self.busy_until.max(now + Self::HANG_S);
         self.reason = Some(BusyReason::Frame { detect_confidence });
     }
@@ -2045,6 +2063,36 @@ mod tests {
         sense.mark_frame(1.5, 3.0);
         sense.packet_ended(1.49);
         assert!(sense.busy(1.9));
+    }
+
+    #[test]
+    fn a_start_of_ones_own_waits_eight_seconds_of_quiet() {
+        let quiet = 10f64.powf(-9.0);
+        let loud = 10f64.powf(-3.0);
+        let at = |k: i32| f64::from(k) * 0.02;
+        let mut sense = FmSquelch::new();
+        assert!(sense.quiet_for_start(0.0), "nothing heard yet");
+        for k in 0..50 {
+            sense.heard(quiet, false, at(k), 0.02);
+        }
+        // a packet frame from 1.0 s, decoded at 1.5 s, quiet from 2.0 s
+        for k in 50..100 {
+            sense.heard(loud, false, at(k), 0.02);
+        }
+        sense.packet_ended(1.49);
+        sense.heard(quiet, false, at(100), 0.02);
+        assert!(!sense.busy(2.2), "an answer may go 0.1 s after the frame");
+        assert!(!sense.quiet_for_start(2.2), "a call may not");
+        assert!(!sense.quiet_for_start(9.9));
+        assert!(sense.quiet_for_start(10.0), "8 s after the last loud block");
+
+        let mut sense = FmSquelch::new();
+        sense.mark_frame(3.0, 3.0);
+        assert!(!sense.quiet_for_start(10.9));
+        assert!(
+            sense.quiet_for_start(11.0),
+            "a decoded frame counts as heard"
+        );
     }
 
     #[test]

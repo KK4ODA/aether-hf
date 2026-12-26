@@ -188,6 +188,13 @@ pub trait ChannelSense {
     fn floor_db(&self) -> Option<f64> {
         None
     }
+    /// Whether the channel has been quiet long enough at `now` for this station to start an
+    /// exchange of its own (a call, a probe, a beacon). A sense whose busy hold already covers
+    /// another exchange's pauses answers `true`; FM's squelch, whose hold is short so that
+    /// answers and packet frames go in their turn, does not (ADR-0168 §8).
+    fn quiet_for_start(&self, _now: f64) -> bool {
+        true
+    }
     /// A frame acquired at `detect_confidence` marks the channel busy.
     fn mark_frame(&mut self, now: f64, detect_confidence: f64);
     /// A frame's span, `from` to `until`: a frame's, not the noise's. A sense that learns no

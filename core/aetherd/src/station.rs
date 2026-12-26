@@ -5442,6 +5442,10 @@ impl<P: Ptt> Station<P> {
         let wants_clear =
             self.config.wait_for_clear || (next_is_beacon && self.beacon_needs_clear());
         let polite = !in_turn && wants_clear && !self.channel_clear(now) && !id_waited_out;
+        // a call, a probe or a beacon waits until the channel has been quiet long enough that
+        // no exchange of others is in its turnaround: a sense with a short hold (FM's squelch)
+        // says so here, and only what this station starts waits for it (ADR-0168 §8)
+        let polite = polite || (own_start && wants_clear && !self.air.sense().quiet_for_start(now));
         // nothing radiates while another program plays on the sound card: it keys the radio,
         // and Windows would mix this station's audio into its transmission. An answer in its
         // slot waits too, and is dropped if the slot has gone: half a session lost is less than
