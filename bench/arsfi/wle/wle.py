@@ -9,6 +9,7 @@ was given. Window titles, button names and states are read; nothing from the mai
 from __future__ import annotations
 
 import datetime as dt
+import os
 import re
 import subprocess
 import time
@@ -22,7 +23,8 @@ PROGRAM = "RMS Express.exe"
 SESSION_TITLE = "Vara HF Peer-to-Peer Session"
 MAIN_TITLE = "Winlink Express"
 REMIND = "Remind Me Later"
-VERSION = "1.8.5.0"
+VERSION = os.environ.get("AETHER_WLE_VERSION", "1.8.5.0")
+"""The copies' version, held in every title; the cable bench's copies run 1.8.6.0."""
 """The scratch copies' version. A copy that shows another has updated itself: the trial stops."""
 # a copy tied to a console closes with it, and one that closes during its update check may come
 # back and update itself without asking (2026-12-22): start each one on its own
