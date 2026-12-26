@@ -119,6 +119,8 @@ class Bench:
         self.csv = self.out / "results.csv"
         self.state = self.out / "state.json"
         self.log_path = self.out / "batch.log"
+        self.modem = getattr(args, "modem", "harness")
+        self.cable = self.modem.startswith("cable-")
 
     def note(self, text: str) -> None:
         line = f"{utc(now())} {text}"
@@ -222,7 +224,11 @@ class Bench:
         connect = arrival = None
         try:
             self.restore(point.size, sender)
-            data = tr.payload(point, trial)
+            data = (
+                tr.payload(tr.Point("WGN", 30, point.size, 600, 1), 0)
+                if self.cable
+                else tr.payload(point, trial)
+            )
             attached = wlbox.fresh_payload(sc, scall, data)
             row["sha256"] = attached.sha256
             self.note(
@@ -314,7 +320,50 @@ class Bench:
         run_dir = self.out / name
         for stale in ("ports.json", "stop"):
             (run_dir / stale).unlink(missing_ok=True)
-        cmd = [
+        if self.cable:
+            # the comparison over the virtual cables (bench/ab/ARSFI-COMPARISON.md)
+            cmd = [
+                sys.executable,
+                str(ROOT / "bench" / "ab" / "cable_drive.py"),
+                name,
+                point.mode,
+                str(point.snr) if self.args.snr is None else self.args.snr,
+                "--modem",
+                self.modem.removeprefix("cable-"),
+                "--seed",
+                str(seed),
+                "--life-s",
+                str(point.limit_s + 900),
+                "--runs",
+                str(self.out),
+                "--daemon",
+                str(self.args.daemon),
+            ]
+        else:
+            cmd = self.harness_cmd(point, name, seed)
+        env = dict(os.environ, AETHER_DAEMON=str(self.args.daemon))
+        with (run_dir / "drive.out").open("w") as log:
+            drive = subprocess.Popen(
+                cmd,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                env=env,
+                creationflags=NO_WINDOW,
+            )
+        self.save_state(drive=drive.pid)
+        wait_for(
+            "the modems",
+            lambda: drive.poll() is not None or (run_dir / "ports.json").exists(),
+            120,
+            0.5,
+        )
+        if drive.poll() is not None:
+            raise AutomationError(f"the drive exited ({drive.returncode}) before the modems ran")
+        return drive
+
+    def harness_cmd(self, point: tr.Point, name: str, seed: int) -> list[str]:
+        return [
             sys.executable,
             str(HERE / "drive.py"),
             name,
@@ -331,26 +380,6 @@ class Bench:
             "--runs",
             str(self.out),
         ]
-        env = dict(os.environ, AETHER_DAEMON=str(self.args.daemon))
-        with (run_dir / "drive.out").open("w") as log:
-            drive = subprocess.Popen(
-                cmd,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                env=env,
-                creationflags=NO_WINDOW,
-            )
-        self.save_state(drive=drive.pid)
-        wait_for(
-            "the daemons",
-            lambda: drive.poll() is not None or (run_dir / "ports.json").exists(),
-            120,
-            0.5,
-        )
-        if drive.poll() is not None:
-            raise AutomationError(f"drive.py exited ({drive.returncode}) before the daemons ran")
-        return drive
 
     def stop_drive(self, drive: subprocess.Popen, run_dir: Path) -> None:
         (run_dir / "stop").write_text("", encoding="utf-8")
@@ -361,7 +390,11 @@ class Bench:
             self.note("drive.py would not stop; its process tree was ended")
 
     def connect_time(self, run_dir: Path, sender: str = "a") -> dt.datetime | None:
-        """The sender's daemon's time for the program's CONNECT, to the millisecond."""
+        """The sender's daemon's time for the program's CONNECT, to the millisecond. None in
+        the cable comparison: there the call's time is when the sender's own VARA log shows it,
+        the same clock for VARA, Aether and ARDOP."""
+        if self.cable:
+            return None
         log = run_dir / sender / "aetherd.out"
         for _ in range(20):
             if log.exists():
@@ -403,8 +436,12 @@ class Bench:
         return None, False, ""
 
     def wait_end(self, run_dir: Path) -> None:
-        """Both stations' closing identifiers, or END_WAIT_S."""
+        """Both stations' closing identifiers, or END_WAIT_S. VARA writes no Aether log: its
+        trial ends when the session does, or after a minute."""
         began = time.monotonic()
+        if self.modem == "cable-vara":
+            time.sleep(min(60, END_WAIT_S))
+            return
         while time.monotonic() - began < END_WAIT_S:
             done = 0
             for who in ("a", "b"):
@@ -608,6 +645,13 @@ def main() -> int:
             help="a's control and host port, then b's (as in the copies' ini)",
         )
         p.add_argument("--daemon", type=Path, default=DAEMON)
+        p.add_argument(
+            "--modem",
+            choices=("harness", "cable-aether", "cable-vara"),
+            default="harness",
+            help="the harness's two daemons, or a modem over the virtual cables",
+        )
+        p.add_argument("--snr", help="cable: override the point's S:N ('none': the level run)")
         p.set_defaults(allow_live=False, stop_file=None, template_a=None)
     args = ap.parse_args()
     bench = Bench(args)

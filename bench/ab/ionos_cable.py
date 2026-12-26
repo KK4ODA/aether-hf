@@ -81,6 +81,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--duration", type=float, default=0.0, help="seconds; 0 runs until Ctrl-C")
     ap.add_argument("--report", type=Path, help="write each direction's measured S:N here")
+    ap.add_argument("--stop-file", type=Path, help="end, and write the report, when it appears")
     args = ap.parse_args()
 
     if args.list_devices:
@@ -121,6 +122,8 @@ def main() -> int:
                     flush=True,
                 )
             if args.duration and elapsed >= args.duration:
+                break
+            if args.stop_file and args.stop_file.exists():
                 break
     except KeyboardInterrupt:
         pass
