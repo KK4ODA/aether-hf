@@ -9,7 +9,7 @@ the uploaded WAV's); each `.json` is `obw_rf.py measure --layout obw-rf.json` on
 | Run | Transmitter | Receiver | In-band S:N (OFDM) | OFDM widths | Peak |
 |---|---|---|---|---|---|
 | 1 | about 20 W | USB, AGC on, 4 kHz | 7.7-10.2 dB | 2,238-2,291 Hz, three bursts at 2.7-3.0 kHz (noise) | under full scale |
-| 2 | 5 W, more coupling | DATA-U, 4 kHz | 29.6-30.7 dB | 2,261.7 Hz, all 20 | under full scale |
+| 2 | 5 W | DATA-U, 4 kHz | 29.6-30.7 dB | 2,261.7 Hz, all 20 | under full scale |
 | 3 | 5 W | DATA-U, 4 kHz, RF gain changed | 15.4-16.1 dB | 2,262-2,320 Hz | rung 5 clipped |
 | 4 | 9 W | DATA-U, 4 kHz | 22.1-23.5 dB | 2,261.7 Hz, all 20 | full scale, nothing clipped |
 | 5 | 15 W | DATA-U, 4 kHz, RF gain a little higher | 19.9-20.9 dB | 2,261.7 Hz for 16; rungs 6-9 2,508-3,205 Hz | rung 5 clipped |
