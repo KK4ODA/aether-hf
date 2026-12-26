@@ -593,6 +593,7 @@ fn keying_kinds() -> Vec<PttConfig> {
         PttConfig::Serial {
             port: "COM7".into(),
             line: SerialLineConfig::Rts,
+            invert: false,
         },
         PttConfig::Rigctld {
             address: "127.0.0.1:4532".into(),

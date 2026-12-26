@@ -78,7 +78,8 @@ before, and turn off *Audio enhancements* and, under *Advanced*, *Allow applicat
 exclusive control*. Aether opens it again within a few seconds of the change.
 
 **Keying, and the dial.** Setup step 2's *Radio control* keys the radio through a serial line
-(RTS or DTR), the radio's own *CAT command*, a CM108-class interface's GPIO pin, `rigctld` or
+(RTS or DTR, with *Inverted* for an interface whose line is on in receive; the radio then
+transmits whenever Aether is not running), the radio's own *CAT command*, a CM108-class interface's GPIO pin, `rigctld` or
 FLRig; or it leaves the radio to the *External program* (VarAC or Winlink Express keys and tunes the
 radio, see [host-programs.md](host-programs.md)), or to *None* for a VOX interface. Its *Dial*
 line says what reads the dial and tunes the radio with the choice made. Its *Preset*

@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.102.0 |
-| **Updated** | 2026-12-25 |
+| **Version** | 1.103.0 |
+| **Updated** | 2026-12-26 |
 | **Describes** | Aether 0.3.0-beta.29 |
 | **Licence** | CC BY 4.0 |
 
@@ -665,6 +665,10 @@ about the other devices while they are listed stays out of the log too.
    Kenwoods. **Radio control** on the Help tab says which radio answered and how it is keyed. To key a Kenwood's microphone instead, put `source = "mic"` under `[ptt]` in
    the configuration file. At 4800 baud a Kenwood gets two stop bits, as its manual asks.
 2. **Serial line**: the RTS or DTR line of a serial port keys the radio, through the interface.
+   The line is on to transmit. Tick **Inverted** beside it for an interface wired the other way,
+   whose line is on in receive and off to transmit. Such a radio transmits whenever Aether does
+   not hold the port: before Aether starts, after it closes, and if it fails. An inverting
+   transistor in the interface avoids that, and is the safer fix.
 3. **rigctld (Hamlib) or FLRig**: keys the radio, reads its dial and tunes it, and another program
    can tune the radio through it at the same time.
 4. **CM108**: a DRA or URI interface keys through its sound card's own pin, pin 3 on those boards.
@@ -2673,3 +2677,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.100.0 | 2026-12-25 | [AGW programs](#agw-programs): on an FM radio Setup step 5 opens an AGW port (8000), where Aether runs AX.25 connections for packet programs such as RMS Packet and Winlink Express's *Packet Winlink* (configuration schema 22, `[agw]`; ADR-0125 §8). |
 | 1.101.0 | 2026-12-25 | [A digipeater](#a-digipeater): the cost measured in automated tests on a simulated FM channel (a 20 kB transfer at half its direct speed, a chat line 4 s against 2 s), and not yet run on the air. [On a Raspberry Pi](#on-a-raspberry-pi-worked-from-a-phone): what the Aether box has not yet been tried with. [RadioPost](#23-radiopost): a link to RadioPost's ten cases of mail with the Internet down. |
 | 1.102.0 | 2026-12-25 | [KISS programs](#24-kiss-programs): on Aether FM's air a frame that waits for a clear channel also waits out another station's session heard in the last 4 seconds. |
+| 1.103.0 | 2026-12-26 | Setup step 2: **Inverted** beside a serial keying line, for an interface whose line is on in receive and off to transmit (`invert` under `[ptt]`). |

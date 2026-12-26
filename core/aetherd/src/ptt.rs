@@ -4878,6 +4878,8 @@ impl Ptt for CatPtt {
 pub struct SerialPtt {
     path: String,
     line: SerialLine,
+    /// The line is on in receive and off to transmit (`[ptt] invert`).
+    invert: bool,
     port: Box<dyn serialport::SerialPort>,
 }
 
@@ -4886,6 +4888,7 @@ impl std::fmt::Debug for SerialPtt {
         f.debug_struct("SerialPtt")
             .field("path", &self.path)
             .field("line", &self.line)
+            .field("invert", &self.invert)
             .finish_non_exhaustive()
     }
 }
@@ -4893,10 +4896,14 @@ impl std::fmt::Debug for SerialPtt {
 impl SerialPtt {
     /// Open a port and put its keying line into receive.
     ///
+    /// With `invert`, receive is the line on and transmit the line off, for an interface wired
+    /// that way. Such a radio transmits whenever no program holds the port, since a closed
+    /// port's lines are off: before this opens it, after it closes, and if the modem fails.
+    ///
     /// # Errors
     /// If the port cannot be opened, or its control lines cannot be set — which on most
     /// systems means something else already has the port.
-    pub fn open(path: &str, line: SerialLine) -> Result<Self, PttError> {
+    pub fn open(path: &str, line: SerialLine, invert: bool) -> Result<Self, PttError> {
         // the baud rate is irrelevant: nothing is ever written, only the control lines move
         let port = serialport::new(path, 9600)
             .timeout(std::time::Duration::from_millis(100))
@@ -4911,6 +4918,7 @@ impl SerialPtt {
         let mut ptt = Self {
             path: path.to_owned(),
             line,
+            invert,
             port,
         };
         // leave it in receive, whatever opening the port did to the lines
@@ -4919,10 +4927,11 @@ impl SerialPtt {
     }
 
     fn set(&mut self, keyed: bool) -> Result<(), PttError> {
+        let on = line_on(keyed, self.invert);
         let mut apply = |which: SerialLine| -> Result<(), PttError> {
             let result = match which {
-                SerialLine::Rts => self.port.write_request_to_send(keyed),
-                SerialLine::Dtr => self.port.write_data_terminal_ready(keyed),
+                SerialLine::Rts => self.port.write_request_to_send(on),
+                SerialLine::Dtr => self.port.write_data_terminal_ready(on),
                 SerialLine::Both => unreachable!("handled by the caller"),
             };
             result.map_err(|e| PttError::Backend(format!("{}: {e}", self.path)))
@@ -4953,7 +4962,26 @@ impl Ptt for SerialPtt {
             SerialLine::Dtr => "DTR",
             SerialLine::Both => "RTS and DTR",
         };
-        format!("{line} on {}", self.path)
+        let inverted = if self.invert { ", inverted" } else { "" };
+        format!("{line} on {}{inverted}", self.path)
+    }
+}
+
+/// Whether a serial keying line is on: on to transmit, or with `invert` on to receive.
+const fn line_on(keyed: bool, invert: bool) -> bool {
+    keyed != invert
+}
+
+#[cfg(test)]
+mod serial_tests {
+    use super::line_on;
+
+    #[test]
+    fn an_inverted_line_is_on_in_receive_and_off_to_transmit() {
+        assert!(line_on(true, false));
+        assert!(!line_on(false, false));
+        assert!(!line_on(true, true));
+        assert!(line_on(false, true));
     }
 }
 

@@ -31,6 +31,11 @@ pub enum PttConfig {
         /// Which line keys the radio.
         #[serde(default)]
         line: SerialLineConfig,
+        /// The line is on in receive and off to transmit, for an interface wired that way
+        /// (fldigi's "+12V" boxes, Direwolf's `-RTS`). Such a radio transmits whenever no
+        /// program holds the port: before the modem starts, after it stops, and if it fails.
+        #[serde(default)]
+        invert: bool,
     },
     /// Hamlib's rig-control daemon, over TCP.
     Rigctld {
@@ -1136,7 +1141,7 @@ pub struct Config {
 /// step that changes nothing) so that version starts from the copy kept before the file was
 /// brought forward, and the shell's restore puts that copy back (beta.57), rather than the
 /// station refusing to start.
-pub const SCHEMA_VERSION: u32 = 22;
+pub const SCHEMA_VERSION: u32 = 23;
 
 /// The version a file is when it does not say: the first one shipped.
 pub(crate) const fn first_schema() -> u32 {
@@ -1170,6 +1175,7 @@ pub const MIGRATIONS: &[Migration] = &[
     digipeater,
     dense_rungs,
     agw_port,
+    serial_invert,
 ];
 
 /// Schema 1 → 2, the tone floor (ADR-0013): `radio.max_mode` numbers the rungs of the air's
@@ -1373,6 +1379,10 @@ fn dense_rungs(table: &mut toml::Table) {
 /// Schema 21 → 22, the AGW port (ADR-0125 §8): nothing moves; `[agw]` is a new table, off by
 /// default, and the step is for going back (`<name>.bak-v21`).
 fn agw_port(_table: &mut toml::Table) {}
+
+/// Schema 22 → 23, an inverted keying line (issue #70): nothing moves; `[ptt] invert` is a new
+/// key, off by default, and the step is for going back (`<name>.bak-v22`).
+fn serial_invert(_table: &mut toml::Table) {}
 
 /// Whether a callsign is one the FCC assigns: a prefix of one or two letters (K, N, W, or
 /// AA–AL), a digit, and one to three letters; an SSID or a `/` indicator after it is ignored.
@@ -2108,7 +2118,7 @@ pub const EXAMPLE: &str = r#"# Aether HF station configuration.
 # station on the default sound card, which is a good way to listen before transmitting.
 
 # The shape of this file. Leave it: a newer aetherd uses it to bring the file forward.
-schema_version = 22
+schema_version = 23
 
 # Up to nine characters of letters, digits, - and /: an SSID (KK4ODA-1) or a suffix
 # (KK4ODA/P) is part of it. A host program that names its own callsign is answered to too.
@@ -2136,6 +2146,8 @@ tx_level = 0.25
 # kind = "serial"                     # a serial control line
 # port = "COM3"                       # `aetherd --list-ports` shows what is there
 # line = "rts"                        # rts | dtr | both
+# invert = false                      # true: the line is on in receive and off to transmit.
+#                                     # The radio then transmits whenever Aether is not running
 # kind = "cat"                        # the radio's own commands over its CAT port
 # port = "COM6"
 # protocol = "yaesu"                  # yaesu | kenwood | icom
@@ -2387,7 +2399,20 @@ mod tests {
             serial.ptt,
             PttConfig::Serial {
                 port: "COM3".into(),
-                line: SerialLineConfig::Dtr
+                line: SerialLineConfig::Dtr,
+                invert: false,
+            }
+        );
+        let inverted = Config::parse(
+            "callsign = \"W4ODA\"\n[ptt]\nkind = \"serial\"\nport = \"COM3\"\ninvert = true\n",
+        )
+        .expect("inverted");
+        assert_eq!(
+            inverted.ptt,
+            PttConfig::Serial {
+                port: "COM3".into(),
+                line: SerialLineConfig::Rts,
+                invert: true,
             }
         );
 
@@ -2645,7 +2670,8 @@ mod tests {
             config.ptt,
             PttConfig::Serial {
                 port: "COM3".into(),
-                line: SerialLineConfig::Rts
+                line: SerialLineConfig::Rts,
+                invert: false,
             }
         );
         config

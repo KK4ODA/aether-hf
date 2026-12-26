@@ -926,6 +926,7 @@
                   <option value="both">RTS and DTR</option>
                   <option value="cat">CAT command</option>
                 </select>
+                <label class="check" id="ptt-invert-box" title="The keying line is on in receive and off to transmit, for an interface wired that way. The radio then transmits whenever Aether is not holding the port: before it starts, after it closes, and if it fails. An inverting transistor in the interface is safer" hidden><input id="ptt-invert" type="checkbox" title="The keying line is on in receive and off to transmit, for an interface wired that way. The radio then transmits whenever Aether is not holding the port: before it starts, after it closes, and if it fails. An inverting transistor in the interface is safer" /> Inverted</label>
                 <select id="ptt-gpio" class="narrow" title="The codec's GPIO pin wired to PTT; 3 on DRA and URI boards" aria-label="Which GPIO pin keys the radio" hidden>
                   <option value="1">GPIO 1</option>
                   <option value="2">GPIO 2</option>

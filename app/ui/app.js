@@ -3998,6 +3998,7 @@ async function loadConfig() {
     select($("dev-ptt"), ptt.kind === "rigctld" || ptt.kind === "flrig" ? ptt.kind : (ptt.port ?? ""));
   }
   select($("ptt-line"), ptt.kind === "cat" ? "cat" : (ptt.line ?? "rts"));
+  $("ptt-invert").checked = ptt.kind === "serial" && ptt.invert === true;
   if (ptt.address) $("ptt-address").value = ptt.address;
   if (ptt.kind === "cat") {
     select($("ptt-protocol"), ptt.protocol ?? "yaesu");
@@ -4425,6 +4426,7 @@ function showKeyingFields() {
   $("host-lead-fields").hidden = !host;
   applyHostOwned();
   const cat = onPort && $("ptt-line").value === "cat";
+  $("ptt-invert-box").hidden = !onPort || cat;
   $("cat-row").hidden = !cat;
   $("civ-fields").hidden = !cat || $("ptt-protocol").value !== "icom";
   // only CAT, rigctld and FLRig can ask the radio its mode
@@ -4505,7 +4507,12 @@ function keyingChanges() {
     }
     return changes;
   }
-  return { "ptt.kind": "serial", "ptt.port": chosen, "ptt.line": $("ptt-line").value };
+  return {
+    "ptt.kind": "serial",
+    "ptt.port": chosen,
+    "ptt.line": $("ptt-line").value,
+    "ptt.invert": $("ptt-invert").checked,
+  };
 }
 
 /// A number typed into a field, or nothing when it is not one.
@@ -6264,6 +6271,7 @@ function hostappsSetting(key, value, program) {
     "ptt.baud": ["Baud", String(value), "Setup step 2: the CAT port's speed, as the program had it"],
     "ptt.civ_address": ["CI-V", Number(value).toString(16).toUpperCase(), "Setup step 2: the Icom's CI-V address"],
     "ptt.line": ["Line", String(value).toUpperCase(), "Setup step 2: the serial line that keys the radio"],
+    "ptt.invert": ["Inverted", yes, "Setup step 2: the keying line is on in receive and off to transmit"],
     "regulatory.profile": ["Rules", value === "none" ? "None" : value === "safe" ? "Safe mode" : value, "Setup step 1: the rules check"],
     "regulatory.control": ["Control", String(value).charAt(0).toUpperCase() + String(value).slice(1), "Setup step 1: a gateway is under automatic control, so only its program answers calls"],
     "radio.wait_for_clear": ["Wait for clear", yes, "Setup step 4: nothing the station starts goes over another station"],
@@ -8420,7 +8428,7 @@ function wire() {
   wireShare();
   $("wz-profile").addEventListener("change", applyProfile);
   // a field set by hand is the operator's own setup: the list follows it
-  for (const id of ["dev-in", "dev-out", "dev-ptt", "ptt-line", "ptt-protocol", "ptt-baud", "ptt-civ", "ptt-gpio", "ptt-address"]) {
+  for (const id of ["dev-in", "dev-out", "dev-ptt", "ptt-line", "ptt-invert", "ptt-protocol", "ptt-baud", "ptt-civ", "ptt-gpio", "ptt-address"]) {
     $(id).addEventListener("change", interfaceEdited);
   }
   for (const id of ["radio-busy-db", "radio-max-key", "radio-answer-gap", "radio-turnaround", "radio-cwid", "radio-cwid-wpm"]) {
@@ -10030,6 +10038,7 @@ function asToml(changes) {
       `port = ${quote(changes["ptt.port"])}`,
       `line = ${quote(changes["ptt.line"] ?? "rts")}`,
     );
+    if (changes["ptt.invert"]) lines.push(`invert = true`);
   } else {
     lines.push(`kind = "none"   # VOX, or receive only`);
   }

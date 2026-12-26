@@ -3060,7 +3060,9 @@ fn release_ptt(path: &std::path::Path) -> Result<(), String> {
 fn open_ptt(config: &PttConfig) -> Result<Box<dyn Ptt>, PttError> {
     Ok(match config {
         PttConfig::None => Box::new(NullPtt::default()),
-        PttConfig::Serial { port, line } => Box::new(SerialPtt::open(port, (*line).into())?),
+        PttConfig::Serial { port, line, invert } => {
+            Box::new(SerialPtt::open(port, (*line).into(), *invert)?)
+        }
         // on the keying thread as CAT is: a rig-control server that stops answering must not
         // stop the modem either, and the S-meter a recording keeps is read there in the
         // background, between keying commands
