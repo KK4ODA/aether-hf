@@ -270,6 +270,11 @@ pub struct BlockNote {
 /// A gain reading this far under 0 dB, or further, is taken as the radio's AGC cutting: less is
 /// the reading's own wobble, which would move a floor kept to a tenth of a decibel.
 const GAIN_TAKEN_DB: f64 = 2.0;
+/// How long after the radio's gain comes back the floor is taken afresh: the long reading
+/// (80 blocks of 25 ms) then holds only blocks heard since, with a little to spare.
+const GAIN_BACK_S: f64 = 2.1;
+/// The span of one reading of the radio's gain (ten blocks of 25 ms), with a block to spare.
+const GAIN_SPAN_S: f64 = 0.3;
 
 /// Channel occupancy from the received baseband.
 #[derive(Clone)]
@@ -324,8 +329,12 @@ pub struct BusyDetector {
     /// Gate 1 candidate C2 (bench only, `AETHER_SENSE=activity`).
     activity: Option<crate::activity::Activity>,
     frame_until: f64,
-    /// The radio's whole audio, 25 ms blocks: (end, dB), the last two seconds (candidate C2).
-    audio_blocks: std::collections::VecDeque<(f64, f64)>,
+    /// The radio's whole audio, 25 ms blocks: (end, gain dB, gain moving), the last two seconds (candidate C2).
+    audio_blocks: std::collections::VecDeque<(f64, f64, bool)>,
+    /// The gain cut taken from the last block fed to the activity, dB (candidate C2).
+    last_cut: f64,
+    /// When the radio's gain came back to where no cut is taken (candidate C2).
+    gain_back_at: Option<f64>,
     audio_partial: Vec<f32>,
     outside: crate::activity::OutsideGain,
     /// Latest block power, in dB relative to full scale: the channel energy the busy
@@ -553,6 +562,8 @@ impl BusyDetector {
             }),
             frame_until: f64::NEG_INFINITY,
             audio_blocks: std::collections::VecDeque::new(),
+            last_cut: 0.0,
+            gain_back_at: None,
             audio_partial: Vec::new(),
             outside: crate::activity::OutsideGain::default(),
             signal_until: f64::NEG_INFINITY,
@@ -798,15 +809,17 @@ impl BusyDetector {
                 let end = now - (self.audio_partial.len() - used) as f64 / audio_rate;
                 let quiet = !self.activity.as_ref().is_some_and(|a| a.busy(end));
                 self.outside.feed(end, mid, &outside, quiet);
-                if let Some(g) = self.outside.gain_db() {
-                    self.audio_blocks.push_back((end, g));
+                let g = self.outside.gain_db();
+                if g.is_some() || self.outside.moving() {
+                    self.audio_blocks
+                        .push_back((end, g.unwrap_or(0.0), self.outside.moving()));
                 }
             }
             self.audio_partial.drain(..used);
             while self
                 .audio_blocks
                 .front()
-                .is_some_and(|&(t, _)| t < now - 2.0)
+                .is_some_and(|&(t, _, _)| t < now - 2.0)
             {
                 self.audio_blocks.pop_front();
             }
@@ -985,6 +998,7 @@ impl BusyDetector {
             reference.skip();
         }
         self.audio_blocks.clear();
+        self.gain_back_at = None;
         self.audio_partial.clear();
         self.outside = crate::activity::OutsideGain::default();
         self.blocks_skipped += samples.len() / self.block_samples.max(1);
@@ -1018,22 +1032,56 @@ impl BusyDetector {
             let gain = 10f64.powf(self.drawn_db / 10.0);
             if let Some(a) = self.activity.as_mut() {
                 // the radio's gain, read outside the channel at the latest block heard by now
-                let g = self
+                let (g, moving) = self
                     .audio_blocks
                     .iter()
                     .rev()
-                    .find(|&&(t, _)| t <= block_end + 0.05)
-                    .map_or(0.0, |&(_, g)| g);
+                    .find(|&&(t, _, _)| t <= block_end + 0.05)
+                    .map_or((0.0, false), |&(_, g, m)| (g, m));
+                // the quarter second's reading lags a gain that ramps: while it has moved by
+                // GAIN_TAKEN_DB over the last reading's span, or did so within that span, the
+                // correction is late and the block is no reading
+                let ramping = self.audio_blocks.iter().any(|&(t, g1, _)| {
+                    t <= block_end + 0.05
+                        && t > block_end - 2.0 * GAIN_SPAN_S
+                        && self
+                            .audio_blocks
+                            .iter()
+                            .rev()
+                            .find(|&&(t0, _, _)| t0 <= t - GAIN_SPAN_S)
+                            .is_some_and(|&(_, g0, _)| (g1 - g0).abs() >= GAIN_TAKEN_DB)
+                });
+                let moving = moving || ramping;
                 let cut = if g.abs() >= GAIN_TAKEN_DB { g } else { 0.0 };
-                a.feed(power / 10f64.powf(cut / 10.0), block_end, false);
+                // the floor was learned through the cut's correction, which is good to a dB;
+                // once the gain is back, the floor is taken afresh from the plain noise, when
+                // the short reading holds only blocks heard since
+                if cut != 0.0 {
+                    self.gain_back_at = None;
+                } else if self.last_cut != 0.0 {
+                    self.gain_back_at = Some(block_end);
+                }
+                self.last_cut = cut;
+                // a block heard while the radio's gain moves under the reading is no reading
+                if !moving {
+                    let back = self
+                        .gain_back_at
+                        .is_some_and(|b| block_end >= b + GAIN_BACK_S);
+                    if back {
+                        self.gain_back_at = None;
+                    }
+                    a.feed(power / 10f64.powf(cut / 10.0), block_end, back);
+                }
                 if std::env::var_os("AETHER_SENSE_TRACE").is_some() {
                     let (r, f) = a.levels();
                     eprintln!(
-                        "ACT {block_end:.3} {:.2} {cut:.2} {r:.2} {f:.2} {} {:.2} {:.2}",
+                        "ACT {block_end:.3} {:.2} {cut:.2} {r:.2} {f:.2} {} {:.2} {:.2} {:.2} {:.2}",
                         10.0 * power.max(1e-20).log10(),
                         a.busy(block_end),
                         a.long_levels().0,
-                        a.long_levels().1
+                        a.long_levels().1,
+                        a.margins().0,
+                        a.margins().1
                     );
                 }
             }

@@ -42,6 +42,11 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 BLOCK_S = 0.025
 HANG_S = 0.75
+# The wait after a signal in the channel that is listed apart, not counted as false busy
+# (Facundo's decision of 2026-12-26 in the channel-access review: 8 s). A design that holds
+# longer (ADR-0168: up to 12 s) has the extra counted, and shown apart as well.
+PAUSE_S = 8.0
+HOLD_MAX_S = 12.0
 CLEAR_FOR_S = 3.0
 """How long the channel must stay clear for a release to count as over."""
 NEARBY_S = 75.0
@@ -89,12 +94,16 @@ def score(meta: dict, tr: dict, truth: dict) -> dict:
     busy = tr["busy"] > 0
     n = len(t)
     explained = np.zeros(n, dtype=bool)
+    within_pause = np.zeros(n, dtype=bool)
+    within_hold = np.zeros(n, dtype=bool)
     channel_segments = []
     for src in meta["sources"]:
         if not src["in_channel"]:
             continue
         for start, end in src["segments"]:
             explained |= (t >= start) & (t < end + HANG_S + 1.0)
+            within_pause |= (t >= start) & (t < end + PAUSE_S)
+            within_hold |= (t >= start) & (t < end + HOLD_MAX_S)
             channel_segments.append((src, start, end))
     out: dict = {"name": meta["name"], "group": meta["group"]}
     # release after each strong signal outside the channel goes off
@@ -128,6 +137,10 @@ def score(meta: dict, tr: dict, truth: dict) -> dict:
     settled = t > 5.0
     false = busy & ~explained & settled
     out["false_busy_s"] = float(false.sum() * BLOCK_S)
+    # the same less the 8 s after a signal in the channel (listed apart by decision), and
+    # the part of that which falls 8-12 s after one (a longer hold's own cost, still counted)
+    out["false_beyond_pause_s"] = float((false & ~within_pause).sum() * BLOCK_S)
+    out["false_pause_to_hold_s"] = float((false & ~within_pause & within_hold).sum() * BLOCK_S)
     episodes = 0
     run = 0
     for f in false:
