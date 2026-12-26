@@ -1,13 +1,13 @@
 # VARA HF, Aether and ARDOP Burst on ARSFI's channels: the method
 
-Agreed by Facundo line by line on 2026-12-26 (03:30Z to 03:49Z), before any run, except the ARDOP
-Burst line, which awaits his OK (it was written after his last yes). A result is
+Agreed by Facundo line by line on 2026-12-26 (03:30Z to 03:49Z), before any run; the ARDOP Burst line
+at 03:50Z. A result is
 read only against this text; a change to it is a new decision, written here with its date.
 
 - **Goal.** Goodput of each modem on ARSFI Appendix A's channels, through the same client, channel
   and S:N, so the three can be set side by side: VARA HF, Aether and ARDOP Burst (agreed as the
   third by Facundo on 2026-12-25, under this same method).
-- **ARDOP Burst (awaiting Facundo's OK).** ARDOP Burst ships only in Winlink Express's beta
+- **ARDOP Burst (agreed 03:50Z).** ARDOP Burst ships only in Winlink Express's beta
   channel, from 1.8.6.7 (Winlink's announcement, 2026-12-14), as the ARDOP_Win bundled with it; both
   ends need it. So its trials use a third and fourth scratch copy (`wle-a-beta`, `wle-b-beta`) on the
   beta channel, with the Winlink Express and ARDOP_Win versions recorded per trial. That client is a
@@ -37,7 +37,9 @@ read only against this text; a change to it is a new decision, written here with
 - **Trials (agreed by Facundo, 2026-12-26 03:48Z).** Five per point per modem: ARSFI's five, since its pass rules count five (all five deliver at a speed point; four of five at the weak point).
 - **Timing.** From the sender's connect to the message whole at the receiver, from Winlink Express's
   session log; the attachment checked against the original.
-- **Order.** The three modems rotate point by point, each taking the first slot in turn; the sender
+- **Order.** The modems rotate point by point, each taking the first slot in turn. VARA and Aether
+  may start before ARDOP Burst is ready (agreed 03:50Z); Burst's trials then run at each point
+  once it is, and the report gives each cell's dates; the sender
   alternates between A and B.
 - **Result.** Section 3's goodput per cell: verified bytes over all the cell's minutes, a failed
   trial counting no bytes and its whole deadline; the ratios between the modems per cell. A trial is rerun
