@@ -526,6 +526,9 @@ class Bench:
             row = self.trial(point, trial, attempt)
             tr.append_row(self.csv, row)
             self.note(f"{doing}: {row['outcome']} {row.get('seconds', '')} s {row['reason']}")
+            if self.args.stop_on_fault and row["outcome"] == tr.AUTOMATION:
+                self.note("an automation fault: the batch stops (--stop-on-fault)")
+                return 3
             mine = json.loads(self.state.read_text()) if self.state.exists() else {}
             stray = [
                 p["ProcessId"]
@@ -626,6 +629,9 @@ def main() -> int:
     run.add_argument("--stop-file", type=Path, help="stop after the trial during which it appears")
     run.add_argument("--allow-live", action="store_true", help="run beside the live gateway")
     run.add_argument("--template-a", type=Path, help="the sender's template (a test of the check)")
+    run.add_argument(
+        "--stop-on-fault", action="store_true", help="stop at the first automation fault"
+    )
     comp = sub.add_parser("compose", help="make the sender's template for one payload size")
     comp.add_argument("size", type=int)
     comp.add_argument("--sender", choices=("a", "b"), default="a", help="whose template")
@@ -652,7 +658,7 @@ def main() -> int:
             help="the harness's two daemons, or a modem over the virtual cables",
         )
         p.add_argument("--snr", help="cable: override the point's S:N ('none': the level run)")
-        p.set_defaults(allow_live=False, stop_file=None, template_a=None)
+        p.set_defaults(allow_live=False, stop_file=None, template_a=None, stop_on_fault=False)
     args = ap.parse_args()
     bench = Bench(args)
     if args.command == "check-ui":

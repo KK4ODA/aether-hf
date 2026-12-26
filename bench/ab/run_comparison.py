@@ -60,7 +60,7 @@ def main() -> int:
             stamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             with log.open("a", encoding="utf-8") as f:
                 f.write(f"{stamp} {point.name} {modem}\n")
-            subprocess.run(
+            done = subprocess.run(
                 [
                     sys.executable,
                     str(ROOT / "bench" / "arsfi" / "wle" / "batch.py"),
@@ -72,11 +72,17 @@ def main() -> int:
                     f"cable-{modem}",
                     "--batch",
                     f"count-{modem}",
+                    "--stop-on-fault",
                     *common,
                 ],
                 env=env,
                 check=False,
             )
+            if done.returncode == 3:
+                # an automation fault is not a trial: stop, so it is looked at before more run
+                with log.open("a", encoding="utf-8") as f:
+                    f.write(f"{stamp} stopped: an automation fault in {point.name} {modem}\n")
+                return 3
     return 0
 
 
