@@ -76,7 +76,8 @@ impl Keyer {
             Keying::Rts => SerialLine::Rts,
             Keying::Dtr => SerialLine::Dtr,
         };
-        let ptt = SerialPtt::open(settings.com_port.trim(), line, false).map_err(|e| e.to_string())?;
+        let ptt =
+            SerialPtt::open(settings.com_port.trim(), line, false).map_err(|e| e.to_string())?;
         Ok(Self {
             ptt: Some(Box::new(ptt)),
             keyed: false,
