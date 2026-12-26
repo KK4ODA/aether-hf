@@ -1,0 +1,17 @@
+name = "fm-direwolf"
+description = "12-packet-ports.md P5: station a an Aether FM daemon with its KISS and AGW ports open, station b Dire Wolf 1.7 through tools/direwolf_bench.py (not session_matrix: b is no daemon). Real time."
+tags = ["fm", "packet", "manual"]
+air = "fm"
+bandwidth = 2300
+seconds = 3600
+seed = 81
+realtime = true
+
+[stations.a]
+callsign = "W4ODA"
+[stations.b]
+callsign = "N0DW"
+
+[path]
+fm_profile = "wide"
+cnr_db = 20.0

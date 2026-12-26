@@ -1,0 +1,31 @@
+name = "fm-packet-vara-door"
+description = "12-packet-ports.md P4: one FM daemon with a program on its external programs port that opens as Winlink Express does (no CHAT ON) and a KISS client writing a UI frame every 10 s; the program calls another FM daemon's program, 3 000 bytes out, 600 back, hangs up, 30 s idle, over and over. Its packet frames must wait during each session and go out between them."
+tags = ["fm", "packet"]
+air = "fm"
+bandwidth = 2300
+seconds = 1200
+seed = 71
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+kiss = true
+host = true
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+host = true
+
+[path]
+fm_profile = "wide"
+cnr_db = 20.0
+
+[script]
+setup = ["host a client", "host b client", "ui-every a 10", "wait 5"]
+steps = ["host-connect", "host-send 3000", "host-reply 600", "host-disconnect", "wait_idle 120", "wait 30"]
+repeat = 12
+
+[expect]
+packet_door = "a"
+connected = true
+max_collisions = 1000

@@ -96,13 +96,51 @@ the harness's FM channel at 20 dB CNR unless a criterion says otherwise.
   a packet station sending a UI frame every 10 s. Pass: no Aether FM call or probe begins while a
   packet frame is on the air, and no packet frame is lost to a transmission the station started
   during it, over 3 draws of 10 minutes.
+  How it is judged, settled before the first run (2026-12-25): station c is a third FM daemon
+  whose KISS port gets one AX.25 UI frame (16 numbered bytes) every 10 s of air from the start;
+  stations a and b run probe, call, a 3 000-byte message, a 600-byte reply and a disconnect, over
+  and over, for 10 minutes. A packet frame's span is c's radiated interval for a transmission the
+  channel server records with cause `packet`. A station can hold for a frame only once it can hear
+  it: the channel's latency (0.25 s) and 0.1 s for the squelch and the key. So a fault is any
+  radiated overlap between c's packet frame and a transmission of a or b whose keying began more
+  than 0.35 s after the other's radiation began, either way round, or whose packet frame c keyed within 4 s of hearing the end of
+  a or b's transmission in a session (the reservation's hold past a frame heard, ADR-0120 §2.3).
+  That last clause was written into the judge after a 45 s try of one cycle, run to check the
+  judge, showed such a frame; the try is not a draw. Calls and probes
+  of a or b keyed inside a frame's span after those 0.35 s are counted apart. Pass: no fault in
+  any of 3 draws. Valid when c sent at least 55 frames, no station's audio was dropped
+  (`stall_dropped_s` 0) and the script ran to its end.
 - **P4 (both doors, the container's part).** One daemon with a VARA-door stand-in attached (no
   `CHAT ON`) and a packet client on its AGW or KISS port. Pass: the packet client's frames go out
   while the VARA door has no session, and wait while it has one.
+  How it is judged, settled before the first run (2026-12-25): station a is one FM daemon with a
+  program on its external programs port that opens as Winlink Express does (`PUBLIC ON`,
+  `MYCALL`, `LISTEN ON`, never `CHAT ON`) and a KISS client that writes one AX.25 UI frame every
+  10 s of air from the start. Station b is a second FM daemon with the same kind of program,
+  listening. a's program calls b's, sends 3 000 bytes, gets 600 back and hangs up; then 30 s of
+  idle; over and over for 10 minutes. A fault is any transmission of a with cause `packet` keyed
+  while a's own state was not `Idle` (the channel server records the station's state at each
+  keying). The frames must also go out between sessions: every UI frame written more than 30 s
+  before the script's end is heard at b (b's `packet: heard W4ODA` lines), else a fault. Pass: no
+  fault in 3 draws. Valid when 55 frames or more were written, 5 or more sessions came up and
+  ended, the program never said `CHAT ON`, no audio was dropped and the script ran to its end.
 - **P5 (interoperability, ADR-0125 K2's Dire Wolf half).** Dire Wolf 1.7, built from source in the
   container, as the other station through the channel server's audio. Pass: UI frames both ways,
   and a connected session carrying 10 kB both ways byte-identical, in 1 of 1 trial each way.
   Dire Wolf is run, never read for code.
+  How it is judged, settled before the first trial (2026-12-25): Dire Wolf 1.7 (tag `1.7`) with
+  its defaults but `MODEM 1200`, `ADEVICE stdin` and an AGW and a KISS port, so it sends plain
+  AX.25 as most stations do and decodes Aether's FX.25; Aether FM as in P1 and P2. The path is
+  `wide` at 20 dB CNR in real time. `tools/direwolf_bench.py` is Dire Wolf's sound card on the
+  channel server; Dire Wolf keys nothing, and the channel keys it while it plays. Five UI frames
+  each way, 10 s apart: pass when 5 of 5 are heard each way (Dire Wolf's decoded lines, Aether's
+  `packet: heard` lines). Then two sessions, each 10 000 incompressible bytes both ways: an AGW
+  program on Aether calls one on Dire Wolf, then the reverse. Pass when each carries both
+  directions byte-identical within P1's budget (667 s) and both programs hear the end. Valid
+  when no audio was dropped and every part ran to its end. Dire Wolf's audio leaves through a
+  `null` device that takes a frame at once, so it believes each transmission over before it is
+  on the air: its timers start early, a limit of this bench, written beside the result. A check
+  of the bench with one UI frame each way and no session runs first; it is not a trial.
 
 A trial is valid when both daemons ran the build under test, the channel server logged no dropped
 audio, and the scripts ran to their end. A failure is explained with its trace before anything
@@ -207,3 +245,69 @@ T1's 2 s. The failed draws above stay as the record of the build before. Frames 
 where a turnaround's tail passes 2 s.
 
 P1 on the same build: passed 3 of 3, 10 000 bytes both ways in 516 to 529 s (508 s before).
+
+### P3 on the build before, failed 0 of 3 (2026-12-25)
+
+The three draws (seeds 61, 1061 and 2061) on master's build after the shorter hang: 20, 21 and 22
+faults. No call or probe of a or b was keyed inside a packet frame. Every fault was c keying its
+frame into the quiet of a session between a and b: an Aether FM session's master grants the other
+station a slot, and the channel is silent until that station answers, so c's busy reading saw a
+clear channel and keyed over the answer. The first fault of seed 61: c's frame radiated 24.51 to
+26.02 s, over KK4XYZ's slot answer keyed at 24.17 s. Calls and probes already wait out such a
+session: a station holds them 4 s past any frame of another session it hears (the reservation,
+ADR-0120 §2.3). Packet frames and datagrams did not ask it.
+
+### P3 after packet frames wait out a session, passed 3 of 3 (2026-12-25)
+
+A packet frame or datagram that waits for a clear channel now also waits while the reservation
+holds (`station/datagrams.rs`; ADR-0125 §8). The first three draws on it were invalid, not passed:
+the script ended at 527 to 533 s, before its 10 minutes, and c sent 53 or 54 frames, under the 55
+that make a draw valid. The script was lengthened (18 rounds, a 1 200 s budget) and the same seeds
+run again: 64 frames sent in each, every one heard by b and 57 by a (a hears none while it
+transmits), no fault, in 633 to 635 s. A frame that waits goes with the next ones, so the 64 went
+in 31 to 34 transmissions.
+
+The judge had a fault of its own, found in the second set: it counted the 4 s from the start of a
+heard transmission, not from its end as the rule above says, and so charged c's frame keyed 0.01 s
+after it could first hear W4ODA's call (seed 61, 420.55 s). Corrected before reading the verdict
+and all nine draws judged again with it: before the change 20, 21 and 22 faults as above, the
+invalid set invalid, the second set 0, 0 and 0.
+
+P1 and P2 on the same build, three draws each: both passed 3 of 3, P1 in 527 to 539 s (516 to 529
+before), P2 in 572 to 581 s (563 to 579 before). Neither has a third station, so nothing there
+holds for a reservation.
+
+### P4, passed 3 of 3 (2026-12-25)
+
+Seeds 71, 1071 and 2071 on the build with packet frames waiting out a session. In each, a's program
+(no `CHAT ON` in any draw) brought up and ended 12 sessions; the KISS client wrote 61 UI frames;
+none was keyed while a's state was other than `Idle`; b heard 61, 60 and 61 of them, all of the
+due ones. The frames that met a session waited for its end and went out together after it: 61
+frames in 46 to 48 transmissions. 605 to 607 s each. A one-cycle try ran first to check the judge
+and the scenario (it found the stations needed `host = true`); it is not a draw.
+
+### P5 against Dire Wolf, passed 1 of 1 each way (2026-12-25)
+
+Dire Wolf 1.7 (built from its `1.7` tag, run as a program) on one side, the branch's Aether FM
+daemon on the other, through `tools/direwolf_bench.py` on the `wide` path at 20 dB CNR in real
+time (scenario `bench/scenarios/fm/packet/fm-direwolf.toml`, seed 81). Five UI frames each way: Dire Wolf decoded
+5 of Aether's (FX.25), Aether 5 of Dire Wolf's (plain AX.25). Aether's AGW program called Dire
+Wolf's: connected in 3.1 s, 10 000 bytes each way byte-identical in 400 s, both programs heard the
+end. Dire Wolf's AGW program called Aether's: connected in 5.9 s, the same in 359 s, the end heard.
+Both are inside P1's 667 s budget. No audio was dropped. Dire Wolf's log holds 7 REJ frames over
+the run, and the channel counted 18 overlaps; as in P1 they are reported, not judged.
+
+The first trial was invalid, not failed. Its UI frames and Aether's call passed as above; Dire
+Wolf's call reached the AGW program of the first session, which still held W4ODA at Aether 14 s
+after the bench closed it. The fault was the bench's own `tools/agw_client.py`: it closed its
+socket while its reader thread waited in `recv`, and on Linux the connection ends only when that
+read returns. It now shuts the socket down first, and Aether logs the program gone within a
+millisecond. The trial was then run again whole and judged on that run alone. Two faults of the
+bench were found by its check before any trial (the station's first `READY`, and Dire Wolf's
+refusal of a KISS port above 49151); neither touched a result.
+
+Limit of the bench, as written before the runs: Dire Wolf's audio leaves through an ALSA `null`
+device that takes a frame at once, so Dire Wolf believes each transmission over before it is on
+the air, and its timers start early by up to a frame. On a radio its timers start later, which can
+only make it more patient. Not checked here: 9600 Bd (Q1), Dire Wolf's own FX.25 transmit, a
+digipeater in the path, and Dire Wolf on Windows (W1 to W3).

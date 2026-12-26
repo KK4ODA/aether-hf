@@ -1,0 +1,34 @@
+name = "fm-packet-sharing"
+description = "12-packet-ports.md P3 (ADR-0125 K3): a packet station's KISS port sends a UI frame every 10 s while two FM daemons probe, call, carry a message each way and disconnect, over and over, for 10 minutes. Every packet frame overlapped by a transmission keyed after it could be heard is a fault."
+tags = ["fm", "packet"]
+air = "fm"
+bandwidth = 2300
+seconds = 1200
+seed = 61
+
+[stations.a]
+callsign = "W4ODA"
+identify_by = "data"
+[stations.b]
+callsign = "KK4XYZ"
+identify_by = "data"
+[stations.c]
+callsign = "N4PKT"
+identify_by = "data"
+bystander = true
+kiss = true
+
+[path]
+fm_profile = "wide"
+cnr_db = 20.0
+
+[script]
+setup = ["ui-every c 10", "wait 5"]
+steps = ["probe", "connect", "message 3000", "reply 600", "disconnect", "wait 10"]
+repeat = 18
+
+[expect]
+packet_sharing = "c"
+connected = true
+delivered = true
+max_collisions = 1000

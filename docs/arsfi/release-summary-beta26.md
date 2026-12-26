@@ -54,8 +54,5 @@ the rest are bench and harness files.
 
 ## Known limitations of this build
 
-* Busy-channel deferral fails on the harness in 9 of 9 draws
-  ([requirements-map.md](requirements-map.md)).
-* On Windows a daemon that crashes is not restarted by the desktop application.
-* The 99 % occupied bandwidth has been measured on the audio only, not yet at the radio's RF
-  output.
+[claim.md](claim.md) lists each one with its remedy and its effect on the results. None needs a
+change to the waveform or the link protocol.

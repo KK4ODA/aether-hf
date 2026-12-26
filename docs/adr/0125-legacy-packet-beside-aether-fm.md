@@ -193,6 +193,11 @@ script could not, and the gate and an Aether FM session hold its frames as they 
   released, and a KISS client's FRACK of 2 s ran out first. The loud blocks after a decoded packet
   frame, up to the first quiet block, hold it 0.1 s (`FmSquelch::packet_ended`); the next audio
   has the plain hang, and an Aether FM frame's hold stays the link's.
+- **A packet frame waits out a session it heard** (`12-packet-ports.md` P3). An Aether FM session
+  is silent between the master's grant and the other station's answer. A packet frame or datagram
+  that waits for a clear channel keyed into that quiet, 20 to 22 times in 10 minutes, over the
+  answer. It now also waits while the reservation holds (4 s past a frame of another session,
+  ADR-0120 §2.3), as calls and probes already did. Removed: nothing.
 - **Registration is exclusive**: a callsign one client holds is refused (`X` with 0) to another
   until the first unregisters or closes; a client that closes ends its links with a DISC.
 - `R` says 2005.127; `G` lists one port; `g`, `Y`, `y` answer; `M`, `V` send UI frames and `K`

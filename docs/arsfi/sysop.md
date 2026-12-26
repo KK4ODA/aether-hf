@@ -85,4 +85,5 @@ restarts the daemon 5 s after it fails. Roll back by installing the previous rel
   diagnostic bundle into one zip, to send to the project or to e-mail.
 * Logs are kept 30 days in `logs\` beside the settings file
   (`%APPDATA%\aether-hf\` on Windows).
-* Support contact: to be given before submission.
+* Support: the issues page, https://github.com/KK4ODA/aether-hf/issues (Help, **Report a problem…**
+  opens it with the station's facts filled in), or Facundo Fernández, KK4ODA, kk4oda@gmail.com.

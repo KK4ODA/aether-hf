@@ -510,10 +510,14 @@ impl<P: Ptt> Station<P> {
             // it: a 0 dB tone frame on a fading path lifts the passband 3 dB at most, and its
             // fades let the detector's hangover run out mid-frame. The roll call's gate keyed a
             // receipt 5.5 s into net control's next datagram that way (03-step4-gate.md)
+            // ... and so is a session between other stations heard moments before: its quiet
+            // between transmissions is another's slot, which a packet frame keyed there lost
+            // (12-packet-ports.md P3)
             if front.wait_for_clear
                 && (!self.air.sense().settled()
                     || self.air.sense().busy(now)
-                    || now < self.rx_until)
+                    || now < self.rx_until
+                    || self.reservation.holds(now))
             {
                 return;
             }

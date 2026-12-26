@@ -120,5 +120,9 @@ class AgwClient:
                 return out
 
     def close(self) -> None:
+        # shut down first: a close alone leaves the connection open while the reader thread
+        # still waits in recv, and the server holds this client's callsigns until it returns
+        with contextlib.suppress(OSError):
+            self.sock.shutdown(socket.SHUT_RDWR)
         with contextlib.suppress(OSError):
             self.sock.close()

@@ -12,6 +12,7 @@ the invalid ones included, is under `bench/arsfi/record-beta26/`.
 
 | Document | What it holds |
 |---|---|
+| [claim.md](claim.md) | The paths claimed (both) and the known limitations |
 | [release-summary-beta26.md](release-summary-beta26.md) | The build: its files, checksums, what changed since the previous build tested, its licence |
 | [requirements-map.md](requirements-map.md) | Each Section 4 requirement, how Aether meets it, the host-interface lines a Winlink program sees, and the evidence |
 | [sysop.md](sysop.md) | How a gateway's sysop enables, disables and rolls back Aether, and what to send when asking for help |
@@ -31,10 +32,12 @@ the invalid ones included, is under `bench/arsfi/record-beta26/`.
 | Winlink program dies mid-session, gateway side and client side | Session closes in order, station idle, next call answered | `bench/arsfi/gateway/` |
 | Busy-channel deferral | Fails in 9 of 9 draws; reported as a limitation | `bench/arsfi/gateway/` |
 
+## Support
+
+Issues: https://github.com/KK4ODA/aether-hf/issues. The developer: Facundo Fernández, KK4ODA,
+kk4oda@gmail.com.
+
 ## Not yet done
 
 * The 99 % occupied bandwidth measured at the radio's RF output into a dummy load (Part B).
   The audio measurement above is Part A.
-* A support contact.
-* The claimed path and the list of limitations, which the author writes. The busy-channel
-  result above is one of them.
