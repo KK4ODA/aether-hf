@@ -123,3 +123,25 @@ of that signal reached it. Seen draw s54504 (near-only) is such a try: the other
 
 **Expected limit, from the seen draws:** I3 (a wide station at -3 dB) 4 to 5 of 10 draws
 counted, as the known limit above says.
+
+## The count on unseen draws (2026-12-26, build 1a8aafc0)
+
+Harness seeds +52700 and noise corpus seeds 4 and 5, none seen before. Nothing changed during the count.
+
+| Line | Result | Verdict |
+|---|---|---|
+| I1 (VARA 2300, VARA 500, PACTOR) | 0 of 60 counted | pass |
+| I2 near end only | 1 of 30 counted (s73904: a try 1.5 s into a burst after 7.67 s of quiet) | fail |
+| I3 weak station | 18 of 30 counted; beta.26 on the same draws 21 of 30 | reported, not a gate |
+| I4 steady signal | 2 of 20 counted (held 25 s and 208 s, then called into it) | fail |
+| I5 third Aether session | 6 of 20 at 2300 Hz, 3 of 20 at 500 Hz; every 2300 Hz try 1.6 s into the other session's closing identifier | fail |
+| I6 FM Aether | 0 of 20 counted | pass |
+| I6 FM packet | 0 counted, all 20 listed apart as too early (the script starts the call and the packet session together) | open with Facundo |
+| F1 | median 0.31 to 0.33 s on noise and crashes; AGC carrier 2 of 20 never called in 300 s | fail |
+| F2 | 13 releases 8.4 to 9.3 s; the other 7 tries came after 8 s of quiet | pass |
+| F3 FT8 outside | median 5.25 s against 5 s | fail |
+| F4 | seed 4 211.7 s against beta.26 181.3 s; seed 5 319.8 s against 182.5 s (D-crashes-mid 144 s: crashes pump the AGC 15 to 30 dB) | fail |
+| N2 ARSFI g1/g1b/g1s | 9 of 9 | pass |
+| N1, N3 | not run | |
+
+The shape reading at 1.5 dB with A1 to A4 does not meet the agreed lines.
