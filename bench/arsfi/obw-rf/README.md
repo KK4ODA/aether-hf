@@ -8,7 +8,7 @@ the uploaded WAV's); each `.json` is `obw_rf.py measure --layout obw-rf.json` on
 
 | Run | Transmitter | Receiver | In-band S:N (OFDM) | OFDM widths | Peak |
 |---|---|---|---|---|---|
-| 1 | about 20 W | USB, AGC on, 4 kHz | 7.7-10.2 dB | 2,238-2,291 Hz, three bursts at 2.7-3.0 kHz (noise) | under full scale |
+| 1 | about 5 W (see below) | USB, AGC on, 4 kHz | 7.7-10.2 dB | 2,238-2,291 Hz, three bursts at 2.7-3.0 kHz (noise) | under full scale |
 | 2 | 5 W | DATA-U, 4 kHz | 29.6-30.7 dB | 2,261.7 Hz, all 20 | under full scale |
 | 3 | 5 W | DATA-U, 4 kHz, RF gain changed | 15.4-16.1 dB | 2,262-2,320 Hz | rung 5 clipped |
 | 4 | 9 W | DATA-U, 4 kHz | 22.1-23.5 dB | 2,261.7 Hz, all 20 | full scale, nothing clipped |
@@ -18,6 +18,9 @@ Every OFDM burst of every run is flagged by the procedure's checks (S:N under 30
 receiver's filter near an edge), so no run gives a verdict. In run 5 the noise above 2.8 kHz
 measured 2 to 3.5 dB over the quiet stretch while keyed, where Aether sends nothing; its cause
 (a station on the band, or the transmitter's own noise) was not identified.
+
+Run 1's power was not written down when it was recorded. About 5 W is the operator's recollection
+that day; the FTDX10 showed 20 W during the level check before it.
 
 Run 2's recording started about 6 s after the transmitter was keyed, so it has no marker and no
 quiet stretch before the bursts, and `obw_rf.py measure` refuses it. It was measured by hand: the
