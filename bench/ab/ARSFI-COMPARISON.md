@@ -1,0 +1,44 @@
+# VARA HF, Aether and ARDOP Burst on ARSFI's channels: the method
+
+Agreed by Facundo line by line on 2026-12-26 (03:30Z to 03:49Z), before any run. A result is
+read only against this text; a change to it is a new decision, written here with its date.
+
+- **Goal.** Goodput of each modem on ARSFI Appendix A's channels, through the same client, channel
+  and S:N, so the three can be set side by side: VARA HF, Aether and ARDOP Burst (agreed as the
+  third by Facundo on 2026-12-25, under this same method).
+- **ARDOP Burst, still owed before its runs.** ARDOP Burst ships only in Winlink Express's beta
+  channel, from 1.8.6.7 (Winlink's announcement, 2026-12-14), as the ARDOP_Win bundled with it; both
+  ends need it. So its trials use a third and fourth scratch copy (`wle-a-beta`, `wle-b-beta`) on the
+  beta channel, with the Winlink Express and ARDOP_Win versions recorded per trial. That client is a
+  different version from the 1.8.6.0 that drives VARA and Aether, and the results say so beside the
+  ARDOP cells. Terms: the 1.8.6.0 licence (`Winlink Software License.rtf`) says nothing of benchmarks
+  or publishing results; the announcement names no separate licence or fee for Burst; no beta terms
+  were found online. Facundo reads whatever the beta shows when it is turned on, and accepts it or
+  not. If Burst is not ready when VARA and Aether are, the report covers two modems and says why;
+  it does not run as three.
+- **Modems and versions.** VARA HF 4.09 (two scratch copies of `C:\VARA`, both registered: KK4ODA,
+  WD5EMA). Aether: the daemon built from master, `0.3.0-beta.29` (`21c59021`), or the release named
+  at run time. Winlink Express 1.8.6.0 for VARA and Aether. Each run records the versions.
+- **Client.** Two scratch Winlink Express copies (1.8.6.0 after their first-start autoupdate), KK4ODA (A) and WD5EMA (B), *Vara HF P2P*,
+  2300 Hz, no rig control. The same client drives both modems.
+- **Channel (agreed by Facundo, 2026-12-26 03:30Z).** ARSFI's IONOS firmware (`bench/arsfi/ionos-stream`), profiles WGN,
+  MPG, MPP, run in real time between the cables: A into cable A, out of cable B to station B; B into
+  C, out of D to A, through `bench/ab/ionos_cable.py` (built 2026-12-26: a steady tone through
+  WGN at 20 dB measured 19.99 dB, no audio dropped).
+- **S:N (agreed by Facundo, 2026-12-26 03:47Z).** A2's: mean-square signal (noise off) over mean-square noise (signal
+  muted), 300-3300 Hz, each direction apart, the signal over the blocks its sender radiated whole.
+  Each modem's level is found once by a short transfer on WGN with no noise (the receiver's
+  measured signal), the noise set from it for that modem's trials, and every trial's measured S:N
+  recorded; a trial more than 1 dB from its point is reported as measured, not dropped.
+- **Points (agreed 03:49Z, with the lines below).** Speed: 120,000 B within 10 minutes at +20, +25 and +30 dB on WGN, MPG and MPP. Weak:
+  32,000 B within 40 minutes at 0 dB on MPG and MPP. One incompressible `.dat` attachment per size,
+  the same file for every trial.
+- **Trials (agreed by Facundo, 2026-12-26 03:48Z).** Five per point per modem: ARSFI's five, since its pass rules count five (all five deliver at a speed point; four of five at the weak point).
+- **Timing.** From the sender's connect to the message whole at the receiver, from Winlink Express's
+  session log; the attachment checked against the original.
+- **Order.** The three modems rotate point by point, each taking the first slot in turn; the sender
+  alternates between A and B.
+- **Result.** Section 3's goodput per cell: verified bytes over all the cell's minutes, a failed
+  trial counting no bytes and its whole deadline; the ratios between the modems per cell. A trial is rerun
+  only when the channel tool reports over/under counts (the PC fell behind).
+- **Not judged.** The radio path (no AGC, ALC or keying delay on cables).
