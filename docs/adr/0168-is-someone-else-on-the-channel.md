@@ -37,23 +37,35 @@ was shorter than another mode's turnaround, whose far end is often heard weakly 
 * **The reading** is the median power of the last half second of 25 ms blocks, and a second
   median over two seconds for a signal too weak for the first. A static crash is a block or two
   and does not move a median.
-* **The floor** follows the long reading down slowly (0.3 dB/s) and up more slowly
-  (0.05 dB/s), and never up while an activity is on. A station whose level dips cannot become
-  the noise.
+* **The floor** aims at the median of the long reading over the last quiet stretch (up to
+  20 s of readings, taken while nothing is on). It falls toward that aim at 0.3 dB/s and
+  rises at 0.05 dB/s, and never rises while an activity is on. A station whose level dips
+  cannot become the noise.
 * **An activity** starts when the short reading clears the floor by 2 dB, or the long one by a
-  margin set by the noise's own spread. It lasts while either reading clears the floor, and
-  for a hold after: 1.5 times the longest gap the activity itself has shown, between 8 and
-  12 s. An activity over six minutes is taken for the new noise.
+  margin a little over its keep-on margin. It lasts while either reading clears its keep-on
+  margin, and for 8 s after. The keep-on margins come from the noise itself: four spreads of
+  the short reading on quiet (0.5 dB at least, plus the amount by which the short median
+  sits over the long one on noise) and half that for the long reading (0.25 dB at least).
+  Once both readings have sat under their margins for 3 s, only a clear return (the start
+  rule again) keeps the activity on: the noise's brief crossings after a signal has gone do
+  not. The time a reading cleared its margin is dated to the middle of its window, where the
+  signal was. An activity over six minutes is taken for the new noise.
 * **An onset** (the median of the last six blocks over the floor by 2.3 noise spreads, 1.5 dB
   at least) holds the channel 0.6 s, so a burst that has just begun stops a call within
   0.15 s, before the half-second reading confirms it. It starts no activity: a crash costs a
   call 0.6 s.
 * **The radio's gain** is read from the noise outside the channel (`OutsideGain`): the lower
   quartile of the outside bins' change against their level on quiet. An AGC that turns the
-  receiver down for a strong signal moves the floor with it.
+  receiver down for a strong signal moves the floor with it. Blocks are left out while the
+  gain moves or ramps (2 dB or more in 0.3 s), and the readings start over after them: what
+  they held from before is another moment. When the gain is back 2.1 s, an activity that
+  began with the cut (the noise coming back) ends and the floor is taken again from the long
+  reading; one on from before is a signal still there, and its floor stands.
 
-The 8 s least hold is the brief's length of a pause no listener can tell from an exchange that
-has ended. The author decided on 2026-12-26 that a channel quiet 8 s is free: a call into a
+The 8 s hold is the brief's length of a pause no listener can tell from an exchange that has
+ended, and the same 8 s the author chose as the line between a pause and a free channel. The
+first candidate grew the hold to 1.5 times the longest gap an activity had shown, up to 12 s;
+on the seen draws that never changed a result, and it is gone. The author decided on 2026-12-26 that a channel quiet 8 s is free: a call into a
 longer pause of the other exchange is listed apart in the results and not counted as an
 intrusion (brief, §3).
 
