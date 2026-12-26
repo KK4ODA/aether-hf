@@ -2,11 +2,12 @@
 
 This folder is the documentation part of Aether's submission under ARSFI's *Winlink HF Modem
 Acceptance Standard* (3 December 2026). The build submitted is **Aether HF 0.3.0-beta.26**,
-unchanged and with fixed settings throughout, as the standard asks. Nothing here has been sent
-to ARSFI: the author decides when, and with what text.
+unchanged and with fixed settings throughout, as the standard asks. It was submitted to ARSFI on
+2026-12-26, for acceptance on both paths. The figures are from our own runs: ARSFI has not tested
+Aether.
 
 The developer's software screen (Appendix A) was run on that build: 92 valid trials, every
-message delivered, and both paths passed. The draft of the record, Appendix A and Section 4
+message delivered, and both paths passed. The record, Appendix A and Section 4
 together, is [`bench/arsfi/SUBMISSION.md`](../../bench/arsfi/SUBMISSION.md); every trial's row,
 the invalid ones included, is under `bench/arsfi/record-beta26/`.
 
@@ -28,6 +29,7 @@ the invalid ones included, is under `bench/arsfi/record-beta26/`.
 | WGN at 0 dB (5 trials) | All delivered, 4,068 bytes a minute | `bench/arsfi/record-beta26/wgn0.csv` |
 | Section 4, B2F through an isolated test RMS (35 sessions) | 33 delivered; 2 not delivered with no loss and no duplicate; all 36 ended cleanly | `bench/arsfi/record-beta26/section4*` |
 | 99 % occupied bandwidth, audio | Widest 2300 Hz state 2,261.7 Hz, under the 2,400 Hz ceiling | `bench/arsfi/obw.py`, `bench/arsfi/obw-beta26.json` |
+| 99 % occupied bandwidth, check at RF (5 runs into a dummy load) | 2,261.7 Hz for all 20 OFDM bursts in two runs and 16 of 20 in a third; the rest read 2,238 to 3,205 Hz in noise. A check, not the measurement | `bench/arsfi/obw-rf/` |
 | Key-time watchdog | Released at exactly the 8.0 s limit set | `bench/arsfi/gateway/` |
 | Winlink program dies mid-session, gateway side and client side | Session closes in order, station idle, next call answered | `bench/arsfi/gateway/` |
 | Busy-channel deferral | Fails in 9 of 9 draws; reported as a limitation | `bench/arsfi/gateway/` |
@@ -36,8 +38,3 @@ the invalid ones included, is under `bench/arsfi/record-beta26/`.
 
 Issues: https://github.com/KK4ODA/aether-hf/issues. The developer: Facundo Fernández, KK4ODA,
 kk4oda@gmail.com.
-
-## Not yet done
-
-* The 99 % occupied bandwidth measured at the radio's RF output into a dummy load (Part B).
-  The audio measurement above is Part A.

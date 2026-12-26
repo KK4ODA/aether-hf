@@ -3,8 +3,8 @@
 Aether HF 0.3.0-beta.26 passes Appendix A's speed screen on WGN, MPG and MPP, passes its weak
 screen on MPG and MPP, and completes Section 4's interruption sessions with no message lost,
 doubled or cut short. Every trial below ran on one frozen build, with Winlink Express as the client
-at both ends and the IONOS firmware as the channel. This page is the draft of the record; the
-files behind every number are in [`record-beta26/`](record-beta26/).
+at both ends and the IONOS firmware as the channel. This page is the record submitted to ARSFI on
+2026-12-26; the files behind every number are in [`record-beta26/`](record-beta26/).
 
 ## The build
 

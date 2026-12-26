@@ -179,8 +179,9 @@ profiles). All 92 trials delivered their file whole.
 | Occupied bandwidth, the modem's audio | Pass: 2,261.7 Hz, inside the 2,400 Hz ceiling |
 | Gateway behaviour (Section 4) | 3 of 4 demonstrations pass (the key time limit, a program crashing, the return to listening); beta.26 does not yet wait out another station's exchange before it calls |
 
-Nothing has been submitted to ARSFI, and ARSFI has not tested Aether: its own tests run on real
-hardware and may give other numbers. Every trial and every miss is in
+Aether 0.3.0-beta.26 was submitted to ARSFI with these results on 2026-12-26, for acceptance on
+both paths. The figures are from our own runs. ARSFI has not tested Aether, and its own tests, on
+real hardware, may give other numbers. Every trial and every miss is in
 [`bench/arsfi/wle/sub26c/`](bench/arsfi/wle/sub26c/README.md), the gateway scenarios in
 [`bench/arsfi/gateway/`](bench/arsfi/gateway/README.md) and the bandwidth figures in
 [`bench/arsfi/obw-beta26.json`](bench/arsfi/obw-beta26.json).

@@ -2,7 +2,8 @@
 
 These are the trial records of run `sub26c` (2026-12-24, 03:57 to 23:10 UTC), our own run of the
 software screen in Appendix A of ARSFI's *Winlink HF Modem Acceptance Standard* (3 Dec 2026).
-Nothing here has been submitted to ARSFI, and ARSFI has neither run nor accepted Aether.
+The build was submitted to ARSFI with these results on 2026-12-26. ARSFI has neither run nor
+accepted Aether.
 
 ## Bench
 
@@ -68,4 +69,6 @@ extra session of that kind delivered in 194 s; it is reported apart, not as a su
   and the MPP margins are small.
 - How ARSFI sets 0 dB on its bench has not been asked.
 - The same build at both ends.
-- Not yet run: the 99 % occupied bandwidth report and the gateway demonstrations of Section 4.
+- Section 4's 99 % occupied bandwidth and gateway demonstrations are not in this run. They were
+  measured apart: [`../../obw-beta26.json`](../../obw-beta26.json) and
+  [`../../gateway/`](../../gateway/README.md).
