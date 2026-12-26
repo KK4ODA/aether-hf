@@ -43,8 +43,9 @@ An ordinary 2.4 kHz SSB filter is too narrow for this measurement: the signal ru
 - The transmitter used for the qualification, in DATA-U (or USB) with its audio from the
   computer, at the power you would run (50 W is plenty), into a **dummy load** rated for that
   power at about 70 % duty for 2.5 minutes.
-- A **second receiver** on the same dial, USB, with its widest receive filter, AGC off or
-  slow, the attenuator on, RF gain down. Its antenna can be a short wire near the dummy load.
+- A **second receiver** on the same dial, USB, with its widest receive filter, AGC off
+  (with AGC on, the gain moves between the quiet stretch and the bursts, the noise taken off is
+  wrong, and the width reads narrow), the attenuator on, RF gain down. Its antenna can be a short wire near the dummy load.
   Its audio goes to a computer that records at **48 kHz, 16-bit, mono**.
 - The two files `obw-rf.wav` and `obw-rf.json` (below), and Audacity or any player and
   recorder.
@@ -83,3 +84,16 @@ An ordinary 2.4 kHz SSB filter is too narrow for this measurement: the signal ru
 The receiver's own linearity: a receiver overloaded by the transmitter adds intermodulation
 that widens the measured spectrum, which errs toward a fail. If a burst reads wider than
 Part A's 2,261.7 Hz, record again with 10 dB more attenuation before reading anything into it.
+
+## The runs of 26 December 2026
+
+Five recordings were measured, all in `obw-rf/` with their results (`run1.json` and so on) and
+a note of each run's settings (`obw-rf/README.md`). The validity checks above (30 dB S:N, a flat
+receiver within 1 dB) were set on the synthetic recordings before any radio trial. No run met
+them: with the receiver hearing only the dummy load's leakage on a wire antenna, over the band's
+noise, the in-band S:N stayed between 8 and 23 dB in the four runs the script could measure
+(run 2, measured by hand because its recording started late, reached about 30 dB), and the FT-710's data filter cut its noise
+below about 450 Hz in every run. So the radio runs give no verdict by this procedure. Where the
+S:N was over 20 dB and the channel clear, they read Part A's 2,261.7 Hz exactly: all 20 OFDM
+bursts at 9 W, 16 of 20 at 15 W. The submission reports Part A's figure as the measurement and
+these runs as a check.

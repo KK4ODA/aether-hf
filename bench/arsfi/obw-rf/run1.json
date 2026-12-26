@@ -1,0 +1,267 @@
+{
+ "generator": "bench/arsfi/obw_rf.py measure",
+ "recording": "run1.flac",
+ "definition": "99 % occupied bandwidth, 0.5 % of the power outside each edge",
+ "resolution_hz": 5.859375,
+ "receiver_passband_hz": [
+  451.2,
+  3457.0
+ ],
+ "ceiling_hz": 2400.0,
+ "bursts": [
+  {
+   "rung": 6,
+   "name": "BPSK-1/5",
+   "lower_hz": 369.1,
+   "upper_hz": 2625.0,
+   "width_hz": 2255.9,
+   "snr_db": 9.7,
+   "flags": [
+    "in-band S:N 9.7 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 7,
+   "name": "BPSK-1/3",
+   "lower_hz": 369.1,
+   "upper_hz": 3304.7,
+   "width_hz": 2935.5,
+   "snr_db": 8.3,
+   "flags": [
+    "in-band S:N 8.3 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 8,
+   "name": "BPSK-1/2",
+   "lower_hz": 363.3,
+   "upper_hz": 2625.0,
+   "width_hz": 2261.7,
+   "snr_db": 10.1,
+   "flags": [
+    "in-band S:N 10.1 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 9,
+   "name": "QPSK-1/3",
+   "lower_hz": 363.3,
+   "upper_hz": 2625.0,
+   "width_hz": 2261.7,
+   "snr_db": 10.1,
+   "flags": [
+    "in-band S:N 10.1 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 10,
+   "name": "QPSK-1/2",
+   "lower_hz": 369.1,
+   "upper_hz": 2630.9,
+   "width_hz": 2261.7,
+   "snr_db": 10.1,
+   "flags": [
+    "in-band S:N 10.1 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 11,
+   "name": "QPSK-2/3",
+   "lower_hz": 363.3,
+   "upper_hz": 2625.0,
+   "width_hz": 2261.7,
+   "snr_db": 10.2,
+   "flags": [
+    "in-band S:N 10.2 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 12,
+   "name": "PSK8-1/2",
+   "lower_hz": 369.1,
+   "upper_hz": 3105.5,
+   "width_hz": 2736.3,
+   "snr_db": 8.9,
+   "flags": [
+    "in-band S:N 8.9 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 13,
+   "name": "PSK8-2/3",
+   "lower_hz": 351.6,
+   "upper_hz": 2630.9,
+   "width_hz": 2279.3,
+   "snr_db": 10.0,
+   "flags": [
+    "in-band S:N 10.0 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 14,
+   "name": "QAM16-1/2",
+   "lower_hz": 339.8,
+   "upper_hz": 2625.0,
+   "width_hz": 2285.2,
+   "snr_db": 9.5,
+   "flags": [
+    "in-band S:N 9.5 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 15,
+   "name": "QAM16-2/3",
+   "lower_hz": 339.8,
+   "upper_hz": 2625.0,
+   "width_hz": 2285.2,
+   "snr_db": 9.5,
+   "flags": [
+    "in-band S:N 9.5 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 16,
+   "name": "QAM16-3/4",
+   "lower_hz": 351.6,
+   "upper_hz": 2630.9,
+   "width_hz": 2279.3,
+   "snr_db": 9.5,
+   "flags": [
+    "in-band S:N 9.5 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 17,
+   "name": "QAM64-2/3",
+   "lower_hz": 363.3,
+   "upper_hz": 2601.6,
+   "width_hz": 2238.3,
+   "snr_db": 9.5,
+   "flags": [
+    "in-band S:N 9.5 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 18,
+   "name": "QAM64-3/4",
+   "lower_hz": 339.8,
+   "upper_hz": 2625.0,
+   "width_hz": 2285.2,
+   "snr_db": 9.4,
+   "flags": [
+    "in-band S:N 9.4 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 19,
+   "name": "QAM64-5/6",
+   "lower_hz": 345.7,
+   "upper_hz": 2625.0,
+   "width_hz": 2279.3,
+   "snr_db": 9.4,
+   "flags": [
+    "in-band S:N 9.4 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 20,
+   "name": "QAM64-2/3 dense",
+   "lower_hz": 345.7,
+   "upper_hz": 2625.0,
+   "width_hz": 2279.3,
+   "snr_db": 9.6,
+   "flags": [
+    "in-band S:N 9.6 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 21,
+   "name": "QAM64-3/4 dense",
+   "lower_hz": 357.4,
+   "upper_hz": 2625.0,
+   "width_hz": 2267.6,
+   "snr_db": 9.6,
+   "flags": [
+    "in-band S:N 9.6 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 22,
+   "name": "QAM256-2/3 dense",
+   "lower_hz": 339.8,
+   "upper_hz": 3345.7,
+   "width_hz": 3005.9,
+   "snr_db": 7.7,
+   "flags": [
+    "in-band S:N 7.7 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 23,
+   "name": "QAM256-3/4 dense",
+   "lower_hz": 363.3,
+   "upper_hz": 2630.9,
+   "width_hz": 2267.6,
+   "snr_db": 9.6,
+   "flags": [
+    "in-band S:N 9.6 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 24,
+   "name": "QAM256-5/6 dense",
+   "lower_hz": 339.8,
+   "upper_hz": 2630.9,
+   "width_hz": 2291.0,
+   "snr_db": 9.2,
+   "flags": [
+    "in-band S:N 9.2 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 25,
+   "name": "QAM256-7/8 dense",
+   "lower_hz": 345.7,
+   "upper_hz": 2625.0,
+   "width_hz": 2279.3,
+   "snr_db": 9.2,
+   "flags": [
+    "in-band S:N 9.2 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  },
+  {
+   "rung": 5,
+   "name": "tone100-153",
+   "lower_hz": 709.0,
+   "upper_hz": 2279.3,
+   "width_hz": 1570.3,
+   "snr_db": 16.4,
+   "flags": [
+    "in-band S:N 16.4 dB under 30",
+    "the receiver's filter falls inside or near an edge"
+   ]
+  }
+ ],
+ "widest": null,
+ "verdict": "no valid OFDM burst: see flags"
+}
