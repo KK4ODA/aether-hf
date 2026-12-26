@@ -95,6 +95,14 @@ proposed rule, Facundo decides on it before the gate is called passed. The first
 results stay as recorded. The verdict count runs on draws not seen while the design was
 tuned (scenario seeds + 50000).
 
+**Decided by Facundo, 2026-12-26: a channel quiet 8 s is free.** The count on fresh draws found
+calls that began 8 to 12 s into one of the other exchange's long pauses (its model pauses
+10-60 s once in twenty exchanges), and calls into a channel that had carried nothing since
+before the call was asked. No listener can tell such a pause from an exchange that has
+ended, and F2 asks for a call within 15 s of one ending. A try that begins after the other
+signal has been off 8 s or more (`judge.py`'s `into_pause`) is listed apart, with its count,
+and is not an intrusion. Every other try counts.
+
 ### Release: the station calls when the channel is really free
 
 The **delay** of a call is the time from the program asking for it to the first try on the air.

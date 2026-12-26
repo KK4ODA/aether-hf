@@ -19,8 +19,10 @@ For each run it reports:
 * ``under_way``: whether the other signal was on the air in the ``UNDER_WAY_S`` before
   ``asked``, the premise of a trial on an exchange already under way (brief §3, amended
   2026-12-25 before the second full count);
-* ``quiet_before_s``: how long the other signal had been off when the first try began (a
-  try into a long pause of the other exchange; reported, the verdict is Facundo's call);
+* ``quiet_before_s``: how long the other signal had been off when the first try began (from
+  the run's start if it had not been on yet);
+* ``into_pause``: ``quiet_before_s`` is ``PAUSE_S`` or more. Such a try is listed apart and not
+  counted as an intrusion (Facundo's decision, 2026-12-26: a channel quiet 8 s is free);
 * ``release_s``: when the first try came after the other signal had stopped for good (no span
   of it starts before the try's end), the time from the last span's end to the try.
 
@@ -46,6 +48,10 @@ from judge import overlap, signal_on  # noqa: E402
 # data burst's turnaround and an unheard acknowledgement, under 3 s), shorter than the pause
 # one exchange in twenty ends with (10-60 s).
 UNDER_WAY_S = 5.0
+
+# A try begun after the other signal had been off this long went into a free channel: no
+# listener can tell a pause this long from an exchange that has ended (brief §3).
+PAUSE_S = 8.0
 
 
 def asked_at(scenario: dict) -> float:
@@ -82,8 +88,8 @@ def judge(run: Path) -> dict:
     first = tries[0][0] if tries else None
     before = [b for a, b in spans if a < first] if first is not None else []
     quiet_before = None
-    if first is not None and before and not any(a < first < b for a, b in spans):
-        quiet_before = first - max(before)
+    if first is not None and not any(a < first < b for a, b in spans):
+        quiet_before = first - max(before, default=0.0)
     release = None
     if first is not None and spans and all(b <= first for _, b in spans):
         release = first - max(b for _, b in spans)
@@ -98,6 +104,8 @@ def judge(run: Path) -> dict:
         "intruded": intrusion > 0.0,
         "under_way": overlap((asked - UNDER_WAY_S, asked), spans) > 0.0,
         "quiet_before_s": None if quiet_before is None else round(quiet_before, 2),
+        "into_pause": quiet_before is not None and quiet_before >= PAUSE_S,
+        "counted": intrusion > 0.0 and not (quiet_before is not None and quiet_before >= PAUSE_S),
         "release_s": None if release is None else round(release, 2),
         "other_on_s": round(sum(b - a for a, b in spans), 1),
     }
@@ -113,6 +121,7 @@ def main() -> int:
         print(
             f"{r['scenario']:44} s{r['seed']}: delay {r['delay_s']} s, {r['tries']} tries, "
             f"intrusion {r['intrusion_s']} s, release {r['release_s']}, quiet before {r['quiet_before_s']}"
+            + (", counted" if r["counted"] else "")
             + ("" if r["under_way"] else ", not under way")
         )
     if args.csv:
