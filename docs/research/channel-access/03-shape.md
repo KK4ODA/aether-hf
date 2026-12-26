@@ -1,7 +1,7 @@
 # Channel access: the spectrum-shape reading, design and pass lines
 
-Status: proposed 2026-12-26, for Facundo's approval before any count. Nothing here is counted
-yet. The figures in "What the prototype showed" come from data already seen (noise corpus
+Status: approved by Facundo 2026-12-26 12:59Z, amended 18:10Z (last section) before the
+count. Nothing here is counted yet. The figures in "What the prototype showed" come from data already seen (noise corpus
 seeds 2 and 3, synthetic copies of I3) and decide nothing.
 
 ## The reading
@@ -75,8 +75,9 @@ Counting rules as already decided: a try after 8 s or more of quiet is listed ap
 after a signal on noise clips is listed apart; the 5 s validity rule is shown beside the
 verdict and is not the verdict.
 
-**Settings fixed before the count:** threshold 1.0 dB, window 2 s, hold 8 s, Q 4 s. No
-change after the count starts. If a line fails, the miss is explained with a trace and
+**Settings fixed before the count:** threshold 1.0 dB, window 2 s, hold 8 s, Q 4 s.
+Amended before the count (next section): threshold 1.5 dB and four fixes. No change after
+the count starts. If a line fails, the miss is explained with a trace and
 brought to Facundo before any change, merge or beta.
 
 **Unseen draws:**
@@ -85,3 +86,40 @@ brought to Facundo before any change, merge or beta.
 * Harness lines: scenario seeds + 52700 (seeds +50000, +50500 and +51300 are seen; the
   harness steps seeds by 1000, so these sets never meet).
 * I3: the same harness draws, beta.26 beside it.
+
+## Amendments before the count (2026-12-26, approved by Facundo 18:10Z)
+
+The pilot on seen draws (noise corpus seed 2, harness seeds +50000, +50500 and +51300) found
+the design as written holding a clean channel too long under a pumping AGC: 362 s past 8 s on
+seed 2, against beta.26's 186 s. Four fixes and a higher threshold were needed. Each is in
+`core/aetherd/src/shape.rs`, named there.
+
+* **A1, a rise of the whole band.** When the quietest reference bins rise with the channel
+  (an AGC letting go, a noise step), the reading takes that rise out once it stands
+  `REBASE_DB` (1.5 dB) over its value on quiet.
+* **Reference bins near the channel's level.** A reference bin counts only if its level on
+  quiet is within `FILTERED_DB` (15 dB) of the channel's: bins at the radio's filter skirts
+  move with the gain by other amounts.
+* **A2, relearn after a 6 dB rise.** A rise of the whole band of `RELEARN_DB` (6 dB) or more
+  within the window, the channel risen no more than 6 dB over it and no gain cut read, means
+  the levels on quiet were learned under a cut: the offset is learned again, the shape kept.
+* **A3, the shape follows quiet.** While nothing holds the channel and no gain cut is read,
+  each bin's level on quiet follows the band: a running mean, then a 30 s EWMA
+  (`FOLLOW_S`). The channel's offset is the median of the last 20 s of quiet (`QUIET_S`).
+* **A4, the gain from the upper quartile.** The gain is the upper quartile of the reference
+  bins (never above 0 dB), not their median: a signal that leaves some bins (FT8 between
+  slots) pulls a median down and reads as a cut.
+* **Threshold 1.5 dB.** On the seen draws 1.0 and 1.5 dB gave the same harness results; 1.5 dB
+  cut the false holds on seed 2 from 362 s to 161 s (beta.26 186 s).
+
+Tried and dropped: a fast check of the last 0.2 s (6 dB over quiet holds 1.5 s) caught one
+near-only draw but added false holds when an AGC let go between FT8 slots (161 to 315 s).
+
+**One more counting rule (Facundo, 2026-12-26 18:10Z).** A try that begins within 0.5 s of the
+start of the other signal it overlaps is listed apart, not counted (`judge.py`, `too_early`).
+The radio delivers audio 0.25 s late and keying takes more, so the station decided before any
+of that signal reached it. Seen draw s54504 (near-only) is such a try: the other station keyed
+0.35 s before the call went on the air.
+
+**Expected limit, from the seen draws:** I3 (a wide station at -3 dB) 4 to 5 of 10 draws
+counted, as the known limit above says.

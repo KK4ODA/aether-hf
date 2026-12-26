@@ -48,6 +48,7 @@ pub mod replay;
 pub mod rpmi;
 pub mod sessions;
 pub mod settings;
+pub mod shape;
 pub mod share;
 pub mod sim;
 pub mod spectrum;

@@ -328,6 +328,8 @@ pub struct BusyDetector {
     busy_until: f64,
     /// Gate 1 candidate C2 (bench only, `AETHER_SENSE=activity`).
     activity: Option<crate::activity::Activity>,
+    /// The spectrum-shape reading (bench only, `AETHER_SENSE=shape`; 03-shape.md).
+    shape: Option<crate::shape::ShapeReading>,
     frame_until: f64,
     /// The radio's whole audio, 25 ms blocks: (end, gain dB, gain moving), the last two seconds (candidate C2).
     audio_blocks: std::collections::VecDeque<(f64, f64, bool)>,
@@ -566,6 +568,8 @@ impl BusyDetector {
             gain_back_at: None,
             audio_partial: Vec::new(),
             outside: crate::activity::OutsideGain::default(),
+            shape: (std::env::var("AETHER_SENSE").as_deref() == Ok("shape"))
+                .then(|| crate::shape::ShapeReading::for_bandwidth(config.passband_hz)),
             signal_until: f64::NEG_INFINITY,
             explained_until: f64::NEG_INFINITY,
             level_db: f64::NEG_INFINITY,
@@ -593,6 +597,9 @@ impl BusyDetector {
     /// Whether the channel is occupied, as of `now`.
     #[must_use]
     pub fn busy(&self, now: f64) -> bool {
+        if let Some(r) = &self.shape {
+            return now < self.frame_until || r.busy(now);
+        }
         if let Some(a) = &self.activity {
             return now < self.frame_until || a.busy(now);
         }
@@ -641,6 +648,9 @@ impl BusyDetector {
     /// knowing it is clear, and the safe reading of "I have not listened yet" is to wait.
     #[must_use]
     pub fn settled(&self) -> bool {
+        if let Some(r) = &self.shape {
+            return r.settled();
+        }
         if let Some(a) = &self.activity {
             return a.settled();
         }
@@ -770,6 +780,13 @@ impl BusyDetector {
             return;
         }
         let block_s = self.config.block_s;
+        if let Some(r) = self.shape.as_mut() {
+            r.feed(audio, audio_rate, now);
+            if std::env::var_os("AETHER_SENSE_TRACE").is_some() {
+                let (reading, gain) = r.reading();
+                eprintln!("SHAPE {now:.3} {reading:.2} {gain:.2} {}", r.busy(now));
+            }
+        }
         if self.activity.is_some() {
             let n = (block_s * audio_rate).round() as usize;
             let (occupied, _) = self.channel_bands();
@@ -962,6 +979,9 @@ impl BusyDetector {
     /// its levels 20 s before the operator set the dial (report 14 §7.1). A frame's hold and
     /// its hangover stay: they are about the station heard, not the floor.
     pub fn retune(&mut self, now: f64) {
+        if let Some(r) = self.shape.as_mut() {
+            r.reset();
+        }
         if let Some(a) = self.activity.as_mut() {
             a.reset();
         }
@@ -1001,6 +1021,9 @@ impl BusyDetector {
         self.gain_back_at = None;
         self.audio_partial.clear();
         self.outside = crate::activity::OutsideGain::default();
+        if let Some(r) = self.shape.as_mut() {
+            r.skip();
+        }
         self.blocks_skipped += samples.len() / self.block_samples.max(1);
     }
 
