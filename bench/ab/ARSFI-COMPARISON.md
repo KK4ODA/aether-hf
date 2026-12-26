@@ -1,12 +1,13 @@
 # VARA HF, Aether and ARDOP Burst on ARSFI's channels: the method
 
-Agreed by Facundo line by line on 2026-12-26 (03:30Z to 03:49Z), before any run. A result is
+Agreed by Facundo line by line on 2026-12-26 (03:30Z to 03:49Z), before any run, except the ARDOP
+Burst line, which awaits his OK (it was written after his last yes). A result is
 read only against this text; a change to it is a new decision, written here with its date.
 
 - **Goal.** Goodput of each modem on ARSFI Appendix A's channels, through the same client, channel
   and S:N, so the three can be set side by side: VARA HF, Aether and ARDOP Burst (agreed as the
   third by Facundo on 2026-12-25, under this same method).
-- **ARDOP Burst, still owed before its runs.** ARDOP Burst ships only in Winlink Express's beta
+- **ARDOP Burst (awaiting Facundo's OK).** ARDOP Burst ships only in Winlink Express's beta
   channel, from 1.8.6.7 (Winlink's announcement, 2026-12-14), as the ARDOP_Win bundled with it; both
   ends need it. So its trials use a third and fourth scratch copy (`wle-a-beta`, `wle-b-beta`) on the
   beta channel, with the Winlink Express and ARDOP_Win versions recorded per trial. That client is a
