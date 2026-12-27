@@ -73,3 +73,11 @@ read only against this text; a change to it is a new decision, written here with
   Aether's weak trials also ran above 0 dB on the data path (VARA MPG 0 dB 2.3 to 3.0 dB, MPP
   2.3 to 2.6; Aether MPG 0.3 to 2.8, MPP 0.3 to 1.1). Their speed trials were within 0.8 dB.
   Whether their weak points are run again under the calibration rule is Facundo's decision.
+- 2026-12-27 13:09Z, Facundo's decisions: (1) VARA HF's and Aether's weak points (MPG and MPP at
+  0 dB) are run again under the calibration rule above, one uncounted calibration trial and five
+  counted trials a point and modem; the weak trials already run stay in the record as run under
+  the level-run rule, labelled so. (2) Order on the PC: a no-noise split test for ARDOP (through
+  the channel tool, then with the cables patched straight through) to find whether its burst
+  failures come from ARDOP_Win or from the bench's audio path; ARDOP's weak points; then the rerun.
+  (3) ARDOP's results are not published until the split test explains the failures; by Section 3
+  its trials, failures included, count as run.
