@@ -1304,6 +1304,10 @@ pub struct Station<P: Ptt> {
     meter: LevelMeter,
     /// The session recording in progress, if one is.
     recording: Option<crate::record::Recording>,
+    /// Recordings stopped whose files the writer's thread is still finishing (ADR-0168).
+    recordings_closing: Vec<crate::record_writer::Closing>,
+    /// Transmissions' audio (`[record] tx_audio`) still being written, on threads of their own.
+    tx_writes: Vec<std::thread::JoinHandle<std::io::Result<()>>>,
     /// The last [`PREROLL_S`] of captured audio while nothing records, and the frames found
     /// in it: what a recording starts with (`Recording::prepend`).
     preroll: std::collections::VecDeque<f32>,
@@ -1551,6 +1555,8 @@ impl<P: Ptt> Station<P> {
             pending: VecDeque::new(),
             meter: LevelMeter::new(params.audio_rate as f64, 3.0),
             recording: None,
+            recordings_closing: Vec::new(),
+            tx_writes: Vec::new(),
             preroll: std::collections::VecDeque::new(),
             preroll_frames: std::collections::VecDeque::new(),
             record_notes: None,
@@ -3578,23 +3584,80 @@ impl<P: Ptt> Station<P> {
     pub fn stop_recording(&mut self) -> Option<crate::record::Summary> {
         let recording = self.recording.take()?;
         let counters = crate::control::methods::counters(self);
-        match recording.finish(&counters) {
-            Ok(summary) => {
-                self.note(
-                    "recording",
-                    &format!(
-                        "stopped {} ({:.0} s, {} frames, {} decoded)",
-                        summary.wav.display(),
-                        summary.seconds,
-                        summary.frames,
-                        summary.decoded
-                    ),
-                );
-                Some(summary)
-            }
-            Err(error) => {
+        let lost_s = recording.lost_s();
+        let (summary, mut closing) = recording.close(&counters);
+        self.note(
+            "recording",
+            &format!(
+                "stopped {} ({:.0} s, {} frames, {} decoded)",
+                summary.wav.display(),
+                summary.seconds,
+                summary.frames,
+                summary.decoded
+            ),
+        );
+        if lost_s > 0.0 {
+            self.note(
+                "recording",
+                &format!(
+                    "{lost_s:.1} s of its audio were lost: the disk was too slow, and silence \
+                     stands in their place"
+                ),
+            );
+        }
+        // the station never waits for the disk; a unit test reads the files at once, so it
+        // waits for them here
+        let wait = if cfg!(test) {
+            std::time::Duration::from_secs(10)
+        } else {
+            std::time::Duration::ZERO
+        };
+        match closing.wait_for(wait) {
+            Some(Err(error)) => {
                 self.note("error", &format!("could not finish the recording: {error}"));
-                None
+                return None;
+            }
+            Some(Ok(())) => {}
+            None => self.recordings_closing.push(closing),
+        }
+        Some(summary)
+    }
+
+    /// Recordings stopped whose files are still being written.
+    #[must_use]
+    pub fn recordings_writing(&self) -> usize {
+        self.recordings_closing.len() + self.tx_writes.len()
+    }
+
+    /// Say how the background writes that ended went (ADR-0168).
+    fn reap_writes(&mut self) {
+        let mut i = 0;
+        while i < self.recordings_closing.len() {
+            match self.recordings_closing[i].poll() {
+                None => i += 1,
+                Some(result) => {
+                    let closing = self.recordings_closing.swap_remove(i);
+                    if let Err(error) = result {
+                        self.note(
+                            "error",
+                            &format!(
+                                "could not finish the recording {}: {error}",
+                                closing.wav().display()
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        let mut i = 0;
+        while i < self.tx_writes.len() {
+            if self.tx_writes[i].is_finished() {
+                let handle = self.tx_writes.swap_remove(i);
+                if let Ok(Err(error)) = handle.join() {
+                    self.events.push(format!("error:tx capture: {error}"));
+                }
+            } else {
+                i += 1;
             }
         }
     }
@@ -3762,6 +3825,9 @@ impl<P: Ptt> Station<P> {
         self.meter.push(audio);
         self.hear_keyed_audio(audio);
         self.spectrum.push(audio);
+        if !self.recordings_closing.is_empty() || !self.tx_writes.is_empty() {
+            self.reap_writes();
+        }
         if self.recording.is_none() {
             let keep = (PREROLL_S * self.air.info().audio_rate as f64) as usize;
             self.preroll.extend(audio.iter().copied());
@@ -4207,9 +4273,12 @@ impl<P: Ptt> Station<P> {
         self.tx_peak_running = 0.0;
         let tail_s = self.tail_s();
         if let Some(capture) = self.tx_capture.take() {
-            match capture.finish(self.config.record_dir.as_deref()) {
-                Ok(summary) => self.events.push(format!("tx:{summary}")),
-                Err(error) => self.events.push(format!("error:tx capture: {error}")),
+            // the analysis here, the files on a thread of their own: the key is just released
+            // and an answer may be due (ADR-0168)
+            let (summary, write) = capture.finish_in_background(self.config.record_dir.as_deref());
+            self.events.push(format!("tx:{summary}"));
+            if let Some(write) = write {
+                self.tx_writes.push(write);
             }
         }
         if let Some(recording) = &mut self.recording {
@@ -6379,7 +6448,7 @@ impl<P: Ptt> Station<P> {
         let params = self.config.params;
         let rate = params.audio_rate as f64;
         if let Some(recording) = &mut self.recording
-            && let Err(error) = recording.captured(&vec![0.0; samples])
+            && let Err(error) = recording.silence(samples as u64)
         {
             self.note("error", &format!("recording stopped: {error}"));
             self.recording = None;

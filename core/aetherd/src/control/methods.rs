@@ -2820,6 +2820,8 @@ fn status_object<P: Ptt>(
     // the air the modem runs, which `--air` may set over the file: Setup's Air and the
     // window's title follow it
     status["air"] = json!(station.air_name());
+    // recordings stopped whose files are still being written (ADR-0168)
+    status["recordings_writing"] = json!(station.recordings_writing());
     status
 }
 

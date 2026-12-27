@@ -172,3 +172,4 @@ context → decision → alternatives considered → consequences.
 | [0165](0165-the-fast-session.md) | The fast session: one capability bit each way agrees on the dense rungs and twelve data frames a transmission, with no link protocol change | accepted, built; model and harness only |
 | [0166](0166-a-session-varac-keys-stays-under-25-s.md) | A session VarAC keys stays under its 25 s PTT limit: four tone frames a transmission, not five, while VarAC keys the radio | accepted, built; harness only |
 | [0167](0167-country-rules-files.md) | Rules files for every country: a format both Aether and RadioPost read, drafts that work fully but say no local ham has checked them, and safe mode (no automatic control) where no file exists | proposed |
+| [0168](0168-recordings-written-off-the-loop.md) | Recordings written by a thread of their own: the run loop never waits for the disk, a minute of audio queued, what does not fit kept as silence and said | accepted |

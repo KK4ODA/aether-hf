@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.103.0 |
-| **Updated** | 2026-12-26 |
-| **Describes** | Aether 0.3.0-beta.29 |
+| **Version** | 1.104.0 |
+| **Updated** | 2026-12-27 |
+| **Describes** | Aether 0.3.0-beta.30 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -1258,6 +1258,10 @@ the air should carry ([Reporting a problem](#29-reporting-a-problem)).
   its dial. On a Yaesu over CAT it also keeps the AGC, the mode, the filter width, the RF gain, the
   attenuator and the preamp whenever they change. The radio is asked only while nothing else is
   going on.
+- A slow disk never holds up the radio: the recording is written in the background, with up to a
+  minute of audio waiting. If the disk falls further behind than that, the audio it missed is
+  saved as silence of the same length, the Log says how many seconds were lost, and the `.json`
+  file marks where (`recording_lost`).
 
 ## 9. The Status tab
 
@@ -2678,3 +2682,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.101.0 | 2026-12-25 | [A digipeater](#a-digipeater): the cost measured in automated tests on a simulated FM channel (a 20 kB transfer at half its direct speed, a chat line 4 s against 2 s), and not yet run on the air. [On a Raspberry Pi](#on-a-raspberry-pi-worked-from-a-phone): what the Aether box has not yet been tried with. [RadioPost](#23-radiopost): a link to RadioPost's ten cases of mail with the Internet down. |
 | 1.102.0 | 2026-12-25 | [KISS programs](#24-kiss-programs): on Aether FM's air a frame that waits for a clear channel also waits out another station's session heard in the last 4 seconds. |
 | 1.103.0 | 2026-12-26 | Setup step 2: **Inverted** beside a serial keying line, for an interface whose line is on in receive and off to transmit (`invert` under `[ptt]`). |
+| 1.104.0 | 2026-12-27 | [Recording the radio's audio](#recording-the-radios-audio): a recording is written in the background, so a slow disk no longer holds up the radio; audio the disk falls more than a minute behind on is saved as silence, and the Log and the recording say so (ADR-0168). |

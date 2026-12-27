@@ -2519,6 +2519,13 @@ fn save_debug_queue(daemon: &mut DaemonState, state: &str) {
 /// Debug mode (ADR-0050): the programs' sessions that ended go to the Aether project,
 /// one zip at a time, while the station is idle. What happened is said in the log, to the
 /// clients too: an operator should see their files go.
+/// Idle, and every recording's files written (ADR-0168): a zip is made only then.
+fn idle_for_upload(station: &Station<Box<dyn Ptt>>) -> bool {
+    station.state() == aether_link::State::Idle
+        && !station.transmitting()
+        && station.recordings_writing() == 0
+}
+
 fn debug_uploads(
     station: &mut Station<Box<dyn Ptt>>,
     control: &crate::control::ControlChannel,
@@ -2592,7 +2599,7 @@ fn debug_uploads(
         }
         return;
     }
-    let idle = station.state() == aether_link::State::Idle && !station.transmitting();
+    let idle = idle_for_upload(station);
     if !daemon.config.record.send_to_project || !daemon.debug.due(now, idle, daemon.upload.busy()) {
         return;
     }
