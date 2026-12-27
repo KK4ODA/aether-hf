@@ -186,6 +186,24 @@ real hardware, may give other numbers. Every trial and every miss is in
 [`bench/arsfi/gateway/`](bench/arsfi/gateway/README.md) and the bandwidth figures in
 [`bench/arsfi/obw-beta26.json`](bench/arsfi/obw-beta26.json).
 
+### Beside VARA HF on the same channels
+
+On 2026-12-26 we ran Aether 0.3.0-beta.26 and VARA HF 4.9.0 in turn through the screen's eleven
+points, five trials a point each, with the same Winlink Express 1.8.6.0 *Vara HF P2P* sessions,
+the same IONOS channels and the same S:N rule. All 110 trials delivered their file whole. Aether's
+goodput was higher at every point: 1.2 times VARA's on WGN at +20 dB, 1.4 to 1.7 times on MPG and
+1.8 to 2.2 times on MPP.
+
+![Goodput of VARA HF 4.9.0 and Aether 0.3.0-beta.26 at ARSFI's eleven Appendix A points, five trials each, with each point's target](docs/images/arsfi-vara-comparison.png)
+
+Aether met ARSFI's target at 7 of the 11 points. It missed four: WGN +20 dB (37,372 B/min against
+44,000), MPG +30 (39,797 against 41,250), MPP +30 (34,823 against 37,400) and MPP at 0 dB (1,489
+against 1,500). The last one means this run did not meet the weak path. VARA met none, coming
+closest at MPP 0 dB (1,458). These are our own runs on a simulated channel, separate from the
+screening run above and not ARSFI's. The method, agreed before the first trial, is
+[`bench/ab/ARSFI-COMPARISON.md`](bench/ab/ARSFI-COMPARISON.md), and every trial is in
+[`bench/ab/vara-2026-12-26/`](bench/ab/vara-2026-12-26/README.md).
+
 ## Works with Winlink apps
 
 Winlink's own programs talk to Aether as they talk to VARA. They use VARA HF's published host

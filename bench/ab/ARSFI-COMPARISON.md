@@ -45,3 +45,9 @@ read only against this text; a change to it is a new decision, written here with
   trial counting no bytes and its whole deadline; the ratios between the modems per cell. A trial is rerun
   only when the channel tool reports over/under counts (the PC fell behind).
 - **Not judged.** The radio path (no AGC, ALC or keying delay on cables).
+
+## Amendments
+
+- 2026-12-26 16:19Z: VARA HF's About box reads 4.9.0 (its file version reads 4.09); Facundo confirmed
+  both modems ran through one chain and one level method. Aether ran the v0.3.0-beta.26 release's
+  daemon (SHA-256 checked against the release's SHA256SUMS). Results: `vara-2026-12-26/`.
