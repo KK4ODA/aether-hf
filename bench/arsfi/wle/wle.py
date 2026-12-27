@@ -32,6 +32,28 @@ DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
     subprocess, "CREATE_NEW_PROCESS_GROUP", 0
 )
 BANDWIDTHS = {"500", "2300", "2750"}
+MODEMS = {
+    "vara": {
+        "title": "Vara HF Peer-to-Peer Session",
+        "item": "Vara HF P2P",
+        "log": "Vara *.log",
+        "bands": BANDWIDTHS,
+        "band": "2300",
+        "listen": "LISTEN ON",
+    },
+    "ardop": {
+        "title": "Ardop HF Peer-to-Peer Session",
+        "item": "Ardop HF P2P",
+        "log": "ARDOP *.log",
+        "bands": {"200", "500", "1000", "2000", "2400"},
+        "band": "2400",
+        "listen": "LISTEN TRUE",
+    },
+}
+"""What differs between the session types the cable comparison drives: the session window's
+title, its item in Open Session, Winlink Express's log of the TNC's commands (``Log Vara
+commands`` and ``ARDOP Log`` in the ini), the bandwidth list and the line that says the TNC
+listens."""
 
 
 class AutomationError(RuntimeError):
@@ -51,8 +73,11 @@ def wait_for(what: str, test: Callable[[], object], limit_s: float, every_s: flo
 
 
 class Copy:
-    def __init__(self, ui: Ui, folder: Path, call: str, note: Callable[[str], None]) -> None:
+    def __init__(
+        self, ui: Ui, folder: Path, call: str, note: Callable[[str], None], modem: str = "vara"
+    ) -> None:
         self.ui, self.folder, self.call, self.note = ui, folder, call, note
+        self.modem = MODEMS[modem]
         self.process: subprocess.Popen | None = None
         self.main = 0
         self.session = 0
@@ -160,7 +185,7 @@ class Copy:
     # ---- the session window ------------------------------------------------------------
     def _session_window(self) -> int:
         for w in self.windows():
-            if (w.get("text") or "").strip().startswith(SESSION_TITLE):
+            if (w.get("text") or "").strip().startswith(self.modem["title"]):
                 return w["hwnd"]
         return 0
 
@@ -179,8 +204,8 @@ class Copy:
             return
         menu = wait_for("the main menu", lambda: self._strip(self.main, "Open Session:"), 20)
         items = {i["name"] for i in self.ui.items(menu)}
-        if "Vara HF P2P" not in items:
-            raise AutomationError("the session chosen is not Vara HF P2P")
+        if self.modem["item"] not in items:
+            raise AutomationError(f"the session chosen is not {self.modem['item']}")
         if not self.ui.press(menu, "Open Session:"):
             raise AutomationError("Open Session: not pressed")
         self.session = wait_for(f"{self.call} session window", self._session_window, 30)
@@ -200,7 +225,12 @@ class Copy:
         """The session window's remote callsign box and bandwidth list."""
         kids = self.ui.kids(self.session)
         band = next(
-            (k for k in kids if k["cls"] == "COMBOBOX" and (k["text"] or "") in BANDWIDTHS), None
+            (
+                k
+                for k in kids
+                if k["cls"] == "COMBOBOX" and (k["text"] or "") in self.modem["bands"]
+            ),
+            None,
         )
         if not band:
             raise AutomationError("no bandwidth list in the session window")
@@ -211,7 +241,8 @@ class Copy:
         remote = min(boxes, key=lambda k: (k["y"], k["x"]))
         return remote["hwnd"], band["hwnd"]
 
-    def set_remote(self, call: str, bandwidth: str = "2300") -> None:
+    def set_remote(self, call: str, bandwidth: str | None = None) -> None:
+        bandwidth = bandwidth or self.modem["band"]
         remote, band = self.fields()
         if not self.ui.settext(remote, call):
             raise AutomationError("the remote callsign did not take")
@@ -286,7 +317,7 @@ class Copy:
         edits = [k for k in kids if k["cls"] == "Edit" and k["parent"] in inner]
         return min(edits, key=lambda k: abs(k["y"] - label["y"]))["hwnd"]
 
-    # ---- the VARA command log ----------------------------------------------------------
+    # ---- the TNC command log -----------------------------------------------------------
     def _logs(self, pattern: str) -> list[Path]:
         return sorted((self.folder / self.call / "Logs").glob(pattern))
 
@@ -302,10 +333,10 @@ class Copy:
         return "".join(out)
 
     def log_marks(self) -> dict[str, int]:
-        return self._marks("Vara *.log")
+        return self._marks(self.modem["log"])
 
     def log_since(self, marks: dict[str, int]) -> str:
-        return self._since("Vara *.log", marks)
+        return self._since(self.modem["log"], marks)
 
     # ---- closing -----------------------------------------------------------------------
     def close(self, limit_s: float = 60) -> str:

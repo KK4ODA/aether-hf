@@ -1,9 +1,10 @@
 """The modem side of one Winlink Express trial over the virtual cables (``ARSFI-COMPARISON.md``):
 ARSFI's IONOS channel between the cables (``ionos_cable.py``) and two copies of one modem, VARA
-HF or Aether, until ``RUN/stop`` appears or ``--life-s`` passes. ``bench/arsfi/wle/batch.py
---modem cable-vara|cable-aether`` starts it, as it starts ``drive.py`` for the harness.
+HF, Aether or ARDOP Burst (whose TNC Winlink Express starts itself), until ``RUN/stop`` appears
+or ``--life-s`` passes. ``bench/arsfi/wle/batch.py --modem cable-vara|cable-aether|cable-ardop``
+starts it, as it starts ``drive.py`` for the harness.
 
-    python -m uv run python bench/ab/cable_drive.py NAME WGN|MPG|MPP SNR --modem vara|aether
+    python -m uv run python bench/ab/cable_drive.py NAME WGN|MPG|MPP SNR --modem vara|aether|ardop
         [--snr none] [--seed N] [--life-s S] [--levels FILE] [--runs DIR] [--daemon PATH]
 
 The run goes to ``RUNS/NAME``: ``channel.json`` holds what each receiver met as Appendix A2
@@ -45,6 +46,9 @@ B. Every modem's copies are set to these, so only the modem changes between tria
 
 HOST_PORTS = {"a": 8400, "b": 8420}
 """The TNC ports the Winlink Express copies call, the same for VARA and Aether."""
+ARDOP_PORTS = {"a": 8530, "b": 8540}
+"""The ARDOP TNC ports of the beta copies (``wle-a-beta``, ``wle-b-beta``). Winlink Express starts
+each copy's own ARDOP_Win when its session opens, so for ARDOP this script starts no modem."""
 
 
 def listening(port: int) -> bool:
@@ -55,6 +59,8 @@ def listening(port: int) -> bool:
 
 def start_modems(modem: str, run_dir: Path, daemon: Path) -> list[subprocess.Popen]:
     procs = []
+    if modem == "ardop":
+        return procs
     for who in ("a", "b"):
         if modem == "vara":
             folder = BENCH / f"vara-{who}"
@@ -82,10 +88,15 @@ def main() -> int:
     ap.add_argument("name")
     ap.add_argument("mode", choices=("WGN", "MPG", "MPP"))
     ap.add_argument("snr", help="dB, or 'none' for no noise (the level measurement)")
-    ap.add_argument("--modem", choices=("vara", "aether"), required=True)
+    ap.add_argument("--modem", choices=("vara", "aether", "ardop"), required=True)
     ap.add_argument("--seed", type=int)
     ap.add_argument("--life-s", type=float, default=3600)
-    ap.add_argument("--levels", type=Path, default=BENCH / "levels.json")
+    ap.add_argument(
+        "--levels",
+        type=Path,
+        default=Path(os.environ.get("AETHER_AB_LEVELS", BENCH / "levels.json")),
+        help="the modems' levels (AETHER_AB_LEVELS: a point's calibration, for ARDOP)",
+    )
     ap.add_argument("--runs", type=Path, default=BENCH / "runs")
     ap.add_argument("--daemon", type=Path, default=DAEMON)
     args = ap.parse_args()
@@ -122,12 +133,13 @@ def main() -> int:
     modems = start_modems(args.modem, run_dir, args.daemon)
     began = time.monotonic()
     try:
-        while not all(listening(p) for p in HOST_PORTS.values()):
+        while args.modem != "ardop" and not all(listening(p) for p in HOST_PORTS.values()):
             if time.monotonic() - began > 90 or channel.poll() is not None:
                 print("the modems or the channel did not come up", flush=True)
                 return 1
             time.sleep(0.5)
-        found = {w: {"host": p} for w, p in HOST_PORTS.items()}
+        ports = ARDOP_PORTS if args.modem == "ardop" else HOST_PORTS
+        found = {w: {"host": p} for w, p in ports.items()}
         (run_dir / "ports.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
         while not (run_dir / "stop").exists() and time.monotonic() - began < args.life_s:
             time.sleep(0.2)

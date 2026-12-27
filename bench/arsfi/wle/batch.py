@@ -121,6 +121,8 @@ class Bench:
         self.log_path = self.out / "batch.log"
         self.modem = getattr(args, "modem", "harness")
         self.cable = self.modem.startswith("cable-")
+        self.tnc = "ardop" if self.modem == "cable-ardop" else "vara"
+        """The session type the copies open: Ardop HF P2P for ARDOP, Vara HF P2P otherwise."""
 
     def note(self, text: str) -> None:
         line = f"{utc(now())} {text}"
@@ -237,8 +239,8 @@ class Bench:
             self.check_live()
             drive = self.start_drive(point, name, seed)
             ui = Ui()
-            a = Copy(ui, self.copy_a, self.call_a, self.note)
-            b = Copy(ui, self.copy_b, self.call_b, self.note)
+            a = Copy(ui, self.copy_a, self.call_a, self.note, self.tnc)
+            b = Copy(ui, self.copy_b, self.call_b, self.note, self.tnc)
             b.start()
             a.start()
             self.save_state(copies=[a.pid, b.pid], drive=drive.pid)
@@ -252,7 +254,7 @@ class Bench:
                     raise AutomationError(f"{c.call} shows {left}")
             for c, m in ((b, marks_b), (a, marks_a)):
                 text = c.log_since(m)
-                if f"MYCALL {c.call}" not in text or "LISTEN ON" not in text:
+                if f"MYCALL {c.call}" not in text or c.modem["listen"] not in text:
                     raise AutomationError(f"{c.call} did not set up its modem")
             s, marks_s = (a, marks_a) if sender == "a" else (b, marks_b)
             s.set_remote(rcall)
@@ -261,7 +263,7 @@ class Bench:
             s.press_start()
             wait_for(
                 "the call",
-                lambda: f"CONNECT {scall} {rcall}" in s.log_since(marks_s),
+                lambda: self.called(s.log_since(marks_s), scall, rcall),
                 20,
                 0.5,
             )
@@ -303,6 +305,7 @@ class Bench:
             for c in (a, b):
                 if c:
                     self.keep_logs(c, run_dir)
+            self.end_tncs()
             if ui:
                 ui.stop()
             if drive:
@@ -389,6 +392,15 @@ class Bench:
             subprocess.run(["taskkill", "/PID", str(drive.pid), "/T", "/F"], check=False)
             self.note("drive.py would not stop; its process tree was ended")
 
+    def called(self, text: str, scall: str, rcall: str) -> bool:
+        """The sender's TNC log shows the call: VARA's ``CONNECT A B``, ARDOP's ``ARQCALL B n``
+        or ``BURSTCALL B n`` going out."""
+        if self.tnc == "ardop":
+            return (
+                re.search(rf"Out: (ARQ|BURST)CALL {re.escape(rcall)}(\s|$)", text, re.M) is not None
+            )
+        return f"CONNECT {scall} {rcall}" in text
+
     def connect_time(self, run_dir: Path, sender: str = "a") -> dt.datetime | None:
         """The sender's daemon's time for the program's CONNECT, to the millisecond. None in
         the cable comparison: there the call's time is when the sender's own VARA log shows it,
@@ -439,7 +451,7 @@ class Bench:
         """Both stations' closing identifiers, or END_WAIT_S. VARA writes no Aether log: its
         trial ends when the session does, or after a minute."""
         began = time.monotonic()
-        if self.modem == "cable-vara":
+        if self.modem in ("cable-vara", "cable-ardop"):
             time.sleep(min(60, END_WAIT_S))
             return
         while time.monotonic() - began < END_WAIT_S:
@@ -455,12 +467,24 @@ class Bench:
             time.sleep(1)
         self.note("the closing identifiers did not both come within the wait")
 
+    def end_tncs(self) -> None:
+        """An ARDOP_Win left by a copy that was ended holds its ports into the next trial: end
+        any whose program is in one of this batch's copies (each copy runs its own)."""
+        if self.tnc != "ardop":
+            return
+        roots = tuple(str(f.resolve()).lower() for f in (self.copy_a, self.copy_b))
+        for p in processes():
+            path = (p.get("ExecutablePath") or "").lower()
+            if path.startswith(roots) and (p.get("Name") or "").lower() == "ardop_win.exe":
+                subprocess.run(["taskkill", "/PID", str(p["ProcessId"]), "/F"], check=False)
+                self.note(f"ended ARDOP_Win {p['ProcessId']} left by a copy")
+
     def keep_logs(self, c: Copy, run_dir: Path) -> None:
         """The VARA command log lines of this trial, beside the daemons' logs."""
         with contextlib.suppress(OSError):
-            logs = c._logs("Vara *.log")
+            logs = c._logs(c.modem["log"])
             if logs:
-                (run_dir / f"vara-{c.call}.log").write_bytes(logs[-1].read_bytes()[-200_000:])
+                (run_dir / f"{self.tnc}-{c.call}.log").write_bytes(logs[-1].read_bytes()[-200_000:])
 
     def figures(self, run_dir: Path, sender: str = "a") -> dict:
         out: dict = {}
@@ -653,7 +677,7 @@ def main() -> int:
         p.add_argument("--daemon", type=Path, default=DAEMON)
         p.add_argument(
             "--modem",
-            choices=("harness", "cable-aether", "cable-vara"),
+            choices=("harness", "cable-aether", "cable-vara", "cable-ardop"),
             default="harness",
             help="the harness's two daemons, or a modem over the virtual cables",
         )

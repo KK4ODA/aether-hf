@@ -51,3 +51,25 @@ read only against this text; a change to it is a new decision, written here with
 - 2026-12-26 16:19Z: VARA HF's About box reads 4.9.0 (its file version reads 4.09); Facundo confirmed
   both modems ran through one chain and one level method. Aether ran the v0.3.0-beta.26 release's
   daemon (SHA-256 checked against the release's SHA256SUMS). Results: `vara-2026-12-26/`.
+- 2026-12-27 03:15Z: ARDOP Burst runs on two beta copies (`wle-a-beta`, `wle-b-beta`), Winlink Express
+  1.8.6.13 with ARDOP_Win 1.9.5.622 (file versions; Facundo read 1.8.6.13 in the program). The licence
+  file the beta installed is identical to 1.8.6.0's.
+- 2026-12-27 03:48Z: ARDOP's level, by the same rule (WGN, no noise, each station sending once,
+  `runs/levels-ardop-2`): A -13.10 dBFS, B -14.35 dBFS. A first single run (`runs/levels-ardop`)
+  read A at -14.29, so ARDOP's level moves by about 1 dB from trial to trial; every trial's
+  measured S:N is recorded and a trial more than 1 dB off its point is reported as measured.
+- 2026-12-27 04:15Z, before ARDOP's first counted trial (Facundo left the choice open; the
+  coordinator advised A2's text): **ARDOP's noise is calibrated at every point.** ARDOP's mean
+  power moves with the mode it sends (its pilot at MPG +20 met 21.2 dB on the data path and 23.2 on
+  the return, with the noise from the level run). So before each point's five trials one trial at
+  that point, with the noise from the level run, measures the mean square at which the sender's
+  **data frames** arrive (A sends it; the profile's calibrated mean gain is taken back out); that
+  level sets the noise for both directions of the point's five trials. Calibration trials go to
+  `runs/calib-ardop/` and are never counted. A counted trial more than 1 dB off its point is still
+  reported at its measured S:N, not dropped or rerun. Every trial also records the sender's peak
+  and mean level at the cable (`tx_peak_dbfs`, `tx_rms_dbfs`, `tx_papr_db` in its
+  `channel.json`), so the results can be read at equal peak power as well as at A2's mean square.
+- 2026-12-27 04:15Z, found while writing the line above: under the level-run rule VARA's and
+  Aether's weak trials also ran above 0 dB on the data path (VARA MPG 0 dB 2.3 to 3.0 dB, MPP
+  2.3 to 2.6; Aether MPG 0.3 to 2.8, MPP 0.3 to 1.1). Their speed trials were within 0.8 dB.
+  Whether their weak points are run again under the calibration rule is Facundo's decision.

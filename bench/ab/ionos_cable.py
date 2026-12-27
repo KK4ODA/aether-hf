@@ -52,14 +52,39 @@ class IonosCable:
         self.reference_dbfs = float("nan")
         self.last_input_power = 0.0
         self.last_output_peak = 0.0
+        self.tx_sum = 0.0
+        self.tx_n = 0
+        self.tx_peak = 0.0
 
     def process(self, audio: np.ndarray) -> np.ndarray:
         if len(audio) != TICK:
             raise ValueError(f"blocks of {TICK} samples only")
         self.last_input_power = float(np.mean(np.square(audio))) / 2.0
+        if self.last_input_power > TX_ACTIVE:
+            self.tx_sum += float(np.dot(audio, audio))
+            self.tx_n += len(audio)
+            self.tx_peak = max(self.tx_peak, float(np.max(np.abs(audio))))
         out = self.path.process(audio)
         self.last_output_peak = float(np.max(np.abs(out)))
         return out
+
+    def sent(self) -> dict:
+        """The sender's audio at the cable, before the channel: its peak and its mean square
+        over the blocks it was on (above ``TX_ACTIVE``), so a trial can be read at equal peak
+        power as well as at A2's mean-square S:N."""
+        if not self.tx_n:
+            return {"tx_peak_dbfs": None, "tx_rms_dbfs": None, "tx_papr_db": None}
+        rms = 10 * np.log10(self.tx_sum / self.tx_n)
+        peak = 20 * np.log10(self.tx_peak) if self.tx_peak > 0 else float("-inf")
+        return {
+            "tx_peak_dbfs": round(float(peak), 2),
+            "tx_rms_dbfs": round(float(rms), 2),
+            "tx_papr_db": round(float(peak - rms), 2),
+        }
+
+
+TX_ACTIVE = 1e-6
+"""A block whose mean square is over -60 dBFS counts as the sender being on."""
 
 
 def noise_for(profile: str, snr_db: float, signal_dbfs: float) -> float:
@@ -136,8 +161,8 @@ def main() -> int:
         "signal_dbfs": args.signal_dbfs,
         "seed": args.seed,
         "seconds": round(time.monotonic() - started, 1),
-        "a_to_b": a_to_b.channel.path.measured(),  # type: ignore[attr-defined]
-        "b_to_a": b_to_a.channel.path.measured(),  # type: ignore[attr-defined]
+        "a_to_b": {**a_to_b.channel.path.measured(), **a_to_b.channel.sent()},  # type: ignore[attr-defined]
+        "b_to_a": {**b_to_a.channel.path.measured(), **b_to_a.channel.sent()},  # type: ignore[attr-defined]
         "over_under": [a_to_b.overflows, a_to_b.underflows, b_to_a.overflows, b_to_a.underflows],
     }
     for d in (a_to_b, b_to_a):
