@@ -199,7 +199,9 @@ goodput was higher at every point: 1.2 times VARA's on WGN at +20 dB, 1.4 to 1.7
 Aether met ARSFI's target at 7 of the 11 points. It missed four: WGN +20 dB (37,372 B/min against
 44,000), MPG +30 (39,797 against 41,250), MPP +30 (34,823 against 37,400) and MPP at 0 dB (1,489
 against 1,500). The last one means this run did not meet the weak path. VARA met none, coming
-closest at MPP 0 dB (1,458). These are our own runs on a simulated channel, separate from the
+closest at MPP 0 dB (1,458). At the two weak points both modems' data arrived above 0 dB, the noise being
+set once from each modem's level with no noise: VARA's at 2.3 to 3.0 dB, Aether's at 0.3 to 2.8 dB
+(at MPP, 2.3 to 2.6 against 0.3 to 1.1). The speed points were within 0.8 dB. These are our own runs on a simulated channel, separate from the
 screening run above and not ARSFI's. The method, agreed before the first trial, is
 [`bench/ab/ARSFI-COMPARISON.md`](bench/ab/ARSFI-COMPARISON.md), and every trial is in
 [`bench/ab/vara-2026-12-26/`](bench/ab/vara-2026-12-26/README.md).

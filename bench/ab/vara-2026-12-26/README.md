@@ -32,6 +32,11 @@ met its target at 2 of 3 speed points, the screen's rule for the speed path; the
 this run did not meet the weak path. VARA missed every target, by 3 % at MPP 0 dB and by 11 to 58 %
 elsewhere.
 
+Measured S:N on the data path (the noise set once from each modem's level with no noise, as the
+method then said): the speed points within 0.8 dB of their point for both modems; the weak points
+above 0 dB for both, VARA MPG 2.3 to 3.0 and MPP 2.3 to 2.6 dB, Aether MPG 0.3 to 2.8 and MPP 0.3
+to 1.1 dB. A trial's figure is in the CSVs (`snr_data_db`, `snr_return_db`).
+
 ARDOP Burst, the method's third modem, has not run: it needs two more scratch copies on Winlink
 Express's beta channel. VARA's version is read from its About box (its file version reads 4.09).
 Nothing here measures VARA's signal: only the time Winlink Express took to deliver a file.
