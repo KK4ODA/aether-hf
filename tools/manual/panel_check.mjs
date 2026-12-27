@@ -800,6 +800,41 @@ const CHECKS = [
     })()`,
   },
   {
+    // hiperiondev, issue #73: on a high-DPI screen the panel is very small. Setup's Interface
+    // size zooms the shell's webview at once, keeps the choice, answers Ctrl + − 0 as a browser
+    // does, and is no setting to save
+    scene: "setup",
+    what: "Setup step 5's Interface size: the webview's zoom, kept, with Ctrl + − 0, nothing to save",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      await sleep(2000);
+      const select = $("ui-zoom");
+      if (!select || $("zoom-row").hidden) return ["Setup shows no Interface size under the shell"];
+      if (select.value !== "1") out.push("it opened at " + select.value + ", not 100 %");
+      if (!select.title.includes("Ctrl")) out.push("its tooltip does not name the keys");
+      select.value = "1.5";
+      select.dispatchEvent(new Event("change"));
+      await sleep(300);
+      if (window.__screens.zoom !== 1.5) out.push("the webview was asked " + window.__screens.zoom + ", not 1.5");
+      if (localStorage.getItem("aether.zoom") !== "1.5") out.push("the choice was not kept");
+      const key = (k) => document.dispatchEvent(new KeyboardEvent("keydown", {key: k, ctrlKey: true, bubbles: true}));
+      key("=");
+      await sleep(100);
+      if (window.__screens.zoom !== 1.75 || select.value !== "1.75") out.push("Ctrl + gave " + window.__screens.zoom + ", the list " + select.value);
+      key("-"); key("-");
+      await sleep(100);
+      if (window.__screens.zoom !== 1.25) out.push("Ctrl − twice gave " + window.__screens.zoom);
+      key("0");
+      await sleep(100);
+      if (window.__screens.zoom !== 1 || select.value !== "1") out.push("Ctrl 0 gave " + window.__screens.zoom);
+      await sleep(500);
+      if ($("tab-setup").dataset.unsaved === "true") out.push("the size counted as an unsaved Setup change");
+      localStorage.removeItem("aether.zoom");
+      return out;
+    })()`,
+  },
+  {
     scene: "setup",
     what: "on the HF air, which sends no packet, Setup step 5 hides Packet format",
     page: `(async () => {

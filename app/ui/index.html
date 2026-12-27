@@ -1084,7 +1084,20 @@
             <!-- 5 -->
             <li class="step card console-card" data-step="5">
               <div class="card-head step-head">
-                <h3 class="card-title step-title" title="Updates, recording, External programs and the KISS port. External programs use the VARA-compatible interface: point the program's TNC settings at 127.0.0.1 and the port (the data port is the next number up); the modem restarts when you change it. While the box is ticked, the program sets the callsign and the bandwidth. KISS programs connect to a KISS over TCP port, 8100 by default (VARA HF's, so a program set up for VARA needs no change); each KISS frame goes out as its own transmission with no acknowledgement, only while no session is up, and the port takes effect when saved, without a restart. Recording notes are written into every recording that starts on its own."><span class="step-num">5</span>Application settings</h3>
+                <h3 class="card-title step-title" title="The interface size, updates, recording, External programs and the KISS port. External programs use the VARA-compatible interface: point the program's TNC settings at 127.0.0.1 and the port (the data port is the next number up); the modem restarts when you change it. While the box is ticked, the program sets the callsign and the bandwidth. KISS programs connect to a KISS over TCP port, 8100 by default (VARA HF's, so a program set up for VARA needs no change); each KISS frame goes out as its own transmission with no acknowledgement, only while no session is up, and the port takes effect when saved, without a restart. Recording notes are written into every recording that starts on its own."><span class="step-num">5</span>Application settings</h3>
+              </div>
+              <div class="row" id="zoom-row" hidden>
+                <label for="ui-zoom" title="How large the whole panel is drawn: text, controls and plots together. Ctrl + and Ctrl − change it, Ctrl 0 sets it back to 100 %">Interface size</label>
+                <select id="ui-zoom" class="narrow" title="How large the panel is drawn, for a screen whose scaling leaves it small. Takes effect at once, with no Save, and is kept on this computer for this radio's windows. Ctrl + and Ctrl − change it, Ctrl 0 sets it back to 100 %">
+                  <option value="0.8">80 %</option>
+                  <option value="0.9">90 %</option>
+                  <option value="1">100 %</option>
+                  <option value="1.1">110 %</option>
+                  <option value="1.25">125 %</option>
+                  <option value="1.5">150 %</option>
+                  <option value="1.75">175 %</option>
+                  <option value="2">200 %</option>
+                </select>
               </div>
               <div class="row">
                 <label for="update-channel" title="Which releases the updater offers">Updates</label>

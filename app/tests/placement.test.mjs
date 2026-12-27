@@ -300,3 +300,51 @@ test("a maximized window is sized as before, never moved", async () => {
   await sizeOnScreen(win, { width: 640, height: 300 }, { width: 360, height: 120 });
   assert.deepEqual(calls, [["size", "Logical", 640, 300]]);
 });
+
+// The interface size (issue #73): the panel keeps and asks sizes in the page's pixels, and at
+// 150 % one of them is one and a half logical pixels.
+function zoomed(zoom, settings) {
+  const made = shell(settings);
+  globalThis.window.aetherZoom = { get: () => zoom };
+  return made;
+}
+
+test("at an interface size of 150 % a window is asked half as large again", async () => {
+  const { win, calls } = zoomed(1.5, { x: 100, y: 20, width: 640, height: 300, scale: 1.25 });
+  const set = await sizeOnScreen(win, { width: 800, height: 500 }, LEAST);
+  assert.deepEqual(calls, [["size", "Logical", 1200, 750]]);
+  assert.deepEqual(set, { width: 800, height: 500 });
+});
+
+test("at 150 % a window too large for the screen comes back in the page's pixels", async () => {
+  const { win, calls } = zoomed(1.5, { x: 300, y: 300, width: 800, height: 375, scale: 1.25 });
+  const set = await sizeOnScreen(win, { width: 1200, height: 800 }, LEAST);
+  assert.deepEqual(calls, [
+    ["position", -7, 0],
+    ["size", "Physical", 1918, 1000],
+  ]);
+  assert.deepEqual(set, { width: 1918 / 1.875, height: 1000 / 1.875 });
+});
+
+test("at 150 % the least size is half as large again", async () => {
+  // 420 × 300 page pixels are 630 × 450 logical, 788 × 563 physical at 125 %: a screen of
+  // 700 × 500 cannot hold it, so the window is the least and the top-left wins
+  const { win, calls } = zoomed(1.5, {
+    x: 0, y: 0, width: 400, height: 300, scale: 1.25,
+    area: { x: 0, y: 0, width: 700, height: 500 },
+  });
+  await sizeOnScreen(win, { width: 1000, height: 700 }, LEAST);
+  assert.deepEqual(calls, [
+    ["position", -7, 0],
+    ["size", "Physical", 788, 563],
+  ]);
+});
+
+test("a size the panel read from its window and keeps is asked back unchanged at 150 %", async () => {
+  const { pageSize } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+  const { win, calls } = zoomed(1.5, { x: 100, y: 100, width: 1200, height: 750, scale: 1.25 });
+  const kept = pageSize(await win.innerSize(), await win.scaleFactor());
+  assert.deepEqual(kept, { width: 640, height: 400 });
+  await sizeOnScreen(win, kept, LEAST);
+  assert.deepEqual(calls, [["size", "Logical", 960, 600]]);
+});
