@@ -13,10 +13,11 @@
 //!
 //! The WAV's header is patched every few seconds so a daemon that dies mid-session leaves a
 //! file that plays, and the sidecar is rewritten on the same schedule so the story survives
-//! the same failure.
+//! the same failure. A thread of its own does the writing ([`crate::record_writer`], ADR-0168):
+//! the run loop never waits for the disk.
 
 use std::{
-    io::{Seek as _, SeekFrom, Write as _},
+    io::Write as _,
     path::{Path, PathBuf},
 };
 
@@ -238,9 +239,16 @@ fn millis(t: f64) -> f64 {
 pub struct Recording {
     wav: PathBuf,
     sidecar: PathBuf,
-    file: std::io::BufWriter<std::fs::File>,
+    writer: crate::record_writer::Writer,
     sample_rate: u32,
+    /// Samples the recording holds, silence put in for lost audio included.
     samples: u64,
+    /// Samples dropped since the queue was last open to audio, to be written as silence.
+    lost: u64,
+    /// Where the loss under way began, in samples.
+    lost_from: u64,
+    /// Every sample lost to a slow disk.
+    lost_total: u64,
     /// Samples written at the last header patch.
     patched_at: u64,
     started: String,
@@ -384,17 +392,47 @@ impl Recording {
         now_s: f64,
         meta: Value,
     ) -> std::io::Result<Self> {
-        std::fs::create_dir_all(dir)?;
+        Self::start_with(
+            dir,
+            name,
+            sample_rate,
+            now_s,
+            meta,
+            crate::record_writer::BUFFER_S,
+            None,
+        )
+    }
+
+    /// [`Recording::start`] with the queue's length in seconds of audio and, for tests, a lock
+    /// held around every write that stands for a disk that does not answer. Nothing here
+    /// touches the disk: the writer's thread makes the folder and the files, and a failure
+    /// shows as a fault on the next [`Recording::captured`].
+    ///
+    /// # Errors
+    /// If the writer's thread cannot be started.
+    pub fn start_with(
+        dir: &Path,
+        name: &str,
+        sample_rate: u32,
+        now_s: f64,
+        meta: Value,
+        buffer_s: f64,
+        pause: Option<std::sync::Arc<std::sync::Mutex<()>>>,
+    ) -> std::io::Result<Self> {
         let wav = dir.join(format!("{name}.wav"));
         let sidecar = dir.join(format!("{name}.json"));
-        let mut file = std::io::BufWriter::new(std::fs::File::create(&wav)?);
-        file.write_all(&wav_header(sample_rate, 0))?;
+        let limit = (buffer_s * f64::from(sample_rate)) as usize * 2;
+        let writer =
+            crate::record_writer::Writer::start(dir, &wav, &sidecar, sample_rate, limit, pause)?;
         let recording = Self {
             wav,
             sidecar,
-            file,
+            writer,
             sample_rate,
             samples: 0,
+            lost: 0,
+            lost_from: 0,
+            lost_total: 0,
             patched_at: 0,
             started: crate::log::rfc3339(unix_ms()),
             t0: now_s,
@@ -407,7 +445,7 @@ impl Recording {
             next_busy_reading: f64::NEG_INFINITY,
             meta,
         };
-        recording.write_sidecar(None)?;
+        recording.writer.sidecar(recording.document(None));
         Ok(recording)
     }
 
@@ -428,6 +466,9 @@ impl Recording {
     /// # Errors
     /// If the file cannot be written.
     pub fn captured(&mut self, audio: &[f32]) -> std::io::Result<()> {
+        if let Some(fault) = self.writer.fault() {
+            return Err(std::io::Error::other(fault));
+        }
         let mut bytes = Vec::with_capacity(audio.len() * 2);
         for &sample in audio {
             // symmetric 16-bit: ±1.0 maps to ±32767, and anything beyond is clipped rather
@@ -437,14 +478,68 @@ impl Recording {
                 .clamp(-32_768.0, 32_767.0);
             bytes.extend_from_slice(&(scaled as i16).to_le_bytes());
         }
-        self.file.write_all(&bytes)?;
-        self.samples += audio.len() as u64;
+        self.write_audio(bytes, audio.len() as u64);
         if self.samples - self.patched_at >= PATCH_EVERY {
-            self.patch_header()?;
-            self.write_sidecar(None)?;
+            self.writer.checkpoint(self.document(None));
             self.patched_at = self.samples;
         }
         Ok(())
+    }
+
+    /// Silence for audio the sound card's backend lost, so a replay keeps time.
+    ///
+    /// # Errors
+    /// If the disk failed earlier.
+    pub fn silence(&mut self, samples: u64) -> std::io::Result<()> {
+        if let Some(fault) = self.writer.fault() {
+            return Err(std::io::Error::other(fault));
+        }
+        self.settle_loss();
+        self.writer.silence(samples);
+        self.samples += samples;
+        Ok(())
+    }
+
+    /// Seconds of audio lost to a slow disk so far, put back as silence.
+    #[must_use]
+    pub fn lost_s(&self) -> f64 {
+        (self.lost_total + self.lost) as f64 / f64::from(self.sample_rate)
+    }
+
+    /// Hand `bytes` (`samples` of them) to the writer, or, when its queue is full, count them
+    /// lost: the radio side never waits for the disk (ADR-0168).
+    fn write_audio(&mut self, bytes: Vec<u8>, samples: u64) {
+        // the queue only shrinks between the look and the push: the thread alone takes from it
+        if self.writer.fits(bytes.len()) {
+            self.settle_loss();
+            self.writer.audio(bytes);
+        } else {
+            if self.lost == 0 {
+                self.lost_from = self.samples;
+            }
+            self.lost += samples;
+        }
+        self.samples += samples;
+    }
+
+    /// A loss under way, ended: as much silence in its place, and an event that says so.
+    fn settle_loss(&mut self) {
+        if self.lost == 0 {
+            return;
+        }
+        let rate = f64::from(self.sample_rate);
+        self.writer.silence(self.lost);
+        self.events.push(json!({
+            "t_s": millis(self.lost_from as f64 / rate),
+            "event": "recording_lost",
+            "detail": format!(
+                "{:.3} s of audio not written: the disk was too slow; silence in its place",
+                self.lost as f64 / rate
+            ),
+            "state": "",
+        }));
+        self.lost_total += self.lost;
+        self.lost = 0;
     }
 
     /// Put what the station heard just before the recording began at its front: the audio and
@@ -473,7 +568,8 @@ impl Recording {
                 json!((seconds * 1000.0).round() / 1000.0),
             );
         }
-        self.write_sidecar(None)
+        self.writer.sidecar(self.document(None));
+        Ok(())
     }
 
     /// A frame the receiver found.
@@ -591,35 +687,45 @@ impl Recording {
         }
     }
 
-    /// Finish: patch the header, write the sidecar with the counters, close.
+    /// Finish: patch the header, write the sidecar with the counters, close, and wait for the
+    /// files. For tools and tests; the station closes with [`Recording::close`].
     ///
     /// # Errors
     /// If the files cannot be written.
-    pub fn finish(mut self, counters: &Value) -> std::io::Result<Summary> {
-        self.patch_header()?;
-        self.file.flush()?;
-        self.write_sidecar(Some(counters))?;
-        Ok(Summary {
+    pub fn finish(self, counters: &Value) -> std::io::Result<Summary> {
+        let (summary, mut closing) = self.close(counters);
+        closing
+            .wait_for(std::time::Duration::from_secs(3600))
+            .unwrap_or(Ok(()))?;
+        Ok(summary)
+    }
+
+    /// Finish without waiting for the disk: the summary at once, the files written by the
+    /// writer's thread, which [`crate::record_writer::Closing`] reports on.
+    #[must_use]
+    pub fn close(mut self, counters: &Value) -> (Summary, crate::record_writer::Closing) {
+        self.settle_loss();
+        let summary = Summary {
             wav: self.wav.clone(),
             sidecar: self.sidecar.clone(),
             seconds: self.seconds(),
             frames: self.frames.len(),
             decoded: self.frames.iter().filter(|f| f.decoded).count(),
-        })
+        };
+        let document = self.document(Some(counters));
+        let wav = self.wav.clone();
+        (summary, self.writer.close(document, &wav))
     }
 
-    fn patch_header(&mut self) -> std::io::Result<()> {
-        self.file.flush()?;
-        let file = self.file.get_mut();
-        file.seek(SeekFrom::Start(0))?;
-        file.write_all(&wav_header(self.sample_rate, self.samples))?;
-        file.seek(SeekFrom::End(0))?;
-        Ok(())
+    /// Drop the recording as a crash would, and wait for the thread to write what it holds.
+    #[cfg(test)]
+    fn abandon_and_wait(self) {
+        self.writer.abandon_and_wait();
     }
 
-    fn write_sidecar(&self, counters: Option<&Value>) -> std::io::Result<()> {
+    fn document(&self, counters: Option<&Value>) -> Value {
         let ended = counters.is_some().then(|| crate::log::rfc3339(unix_ms()));
-        let document = json!({
+        json!({
             "format": FORMAT,
             "version": env!("CARGO_PKG_VERSION"),
             "started": self.started,
@@ -631,6 +737,8 @@ impl Recording {
                 "encoding": "pcm16",
                 "samples": self.samples,
                 "seconds": self.seconds(),
+                // audio the disk was too slow for, put back as silence (ADR-0168)
+                "lost_samples": self.lost_total + self.lost,
             },
             "session": self.meta,
             "events": self.events,
@@ -649,11 +757,7 @@ impl Recording {
                 "readings": self.busy_readings,
             },
             "counters": counters,
-        });
-        // written beside and renamed over, so a reader never sees half a document
-        let temporary = self.sidecar.with_extension("json.new");
-        std::fs::write(&temporary, serde_json::to_string_pretty(&document)?)?;
-        std::fs::rename(&temporary, &self.sidecar)
+        })
     }
 }
 
@@ -662,7 +766,7 @@ impl Recording {
 const BUSY_READING_EVERY_S: f64 = 0.25;
 
 /// A canonical 44-byte header for mono 16-bit PCM.
-fn wav_header(sample_rate: u32, samples: u64) -> [u8; 44] {
+pub(crate) fn wav_header(sample_rate: u32, samples: u64) -> [u8; 44] {
     let data_bytes = u32::try_from(samples * 2).unwrap_or(u32::MAX);
     let mut header = [0u8; 44];
     header[0..4].copy_from_slice(b"RIFF");
@@ -839,6 +943,22 @@ impl TxCapture {
     /// # Errors
     /// If the files cannot be written.
     pub fn finish(self, dir: Option<&Path>) -> std::io::Result<String> {
+        let (summary, write) = self.finish_in_background(dir);
+        if let Some(write) = write {
+            write
+                .join()
+                .map_err(|_| std::io::Error::other("the writer panicked"))??;
+        }
+        Ok(summary)
+    }
+
+    /// [`TxCapture::finish`] with the files written on a thread of their own: the summary at
+    /// once, and the thread to ask how the writing went (ADR-0168).
+    #[must_use]
+    pub fn finish_in_background(
+        self,
+        dir: Option<&Path>,
+    ) -> (String, Option<std::thread::JoinHandle<std::io::Result<()>>>) {
         let analysis = self.analyse();
         let summary = format!(
             "{} frames, {:.2} s, peak {} dBFS, rms {} dBFS, crest {} dB, {} clipped, onset {} s, {} hole(s)",
@@ -852,31 +972,40 @@ impl TxCapture {
             analysis["holes"].as_array().map_or(0, Vec::len),
         );
         let Some(dir) = dir else {
-            return Ok(summary);
+            return (summary, None);
         };
         let dir = dir.join("tx");
-        std::fs::create_dir_all(&dir)?;
         let stamp = crate::log::rfc3339(unix_ms())
             .replace([':', '-'], "")
             .replace('T', "-");
         let stamp = stamp.get(..15).unwrap_or(&stamp).to_owned();
         let wav = dir.join(format!("{stamp}_tx.wav"));
-        let mut file = std::io::BufWriter::new(std::fs::File::create(&wav)?);
-        file.write_all(&float_wav_header(self.sample_rate, self.samples.len()))?;
-        let mut bytes = Vec::with_capacity(self.samples.len() * 4);
-        for &sample in &self.samples {
-            bytes.extend_from_slice(&sample.to_le_bytes());
-        }
-        file.write_all(&bytes)?;
-        file.flush()?;
-        let mut document = analysis;
-        document["format"] = json!("aether-hf-tx/1");
-        document["wav"] = json!(wav.file_name().and_then(|n| n.to_str()).unwrap_or(""));
-        std::fs::write(
-            dir.join(format!("{stamp}_tx.json")),
-            serde_json::to_string_pretty(&document)?,
-        )?;
-        Ok(format!("{summary} -> {}", wav.display()))
+        let line = format!("{summary} -> {}", wav.display());
+        let sample_rate = self.sample_rate;
+        let samples = self.samples;
+        let write = move || -> std::io::Result<()> {
+            std::fs::create_dir_all(&dir)?;
+            let mut file = std::io::BufWriter::new(std::fs::File::create(&wav)?);
+            file.write_all(&float_wav_header(sample_rate, samples.len()))?;
+            let mut bytes = Vec::with_capacity(samples.len() * 4);
+            for &sample in &samples {
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+            file.write_all(&bytes)?;
+            file.flush()?;
+            let mut document = analysis;
+            document["format"] = json!("aether-hf-tx/1");
+            document["wav"] = json!(wav.file_name().and_then(|n| n.to_str()).unwrap_or(""));
+            std::fs::write(
+                dir.join(format!("{stamp}_tx.json")),
+                serde_json::to_string_pretty(&document)?,
+            )
+        };
+        let handle = std::thread::Builder::new()
+            .name("tx-capture".into())
+            .spawn(write)
+            .ok();
+        (line, handle)
     }
 }
 
@@ -1245,6 +1374,149 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The pass line of ADR-0168: with the disk held for 15 s of audio, no 20 ms block waits for
+    /// it, nothing is lost, and the files are whole once it answers.
+    #[test]
+    fn a_disk_that_does_not_answer_for_fifteen_seconds_holds_up_nothing() {
+        let dir = temp_dir("held");
+        let disk = std::sync::Arc::new(std::sync::Mutex::new(()));
+        let held = disk.lock().expect("hold");
+        let mut recording = Recording::start_with(
+            &dir,
+            "held",
+            48_000,
+            0.0,
+            json!({}),
+            crate::record_writer::BUFFER_S,
+            Some(std::sync::Arc::clone(&disk)),
+        )
+        .expect("start");
+        let block = vec![0.25f32; 960];
+        let mut longest = std::time::Duration::ZERO;
+        for _ in 0..(15 * 50) {
+            let began = std::time::Instant::now();
+            recording.captured(&block).expect("write");
+            longest = longest.max(began.elapsed());
+        }
+        // KK4ODA-1's loop waited 11.8 s here on 2026-12-26
+        assert!(
+            longest < std::time::Duration::from_millis(50),
+            "a block waited {longest:?} for the disk"
+        );
+        assert!(
+            (recording.lost_s()).abs() < 1e-9,
+            "audio lost under the buffer"
+        );
+        drop(held);
+        let summary = recording.finish(&json!({})).expect("finish");
+        let back = read_wav(&summary.wav).expect("read");
+        assert_eq!(back.samples.len(), 15 * 48_000);
+        let sidecar: Value =
+            serde_json::from_str(&std::fs::read_to_string(&summary.sidecar).expect("sidecar"))
+                .expect("json");
+        assert_eq!(sidecar["audio"]["lost_samples"], 0);
+        assert!(!sidecar["ended"].is_null());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Past the buffer the radio side wins: the audio that does not fit is dropped, silence of
+    /// its length keeps the recording's time, and the sidecar says what was lost.
+    #[test]
+    fn audio_past_the_buffer_is_lost_as_silence_and_said() {
+        let dir = temp_dir("full");
+        let disk = std::sync::Arc::new(std::sync::Mutex::new(()));
+        let held = disk.lock().expect("hold");
+        // two seconds of buffer, five of audio while the disk is held, then one after
+        let mut recording = Recording::start_with(
+            &dir,
+            "full",
+            48_000,
+            0.0,
+            json!({}),
+            2.0,
+            Some(std::sync::Arc::clone(&disk)),
+        )
+        .expect("start");
+        for _ in 0..(5 * 50) {
+            recording.captured(&vec![0.25f32; 960]).expect("write");
+        }
+        assert!(
+            (recording.lost_s() - 3.0).abs() < 0.03,
+            "{}",
+            recording.lost_s()
+        );
+        drop(held);
+        // the queue drains, the next block settles the loss
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !recording.writer.fits(2 * 48_000 * 2) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the queue never drained"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        for _ in 0..50 {
+            recording.captured(&vec![0.5f32; 960]).expect("write");
+        }
+        let summary = recording.finish(&json!({})).expect("finish");
+        let back = read_wav(&summary.wav).expect("read");
+        assert_eq!(
+            back.samples.len(),
+            6 * 48_000,
+            "the recording kept its time"
+        );
+        let first_loud = back
+            .samples
+            .iter()
+            .position(|&x| x > 0.4)
+            .expect("the last second");
+        assert_eq!(
+            first_loud,
+            5 * 48_000,
+            "silence stood where the audio was lost"
+        );
+        let silent = back.samples[..first_loud]
+            .iter()
+            .filter(|x| x.abs() < 1e-6)
+            .count();
+        assert!((silent as f64 / 48_000.0 - 3.0).abs() < 0.03, "{silent}");
+        let sidecar: Value =
+            serde_json::from_str(&std::fs::read_to_string(&summary.sidecar).expect("sidecar"))
+                .expect("json");
+        let lost = sidecar["audio"]["lost_samples"].as_u64().expect("lost");
+        assert!((lost as f64 / 48_000.0 - 3.0).abs() < 0.03, "{lost}");
+        let said = sidecar["events"]
+            .as_array()
+            .expect("events")
+            .iter()
+            .find(|e| e["event"] == "recording_lost")
+            .expect("the loss was said");
+        assert!(
+            (said["t_s"].as_f64().expect("t") - 2.0).abs() < 0.03,
+            "{said}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A disk that refuses (no folder can be made) stops the recording, never the caller.
+    #[test]
+    fn a_disk_that_refuses_is_a_fault_on_the_next_block() {
+        let dir = temp_dir("refused");
+        let blocker = dir.join("file");
+        std::fs::write(&blocker, b"x").expect("write");
+        let mut recording =
+            Recording::start(&blocker.join("sub"), "r", 48_000, 0.0, json!({})).expect("start");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if recording.captured(&[0.0; 960]).is_err() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "no fault came");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_recording_cut_short_still_plays_to_where_it_got() {
         // the header is patched every five seconds; a daemon that died a second after the
@@ -1257,8 +1529,7 @@ mod tests {
         }
         // no finish: drop it as a crash would
         let wav = recording.path().to_path_buf();
-        recording.file.flush().expect("flush");
-        drop(recording);
+        recording.abandon_and_wait();
         let back = read_wav(&wav).expect("read");
         assert_eq!(
             back.samples.len(),

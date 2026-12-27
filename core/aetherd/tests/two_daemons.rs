@@ -140,7 +140,12 @@ impl Daemon {
     /// complete only once closed.
     fn wait_for_recordings_closed(&self, other: &Self) {
         let deadline = Instant::now() + Duration::from_secs(45);
-        while !self.status()["recording"].is_null() || !other.status()["recording"].is_null() {
+        // closed, and its files written (ADR-0168: the writer's thread finishes them)
+        let open = |s: &Self| {
+            let status = s.status();
+            !status["recording"].is_null() || status["recordings_writing"].as_u64() != Some(0)
+        };
+        while open(self) || open(other) {
             assert!(
                 Instant::now() < deadline,
                 "a recording stayed open: a={} b={}",

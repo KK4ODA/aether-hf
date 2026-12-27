@@ -42,6 +42,7 @@ pub mod presets;
 pub mod profile;
 pub mod ptt;
 pub mod record;
+pub mod record_writer;
 pub mod regulatory;
 pub mod replay;
 pub mod rpmi;
