@@ -57,11 +57,34 @@ export function windowsBorder(outer, inner) {
 const onWindows = () => /Windows/.test(globalThis.navigator?.userAgent ?? "");
 
 /**
- * Gives a shell window the inner size `size` (logical pixels) and keeps it on its monitor's
- * work area; `size` null keeps the window's size and only brings it back on the screen.
- * Returns the logical size the window has after it. The monitor is the one the window is
- * mostly on before it changes (the shell asks the system for it), so a window by the line
- * between two screens stays on the one it was on.
+ * The interface size in use (`theme.js`, issue #73): how many logical pixels one of the page's
+ * pixels takes. The panel measures and keeps its windows' sizes in the page's pixels; the shell
+ * takes logical ones.
+ */
+export function pageZoom() {
+  const zoom = Number(globalThis.window?.aetherZoom?.get?.());
+  return zoom > 0 ? zoom : 1;
+}
+
+/** A size in the page's pixels as the shell's logical pixels. */
+export function logicalSize(size) {
+  const zoom = pageZoom();
+  return { width: size.width * zoom, height: size.height * zoom };
+}
+
+/** The inner size a shell window reports (physical pixels at `scale`) in the page's pixels. */
+export function pageSize(physical, scale) {
+  const per = scale * pageZoom();
+  return { width: physical.width / per, height: physical.height / per };
+}
+
+/**
+ * Gives a shell window the inner size `size` and keeps it on its monitor's work area; `size`
+ * null keeps the window's size and only brings it back on the screen. Sizes are in the page's
+ * pixels (`pageZoom`: logical pixels at an interface size of 100 %). Returns the size the window
+ * has after it. The monitor is the one the window is mostly on before it changes (the shell
+ * asks the system for it), so a window by the line between two screens stays on the one it
+ * was on.
  *
  * A maximized window is sized as before (on Windows a size restores it), and so is any window
  * of a shell that does not let the panel read its monitor and place its window (one older than
@@ -94,11 +117,14 @@ export async function sizeOnScreen(win, size, least = { width: 0, height: 0 }) {
   } catch {
     now = null;
   }
+  const zoom = pageZoom();
   if (!now) {
-    if (size) await win.setSize(new LogicalSize(size.width, size.height));
+    if (size) await win.setSize(new LogicalSize(size.width * zoom, size.height * zoom));
     return size;
   }
-  const { area, position, outer, inner, scale } = now;
+  const { area, position, outer, inner } = now;
+  // physical pixels to one of the page's
+  const scale = now.scale * zoom;
   const wanted = size
     ? { width: Math.round(size.width * scale), height: Math.round(size.height * scale) }
     : { width: inner.width, height: inner.height };
@@ -115,7 +141,7 @@ export async function sizeOnScreen(win, size, least = { width: 0, height: 0 }) {
   const fits = place.width === wanted.width && place.height === wanted.height;
   // the size as asked when it fits, so a window is exactly what it was before this module
   const resize = fits
-    ? size && new LogicalSize(size.width, size.height)
+    ? size && new LogicalSize(size.width * zoom, size.height * zoom)
     : new PhysicalSize(place.width, place.height);
   // a window that grows moves first and one that shrinks after, so it never stands off the
   // screen between the two

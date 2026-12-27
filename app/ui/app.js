@@ -6,7 +6,7 @@
 // gateway needs no Node toolchain to build.
 
 import { createScopes, mountSignalBody, surface, tokens } from "./scopes.js";
-import { sizeOnScreen } from "./placement.js";
+import { logicalSize, pageSize, sizeOnScreen } from "./placement.js";
 
 const endpoint = () => {
   // Served by the daemon: talk to wherever we were loaded from. Opened as a file (the Tauri
@@ -2722,6 +2722,13 @@ let fittedSize = null;
 // operator restores the window instead.
 let sizeOnRestore = null;
 
+/// The least inner size of the window for a view, given in the page's pixels: at an interface
+/// size of 150 % the layout needs half as many logical pixels again.
+async function setLeast(win, LogicalSize, least) {
+  const size = logicalSize(least);
+  await win.setMinSize(new LogicalSize(size.width, size.height));
+}
+
 // In the desktop shell the window follows the view: a small view takes the size the operator
 // last gave it, or else fits the state strip, the four readings and, in Compact, the two plots;
 // coming back restores what the operator had. Whatever the size, the window stays on its screen
@@ -2747,13 +2754,11 @@ async function fitShellWindow(view, from) {
           sizeBeforeCompact = savedWindowSize() ?? FULL_FIRST;
         }
         if (!sizeBeforeCompact) {
-          const scale = await win.scaleFactor();
-          const size = await win.innerSize();
-          sizeBeforeCompact = { width: size.width / scale, height: size.height / scale };
+          sizeBeforeCompact = pageSize(await win.innerSize(), await win.scaleFactor());
         }
       }
       sizeOnRestore = null;
-      await win.setMinSize(new LogicalSize(SMALL_LEAST.width, SMALL_LEAST.height));
+      await setLeast(win, LogicalSize, SMALL_LEAST);
       // the size the operator gave this view, kept from one launch to the next; otherwise the
       // fit to the page
       const kept = savedViewSize(view);
@@ -2784,7 +2789,7 @@ async function fitShellWindow(view, from) {
         // the window stays as the operator made it; Full's size waits for its restore
         sizeOnRestore = back;
       } else {
-        await win.setMinSize(new LogicalSize(FULL_LEAST.width, FULL_LEAST.height));
+        await setLeast(win, LogicalSize, FULL_LEAST);
         await sizeOnScreen(win, back, FULL_LEAST);
       }
       sizeBeforeCompact = null;
@@ -2812,7 +2817,7 @@ function followMaximize() {
       } else if (sizeOnRestore && currentView === "full") {
         const size = sizeOnRestore;
         sizeOnRestore = null;
-        await win.setMinSize(new LogicalSize(FULL_LEAST.width, FULL_LEAST.height));
+        await setLeast(win, LogicalSize, FULL_LEAST);
         await sizeOnScreen(win, size, FULL_LEAST);
       }
     } catch {
@@ -2847,9 +2852,8 @@ function rememberWindowSize() {
         return;
       }
       // a small view: kept only once the operator has sized it, not at the panel's own fit
-      const scale = await win.scaleFactor();
-      const inner = await win.innerSize();
-      const size = { width: Math.round(inner.width / scale), height: Math.round(inner.height / scale) };
+      const inner = pageSize(await win.innerSize(), await win.scaleFactor());
+      const size = { width: Math.round(inner.width), height: Math.round(inner.height) };
       if (
         fittedSize &&
         Math.abs(size.width - fittedSize.width) <= 2 &&
@@ -2961,15 +2965,40 @@ async function fitWindowToCharts() {
       const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--s3")) || 12;
       const diff = Math.round(plots.bottom + gap - footer.top);
       if (Math.abs(diff) < 4) return;
-      const size = await win.innerSize();
+      const size = pageSize(await win.innerSize(), scale);
       const chrome = Math.max(0, window.outerHeight - window.innerHeight);
       const room = (window.screen?.availHeight || 10000) - chrome;
-      const height = Math.max(300, Math.min(room, size.height / scale + diff));
-      await sizeOnScreen(win, { width: size.width / scale, height }, FULL_LEAST);
+      const height = Math.max(300, Math.min(room, size.height + diff));
+      await sizeOnScreen(win, { width: size.width, height }, FULL_LEAST);
     }
   } catch {
     // an older shell without the panel's window capability, or a refusal: keep its size
   }
+}
+
+/// Setup's Interface size (issue #73): the whole panel drawn larger or smaller. `theme.js`
+/// applies and keeps it, and Ctrl + and Ctrl − change it too; it is the shell's webview zoom,
+/// so a browser tab, whose own zoom does the same, has no such row. A window made smaller than
+/// its view's least size at the new size is held to it.
+function wireZoom() {
+  const zoom = window.aetherZoom;
+  const select = $("ui-zoom");
+  if (!zoom?.available() || !select) return;
+  $("zoom-row").hidden = false;
+  const show = () => (select.value = String(zoom.get()));
+  select.addEventListener("change", () => zoom.set(Number(select.value)));
+  window.addEventListener("aether-zoom", async () => {
+    show();
+    const tauri = window.__TAURI__;
+    const LogicalSize = tauri?.dpi?.LogicalSize ?? tauri?.window?.LogicalSize;
+    try {
+      const win = tauri.window.getCurrentWindow();
+      await setLeast(win, LogicalSize, currentView === "full" ? FULL_LEAST : SMALL_LEAST);
+    } catch {
+      // an older shell: the window keeps its least size
+    }
+  });
+  show();
 }
 
 /// The header's Light button: the panel's colours for a screen in daylight or sunlight.
@@ -8401,6 +8430,7 @@ function wire() {
     button.addEventListener("click", () => setView(button.dataset.view));
   }
   wireTheme();
+  wireZoom();
   let view = "full";
   try {
     // before the three views, Compact was the smallest: Mini now

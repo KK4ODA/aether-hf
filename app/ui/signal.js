@@ -4,7 +4,7 @@
 // panel hears it on a BroadcastChannel — and draws nothing of its own meanwhile.
 
 import { createScopes, mountSignalBody } from "./scopes.js";
-import { sizeOnScreen } from "./placement.js";
+import { logicalSize, sizeOnScreen } from "./placement.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -331,7 +331,9 @@ async function sizeWindow(which) {
     const win = getWindow();
     const least = VIEW_MIN[which];
     const size = sizeFor(which);
-    await win.setMinSize(new LogicalSize(least.width, least.height));
+    // the least size in the page's pixels, as large again in logical ones at a larger interface
+    const floor = logicalSize(least);
+    await win.setMinSize(new LogicalSize(floor.width, floor.height));
     // kept on its screen: Mini parked in a corner grows into Full towards the screen's middle
     await sizeOnScreen(win, size, least);
   } catch {

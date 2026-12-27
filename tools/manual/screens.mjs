@@ -1102,6 +1102,8 @@ function pageWorld(D) {
     },
     window: {getCurrentWindow: () => win, LogicalSize},
     dpi: {LogicalSize},
+    // the interface size (issue #73): the zoom asked, which the page's own size does not show
+    webview: {getCurrentWebview: () => ({setZoom: async (zoom) => { S.zoom = zoom; }})},
   };
 
   // what the status says now: the station's base, the phase it is in, the last metrics

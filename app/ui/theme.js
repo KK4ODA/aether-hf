@@ -60,3 +60,92 @@
   };
   apply(stored());
 })();
+
+// Aether — the interface size: the whole panel drawn larger or smaller, for a screen whose
+// scaling leaves it small (a high-DPI monitor at 100 %, or Linux without GDK_SCALE; issue #73).
+//
+// Under the desktop shell the size is the webview's zoom, which scales the text, the controls
+// and the plots together, as a browser's own zoom does; the shell turns that browser zoom off,
+// so this is the only way to it. In a browser tab nothing is set: its own Ctrl + and Ctrl −
+// already do it. The choice is kept with the colours, in the store this radio's windows share,
+// so the undocked signal and chat windows follow; each radio's windows keep their own.
+//
+// Sizes the panel keeps for its windows are in the page's pixels, which a zoom of 1.5 makes
+// one and a half screen pixels: `placement.js` multiplies by `aetherZoom.get()` when it asks
+// the shell for a size, so a window kept at one size opens at it again.
+
+(() => {
+  const KEY = "aether.zoom";
+  const SIZES = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  let zoom = 1;
+
+  function webview() {
+    try {
+      return window.__TAURI__?.webview?.getCurrentWebview?.() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  function stored() {
+    try {
+      const value = Number(localStorage.getItem(KEY));
+      return SIZES.includes(value) ? value : 1;
+    } catch {
+      return 1;
+    }
+  }
+
+  function apply(value) {
+    const view = webview();
+    if (!view?.setZoom) return;
+    zoom = value;
+    // an older shell has no leave to zoom and refuses: the panel stays at 100 %
+    view.setZoom(value).catch?.(() => {
+      zoom = 1;
+    });
+    window.dispatchEvent(new CustomEvent("aether-zoom", { detail: value }));
+  }
+
+  /// Draw the panel at `value` (one of `sizes`) and keep the choice.
+  function set(value) {
+    if (!SIZES.includes(value)) value = 1;
+    try {
+      localStorage.setItem(KEY, String(value));
+    } catch {
+      // kept for this page only
+    }
+    apply(value);
+  }
+
+  /// One size up (+1) or down (−1) the list.
+  function step(by) {
+    const at = SIZES.indexOf(zoom);
+    set(SIZES[Math.max(0, Math.min(SIZES.length - 1, (at < 0 ? 2 : at) + by))]);
+  }
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY) apply(stored());
+  });
+
+  // the keys a browser zooms with, which the shell's webview does not answer by itself
+  window.addEventListener("keydown", (event) => {
+    if (!webview() || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    if (event.key === "=" || event.key === "+") step(1);
+    else if (event.key === "-" || event.key === "_") step(-1);
+    else if (event.key === "0") set(1);
+    else return;
+    event.preventDefault();
+  });
+
+  window.aetherZoom = {
+    /// The zoom in use: 1 in a browser tab, whose own zoom the page cannot read.
+    get: () => zoom,
+    set,
+    step,
+    sizes: SIZES,
+    /// Whether this page can set it: the desktop shell, not a browser tab.
+    available: () => Boolean(webview()?.setZoom),
+  };
+  apply(stored());
+})();

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.104.0 |
+| **Version** | 1.105.0 |
 | **Updated** | 2026-12-27 |
 | **Describes** | Aether 0.3.0-beta.30 |
 | **Licence** | CC BY 4.0 |
@@ -818,6 +818,13 @@ quiet leaves the signal inside the sound card's own noise.
 
 ### Step 5. Application settings
 
+- **Interface size**: how large the whole window is drawn, text, controls and plots together,
+  from 80 % to 200 %. Raise it when the window looks small on a high-DPI screen, such as a 4K
+  monitor with the system's scaling at 100 %, or Linux without its own scaling. It takes effect
+  at once, with no **Save**, and the window keeps its layout. **Ctrl +** and **Ctrl −** step it
+  up and down, and **Ctrl 0** sets it back to 100 % (**Cmd** on a Mac). Each radio's windows keep
+  their own size, and the undocked signal and chat windows follow theirs. The row shows only in
+  the application: in a web browser, its own zoom does the same.
 - **Updates**: which releases to be offered (*stable only*, *betas too*, *nightlies too*), and
   whether to check when Aether starts.
 - **Recording**: record every session from connect to disconnect, and on until the closing Morse
@@ -2683,3 +2690,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.102.0 | 2026-12-25 | [KISS programs](#24-kiss-programs): on Aether FM's air a frame that waits for a clear channel also waits out another station's session heard in the last 4 seconds. |
 | 1.103.0 | 2026-12-26 | Setup step 2: **Inverted** beside a serial keying line, for an interface whose line is on in receive and off to transmit (`invert` under `[ptt]`). |
 | 1.104.0 | 2026-12-27 | [Recording the radio's audio](#recording-the-radios-audio): a recording is written in the background, so a slow disk no longer holds up the radio; audio the disk falls more than a minute behind on is saved as silence, and the Log and the recording say so (ADR-0168). |
+| 1.105.0 | 2026-12-27 | [Step 5](#step-5-application-settings): **Interface size**, 80 % to 200 %, and **Ctrl +**, **Ctrl −** and **Ctrl 0**, for a window that looks small on a high-DPI screen (issue #73). |
