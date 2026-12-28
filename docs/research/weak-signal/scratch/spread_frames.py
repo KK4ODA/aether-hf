@@ -15,6 +15,8 @@ make a point, ``--gap`` seconds apart. The three arms carry the same N payloads 
 * ``long``: LDPC codewords m frames long (m the largest divisor of N whose payloads fit one NR
   LDPC block of 8,448 bits) at the rung's rate, N/m of them a transmission, interleaved the same
   way. Plain resends only its undecoded frames; a spread or long transmission goes again whole.
+* ``spread_r``, ``long_r``: as spread and long, but a retransmission carries only the codewords
+  still undecoded, interleaved over as many frames as they fill.
 
 Each transmission is sent again, at the link's RV sequence (0, 0, 2, 3), while any of its
 codewords is undecoded, up to K copies, and the receiver combines each codeword's copies as the
@@ -126,7 +128,9 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
     codec = modem.codec(mode, layout)
     L = layout.qam_symbols
     n = per_tx
-    m = frames_a_word(codec, n) if arm == "long" else 1
+    base = arm.removesuffix("_r")
+    resend_failed = arm.endswith("_r")
+    m = frames_a_word(codec, n) if base == "long" else 1
     lc = LongCodec(codec, m) if m > 1 else None
     rng = np.random.default_rng(seed)
     nb = codec.payload_bytes
@@ -135,10 +139,17 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
     data = [[rng.integers(0, 256, wb, dtype=np.uint8).tobytes() for _ in range(words)]
             for _ in range(groups)]
 
-    def frames_of(g: int, rv: int) -> list[np.ndarray]:
+    def words_sent(g: int) -> list[int]:
+        """The words a group's transmission carries: plain and the _r arms only those still
+        undecoded, spread and long all of them."""
+        if base == "plain" or resend_failed:
+            return [w for w in range(words) if (g, w) not in whole]
+        return list(range(words))
+
+    def frames_of(g: int, ws: list[int], rv: int) -> list[np.ndarray]:
         enc = lc.encode if lc else codec.encode
-        ws = [enc(p, rv) for p in data[g]]
-        return ws if arm == "plain" else interleave(ws, n)
+        sy = [enc(data[g][w], rv) for w in ws]
+        return sy if base == "plain" else interleave(sy, len(ws) * m)
 
     whole: dict[tuple[int, int], int] = {}
     buffers: dict[tuple[int, int], np.ndarray | None] = {}
@@ -152,11 +163,11 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
         if not live:
             break
         pieces, sent, pos = [gap], [], len(gap)
+        carried = {}
         for g in live:
-            # plain resends only its undecoded frames; a spread or long group goes whole
-            idx = ([w for w in range(n) if (g, w) not in whole] if arm == "plain"
-                   else list(range(n)))
-            syms = frames_of(g, rv)
+            ws = carried[g] = words_sent(g)
+            syms = frames_of(g, ws, rv)
+            idx = list(range(len(syms)))
             bb = [modem.tx.baseband(FrameHeader(FrameType.DATA, mode.index, rv,
                                                 min(3, len(idx) - 1 - j)), layout, syms[f])
                   for j, f in enumerate(idx)]
@@ -203,15 +214,16 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
             nv = np.broadcast_to(np.asarray(fr.noise_var, np.float64), (L,)).copy()
             got[(g, f)] = (np.asarray(fr.symbols), nv)
         for g in live:
+            ws = carried[g]
             ys = [got.get((g, f), (np.zeros(L, complex), np.full(L, ERASED_VAR)))
-                  for f in range(n)]
+                  for f in range(len(ws) * m)]
             sy, nvs = [y for y, _ in ys], [v for _, v in ys]
-            if arm == "plain":
-                parts = list(zip(sy, nvs))  # decoded words are skipped below
+            if base == "plain":
+                parts = list(zip(sy, nvs))
             else:
-                lens = [L * m] * words
+                lens = [L * m] * len(ws)
                 parts = list(zip(deinterleave(sy, lens), deinterleave(nvs, lens)))
-            for w, (yy, vv) in enumerate(parts):
+            for w, (yy, vv) in zip(ws, parts):
                 key = (g, w)
                 if key in whole:
                     continue
@@ -238,7 +250,7 @@ def main() -> None:
     ap.add_argument("--per-tx", type=int, default=4)
     ap.add_argument("--copies", type=int, default=4)
     ap.add_argument("--ref", default="ofdm", choices=("ofdm", "tone"))
-    ap.add_argument("--arm", default="plain", choices=("plain", "spread", "long"))
+    ap.add_argument("--arm", default="plain", choices=("plain", "spread", "long", "spread_r", "long_r"))
     ap.add_argument("--gap", type=float, default=4.0)
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()

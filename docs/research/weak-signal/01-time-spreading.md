@@ -30,6 +30,13 @@ tool's channel and noise.
   payloads fit one NR LDPC block (8,448 information bits), N/m of them interleaved over the N
   frames the same way. Resent whole until every codeword decodes.
 
+Registered second, on 2026-12-28 after the first rungs of the screen showed the whole-group
+resend costing more than spreading gained, and before any run of them:
+
+* **spread_r** and **long_r**: as spread and long, but a retransmission carries only the
+  codewords still undecoded, interleaved over as many frames as they fill. The link already
+  resends block by block, so this costs no new acknowledgement.
+
 A missed frame (not detected) is an erasure: zero information on its symbols. The frame's mode
 and RV are taken as sent; the tool counts how often the chips named them right.
 
