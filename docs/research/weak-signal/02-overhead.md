@@ -167,3 +167,69 @@ W0's best.
   it. Older stations then connect as today, with today's rungs.
 * ARDOP Burst's published design (about 1,870 data cells a second, pilots 1 in 12) is the reason
   D12 is in the list. Its bench numbers stay out of this repository.
+
+## 8. Results (2026-12-28, fine pass and the paired check)
+
+**Verdict.** Two arms pass the screen with room to spare. Pilots every 12th carrier with a second
+chipped pilot symbol (D12x2c) predict ×1.31 on MPG and ×1.27 on MPP at the A2 point (0 dB), and
+every 8th carrier (D8x2c) ×1.33 and ×1.23. The bar was ×1.10 on both. Both hold at −1.5 and +1.5
+dB. At equal peak (−5.5 dB) no arm is worse than today's: the OFDM rungs barely decode there, so
+the link sits on the tone floor for every arm alike. These are model predictions, reported as
+paired ratios against W0. No absolute figure here is a claim that ARSFI's 1,500 B/min is met:
+the harness's 0 dB reference is about 1 dB easier than the bench's per-point rule (method, and
+the spreading study's baseline note).
+
+**Calibration on the fine pass.** W0's fine rows by the §5a weights predict MPG 2,245 and MPP
+2,046 B/min against the baseline's steady 2,110 and 1,788: +6.4 % and +14.4 %, inside §3.5's 15 %.
+The coarse pass gave +7.4 % and +10.6 %. MPP sits near the edge: the model sees no rate-control
+tries, re-encodes or pieces, which cost the harness more on MPP.
+
+**The A2 points.** Each arm against W0 on the rungs both ran, weighted by the baseline's rung mix
+(§5a), 400 payloads a point (4 pieces of 100), 4 copies, 4 frames a transmission. "Best" is the
+best single rung's bytes a frame sent against W0's best.
+
+| Channel | S:N, dB | D12x2c mix | D12x2c best | D8x2c mix | D8x2c best | D8x2c:rate mix | D8x2c:rate best |
+|---|---|---|---|---|---|---|---|
+| MPG | −1.5 | ×1.301 | ×1.308 | ×1.323 | ×1.373 | ×1.215 | ×1.199 |
+| MPG | 0 | ×1.314 | ×1.356 | ×1.328 | ×1.384 | ×1.268 | ×1.318 |
+| MPG | +1.5 | ×1.350 | ×1.410 | ×1.239 | ×1.266 | ×1.174 | ×1.275 |
+| MPP | −1.5 | ×1.180 | ×1.127 | ×1.165 | ×1.126 | ×1.190 | ×1.199 |
+| MPP | 0 | ×1.266 | ×1.246 | ×1.229 | ×1.259 | ×1.182 | ×1.239 |
+| MPP | +1.5 | ×1.267 | ×1.267 | ×1.279 | ×1.298 | ×1.216 | ×1.320 |
+
+The mix covers rungs 8–11 for D8x2c and D12x2c on MPG (83.6 % of the baseline's data frames),
+8–12 for the others (89.4–90.9 %). The gain is mostly the cells: D12x2c carries 1,520 data cells a
+frame against 1,176 (×1.29), D8x2c 1,454 (×1.24). First copies decode at least as often as W0's at
+every rung but one (D12x2c MPG rung 9 at −1.5 dB, 169 against 127 is above; none is below by
+more than a few frames), so the sparser grid costs nothing measurable in estimation on these
+channels at these S:N values. Spending the cells on a lower code rate (":rate") decodes more first
+copies (MPG 0 dB rung 11: 114 of 400 against 41) but carries less a frame than spending them on
+bytes; with HARQ, bytes win.
+
+**Equal peak (−5.5 dB).** Only rungs 7 and 8 decode at least 10 % of first copies, and only for
+some arms: MPG rung 7 delivers 532 (W0), 585 (D12x2c), 523 (D8x2c) and 605 (D8x2c:rate, rung 8)
+B/min by the formula; on MPP only D8x2c:rate reaches 10 % (rung 7, 297 B/min), so the coarse rows
+stand and the link would be on the tone floor for every arm. D8x2c's 523 against 532 is one point
+of 400 payloads (65 and 103 first copies), within its spread; it is not counted as a loss, and not
+as a gain either.
+
+**Today's frames through the new receivers.** The 36 points of the coarse grid at 0 dB, rungs
+7–12, rerun through each arm's receiver on W0's own seeds (the same payloads, channel and noise):
+the first copies decoded are the same to the frame at every point. The joint mode naming (dense
+against ordinary chips, §4a) misses some of today's frames that W0's receiver names: on MPG rung 12
+294 named of 306 (3 wrongly), rung 10 195 of 209, and the blocks whole after four copies drop
+95 → 91 and 99 → 95 there; elsewhere 0–1 in 100. That loss belongs to a receiver that has to guess
+the grid. Two stations that agree on the grid at the call, as the dense rungs already do with bit
+7 (ADR-0164), name every frame of the session in one grid only, as W0 does today, and lose
+nothing. The `--long` rows of the coarse pass ran on other seeds and are superseded by this
+check.
+
+**What was not measured.** The harness: no arm has run two daemons. The rate controller's choices
+on the new rungs (the model holds W0's rung mix fixed). Rungs 13–16 and the 500 Hz air. A
+transmission's real F and T on the new frames (kept equal: the frames are the same length).
+Short messages and strong signals are untouched by construction (the DENSE rungs 20–25 and the
+tone rungs do not change), but the harness would have to show it.
+
+**Recommendation.** D12x2c as the one candidate for the shared protocol change, with D8x2c as its
+fallback if D12x2c's estimation fails on a harness path the model does not have (a delay spread
+past 5 ms needs the pilots closer). Its next step is the harness A/B, which needs Facundo's OK.
