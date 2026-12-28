@@ -225,8 +225,8 @@ locally controlled station's: somebody is at the radio when they are pressed.
 
 ### Identifying in the data signal
 
-Setup step 4's **Identify by** chooses how the station identifies: **Morse** (the default) or
-**Data signal** (ADR-0127). It is one setting, so the two are never both on. *Whether* the station
+Setup step 4's **Identify by** chooses how the station identifies: **Data signal** (the default
+since 0.3.0-beta.34) or **Morse** (ADR-0127). It is one setting, so the two are never both on. *Whether* the station
 identifies is unchanged: a US callsign always does, any other only with the box ticked or a host
 program's `CWID ON`. A host program cannot ask for Morse: `CWID ON` means "identify", the way the
 station chose.
