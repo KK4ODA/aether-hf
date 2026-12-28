@@ -199,3 +199,21 @@ The list may grow from the measurements; a new option is added here, dated, befo
 * Agreement with §2 to §4 as written.
 * Where to read the newer field sessions: the Dropbox archive on AriFacuPC (paused), or KK4ODA-1's
   own recordings on HAM-MiniPC (read only, the gateway side of every session).
+
+## Amendment 2 (2026-12-28, before the build's checks)
+
+Facundo chose to build option 3 with the two hold fixes (02-data-identifier.md). The coordinator
+asked for two checks before a beta, written here before either runs. Both run on the build itself
+(no switches), with `--identify-by data` for its stations, against v0.3.0-beta.33.
+
+* **M1, an older peer.** The nine scenarios of §3.4, three draws each (seeds s, s+1000, s+2000),
+  in both directions: the new build as caller with beta.33 called, and beta.33 as caller with the
+  new build called. The beta.33 station identifies in Morse, its default. Pass: every run passes;
+  0 radiated overlaps; 0 collisions; no invariant broken; and per direction, the paired mean of D
+  per run against the baseline's same draws is no more than +5 %.
+* **T1, a third station.** `40m-gateway-three-clients-2300` and
+  `40m-gateway-busy-when-called-2300`, ten draws each, the new build on every station, against
+  beta.32 on the same draws. Pass: every run passes; 0 radiated overlaps; collisions no more than
+  the baseline's in total; no invariant broken.
+
+If either fails, the beta is held and the result goes to Facundo with its trace.
