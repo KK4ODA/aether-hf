@@ -94,3 +94,29 @@ part of this option. Left out of every arm (a post hoc cut, shown only to bound 
 
 Not checked: real radios, a third station on the channel, an older peer, and the 500 Hz floor
 family's ident frame (3.2 s) on weak paths, where the master may not decode the slave's frame.
+
+## The build and amendment 2's checks (2026-12-28)
+
+Facundo chose to build the bundle. The build has no switches: the three changes above, and a
+fourth found by M1's first run. A new station that called back beta.33 right after a data ending
+put its first try inside beta.33's whole closing hold (about 10 s, which beta.33 does not end on a
+decoded identifier). The try was refused, the next came 30 s later, and in one draw of 27 its
+acceptance was lost and a VarAC chat never connected. Under Morse the caller's own longer
+identifier had covered that hold. Now a master that did not decode its slave's identifier in the
+data signal calls it back only once the slave's hold can be over, reckoned as the slave reckons
+it. A second run found VarAC pinging `<call>-T` and then calling `<call>`, so the wait matches by
+base callsign.
+
+On the final build (pass lines in 00-plan.md, amendment 2):
+
+| Check | Runs passed | Radiated overlaps | Collisions | Paired mean D |
+|---|---|---|---|---|
+| M1, new caller, beta.33 called | 27/27 | 0 | 0 | +3.3 % (line: +5 %) |
+| M1, beta.33 caller, new called | 27/27 | 0 | 0 | -1.3 % |
+| T1, third station, new build | 20/20 | 0 | 0 (baseline 0) | |
+| Nine scenarios × ten draws against beta.32 | 90/90 | 0 | 0 | -14.1 s a run [-19.6, -9.3], -8.3 % |
+
+The median session falls from 43.6 s to 35.9 s. Against beta.33 the saving is near zero, as it
+should be: the older station ends and holds as before. M1's +3.3 % comes from
+`40m-closing-identifiers-2300`'s dead-path draw (the slave's long link-timeout mode, §"Why the data
+identifier alone fell short") and two `40m-wle-p2p-500` draws on another course.
