@@ -1096,6 +1096,10 @@ pub struct GrantedEngine {
     /// A slave's ended session's master, whose closing identifier its closing hold waits for:
     /// that identifier, decoded, ends the hold (ADR-0127 §12).
     closing_peer: String,
+    /// A master's ended session's slave, and until when that slave's closing hold may refuse
+    /// its calls: a call back to it waits, unless the slave's identifier was decoded in the data
+    /// signal, which says it ends its hold on this station's (ADR-0127 §12).
+    recall: (String, f64),
     /// Where the ended session's last granting transmission of this station's ended: the other
     /// station's identification frames after it are its closing's.
     id_after: f64,
@@ -1408,6 +1412,7 @@ impl GrantedEngine {
             id_call: String::new(),
             id_peer: String::new(),
             closing_peer: String::new(),
+            recall: (String::new(), f64::NEG_INFINITY),
             id_after: 0.0,
             sent_floor: true,
             ident_heard: None,
@@ -2082,11 +2087,16 @@ impl GrantedEngine {
         self.my_ident_s = self.ident_for(&self.my_call.clone());
         self.cause = "connect";
         // an identifier still owed to another station's session goes first: the call waits
-        // for it, as for the last slot this station granted
-        if self.now >= self.hold_until - 1e-9 && self.deadlines.get(Timer::Ident).is_none() {
+        // for it, as for the last slot this station granted, and a call back to the slave just
+        // closed waits out that slave's closing hold unless it ends on this station's identifier
+        let mut start = self.hold_until;
+        if self.remote_call == self.recall.0 {
+            start = start.max(self.recall.1);
+        }
+        if self.now >= start - 1e-9 && self.deadlines.get(Timer::Ident).is_none() {
             self.send_connect();
         } else {
-            self.deadlines.set(Timer::Connect, self.hold_until);
+            self.deadlines.set(Timer::Connect, start);
         }
         Ok(())
     }
@@ -4158,12 +4168,14 @@ impl GrantedEngine {
                     // declared (ADR-0075): its transmission ends there, and the master's
                     // identifier goes after it, whatever the slot's latest end
                     self.state_end(frame.t_end + self.peer_identifier_s, frame.floor);
+                    let recall = self.slave_hold_end(frame.t_start);
                     let reason = if self.peer_left {
                         "peer disconnected"
                     } else {
                         "closed"
                     };
                     self.end_session(reason, false);
+                    self.recall = (self.remote_call.clone(), recall);
                 }
                 return;
             }
@@ -5201,6 +5213,17 @@ impl GrantedEngine {
         let latest = start + cfg.slack_s + self.ctl_s(true) + self.my_ident_s;
         let wait = self.budget(true).max(cfg.turnaround_s) + cfg.guard_s + cfg.levels_s[3];
         latest + wait + cfg.key_s + cfg.slack_s + self.peer_identifier_s
+    }
+
+    /// The latest the slave's closing hold can end, reckoned as the slave reckons it
+    /// ([`Self::closing_hold`]) from its `DISC_ACK`'s start: this station's identifiers stand in
+    /// for the slave's and the other way round. A slave on a build before ADR-0127 §12, or one
+    /// that lost this station's identifier, refuses a call until then.
+    fn slave_hold_end(&self, start: f64) -> f64 {
+        let cfg = &self.config;
+        let latest = start + cfg.slack_s + self.ctl_s(true) + self.peer_identifier_s;
+        let wait = self.budget(true).max(cfg.turnaround_s) + cfg.guard_s + cfg.levels_s[3];
+        latest + wait + cfg.key_s + cfg.slack_s + self.my_ident_s
     }
 
     /// A `DISC_ACK` to a DISC, or a DISC to a left session's header: in the slot the frame
@@ -6345,6 +6368,9 @@ impl GrantedEngine {
             && self.id_owed > 0.0
             && !self.id_alone
             && heard.t_start >= self.id_after - 1e-9;
+        if text == self.id_peer && text == ident_callsign(&self.recall.0) {
+            self.recall = (String::new(), f64::NEG_INFINITY); // the slave identifies in data
+        }
         if text == self.closing_peer
             && self.state == State::Idle
             && self.id_owed <= 0.0

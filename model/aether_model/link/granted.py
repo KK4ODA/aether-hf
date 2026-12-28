@@ -847,6 +847,10 @@ class GrantedEngine:
         self._id_peer = ""
         """The callsign of the station whose closing this station's owed identifier follows:
         its identification frames, decoded, say where its transmission ended (ADR-0127)."""
+        self._recall: tuple[str, float] = ("", -math.inf)
+        """A master's ended session's slave, and until when that slave's closing hold may refuse
+        its calls: a call back to it waits, unless the slave's identifier was decoded in the
+        data signal, which says it ends its hold on this station's (ADR-0127 §12)."""
         self._closing_peer = ""
         """A slave's ended session's master, whose closing identifier its closing hold waits
         for: that identifier, decoded, ends the hold (ADR-0127 §12)."""
@@ -1140,11 +1144,15 @@ class GrantedEngine:
         self._my_ident_s = self._ident_for(self.my_call)
         self._cause = "connect"
         # an identifier still owed to another station's session goes first: the call waits
-        # for it, as for the last slot this station granted
-        if self.now >= self._hold_until - 1e-9 and "ident" not in self._deadlines:
+        # for it, as for the last slot this station granted, and a call back to the slave just
+        # closed waits out that slave's closing hold unless it ends on this station's identifier
+        start = self._hold_until
+        if remote == self._recall[0]:
+            start = max(start, self._recall[1])
+        if self.now >= start - 1e-9 and "ident" not in self._deadlines:
             self._send_connect()
         else:
-            self._arm_at("connect", self._hold_until)
+            self._arm_at("connect", start)
 
     def _new_session_number(self) -> int:
         # 1–255, and never 0 in the control frame's seven bits: a header with no counts, at
@@ -2770,7 +2778,9 @@ class GrantedEngine:
                 # (ADR-0075): its transmission ends there, and the master's identifier goes
                 # after it, whatever the slot's latest end
                 self._state_end(frame.t_end + self._peer_identifier_s, frame.floor)
+                recall = self._slave_hold_end(frame.t_start)
                 self._end_session("peer disconnected" if self._peer_left else "closed")
+                self._recall = (self.remote_call, recall)
             return
         if ctl.kind is GrantKind.DISC:
             # the slave has left (an abort, a left session's answer). The master closes with a
@@ -3571,6 +3581,16 @@ class GrantedEngine:
         latest = start + cfg.slack_s + self._ctl_s(True) + self._my_ident_s
         wait = max(self._budget(True), cfg.turnaround_s) + cfg.guard_s + cfg.levels_s[-1]
         return latest + wait + cfg.key_s + cfg.slack_s + self._peer_identifier_s
+
+    def _slave_hold_end(self, start: float) -> float:
+        """The latest the slave's closing hold can end, reckoned as the slave reckons it
+        (:meth:`_closing_hold`) from its DISC_ACK's start: this station's identifiers stand in
+        for the slave's and the other way round. A slave on a build before ADR-0127 §12, or one
+        that lost this station's identifier, refuses a call until then."""
+        cfg = self.cfg
+        latest = start + cfg.slack_s + self._ctl_s(True) + self._peer_identifier_s
+        wait = max(self._budget(True), cfg.turnaround_s) + cfg.guard_s + cfg.levels_s[-1]
+        return latest + wait + cfg.key_s + cfg.slack_s + self._my_ident_s
 
     def _answer_disc(self, ctl: GrantFrame, frame: SoftFrame, kind: GrantKind) -> None:
         """A DISC_ACK to a DISC, or a DISC to a left session's header: in the slot the frame
@@ -4401,6 +4421,8 @@ class GrantedEngine:
             # call this station answers or makes need not wait out the worst case any longer
             self._closing_peer = ""
             self._hold_until = max(self.now, frame.t_end)
+        if text == self._id_peer and text == ident_callsign(self._recall[0]):
+            self._recall = ("", -math.inf)  # the slave identifies in data: it ends its hold
         if (
             text == self._id_peer
             and self._id_owed > 0.0

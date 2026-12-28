@@ -320,7 +320,13 @@ Now, with no change on the air:
    which it cannot decode either.
 2. A slave that decodes its ended session's master's closing identifier ends its closing hold at
    that frame's end (`closing_peer`, model first). A lost identifier leaves the hold as before.
-3. `[radio] identify_by` defaults to `data` for a station whose file does not name it (the example
+3. A master that did not decode its slave's closing identifier in the data signal (the slave
+   identified in Morse, runs a build before this one, or the frame was lost) calls that station
+   back only once the slave's closing hold can be over, reckoned as the slave reckons it
+   (`recall`, `slave_hold_end`). The first check against beta.33 found why: a new station's shorter
+   ending put its call back inside the older station's whole hold, the try was refused, and one
+   draw of 27 lost the call. Toward an older station this keeps the timing it has today.
+4. `[radio] identify_by` defaults to `data` for a station whose file does not name it (the example
    file too). A file that names `morse` keeps it; the presets keep their choices.
 
 On the harness, nine scenarios × ten draws against beta.32: mean saving 15.7 s a run (95 %
