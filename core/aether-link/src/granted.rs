@@ -1093,6 +1093,9 @@ pub struct GrantedEngine {
     /// The callsign of the station whose closing this station's owed identifier follows: its
     /// identification frames, decoded, say where its transmission ended (ADR-0127).
     id_peer: String,
+    /// A slave's ended session's master, whose closing identifier its closing hold waits for:
+    /// that identifier, decoded, ends the hold (ADR-0127 §12).
+    closing_peer: String,
     /// Where the ended session's last granting transmission of this station's ended: the other
     /// station's identification frames after it are its closing's.
     id_after: f64,
@@ -1404,6 +1407,7 @@ impl GrantedEngine {
             id_listen: false,
             id_call: String::new(),
             id_peer: String::new(),
+            closing_peer: String::new(),
             id_after: 0.0,
             sent_floor: true,
             ident_heard: None,
@@ -6341,6 +6345,16 @@ impl GrantedEngine {
             && self.id_owed > 0.0
             && !self.id_alone
             && heard.t_start >= self.id_after - 1e-9;
+        if text == self.closing_peer
+            && self.state == State::Idle
+            && self.id_owed <= 0.0
+            && self.hold_until > heard.t_end
+        {
+            // the master's closing identifier is over: nothing of that session follows it, so
+            // a call this station answers or makes need not wait out the worst case any longer
+            self.closing_peer.clear();
+            self.hold_until = self.now.max(heard.t_end);
+        }
         self.event("ident_heard", text);
         if !pull {
             return;
@@ -6466,6 +6480,11 @@ impl GrantedEngine {
             ident_callsign(&self.remote_call)
         } else {
             String::new()
+        };
+        self.closing_peer = if was_master {
+            String::new()
+        } else {
+            ident_callsign(&self.remote_call)
         };
         self.id_after = granted_until;
         self.event("disconnected", reason.to_owned());

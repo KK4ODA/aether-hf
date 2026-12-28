@@ -7568,10 +7568,16 @@ impl<P: Ptt> Station<P> {
     /// What a decoded frame says of a session not this station's: a frame of one under way, or
     /// of one starting between two other stations, a DISC, a `DISC_ACK`. `None` for this
     /// station's own session — the last one too, whose stray frames are the engine's to answer
-    /// — and for what belongs to no session: a beacon, a probe, a datagram.
+    /// — and for what belongs to no session: a beacon, a probe, a datagram, an identification
+    /// frame.
     fn other_session(&self, control: bool, payload: &[u8]) -> Option<reserve::Heard> {
         let ours = self.engine.session();
         if control {
+            if aether_link::is_identification(payload) {
+                // a closing identifier (ADR-0127) is no session's: the DISC_ACK before it already
+                // holds the channel, as it does under the Morse identifier, which nothing decodes
+                return None;
+            }
             if let Ok(accept) = AcceptFrame::decode(payload) {
                 // a call's acceptance: a session starting between two other stations
                 return (accept.session != ours).then_some(reserve::Heard::Session);

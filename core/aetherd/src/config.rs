@@ -141,9 +141,10 @@ pub enum CatProtocol {
 #[serde(rename_all = "lowercase")]
 pub enum IdentifyBy {
     /// A Morse identifier, at `cw_id_wpm` (ADR-0075).
-    #[default]
     Morse,
-    /// The callsign in ASCII in the data signal: identification frames (§97.119(b)(3)).
+    /// The callsign in ASCII in the data signal: identification frames (§97.119(b)(3)). The
+    /// default since 0.3.0-beta.34: the ending it gives is about 7 s shorter.
+    #[default]
     Data,
 }
 
@@ -536,7 +537,7 @@ impl Default for RadioSection {
             compress: false,
             cw_id: false,
             cw_id_wpm: default_cw_wpm(),
-            identify_by: IdentifyBy::Morse,
+            identify_by: IdentifyBy::Data,
             rig_mode: RigModeSetting::Data,
         }
     }
@@ -2214,10 +2215,10 @@ compress = false
 # it is your call, off by default.
 cw_id = false
 cw_id_wpm = 20.0
-# How the station identifies: "morse", or "data" for the callsign in ASCII inside the data
-# signal (§97.119(b)(3)), which takes a fraction of a second where Morse takes several. Morse
-# speed applies to Morse only.
-identify_by = "morse"
+# How the station identifies: "data" for the callsign in ASCII inside the data signal
+# (§97.119(b)(3)), which takes a fraction of a second where Morse takes several, or "morse".
+# Morse speed applies to Morse only.
+identify_by = "data"
 # What Aether does when the radio reads a mode that does not send its audio on the sideband
 # ([regulatory] sideband): LSB, CW, AM, FM, RTTY. "data" sets the data mode (DATA-U, USB-D,
 # PKTUSB; USB on a Kenwood or a radio without one), "plain" sets USB, "check" changes nothing.

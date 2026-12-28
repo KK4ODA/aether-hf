@@ -847,6 +847,9 @@ class GrantedEngine:
         self._id_peer = ""
         """The callsign of the station whose closing this station's owed identifier follows:
         its identification frames, decoded, say where its transmission ended (ADR-0127)."""
+        self._closing_peer = ""
+        """A slave's ended session's master, whose closing identifier its closing hold waits
+        for: that identifier, decoded, ends the hold (ADR-0127 §12)."""
         self._sent_floor = True
         """The family of the last frame this station sent: an identification frame alone goes
         in it (ADR-0127 §2.2)."""
@@ -4389,6 +4392,16 @@ class GrantedEngine:
             text = heard[0] + text
         self.actions.append(Event("ident_heard", text))
         if (
+            text == self._closing_peer
+            and self.state is State.IDLE
+            and self._id_owed <= 0.0
+            and self._hold_until > frame.t_end
+        ):
+            # the master's closing identifier is over: nothing of that session follows it, so a
+            # call this station answers or makes need not wait out the worst case any longer
+            self._closing_peer = ""
+            self._hold_until = max(self.now, frame.t_end)
+        if (
             text == self._id_peer
             and self._id_owed > 0.0
             and not self._id_alone
@@ -4475,6 +4488,7 @@ class GrantedEngine:
         self._id_owed = self._my_ident_s if owes else 0.0
         self._id_call = self.my_call
         self._id_peer = ident_callsign(self.remote_call) if was_master else ""
+        self._closing_peer = "" if was_master else ident_callsign(self.remote_call)
         self._id_after = granted_until
         self.actions.append(Event("disconnected", reason))
         if not owes:

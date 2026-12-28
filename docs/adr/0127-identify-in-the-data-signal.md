@@ -1,6 +1,6 @@
 # ADR-0127: A station may identify in its data signal instead of Morse
 
-**Status:** accepted and built, 2026-11-16; C1–C6 pass (§10). The author asked for it after the
+**Status:** accepted and built, 2026-11-16; amended 2026-12-28 (§12: data by default, a decoded identifier ends the closing holds); C1–C6 pass (§10). The author asked for it after the
 exchange-timing study of the same day (§1): identification is to be a Setup choice, Morse or the
 data signal, never both. The same day the author, as licensee, confirmed §3's regulatory reading
 and answered §9's five questions. v0.2.0-beta.161 carries it, with configuration schema 15.
@@ -301,3 +301,28 @@ station's: both are a callsign the station called or answered as. A frame naming
 still refused, as C6 holds. Tests: `a_programs_session_is_identified_as_its_callsign_after_the_program_left`
 and `a_programs_unanswered_call_is_identified_as_its_callsign_after_the_program_left` (`station.rs`;
 both reproduce the field's refusal on the gate before).
+
+## 12. Amendment (2026-12-28): the default, and a decoded identifier ends the closing holds
+
+The session-overhead study (`docs/research/session-overhead/02-data-identifier.md`) found that
+two holds after a session's end were sized for the Morse ending:
+
+* The daemon's reservation (`station/reserve.rs`) read an identification frame as a DISC of
+  another session and held the station's own calls 7.5 s after it, even after its own session.
+* A slave's closing hold (`closing_hold`, ADR-0075) runs about 10 s past its DISC_ACK: the worst
+  case of the master's slot and declared identifier. It ignored the master's identifier, decoded.
+  So the first try of a call made right after an ending was always refused.
+
+Now, with no change on the air:
+
+1. An identification frame holds nothing in the reservation. A third station still holds the
+   channel from the DISC_ACK before it, until the channel has been quiet 4 s, as under Morse,
+   which it cannot decode either.
+2. A slave that decodes its ended session's master's closing identifier ends its closing hold at
+   that frame's end (`closing_peer`, model first). A lost identifier leaves the hold as before.
+3. `[radio] identify_by` defaults to `data` for a station whose file does not name it (the example
+   file too). A file that names `morse` keeps it; the presets keep their choices.
+
+On the harness, nine scenarios × ten draws against beta.32: mean saving 15.7 s a run (95 %
+interval [-20.7, -11.6] s, 9.2 %), 90 of 90 runs passed, no radiated overlap. The checks against
+an older peer and a third station are in the study's plan, amendment 2.

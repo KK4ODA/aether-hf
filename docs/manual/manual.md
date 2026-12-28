@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.107.0 |
+| **Version** | 1.108.0 |
 | **Updated** | 2026-12-28 |
 | **Describes** | Aether 0.3.0-beta.33 |
 | **Licence** | CC BY 4.0 |
@@ -780,13 +780,17 @@ quiet leaves the signal inside the sound card's own noise.
   transmissions to fit inside it.
 - **Identify by**: how your station sends its callsign at the end of each session, the last thing
   it sends for it. **On** says whether it does.
-  - **Morse**, the default: your callsign as a tone, at the **Morse speed** below. It takes
-    several seconds.
-  - **Data signal**: your callsign in plain ASCII inside Aether's own signal, which anyone with
-    the published specification can read. It takes under half a second on a good path and about
-    three seconds on a weak one, so each session ends sooner. The Morse speed is hidden. Under
-    US rules this is identification "by a RTTY emission using a specified digital code"
-    (§97.119(b)(3)); see [Identifying in the data signal](../user/fcc-regulatory-controls.md#identifying-in-the-data-signal).
+  - **Data signal**, the default since 0.3.0-beta.34: your callsign in plain ASCII inside
+    Aether's own signal, which anyone with the published specification can read. It takes under
+    half a second on a good path and about three seconds on a weak one, so each session ends
+    about 7 s sooner than with Morse. The Morse speed is hidden. Under US rules this is
+    identification "by a RTTY emission using a specified digital code" (§97.119(b)(3)); see
+    [Identifying in the data signal](../user/fcc-regulatory-controls.md#identifying-in-the-data-signal).
+    When your station decodes the other station's closing identifier, it knows that session is
+    over and can answer or make the next call at once, where it would otherwise wait about 10 s.
+  - **Morse**: your callsign as a tone, at the **Morse speed** below. It takes several seconds.
+    To go back to Morse, choose **Morse** here and press **Save**. A station whose settings were
+    saved with **Morse** keeps Morse after the update.
   - Never both: the setting is one choice.
   - It sends your callsign without its SSID: `N1CALL-1` goes out as `N1CALL`, and a `-T` or `-R`
     is dropped too. The rules ask for your assigned call sign (§97.119), and the SSID is not part
@@ -2701,3 +2705,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.105.0 | 2026-12-27 | [Step 5](#step-5-application-settings): **Interface size**, 80 % to 200 %, and **Ctrl +**, **Ctrl −** and **Ctrl 0**, for a window that looks small on a high-DPI screen (issue #73). |
 | 1.106.0 | 2026-12-28 | [Radios](#radios): each window's top bar shows its radio's control port beside the air (*Aether FM · 8525*), the number a program such as RadioPost needs for that radio. |
 | 1.107.0 | 2026-12-28 | [Step 1](#step-1-callsign-and-rules): the table of bands under *What this station may do* is folded under **Band by band**, closed until clicked, so the field log stays in view. |
+| 1.108.0 | 2026-12-28 | [Step 4](#step-4-modem-settings): **Identify by** is **Data signal** by default for a new station, and says how to go back to Morse; a decoded closing identifier ends the wait before the next call (ADR-0127 §12). |
