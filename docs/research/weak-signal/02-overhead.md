@@ -233,3 +233,22 @@ tone rungs do not change), but the harness would have to show it.
 **Recommendation.** D12x2c as the one candidate for the shared protocol change, with D8x2c as its
 fallback if D12x2c's estimation fails on a harness path the model does not have (a delay spread
 past 5 ms needs the pilots closer). Its next step is the harness A/B, which needs Facundo's OK.
+
+## 8a. The per-point reference (rule written 2026-12-28 21:00Z, before it is computed)
+
+The spreading study's second baseline (`baseline-beta32.md`, per-point reference: MPG −1.18 dB,
+MPP −0.99 dB on the OFDM reference) moves the link's rungs lower: rungs 7 and 8 carry 30–33 % of
+its data frames, tone rung 5 6–18 %. This study's grid has no point at those offsets, and no new
+run is made for them. The verdict there is read from the −1.5 dB rows, the nearest point and the
+harder one, as follows:
+
+* The weights are the per-point baseline's data frames sent by rung, pooled over its 20 trials
+  per channel (the sender's sidecar, as `read_baseline.py` counts them).
+* An OFDM rung's bytes a frame sent (B·p_4/E) come from the fine rows at −1.5 dB where both W0 and
+  the arm have one. Where either lacks one (rungs 7 and 12), both come from the coarse −1.5 dB
+  rows, so a rung is always compared within one pass.
+* A tone rung's frames are the same for every arm. They are given W0's value, which is unknown
+  here, so the ratio is reported two ways: over the OFDM rungs alone, and diluted as if a tone
+  frame carried as many bytes as W0's mean OFDM frame (an upper bound on the dilution, since a
+  tone frame carries less).
+* The screen's ×1.10 is applied to the diluted ratio.
