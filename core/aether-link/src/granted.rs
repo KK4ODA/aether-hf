@@ -2090,7 +2090,8 @@ impl GrantedEngine {
         // for it, as for the last slot this station granted, and a call back to the slave just
         // closed waits out that slave's closing hold unless it ends on this station's identifier
         let mut start = self.hold_until;
-        if self.remote_call == self.recall.0 {
+        if ident_callsign(&self.remote_call) == ident_callsign(&self.recall.0) {
+            // VarAC pings `<call>-T` and chats with `<call>`: one station, one hold
             start = start.max(self.recall.1);
         }
         if self.now >= start - 1e-9 && self.deadlines.get(Timer::Ident).is_none() {

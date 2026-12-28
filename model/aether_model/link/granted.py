@@ -1147,7 +1147,7 @@ class GrantedEngine:
         # for it, as for the last slot this station granted, and a call back to the slave just
         # closed waits out that slave's closing hold unless it ends on this station's identifier
         start = self._hold_until
-        if remote == self._recall[0]:
+        if ident_callsign(remote) == ident_callsign(self._recall[0]):  # -T, SSIDs alike
             start = max(start, self._recall[1])
         if self.now >= start - 1e-9 and "ident" not in self._deadlines:
             self._send_connect()

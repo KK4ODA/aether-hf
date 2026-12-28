@@ -1517,15 +1517,17 @@ def test_a_call_after_a_decoded_closing_identifier_is_answered_at_its_first_try(
 
 
 @pytest.mark.parametrize("air", ["2300", "500"])
-def test_a_call_back_to_a_morse_slave_waits_out_its_closing_hold(air: str) -> None:
+@pytest.mark.parametrize("first", ["KK4XYZ", "KK4XYZ-T"])
+def test_a_call_back_to_a_morse_slave_waits_out_its_closing_hold(air: str, first: str) -> None:
     """ADR-0127 §12: a master whose slave's identifier it did not decode in the data signal
     (Morse, an older build, a lost frame) calls it back only once that slave's closing hold can
     be over, so the first try is not refused."""
     a, b = _pair(AIRS[air], identifier_s=5.5, identify_by="data")
     b.set_identify_by("morse")
+    b.set_callsigns(["KK4XYZ", "KK4XYZ-T"])  # VarAC pings the -T alias, then chats
     sim = TwoStationSim(a, b, snr_db=10.0, seed=31)
     sent = _on_air(sim)
-    a.connect("KK4XYZ")
+    a.connect(first)
     sim.run(until=40.0)
     a.disconnect()
     t = sim.t
