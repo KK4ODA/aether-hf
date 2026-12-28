@@ -1,6 +1,7 @@
 # Study 1: data spread over a transmission
 
-Status: candidates registered, 2026-12-28, before any screen run. Method:
+Status: candidates registered, 2026-12-28, before any screen run; amended the same day, before
+any counted run, to the baseline's twelve frames a transmission and a block interleaver. Method:
 [00-method.md](00-method.md). Nothing here changes the released modem or the air protocol.
 
 ## 1. Question
@@ -21,22 +22,25 @@ All arms send the same payload bytes in the same frames, at the same rung, power
 tool's channel and noise.
 
 * **plain**: today's frames. A frame's codeword is resent alone until it decodes.
-* **spread (S)**: the N codewords of a transmission keep today's length; symbol k of codeword c
-  goes in frame (c + k) mod N. A group is resent whole while any of its codewords fails.
-* **long (L)**: one LDPC codeword carries the N payloads at the rung's rate, its symbols dealt
-  over the N frames (symbol k in frame k mod N). Resent whole until it decodes.
+* **spread (S)**: the N codewords of a transmission keep today's length; their symbols, as one
+  stream, go into the N frames through a block interleaver (rows of N, read by column), so each
+  codeword is spread evenly over all N frames. A group is resent whole while any of its
+  codewords fails.
+* **long (L)**: codewords m frames long at the rung's rate, m the largest divisor of N whose
+  payloads fit one NR LDPC block (8,448 information bits), N/m of them interleaved over the N
+  frames the same way. Resent whole until every codeword decodes.
 
 A missed frame (not detected) is an erasure: zero information on its symbols. The frame's mode
 and RV are taken as sent; the tool counts how often the chips named them right.
 
 ## 3. Points and draws
 
-* Rungs 7, 9 and 11 (BPSK 1/3, QPSK 1/3, QPSK 2/3), the range the baseline uses at the A2 point;
-  more rungs if the baseline's rung use asks for them.
-* N = 4 and 8 frames a transmission.
+* Rungs 9, 10 and 11 (QPSK 1/3, 1/2 and 2/3), where the baseline sends 77 % of its MPG data
+  frames (first three trials), then 7, 8 and 12.
+* N = 12 frames a transmission (the baseline's median), then N = 4. The gap between
+  transmissions is 2.7 s (the baseline's exchange, 15.3 s, less twelve frames).
 * MPG and MPP at 0 dB, A2 reference; then -1.5 and +1.5 dB for the arms that pass.
-* 400 frames of payload a point and arm (100 groups at N = 4, 50 at N = 8), in seeds of 20
-  groups; up to 6 copies.
+* About 400 frames of payload a point and arm, in five seeds of 84 frames; up to 6 copies.
 * Tone rung 5 at the equal-peak point follows, with the tone codec, once the OFDM screen is read.
 
 ## 4. Measure and decision

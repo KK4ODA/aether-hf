@@ -9,11 +9,12 @@ transmission is N data frames of one rung back to back, as the link sends them; 
 make a point, ``--gap`` seconds apart. The three arms carry the same N payloads a transmission:
 
 * ``plain``: today's frames, one codeword each.
-* ``spread``: the N codewords of the transmission, each as long as today's, their symbols dealt
-  out across the N frames (symbol k of codeword c goes in frame (c + k) mod N), so every codeword
-  sees every frame's fades.
-* ``long``: one LDPC codeword carrying the N payloads at the rung's rate, its symbols dealt out
-  across the N frames the same way (symbol k in frame k mod N).
+* ``spread``: the N codewords of the transmission keep today's length; their symbols, as one
+  stream, go into the N frames by a block interleaver (rows of N, read by column), so every
+  codeword is spread evenly over every frame's fades.
+* ``long``: LDPC codewords m frames long (m the largest divisor of N whose payloads fit one NR
+  LDPC block of 8,448 bits) at the rung's rate, N/m of them a transmission, interleaved the same
+  way. Plain resends only its undecoded frames; a spread or long transmission goes again whole.
 
 Each transmission is sent again, at the link's RV sequence (0, 0, 2, 3), while any of its
 codewords is undecoded, up to K copies, and the receiver combines each codeword's copies as the
@@ -95,17 +96,25 @@ class LongCodec:
         return np.packbits(part[: self.info_bits - PAYLOAD_CRC.width]).tobytes(), full
 
 
-def deal(words: list[np.ndarray], n: int) -> list[np.ndarray]:
-    """``n`` codewords of L symbols into n frames: symbol k of word c in frame (c + k) mod n."""
-    w = np.stack(words)
-    k = np.arange(w.shape[1])
-    return [w[(f - k) % n, k] for f in range(n)]
+def interleave(words: list[np.ndarray], n: int) -> list[np.ndarray]:
+    """Words' symbols, one stream, written row by row into rows of ``n`` and read out by
+    column: frame f takes every n-th symbol, so each word is spread evenly over all n frames."""
+    stream = np.concatenate(words)
+    return list(stream.reshape(-1, n).T)
 
 
-def gather(frames: list[np.ndarray], n: int) -> list[np.ndarray]:
-    w = np.stack(frames)
-    k = np.arange(w.shape[1])
-    return [w[(c + k) % n, k] for c in range(n)]
+def deinterleave(frames: list[np.ndarray], lengths: list[int]) -> list[np.ndarray]:
+    stream = np.stack(frames).T.reshape(-1)
+    return np.split(stream, np.cumsum(lengths)[:-1])
+
+
+MAX_INFO_BITS = 8448  # NR LDPC BG1's largest block
+
+
+def frames_a_word(codec, n: int) -> int:
+    """The long arm's word: the largest divisor of n whose payloads fit one LDPC block."""
+    return max(m for m in range(1, n + 1)
+               if n % m == 0 and codec.payload_bytes * 8 * m + PAYLOAD_CRC.width <= MAX_INFO_BITS)
 
 
 def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
@@ -117,25 +126,24 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
     codec = modem.codec(mode, layout)
     L = layout.qam_symbols
     n = per_tx
-    lc = LongCodec(codec, n) if arm == "long" else None
+    m = frames_a_word(codec, n) if arm == "long" else 1
+    lc = LongCodec(codec, m) if m > 1 else None
     rng = np.random.default_rng(seed)
     nb = codec.payload_bytes
-    words = n if arm != "long" else 1
-    wb = nb if arm != "long" else lc.payload_bytes
+    words = n // m
+    wb = nb * m
     data = [[rng.integers(0, 256, wb, dtype=np.uint8).tobytes() for _ in range(words)]
             for _ in range(groups)]
 
     def frames_of(g: int, rv: int) -> list[np.ndarray]:
-        if arm == "plain":
-            return [codec.encode(p, rv) for p in data[g]]
-        if arm == "spread":
-            return deal([codec.encode(p, rv) for p in data[g]], n)
-        s = lc.encode(data[g][0], rv)
-        return [s[f::n] for f in range(n)]
+        enc = lc.encode if lc else codec.encode
+        ws = [enc(p, rv) for p in data[g]]
+        return ws if arm == "plain" else interleave(ws, n)
 
     whole: dict[tuple[int, int], int] = {}
     buffers: dict[tuple[int, int], np.ndarray | None] = {}
     named = named_right = missed = frames_sent = 0
+    offsets: list[int] = []
     t0 = time.time()
     gap = np.zeros(int(gap_s * FS_AUDIO), np.float32)
     for c in range(copies):
@@ -165,20 +173,21 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
         frame_ms = float(np.mean(active.astype(np.float64) ** 2))
         y = through(audio, profile, seed * 101 + c, noise_power(profile, snr, ref, frame_ms))
         bb_all = modem.detector.condition(AudioToBaseband(WIDE_2300).process(y))
-        # the stream's delay, fitted once to every sync found (as ionos_frames.py does)
-        found = np.array(sorted(q.start for q in modem.detector.detect(
-            bb_all, max_frames=len(sent) + 16)))
-        want_all = np.array([s // DECIM for _, _, s, _ in sent])
-        offset = 0
-        if len(found):
-            cands = [a - w for a in found[:8] for w in want_all[:8] if abs(a - w) < 2000] or [0]
-            offset = min(cands, key=lambda o: np.sum(np.min(
-                np.abs(found[:, None] - (want_all + o)[None, :]), axis=0) > 40))
-        got: dict[tuple[int, int], tuple[np.ndarray, np.ndarray]] = {}
+        # the stream's delay: the median offset of the sync nearest each frame's place
+        # (a fit over the whole stream picked a wrong offset on long points)
+        found = []
         for g, f, s, e in sent:
-            lo = max(0, s // DECIM + offset - 400)
-            seg = bb_all[lo : e // DECIM + offset + 400]
+            lo = max(0, s // DECIM - 600)
+            seg = bb_all[lo : e // DECIM + 600]
             syncs = modem.detector.detect(seg, max_frames=3)
+            found.append((lo, seg, syncs))
+            if syncs:
+                d = min((q.start - (s // DECIM - lo) for q in syncs), key=abs)
+                if abs(d) < 500:
+                    offsets.append(d)
+        offset = int(np.median(offsets)) if offsets else 0
+        got: dict[tuple[int, int], tuple[np.ndarray, np.ndarray]] = {}
+        for (g, f, s, e), (lo, seg, syncs) in zip(sent, found):
             want = s // DECIM + offset - lo
             sync = min(syncs, key=lambda q: abs(q.start - want)) if syncs else None
             if sync is None or abs(sync.start - want) > 40:
@@ -199,19 +208,14 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
             sy, nvs = [y for y, _ in ys], [v for _, v in ys]
             if arm == "plain":
                 parts = list(zip(sy, nvs))  # decoded words are skipped below
-            elif arm == "spread":
-                parts = list(zip(gather(sy, n), gather(nvs, n)))
             else:
-                ylong = np.empty(L * n, complex)
-                vlong = np.empty(L * n)
-                for f in range(n):
-                    ylong[f::n], vlong[f::n] = sy[f], nvs[f]
-                parts = [(ylong, vlong)]
+                lens = [L * m] * words
+                parts = list(zip(deinterleave(sy, lens), deinterleave(nvs, lens)))
             for w, (yy, vv) in enumerate(parts):
                 key = (g, w)
                 if key in whole:
                     continue
-                dec = lc.decode if arm == "long" else codec.decode
+                dec = lc.decode if lc else codec.decode
                 payload, buf = dec(yy, vv, rv=rv, buffer=buffers.get(key))
                 buffers[key] = buf
                 if payload is not None and payload[:wb] == data[g][w]:
@@ -221,7 +225,7 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
             "groups": groups, "per_tx": n, "copies": copies, "gap_s": gap_s, "seed": seed,
             "bytes": groups * n * nb, "decoded": decoded, "named": named,
             "named_right": named_right, "missed": missed, "frames_sent": frames_sent,
-            "frames_once": groups * n,
+            "frames_once": groups * n, "frames_a_word": m,
             "seconds": round(time.time() - t0, 1)}
 
 
