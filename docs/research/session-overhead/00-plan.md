@@ -125,6 +125,23 @@ For each option, on its own, against beta.32 on the same draws:
 * **No loss (L1).** The weak-signal method's §4 bounds, run once for the options the author picks
   to build, not for every option.
 
+**Amendment 1 (2026-12-28, before any run; the coordinator's changes, so that the lines see
+savings that touch only some sessions).**
+
+* **S1, paired mean as well.** For each option, per draw d and scenario k, the difference
+  D = T_release(option) − T_release(baseline) on the same seed. S1 is also met when the mean of D
+  over all short-session pairs (9 × 10 = 90) is at most −5 % of the baseline's mean T_release or
+  −3 s. Its uncertainty is a 95 % interval from a paired bootstrap over the 90 pairs (10 000
+  resamples, seed 1, percentile interval), stated beside the mean. An option passes S1 on the mean
+  only when the whole interval lies below zero.
+* **Retries apart.** Sessions whose call needed more than one try on the baseline or the option
+  are reported as their own group (count, mean D, interval), as are the rest.
+* **The bundle.** An option that saves at least 1 s on the paired mean (interval below zero), costs
+  nothing on R1, C1 and I1, and needs no change on the air is kept even under S1. All such options
+  are then run together as one bundle and judged by the same S1, R1, C1 and I1 lines.
+* **Option 6** (one identifier for back-to-back sessions) rests on a reading of §97.119(a). It is
+  measured and brought to the author as a question, and counted in no total and in no bundle.
+
 A narrow miss (S1 within 1 point of its line, or one scenario of R1 or C1 short by one draw after
 a rerun on 10 fresh draws, seeds s+20000 on) goes to the author with its traces. It does not pass
 by rule.
@@ -167,7 +184,9 @@ The list may grow from the measurements; a new option is added here, dated, befo
 ## 6. Order of work
 
 1. Build beta.32. Run the account on the §3.4 short sessions (descriptive: no option is judged).
-2. The field check (§3.3), when the uploads can be read.
+2. The field check (§3.3), when the uploads can be read (the Dropbox archive, once Facundo
+   connects Dropbox; AriFacuPC and HAM-MiniPC are not used). No candidate is designed or built
+   before it.
 3. Arithmetic from the engine's timing for each option's ceiling. Options whose ceiling is under
    S1 stop there and are reported.
 4. The remaining options on the harness behind bench-only switches whose default leaves the
