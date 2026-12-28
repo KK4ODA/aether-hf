@@ -139,3 +139,95 @@ Measured beside the shared pass line, decided by neither.
 
 The rate controller; the calls, acceptances and endings (study 5, parked); the 500 Hz air, which
 runs the method's two 500 Hz scenarios to show it repeats the baseline.
+
+## 8. Results so far (2026-12-28)
+
+### 8.1 Stage 1: a reply frame through the IONOS firmware
+
+`reply/stage1.py`: each frame alone, 400 a point, the real detector and decoder, one fading
+stream a point, seed 1. S:N is A2's against the OFDM frames' mean square; the equal-peak point
+at X dB is the A2 point at X - 5.5 dB. Decoded, per cent:
+
+| Channel | A2 S:N | Equal peak | SHORT | R3 (LONG) | R1 1.52 s | R2 2.08 s | Floor 3.2 s |
+|---|---|---|---|---|---|---|---|
+| MPG | -7.0 | -1.5 | 15.8 | 14.5 | 90.0 | 96.2 | 98.0 |
+| MPG | -5.5 | 0.0 | 31.0 | 31.8 | 94.8 | 97.8 | 99.0 |
+| MPG | -4.0 | +1.5 | 48.8 | 49.0 | 96.8 | 98.8 | 99.8 |
+| MPG | -1.5 | +4.0 | 75.0 | 76.0 | 99.2 | 99.8 | 99.8 |
+| MPG | 0.0 | +5.5 | 85.0 | 86.5 | 99.2 | 100.0 | 100.0 |
+| MPG | +1.5 | +7.0 | 91.2 | 92.8 | 99.5 | 100.0 | 100.0 |
+| MPP | -7.0 | -1.5 | 11.2 | 5.2 | 95.2 | 100.0 | 100.0 |
+| MPP | -5.5 | 0.0 | 24.5 | 17.0 | 98.0 | 100.0 | 100.0 |
+| MPP | -4.0 | +1.5 | 41.8 | 37.5 | 99.8 | 100.0 | 100.0 |
+| MPP | -1.5 | +4.0 | 71.0 | 74.0 | 100.0 | 100.0 | 100.0 |
+| MPP | 0.0 | +5.5 | 84.5 | 89.5 | 100.0 | 100.0 | 100.0 |
+| MPP | +1.5 | +7.0 | 92.0 | 94.5 | 100.0 | 100.0 | 100.0 |
+
+Against §5's kill line (a middle reply may decode at most 8.5 points under the floor at A2 and
+6.5 at equal peak): R2 passes everywhere (2.2 points at most). R1 passes everywhere but MPG at
+equal peak -1.5 dB (8.0 points under). R3 is dead: a LONG frame at the control mode decodes no
+better than SHORT, because the OFDM detector misses it first (found 41-58 % on MPP at -7 to
+-5.5 dB). An ordinary reply of any length is no middle.
+
+AWGN (the firmware's WGN, 200 frames, A2 S:N): R1 0/10/200/200 at -18/-15/-12/-9 dB, R2
+14/200/200/200, the floor 200 at every point. So R1's 10 % point is about -14 dB and R2's about
+-16.5, as §4 expected. False frames: 120 minutes of noise read by the air's tone detector and by
+one that also looks for R1 and R2 found no frame of any kind in either (`reply/noise_frames.py`,
+four seeds of 30 minutes).
+
+### 8.2 The baseline's time, read from study 1's sidecars
+
+Twenty beta.32 trials a channel at the A2 point (study 1's `baseline-beta32.md`). Medians over
+trials, as shares of the session:
+
+| | MPG | MPP |
+|---|---|---|
+| Master's data frames | 64 % | 62 % |
+| Master's headers | 5 % | 6 % |
+| Slave's replies | 16 % | 17 % |
+| Gaps and silence | 15 % | 15 % |
+| Replies on the floor | 75 % | 79 % |
+| Floor replies the master decoded | 99.0 % | 99.0 % |
+| Ordinary replies the master decoded | 88 % | 81 % |
+
+The model's floor (100 % at A2 0 dB) and SHORT (85 %) agree with the harness within the method's
+15 % (§3.5). The harness's ordinary replies are sent only after good readings, so they do a little
+better than the model's SHORT at the point on MPG and a little worse on MPP.
+
+### 8.3 Stage 2: a middle reply alone
+
+Each trial's floor control frames (replies and floor headers) made R1 or R2, the time each saves
+(3.2 s less its length) less the extra frames it loses at stage 1's rate, each lost one charged a
+whole exchange (17.5 s MPG, 15.7 s MPP, study 1's medians). Session ratio, median of 20 trials
+(range):
+
+| | MPG A2 0 dB | MPP A2 0 dB | MPG A2 -1.5 dB | MPP A2 -1.5 dB |
+|---|---|---|---|---|
+| R1 | x1.094 (1.070-1.112) | x1.118 (1.085-1.129) | x1.096 | x1.118 |
+| R2 | x1.066 (1.050-1.079) | x1.076 (1.055-1.082) | x1.066 | x1.076 |
+
+At equal peak there is no baseline run yet. On the beta.24 equal-peak runs (tone rung 5, a 26.2 s
+exchange with the reply on the floor) the same arithmetic gives R1 about x1.02 and R2 about x1.03
+at 0 dB: not lower, which is all the method asks there.
+
+So a middle reply alone misses the screen's +10 % on MPG: R1 by 0.6 points (method §5's 5-10 %
+band, the author's call), R2 by 3.4. On MPP R1 clears it. This model leaves out two effects of
+the same sign: lost ordinary headers (most of the 5.5 and 11 silent slots a trial, which a middle
+header would also cut) and the shorter slot's effect on the rate controller's timing. Only the
+harness measures those.
+
+### 8.4 Longer transmissions, by arithmetic
+
+A trial's full transmissions (12 data frames) are 36 of 67 on MPG and 33 of 80 on MPP. Rooms of
+24 would halve them and save half their overhead (header, reply and gaps: 5.3 s an exchange on
+MPG, 5.9 on MPP today; 3.9 and 4.6 with R1): about x1.11 alone and x1.19 with R1 on MPG, x1.10
+and x1.20 on MPP. This assumes each frame decodes as at 12 frames, and that a lost reply costs no
+more than now. Neither holds on MPG's slow fade: a 25 s transmission spans more of a fade and a
+lost reply loses more. That is the harness's question, not arithmetic's.
+
+### 8.5 Short messages, by arithmetic
+
+One turn of a weak exchange is a header, its frames, two gaps (0.8 s) and a floor reply. With R1:
+a 150 B turn (2 frames) 6.5 s becomes 4.8 s (x1.35); 1 kB (11 frames) 16.0 s becomes 14.3 s
+(x1.12); 4 kB about x1.10. A B2F exchange of short turns sits near the 150 B figure. This is the
+largest gain the study has found, and it is still a model figure.
