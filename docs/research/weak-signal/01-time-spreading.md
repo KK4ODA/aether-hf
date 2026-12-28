@@ -137,3 +137,24 @@ registered before it runs:
 * Verdict as §4: each arm at its best rung against plain's best rung, bytes delivered per frame
   sent. +5 % on either channel reopens the study (the method's §5 line); under it the "no"
   stands at both references. The equal-peak point and tone rung 5 stay out of this screen.
+
+### Results of the added point (2026-12-28)
+
+150 runs, as registered. JSON lines: `/mnt/project-files/weak-signal/spreading-screen-pp.jsonl`.
+
+| Rung | MPG spread_r | MPG long_r | MPP spread_r | MPP long_r |
+|---:|---:|---:|---:|---:|
+| 7 | 1.073 | 1.104 | 1.158 | 1.272 |
+| 8 | 1.023 | 1.051 | 0.974 | 0.958 |
+| 9 | 1.046 | 1.024 | 1.028 | 0.986 |
+| 10 | 1.012 | 1.000 | 0.981 | 0.960 |
+| 11 | 1.021 | 1.020 | 1.046 | 1.058 |
+
+Plain's best rung is 11 on both channels (58.8 B a frame on MPG, 53.2 on MPP), and so is every
+arm's. Against it: MPG spread_r 1.021, long_r 1.020; MPP spread_r 1.046, **long_r 1.058**.
+
+**long_r on MPP crosses the +5 % line by 0.8 points at this reference, so by §6 the study
+reopens there. No arm reaches the method's pass line (+10 % on both channels) at either
+reference.** The crossing rests on one rung and five seeds, where a single block plain lost
+after six copies (98.8 % against 100 %) is worth about 1.5 points. At the A2 reference the same
+arm reads 1.017. What follows depends on the author's choice of reference.
