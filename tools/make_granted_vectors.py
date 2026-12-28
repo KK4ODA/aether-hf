@@ -2029,6 +2029,30 @@ def fm_relayed(
     return run
 
 
+def closing_hold_ends() -> list[Recorder]:
+    """ADR-0127 §12: the slave decodes its master's closing identifier and its closing hold ends
+    there, so the master's next call, made once its identifier is over, is answered at its first
+    quick try."""
+    a, b, ra, rb = _pair(WIDE, identifier_s=5.5, identify_by="data")
+    rng = random.Random(61)
+    sim = TwoStationSim(a, b, snr_db=10.0, seed=61)
+    a.connect("KK4XYZ")
+    a.send(_message(rng, 800))
+    sim.run(until=40.0)
+    a.disconnect()
+    t = sim.t
+    while (a.state is not State.IDLE or a.identifier_owed) and t < 200.0:
+        t += 0.05
+        sim.run(until=t)
+    sim.run(until=t + 0.5)
+    a.connect("KK4XYZ", heard_db=10.0)
+    a.send(_message(rng, 400))
+    sim.run(until=sim.t + 60.0)
+    a.disconnect()
+    sim.run(until=sim.t + 60.0)
+    return [ra, rb]
+
+
 SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "clean-wide": clean_wide,
     "weak-narrow": weak_narrow,
@@ -2114,6 +2138,9 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "fast-weak": fast_session((True, True), -4.0, 105, 500, 200),
     "fast-calls-older": fast_session((True, False), 20.0, 107, 6000, 600),
     "older-calls-fast": fast_session((False, True), 20.0, 109, 6000, 600),
+    # a decoded closing identifier ends the slave's closing hold (ADR-0127 §12); last, for the
+    # same reason
+    "closing-hold-ends": closing_hold_ends,
 }
 
 

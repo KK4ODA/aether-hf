@@ -4051,7 +4051,7 @@ async function loadConfig() {
   $("radio-turnaround").value = String(radio.turnaround_ms ?? 0);
   cwidSetting = radio.cw_id === true;
   $("radio-cwid-wpm").value = String(radio.cw_id_wpm ?? 20);
-  select($("radio-identify-by"), radio.identify_by ?? "morse");
+  select($("radio-identify-by"), radio.identify_by ?? "data");
   showIdentifyBy();
   cwidChecked = null;
   showCwid();

@@ -1478,6 +1478,40 @@ def test_the_data_identifier_closes_sooner_than_morse(air: str, snr_db: float, s
         assert data < 4.0, data
 
 
+@pytest.mark.parametrize("air", ["2300", "500"])
+@pytest.mark.parametrize("method", ["morse", "data"])
+def test_a_call_after_a_decoded_closing_identifier_is_answered_at_its_first_try(
+    air: str, method: str
+) -> None:
+    """ADR-0127 §12: a slave whose master's closing identifier it decoded knows the session is
+    over and answers the master's next call at once. Under Morse, which it cannot decode, its
+    closing hold runs its worst case and the first try falls inside it."""
+    a, b = _pair(AIRS[air], identifier_s=5.5, identify_by=method)
+    sim = TwoStationSim(a, b, snr_db=10.0, seed=31)
+    sent = _on_air(sim)
+    a.connect("KK4XYZ")
+    sim.run(until=40.0)
+    a.disconnect()
+    t = sim.t
+    while (a.state is not State.IDLE or a.identifier_owed) and t < 200.0:
+        t += 0.05
+        sim.run(until=t)
+    t += 0.5
+    sim.run(until=t)
+    before = len(sent[0])
+    a.connect("KK4XYZ", heard_db=10.0)  # heard strong a minute ago: quick OFDM tries
+    while a.state is not State.CONNECTED and t < sim.t + 120.0:
+        t += 0.05
+        sim.run(until=t)
+    assert a.state is State.CONNECTED
+    tries = [tx for tx in sent[0][before:] if _kind(tx) == "data"]
+    if method == "data":
+        assert len(tries) == 1, len(tries)
+    else:
+        assert len(tries) >= 2, len(tries)
+    assert sim.overlaps() == []
+
+
 @pytest.mark.parametrize("call", ["W4/G4ABC", "G4ABC/W4", "VK2ABCD"])
 def test_a_long_callsign_goes_as_two_frames_back_to_back(call: str) -> None:
     """Seven to twelve characters: two frames, the first saying one more follows; the other
