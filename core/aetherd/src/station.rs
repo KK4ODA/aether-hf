@@ -946,6 +946,12 @@ struct IdentifierState {
     closing: bool,
     /// What became of the last closing identifier: what the `identified` event says.
     outcome: Option<String>,
+    /// When the transmission carrying it was released, on the station's clock. The event
+    /// comes only once nothing more of the session is to go out, which can be many seconds
+    /// later: K2MO's log said the identifier went out 12 s after it had, right after a later
+    /// transmission was dropped for want of a sound card (2026-12-27). The event says how
+    /// long ago it went.
+    went_at: Option<f64>,
     /// The callsign whose required identifier the log last said goes out though the setting is
     /// off: said once at start and once when the callsign changes.
     noted_required: Option<String>,
@@ -958,6 +964,24 @@ struct IdentifierState {
 /// prelude to — the Test calls at once, an operator within seconds — so the identifier goes at
 /// the end of the session instead.
 pub const SETUP_ID_WAIT_S: f64 = 30.0;
+
+/// How long before the `identified` event the closing identifier must have gone out for the
+/// event to say how long ago it went: under it the event is as good as on time.
+pub const IDENTIFIED_AGO_SAID_S: f64 = 2.0;
+
+/// What the `identified` event says: the outcome, and how long ago the identifier went out
+/// when that was [`IDENTIFIED_AGO_SAID_S`] or more before the event.
+fn identified_sentence(outcome: String, ago: Option<f64>) -> String {
+    match ago {
+        Some(ago)
+            if ago >= IDENTIFIED_AGO_SAID_S
+                && outcome.starts_with("the closing identifier went out") =>
+        {
+            format!("{outcome}, {ago:.0} s ago")
+        }
+        _ => outcome,
+    }
+}
 
 /// How long after its own call ended with no session the station waits, idle, before the
 /// call's identifier goes: a call that is over is the prelude to nothing, and two seconds let an
@@ -4329,6 +4353,9 @@ impl<P: Ptt> Station<P> {
         // more (07-protocol-8.md §3.4). The slot the transmission granted is measured from
         // there, as the other station measures it from the frames it hears end.
         if let Some(window) = self.keying.take() {
+            if window.identifier {
+                self.identifier.went_at = Some(now);
+            }
             // the frames end before the closing identifier behind them (ADR-0075)
             let trailing = window.trailing_samples as f64 / self.air.info().audio_rate as f64;
             let frames_end =
@@ -5245,7 +5272,8 @@ impl<P: Ptt> Station<P> {
                 .outcome
                 .take()
                 .unwrap_or_else(|| "the closing identifier is not sent".to_owned());
-            self.note("identified", &outcome);
+            let ago = self.identifier.went_at.take().map(|at| self.now() - at);
+            self.note("identified", &identified_sentence(outcome, ago));
         }
         self.identifier.closing = pending;
     }
@@ -6582,6 +6610,8 @@ impl<P: Ptt> Station<P> {
     fn identified(&mut self, _now: f64) {
         self.stats.cw_ids += 1;
         self.identifier.setup_at = None;
+        // set when the transmission carrying it is released
+        self.identifier.went_at = None;
     }
 
     /// The Morse identifier's audio for `call` at the speed it goes out, judged as the CW
@@ -11965,6 +11995,20 @@ mod tests {
             assert_eq!(station.stats.dropped_late, 0);
             assert_eq!(station.engine().stats.forfeits, 0);
         }
+    }
+
+    #[test]
+    fn the_identified_event_says_how_long_ago_a_late_identifier_went() {
+        let went = "the closing identifier went out as K2MO".to_owned();
+        assert_eq!(identified_sentence(went.clone(), Some(0.3)), went);
+        assert_eq!(identified_sentence(went.clone(), None), went);
+        // K2MO, 2026-12-27: released 21:54:09.9, said 21:54:21.3
+        assert_eq!(
+            identified_sentence(went, Some(11.4)),
+            "the closing identifier went out as K2MO, 11 s ago"
+        );
+        let not = "the closing identifier is not sent".to_owned();
+        assert_eq!(identified_sentence(not.clone(), Some(11.4)), not);
     }
 
     #[test]

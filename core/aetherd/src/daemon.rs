@@ -2932,8 +2932,8 @@ fn watch_levels(control: &crate::control::ControlChannel, daemon: &mut DaemonSta
                         Level::Warn,
                         "levels",
                         &format!(
-                            "{}. Windows resets a USB sound card's volume after an update or a \
-                             replug: the panel offers to put it back",
+                            "{}. Moved by hand, or reset by Windows after an update or a \
+                             replug: the panel offers to put it back or keep it",
                             change.sentence()
                         ),
                         "Idle",
