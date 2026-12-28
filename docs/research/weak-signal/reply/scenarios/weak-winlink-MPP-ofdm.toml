@@ -1,0 +1,29 @@
+name = "weak-winlink-MPP-ofdm"
+description = """Study 3 §6: a Winlink-shaped exchange with one 1 kB message on ARSFI's MPP at 0 dB,
+noise set against OFDM frames in each direction (A2)."""
+seed = 411
+bandwidth = 2300
+seconds = 1500
+transfer_s = 1200
+
+[path]
+ionos = "MPP"
+noise_power = 0.03983364253204104
+
+[path.b_to_a]
+noise_power = 0.03983364253204104
+
+[stations.a]
+callsign = "W4ODA"
+tx_level = 0.25
+
+[stations.b]
+callsign = "KK4XYZ"
+tx_level = 0.25
+
+[script]
+steps = ["connect", "message 60", "reply 80", "message 120", "reply 40", "message 1000", "reply 120", "message 40", "disconnect"]
+
+[expect]
+connected = true
+delivered = true

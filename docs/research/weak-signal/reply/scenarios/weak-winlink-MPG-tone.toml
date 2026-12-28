@@ -1,0 +1,29 @@
+name = "weak-winlink-MPG-tone"
+description = """Study 3 §6: a Winlink-shaped exchange with one 1 kB message on ARSFI's MPG at 0 dB,
+noise set against tone frames in each direction (equal peak)."""
+seed = 410
+bandwidth = 2300
+seconds = 1500
+transfer_s = 1200
+
+[path]
+ionos = "MPG"
+noise_power = 0.13379812323044296
+
+[path.b_to_a]
+noise_power = 0.13379812323044296
+
+[stations.a]
+callsign = "W4ODA"
+tx_level = 0.25
+
+[stations.b]
+callsign = "KK4XYZ"
+tx_level = 0.25
+
+[script]
+steps = ["connect", "message 60", "reply 80", "message 120", "reply 40", "message 1000", "reply 120", "message 40", "disconnect"]
+
+[expect]
+connected = true
+delivered = true

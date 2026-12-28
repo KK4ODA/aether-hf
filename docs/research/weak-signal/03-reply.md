@@ -291,3 +291,15 @@ Its daemon is `aetherd-ws3b` (SHA-256 `faa37654…`), the same tree with that on
 with the switch unset it is beta.32 as before. The arms are now L15 and R1+L15, with every pass
 line, draw count, reference and step of §9 unchanged. The arithmetic ceiling of §8 for longer
 transmissions falls a little: 15 frames where 16 were assumed.
+
+## 11. The weak short-message scenarios (2026-12-28, written before their runs)
+
+§6's two weak scenarios are `reply/scenarios/weak-winlink-{MPG,MPP}-{ofdm,tone}.toml`: ARSFI's
+channel at 0 dB, the noise set in each direction against OFDM frames (A2) or tone frames (equal
+peak), the program's turns of `40m-winlink-exchange-2300` with one 1,000-byte message in place of
+its 1,500-byte message and 2,000-byte reply (`message 60, reply 80, message 120, reply 40, message
+1000, reply 120, message 40`), seeds 410 (MPG) and 411 (MPP), 10 draws each (`--seeds 10`), switch
+off against R1 with 15-frame rooms (`reply/noloss.sh ARM weakshort`). Measured: the median time of
+the 1,000-byte message from the program's send to its arrival whole, and the median session (call
+to close, `air_s`), each with the per-draw paired ratios. §6's line stands: at least 10 % shorter
+on these weak scenarios, with no §4 loss, is reported as a short-message gain.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Study 3's no-loss sets (03-reply.md §9 step 4; the method's §4), one arm and one part.
-# Usage: noloss.sh ARM PART   (ARM: off | r1 | l15 | r1,l15; PART: speed | typical | short | survival
+# Usage: noloss.sh ARM PART   (ARM: off | r1 | l15 | r1,l15; PART: speed | typical | short | survival | weakshort
 #   | rerun:SCENARIO, the method's §4 rerun: 10 fresh draws, variants 20-29, seed + 20000 ...)
 # Results go to /mnt/project-files/weak-signal/study3-harness/noloss/<arm>-<part>/ with DONE.
 set -euo pipefail
@@ -34,6 +34,9 @@ case $part in
            $s/15m-equatorial-flutter-2300.toml $s/40m-rtty-contest-2300.toml \
            $s/40m-moderate-2300-vara-qrm.toml $s/20m-long-path-echo-2300.toml \
            $s/80m-band-closes-2300.toml | tee "$out/summary.txt" ;;
+  weakshort) uv run python tools/session_matrix.py --daemon "$bin" --out "$work" --csv "$work/results.csv" \
+           --jobs 3 --seeds 10 docs/research/weak-signal/reply/scenarios/weak-winlink-*.toml \
+           | tee "$out/summary.txt" ;;
   rerun:*) sc=${part#rerun:}
            seq 20 29 | xargs -P 3 -I K uv run python tools/session_matrix.py --daemon "$bin" \
              --out "$work" --csv "$work/r-K.csv" --variant K "$sc" > "$out/summary.txt" 2>&1
