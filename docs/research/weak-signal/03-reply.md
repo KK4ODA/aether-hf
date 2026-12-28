@@ -303,3 +303,51 @@ off against R1 with 15-frame rooms (`reply/noloss.sh ARM weakshort`). Measured: 
 the 1,000-byte message from the program's send to its arrival whole, and the median session (call
 to close, `air_s`), each with the per-draw paired ratios. §6's line stands: at least 10 % shorter
 on these weak scenarios, with no §4 loss, is reported as a short-message gain.
+
+## 12. Harness results (2026-12-28)
+
+Daemons: `aetherd-ws3` (SHA-256 839cb8fb…) for the switch off and R1, `aetherd-ws3b` (faa37654…)
+for the 15-frame rooms; with `AETHER_WS3` unset both are beta.32. Raw results, sidecars and
+summaries: `/mnt/project-files/weak-signal/study3-harness/`. Every ratio is paired by draw against
+the switch off on the same seeds; air time ratios are the arm's over the baseline's (under 1 is
+faster), goodput ratios the arm's over the baseline's (over 1 is faster).
+
+### 12.1 The A2 point (32 kB at 0 dB, 20 draws a channel, against study 1's beta.32 trials)
+
+| Arm | MPG | MPP | Delivered | Radiated overlaps | Verdict |
+|---|---|---|---|---|---|
+| R1 | x1.066 (2,073 B/min) | x1.168 (1,926) | 40/40 | 0 | narrow miss on MPG |
+| R1 + 15-frame rooms | x1.173 (2,282) | x1.164 (1,919) | 40/40 | 0 | passes |
+| R1 + 16-frame rooms (withdrawn, §10) | x0.843 | x0.902 | 39/40 | 776 | count wrap |
+
+### 12.2 No-loss sets (method §4), R1 + 15-frame rooms against the switch off
+
+* **Strong-signal speed points** (ARSFI's nine, 5 draws a point): every point x1.001 to x1.055 in
+  goodput, the nine pooled x1.028; 45/45 delivered both arms; no overlap. Bounds ≥ 0.97 and
+  ≥ 0.99: pass.
+* **Typical paths** (8 scenarios, 10 draws): 80/80 pass both arms, no overlap. Median air time
+  x0.826 to x1.023 (20 m DX Moderate the highest, under the 3 % bound). Pass.
+* **Short messages** (4 scenarios, 10 draws): 40/40 pass both arms, no overlap. 2300 Hz Winlink
+  exchange x0.992 air, x1.001 message time; 30 m weak QSB reply x0.864 air, its messages x0.58.
+  The two 500 Hz scenarios: VarAC chat x0.896, Winlink Express P2P x1.035. The switch never acts
+  at 500 Hz (no R1 frame and no transmission over 6 data frames in their sidecars), but the
+  method asks them to repeat the baseline's times and they do not: the harness takes program
+  steps on the wall clock, and a call's next try landed 40 ms apart, after which the draws
+  differ. The P2P scenario crossed 3 %, so it ran on 10 fresh draws (variants 20-29): x1.085.
+  The switch-off daemon run twice on those same draws read x1.078. The 500 Hz differences are
+  the harness's own spread, the size this method cannot resolve there; recorded as a gap in the
+  method's §4 rule, not as a loss of the arm.
+* **Survival** (7 scenarios, 3 draws): 21/21 pass both arms, no overlap, air x0.781 to x1.048
+  (bound x1.25). Pass.
+
+### 12.3 Weak short messages (§11, 10 draws each, 40/40 pass both arms, no overlap)
+
+| Scenario | 1 kB message, median | Session, median | Paired session, median |
+|---|---|---|---|
+| MPG, A2 | 47 to 43 s (x0.922) | 135 to 121 s (x0.895) | x0.98 |
+| MPG, equal peak | 73 to 60 s (x0.822) | 211 to 166 s (x0.785) | x0.84 |
+| MPP, A2 | 48 to 44 s (x0.912) | 155 to 136 s (x0.879) | x0.88 |
+| MPP, equal peak | 60 to 60 s (x1.006) | 173 to 145 s (x0.837) | x0.85 |
+
+By §6's line (at least 10 % shorter), the sessions qualify on all four; the 1 kB message itself
+on one of four (MPG at equal peak), 8-9 % on the A2 two.
