@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Study 2's coarse pass (02-overhead.md §4a): every point once, rows appended to a JSONL file.
 
-    python -I coarse.py OUT.jsonl [--jobs 4]
+    python -I coarse.py OUT.jsonl [--jobs 4] [--shard I/N]
 
 A point already in OUT is skipped, so a stopped run resumes."""
 
@@ -58,6 +58,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--shard", default="0/1", help="I/N: run the points whose number is I mod N")
     a = ap.parse_args()
     out = Path(a.out)
     done = set()
@@ -66,7 +67,8 @@ def main() -> None:
             r = json.loads(line)
             if "error" not in r:
                 done.add(tuple(r["point"]))
-    todo = [p for p in points() if key(p) not in done]
+    i, n = (int(x) for x in a.shard.split("/"))
+    todo = [p for p in points() if key(p) not in done and p["seed"] % n == i]
     print(f"{len(todo)} points to run", flush=True)
     with ThreadPoolExecutor(a.jobs) as pool, out.open("a") as f:
         for row in pool.map(one, todo):
