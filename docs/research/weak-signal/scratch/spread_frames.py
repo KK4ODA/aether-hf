@@ -135,7 +135,7 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
 
     whole: dict[tuple[int, int], int] = {}
     buffers: dict[tuple[int, int], np.ndarray | None] = {}
-    named = named_right = missed = 0
+    named = named_right = missed = frames_sent = 0
     t0 = time.time()
     gap = np.zeros(int(gap_s * FS_AUDIO), np.float32)
     for c in range(copies):
@@ -145,11 +145,17 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
             break
         pieces, sent, pos = [gap], [], len(gap)
         for g in live:
-            bb = [modem.tx.baseband(FrameHeader(FrameType.DATA, mode.index, rv, min(3, n - 1 - f)),
-                                    layout, sym) for f, sym in enumerate(frames_of(g, rv))]
+            # plain resends only its undecoded frames; a spread or long group goes whole
+            idx = ([w for w in range(n) if (g, w) not in whole] if arm == "plain"
+                   else list(range(n)))
+            syms = frames_of(g, rv)
+            bb = [modem.tx.baseband(FrameHeader(FrameType.DATA, mode.index, rv,
+                                                min(3, len(idx) - 1 - j)), layout, syms[f])
+                  for j, f in enumerate(idx)]
+            frames_sent += len(bb)
             au = modem.audio(np.concatenate(bb), LEVEL)
             off = 0
-            for f, b in enumerate(bb):
+            for f, b in zip(idx, bb):
                 sent.append((g, f, pos + off * DECIM, pos + (off + len(b)) * DECIM))
                 off += len(b)
             pieces += [au, gap]
@@ -192,7 +198,7 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
                   for f in range(n)]
             sy, nvs = [y for y, _ in ys], [v for _, v in ys]
             if arm == "plain":
-                parts = list(zip(sy, nvs))
+                parts = list(zip(sy, nvs))  # decoded words are skipped below
             elif arm == "spread":
                 parts = list(zip(gather(sy, n), gather(nvs, n)))
             else:
@@ -214,7 +220,8 @@ def run(rung, profile, snr, groups, per_tx, copies, ref, arm, gap_s, seed):
     return {"rung": rung, "profile": profile, "snr": snr, "ref": ref, "arm": arm,
             "groups": groups, "per_tx": n, "copies": copies, "gap_s": gap_s, "seed": seed,
             "bytes": groups * n * nb, "decoded": decoded, "named": named,
-            "named_right": named_right, "missed": missed,
+            "named_right": named_right, "missed": missed, "frames_sent": frames_sent,
+            "frames_once": groups * n,
             "seconds": round(time.time() - t0, 1)}
 
 
