@@ -30,3 +30,17 @@ for k in sorted(pts):
     print(f"{k[0]:>3} {k[1]:4} {k[2]:>4} {k[3]:7} {c['runs']:>4} {bpf:8.1f} {ratio:8.3f} "
           f"{c['d0'] / c['bytes']:7.1%} {c['d1'] / c['bytes']:6.1%} {c['dlast'] / c['bytes']:6.1%} "
           f"{c['missed'] / c['frames']:7.1%}")
+
+# The envelope: the link picks its rung, so each arm is judged at its own best rung against
+# plain's best rung on the same channel and group size.
+print()
+print(f"{'N':>3} {'ch':4} {'arm':7} {'best rung':>9} {'B/frame':>8} {'x plain best':>12}")
+best = {}
+for (n, ch, rung, arm), c in pts.items():
+    bpf = c["dlast"] / c["frames"]
+    if bpf > best.get((n, ch, arm), (0, -1))[0]:
+        best[(n, ch, arm)] = (bpf, rung)
+for (n, ch, arm) in sorted(best):
+    bpf, rung = best[(n, ch, arm)]
+    p = best.get((n, ch, "plain"), (float("nan"), 0))[0]
+    print(f"{n:>3} {ch:4} {arm:7} {rung:>9} {bpf:8.1f} {bpf / p:12.3f}")
