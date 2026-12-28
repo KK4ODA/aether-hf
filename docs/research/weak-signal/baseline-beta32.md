@@ -115,3 +115,30 @@ read at both references.
   [scratch/read_baseline.py](scratch/read_baseline.py)), and `runs-sidecars.tar.gz`: every
   trial's folder with both stations' session sidecars, `channel.json`, `result.json` and logs.
   The passing runs' audio was not kept.
+
+### Results at the per-point reference (2026-12-28)
+
+Run by a helper session as registered above, one pass, the same daemon (SHA-256 c5192a00…66053).
+Files: `/mnt/project-files/weak-signal/baseline-beta32-pp/`.
+
+| | MPG (-1.18 dB) | MPP (-0.99 dB) |
+|---|---:|---:|
+| Delivered | 20 of 20 | 20 of 20 |
+| Goodput, aggregate | 1,362 B/min | 1,240 B/min |
+| Per-trial median | 1,301 B/min | 1,256 B/min |
+| Median trial | 1,476 s | 1,529 s |
+| Data-way S:N in trial, median (range) | 2.15 dB (-0.32 to 3.70) | 2.55 dB (0.14 to 4.41) |
+| Frames a transmission, median | 10.5 | 6.5 |
+| Data frames at rungs 7 and 8 | 30 % | 33 % |
+| Data frames at tone rung 5 | 6 % | 18 % |
+
+Both channels fall under 1,500 B/min at this reference; at A2 both were over it (1,945 and
+1,648). The harness's MPG figure, 1,362, is within 2 % of the real-time bench's per-point
+provisional 1,338 (3 of 5 trials), so the noise reference explains the MPG gap. No per-point MPP
+bench run exists to compare.
+
+The in-trial median S:N did not come out near 0 dB. It rose by about 1 dB over the A2 run while
+the noise rose by 1 dB. With more noise the link sends more tone frames (5.5 dB louder than OFDM),
+and those raise the data way's mean square. So a fixed offset taken from one run does not hold
+the in-trial reading at 0 dB: the per-point rule and the link's choice of rungs move together.
+Which reference defines 0 dB for the weak-signal goal is the author's decision.
