@@ -518,14 +518,21 @@ impl AirInterface {
     /// kinds of [`tone_data`](Self::tone_data).
     #[must_use]
     pub fn tone_kinds(&self) -> Vec<&'static ToneKind> {
-        std::iter::once(self.tone_control())
+        let mut kinds: Vec<&'static ToneKind> = std::iter::once(self.tone_control())
             .chain(self.tone_data())
-            .collect()
+            .collect();
+        if !std::ptr::eq(self.tone_control(), tone::control_kind()) {
+            kinds.push(tone::control_kind());
+        }
+        kinds
     }
 
     /// The tone floor's control frame: control frames while the link runs the floor.
     #[must_use]
     pub fn tone_control(&self) -> &'static ToneKind {
+        if matches!(self.middle_tones, MiddleTones::Fast) && crate::bench::ws3("r1") {
+            return &crate::bench::R1;
+        }
         tone::control_kind()
     }
 

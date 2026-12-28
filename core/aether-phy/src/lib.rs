@@ -21,6 +21,7 @@
 //! constellation can absorb; `without_papr_reduction` turns it off for a benchmark or a
 //! comparison against an unclipped reference.
 
+pub mod bench;
 pub mod blanker;
 pub mod codec;
 pub mod constellation;

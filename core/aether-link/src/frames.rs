@@ -569,12 +569,35 @@ pub const FAST_MAX_DATA: usize = 12;
 /// of its frames fill the 30 s a key may last), the ordinary family's in three larger steps.
 pub const FAST_ROOMS: [u8; 8] = [0, 1, 2, 3, 4, 5, 8, FAST_MAX_DATA as u8];
 
+/// Study 3's longer transmissions (bench only, `AETHER_WS3=l16`): the largest room is 16 frames,
+/// the protocol's ceiling (the window and the count field). Unset, [`FAST_MAX_DATA`].
+#[must_use]
+pub fn fast_max_data() -> usize {
+    static L16: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *L16.get_or_init(|| {
+        std::env::var("AETHER_WS3")
+            .unwrap_or_default()
+            .split(',')
+            .any(|t| t.trim().eq_ignore_ascii_case("l16"))
+    });
+    if on { 16 } else { FAST_MAX_DATA }
+}
+
+/// [`FAST_ROOMS`] with its last room [`fast_max_data`].
+#[must_use]
+pub fn fast_rooms() -> [u8; 8] {
+    let mut rooms = FAST_ROOMS;
+    rooms[7] = fast_max_data() as u8;
+    rooms
+}
+
 /// The index in [`FAST_ROOMS`] of the smallest room that holds `frames`, the largest room when
 /// none does.
 #[must_use]
 pub fn room_index(frames: u8) -> u8 {
-    let last = FAST_ROOMS.len() - 1;
-    let index = FAST_ROOMS.iter().position(|&r| r >= frames).unwrap_or(last);
+    let rooms = fast_rooms();
+    let last = rooms.len() - 1;
+    let index = rooms.iter().position(|&r| r >= frames).unwrap_or(last);
     u8::try_from(index).unwrap_or(7)
 }
 
@@ -1033,7 +1056,7 @@ impl GrantFrame {
         ctl.count |= seven[6] & 0x08;
         ctl.fast = true;
         if !ctl.window_step() {
-            ctl.n = FAST_ROOMS[usize::from(ctl.n)] + ctl.rooms_after();
+            ctl.n = fast_rooms()[usize::from(ctl.n)] + ctl.rooms_after();
         }
         Ok(ctl)
     }

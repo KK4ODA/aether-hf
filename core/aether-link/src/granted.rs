@@ -51,11 +51,11 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use crate::{
     frames::{
         AcceptFrame, CAP_CHAT, CAP_COMPRESSION, CAP_FAST, CAP_LEVEL_MASK, CAP_VIA,
-        CONNECT_BODY_8_BYTES, ConnectBody, DataHeader, DataKind, FAST_MAX_DATA, FAST_ROOMS,
-        FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame, MAX_BURST, MAX_FOLLOWS, MISSED_UNKNOWN,
-        PROTOCOL_VERSION, Piece, ProbeBody, REPORT, ViaBody, WIDE_FIELD_MAX, WIDE_MISSED_UNKNOWN,
-        WIDE_WINDOW, WINDOW, bandwidth_code, bandwidth_hz_of, caller_code, data_capacity,
-        data_kind, decode_data, encode_data, ident_callsign, identification_frames, in_window,
+        CONNECT_BODY_8_BYTES, ConnectBody, DataHeader, DataKind, FRAGMENT_HEADER, GrantFrame,
+        GrantKind, IdentFrame, MAX_BURST, MAX_FOLLOWS, MISSED_UNKNOWN, PROTOCOL_VERSION, Piece,
+        ProbeBody, REPORT, ViaBody, WIDE_FIELD_MAX, WIDE_MISSED_UNKNOWN, WIDE_WINDOW, WINDOW,
+        bandwidth_code, bandwidth_hz_of, caller_code, data_capacity, data_kind, decode_data,
+        encode_data, fast_max_data, fast_rooms, ident_callsign, identification_frames, in_window,
         is_acceptance, is_identification, level_of, pack_callsign, pieces, seq_after, seq_distance,
         with_level,
     },
@@ -2361,11 +2361,11 @@ impl GrantedEngine {
         rate_for(&self.timing, self.fast()).for_air(wide_air(&self.config))
     }
 
-    const fn max_data(&self) -> usize {
+    fn max_data(&self) -> usize {
         if self.wide() {
             WIDE_MAX_DATA
         } else if self.fast() {
-            FAST_MAX_DATA
+            fast_max_data()
         } else {
             MAX_DATA
         }
@@ -2375,10 +2375,10 @@ impl GrantedEngine {
         if self.wide() { WIDE_WINDOW } else { WINDOW }
     }
 
-    const fn want_max(&self) -> usize {
+    fn want_max(&self) -> usize {
         if self.fast() {
             // an answer's own frames, and the largest room beyond them
-            2 * FAST_MAX_DATA
+            2 * fast_max_data()
         } else if self.wide() {
             WIDE_FIELD_MAX as usize
         } else {
@@ -4540,9 +4540,9 @@ impl GrantedEngine {
             let room = limit - self.ctl_s(true) - self.peer_identifier_s;
             fit = fit.min(whole(room / frame));
         }
-        let held = FAST_ROOMS
-            .iter()
-            .map(|&r| usize::from(r))
+        let held = fast_rooms()
+            .into_iter()
+            .map(usize::from)
             .take_while(|&r| r <= fit);
         held.clone()
             .find(|&r| r >= n)

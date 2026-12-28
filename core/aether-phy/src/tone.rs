@@ -74,10 +74,14 @@ pub fn narrow_kinds() -> &'static [ToneKind] {
 /// kinds, the fast kinds — what [`ToneDetector::new`] is built for.
 #[must_use]
 pub fn kinds() -> Vec<&'static ToneKind> {
-    std::iter::once(control_kind())
+    let mut kinds: Vec<&'static ToneKind> = std::iter::once(control_kind())
         .chain(data_kinds().iter())
         .chain(fast_kinds().iter())
-        .collect()
+        .collect();
+    if crate::bench::ws3("r1") {
+        kinds.push(&crate::bench::R1);
+    }
+    kinds
 }
 
 /// Every kind of both airs, the narrow middle ones last.
