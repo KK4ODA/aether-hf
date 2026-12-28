@@ -155,6 +155,8 @@ arm's. Against it: MPG spread_r 1.021, long_r 1.020; MPP spread_r 1.046, **long_
 
 **long_r on MPP crosses the +5 % line by 0.8 points at this reference, so by §6 the study
 reopens there. No arm reaches the method's pass line (+10 % on both channels) at either
-reference.** The crossing rests on one rung and five seeds, where a single block plain lost
-after six copies (98.8 % against 100 %) is worth about 1.5 points. At the A2 reference the same
-arm reads 1.017. What follows depends on the author's choice of reference.
+reference.** Paired seed by seed, long_r beats plain on all five (1.03 to 1.09). Part of the margin is the
+screen's cap of six copies: plain lost a block or two in four of five seeds (98.8 % of its
+bytes), which a real link would send again. Counted in frames sent alone, long_r sent 1,440
+frames to plain's 1,506 for the same bytes: 4.6 % fewer, under the line. At the A2 reference
+the same arm reads 1.017. What follows depends on the author's choice of reference.
