@@ -1,8 +1,10 @@
 # Baseline: v0.3.0-beta.32 at ARSFI's weak point
 
-Measured 2026-12-28 for the three weak-signal studies ([00-method.md](00-method.md) §3.1). The
-baseline meets ARSFI's 1,500 B/min on both channels at the A2 point: **MPG 1,945 B/min, MPP 1,648
-B/min**, 20 of 20 trials delivered on each.
+Measured 2026-12-28 for the three weak-signal studies ([00-method.md](00-method.md) §3.1). On the
+harness at the operating point the method defines: **MPG 1,945 B/min, MPP 1,648 B/min**, 20 of 20
+trials delivered on each. These are the studies' reference for paired ratios. They are not a claim
+about ARSFI's 1,500 B/min: the real-time bench gives lower figures for the same modem (see
+*Against the real-time bench* below).
 
 ## Set-up
 
@@ -53,6 +55,39 @@ seldom decodes; the blocks get through by combining copies (HARQ). Rungs 0 to 4 
 
 Compared with beta.25 at the same point (rate review 6, 20 draws on other seeds): MPG 1,945
 against 1,945, MPP 1,648 against 1,649.
+
+## Against the real-time bench
+
+The cable bench (bench/ab/ARSFI-COMPARISON.md, AriFacuPC, Winlink Express 1.8.6.0 driving the
+v0.3.0-beta.26 daemon over virtual cables) gives lower weak-point figures. Read from its committed
+results and method, not rerun:
+
+| | Harness, this page | Bench, level-run rule (5 trials) | Bench, per-point rule |
+|---|---:|---:|---:|
+| MPG, B/min | 1,945 | 1,573 (trials 1,305 to 2,137) | about 1,338, 3 of 5 trials |
+| MPP, B/min | 1,648 | 1,489 (trials 1,236 to 1,735) | not run |
+| Data-way S:N measured in the trial, dB | MPG 0.26 to 2.44, MPP 0.38 to 5.00 | MPG 0.32 to 2.82, MPP 0.32 to 1.11 | 0 by construction |
+
+Two differences, one explained and one not:
+
+* **The noise reference explains the per-point figure.** The harness, like the bench's first
+  rule, sets the noise against the sender's OFDM level measured on a clean path (A2's noise-off
+  calibration). The bench's amendment of 2026-12-27 04:15Z, applied to Aether in the rerun, sets
+  it so that the data frames' mean square measured in a trial at the point reads 0 dB. In these
+  trials that mean reads 1.2 dB (MPG) and 1.0 dB (MPP) above the OFDM reference, because tone
+  frames go out 5.5 dB louder. So the per-point rule runs Aether about 1 dB harder than this
+  baseline. One decibel is a steep step here: beta.24 on the harness at -1.5 dB gave MPG
+  1,108 to 1,791 B/min.
+* **The rest of the gap is unexplained.** Under the first rule both setups ran at about the same
+  measured S:N, yet four of five bench MPG trials fall under the harness's slowest of 20, and
+  four of five MPP trials under its median. The version is ruled out: no link, PHY or host-port
+  commit lies between beta.25 and beta.32, and beta.25 on this harness gave 1,945 and 1,649 B/min
+  (rate review 6). Not checked: what Winlink Express's B2F handshake and reply times add over the
+  harness's host stand-in, and what the real-time chain (virtual cables, the PC's timing) costs.
+
+Which noise reference the weak-signal goal uses is a method decision, not settled here. The
+three studies compare candidates with this baseline as paired ratios at one operating point, so
+their verdicts hold either way; absolute figures wait for that decision.
 
 ## Files
 
