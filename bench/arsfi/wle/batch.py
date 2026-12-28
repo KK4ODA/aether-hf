@@ -261,12 +261,18 @@ class Bench:
             inbox = rc / rcall / "Messages"
             before = {p.name for p in inbox.glob("*.mime")}
             s.press_start()
+            pressed = now()
+            # ARDOP's copies have held a call for longer than 20 s after Start (2026-12-28);
+            # the trial's time runs from the call, so a late call costs the trial nothing
             wait_for(
                 "the call",
                 lambda: self.called(s.log_since(marks_s), scall, rcall),
-                20,
+                90 if self.tnc == "ardop" else 20,
                 0.5,
             )
+            late = (now() - pressed).total_seconds()
+            if late > 20:
+                self.note(f"{name}: the call went out {late:.0f} s after Start")
             seen.call_placed = True
             connect = self.connect_time(run_dir, sender) or now()
             row["connect_utc"] = utc(connect)
@@ -537,7 +543,7 @@ class Bench:
         progress = self.out / "progress.txt"
         while True:
             rows = tr.read_rows(self.csv)
-            todo = tr.owed(points, rows)
+            todo = tr.owed(points, rows, self.args.retries)
             if not todo:
                 progress.write_text(tr.progress_line(points, rows, utc(now()), "finished") + "\n")
                 self.note("batch finished")
@@ -656,6 +662,12 @@ def main() -> int:
     run.add_argument(
         "--stop-on-fault", action="store_true", help="stop at the first automation fault"
     )
+    run.add_argument(
+        "--retries",
+        type=int,
+        default=tr.RETRIES,
+        help="tries again after an automation fault (a fault is not a trial)",
+    )
     comp = sub.add_parser("compose", help="make the sender's template for one payload size")
     comp.add_argument("size", type=int)
     comp.add_argument("--sender", choices=("a", "b"), default="a", help="whose template")
@@ -682,7 +694,13 @@ def main() -> int:
             help="the harness's two daemons, or a modem over the virtual cables",
         )
         p.add_argument("--snr", help="cable: override the point's S:N ('none': the level run)")
-        p.set_defaults(allow_live=False, stop_file=None, template_a=None, stop_on_fault=False)
+        p.set_defaults(
+            allow_live=False,
+            stop_file=None,
+            template_a=None,
+            stop_on_fault=False,
+            retries=tr.RETRIES,
+        )
     args = ap.parse_args()
     bench = Bench(args)
     if args.command == "check-ui":

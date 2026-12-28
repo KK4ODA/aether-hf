@@ -245,7 +245,9 @@ def append_row(path: Path, row: dict) -> None:
         writer.writerow({k: row.get(k, "") for k in FIELDS})
 
 
-def owed(points: list[Point], rows: list[dict]) -> list[tuple[Point, int, int]]:
+def owed(
+    points: list[Point], rows: list[dict], retries: int = RETRIES
+) -> list[tuple[Point, int, int]]:
     """(point, trial, attempt) for every trial a batch still has to run, in order. A trial is
     done once it has a counted row, or once its automation faults have used the retry."""
     out = []
@@ -255,7 +257,7 @@ def owed(points: list[Point], rows: list[dict]) -> list[tuple[Point, int, int]]:
             if any(r["outcome"] in COUNTED for r in mine):
                 continue
             faults = sum(1 for r in mine if r["outcome"] == AUTOMATION)
-            if faults > RETRIES:
+            if faults > retries:
                 continue
             out.append((point, trial, faults + 1))
     return out
