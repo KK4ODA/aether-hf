@@ -275,3 +275,19 @@ Reported always: each arm's aggregate at both references against 1,500 B/min, wi
 caveat (paired ratios only), the in-trial S:N, the seeds, radiated overlaps. A failing pass line
 stops that arm; it is explained with a trace before anything changes, and nothing is retuned
 between runs.
+
+## 10. Amendment: 15 frames, not 16 (2026-12-28, before any corrected run)
+
+The 16-frame room of §9 cannot work. A header states how many frames follow it in four bits, so
+it holds 0 to 15, and a header followed by 16 data frames states 0. The slave then answers about
+a second into the master's 17-second transmission. The harness showed it on the R1+L16 arm: 776
+radiated overlaps in 40 trials, about 20 a session, each the slave's reply (0.46 s or 1.54 s)
+keyed at the start of a 16-frame transmission. The R1 arm alone had none. The R1+L16 and L16
+results are withdrawn (moved to `study3-harness/withdrawn-r1+l16-a2-count-wrap/`; the L16 run
+was stopped).
+
+The switch becomes `l15`: the largest fast room is 15 data frames, the most a header can state.
+Its daemon is `aetherd-ws3b` (SHA-256 `faa37654…`), the same tree with that one number changed;
+with the switch unset it is beta.32 as before. The arms are now L15 and R1+L15, with every pass
+line, draw count, reference and step of §9 unchanged. The arithmetic ceiling of §8 for longer
+transmissions falls a little: 15 frames where 16 were assumed.

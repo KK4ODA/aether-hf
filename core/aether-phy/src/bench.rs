@@ -2,7 +2,7 @@
 //! Bench-only switches of the weak-signal study 3 (`docs/research/weak-signal/03-reply.md` §9).
 //!
 //! `AETHER_WS3` holds a comma-separated list of tokens, read once. Unset, nothing here changes
-//! anything. `r1`: the 2 300 Hz air's floor control frame is [`R1`]. `l16`: a fast session's
+//! anything. `r1`: the 2 300 Hz air's floor control frame is [`R1`]. `l15`: a fast session's
 //! largest room is 16 frames (read by `aether-link`). Never in a release.
 
 use std::sync::OnceLock;

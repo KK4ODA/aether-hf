@@ -569,18 +569,20 @@ pub const FAST_MAX_DATA: usize = 12;
 /// of its frames fill the 30 s a key may last), the ordinary family's in three larger steps.
 pub const FAST_ROOMS: [u8; 8] = [0, 1, 2, 3, 4, 5, 8, FAST_MAX_DATA as u8];
 
-/// Study 3's longer transmissions (bench only, `AETHER_WS3=l16`): the largest room is 16 frames,
-/// the protocol's ceiling (the window and the count field). Unset, [`FAST_MAX_DATA`].
+/// Study 3's longer transmissions (bench only, `AETHER_WS3=l15`): the largest room is 15 frames,
+/// the protocol's ceiling. A header's count of frames to follow is four bits (0-15), so 16 data
+/// frames after a header wrap to 0 and the slave answers into the transmission (found by the
+/// harness, 03-reply.md §10). Unset, [`FAST_MAX_DATA`].
 #[must_use]
 pub fn fast_max_data() -> usize {
-    static L16: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let on = *L16.get_or_init(|| {
+    static L15: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *L15.get_or_init(|| {
         std::env::var("AETHER_WS3")
             .unwrap_or_default()
             .split(',')
-            .any(|t| t.trim().eq_ignore_ascii_case("l16"))
+            .any(|t| t.trim().eq_ignore_ascii_case("l15"))
     });
-    if on { 16 } else { FAST_MAX_DATA }
+    if on { 15 } else { FAST_MAX_DATA }
 }
 
 /// [`FAST_ROOMS`] with its last room [`fast_max_data`].
