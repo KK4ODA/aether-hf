@@ -66,6 +66,34 @@ sequence 0, 0, 2, 3 as the engine does.
 * **Fine pass.** 400 fresh frames (seeds not used in the coarse pass) on each deciding rung, at
   the three S:N values. Only the fine pass's numbers enter a prediction.
 
+## 4a. Amendment before the coarse pass (2026-12-28)
+
+Written after the arms were built and checked on 24 frames at 0 dB (debugging, not a result), and
+before the coarse pass.
+
+* **Mode naming.** ADR-0164's dense receiver names a frame from its first pilot symbol (42 chips)
+  and calls it dense only above a share of 0.75 of the carriers' magnitude. At 0 dB on MPG it
+  named none of rung 7's D8 twins, though the best sequence was the right one in 15 of 16. So the
+  D arms name a frame by another rule: dense when the best dense sequence correlates more than the
+  best ordinary one does on the same chip symbols, then the runner-up retry that `decode_sync`
+  makes (all arms, W0 too). On one chip symbol that rule still misnamed 3 of 29 of today's LONG
+  frames as dense, so two arms carry the chips on a second full pilot symbol, at data symbol 16:
+  **D8x2c** (1,454 cells, ×1.236) and **D12x2c** (1,520, ×1.293). D8x2 with a plain second pilot
+  symbol is dropped: the same cells as D8x2c and the weaker naming. D8 and D12 stay in the coarse
+  pass, named from one symbol, as a record.
+* **Today's frames through the arms' receivers.** A D arm's receiver also hears today's LONG
+  frames. Each D grid's receiver gets today's rungs 7 to 12 at the A2 point on both channels,
+  100 frames (`--long`); a rung that decodes fewer first copies than W0's beyond the binomial
+  noise (two standard errors) is a loss.
+* **The coarse grid.** Arms W0, W1, D8, D8x2c, D8x2c:rate, D12, D12x2c, D12x2c:rate. S:N in A2
+  terms: −1.5, 0 and +1.5 dB (the A2 point) and −7, −5.5 and −4 dB (the equal-peak point, OFDM
+  5.5 dB harder: `--ref tone` at 0 dB is `--ref ofdm` at −5.5). Rungs 7 to 12 at the A2 values, 7
+  to 10 at the equal-peak values; rung 13 is left out (16-QAM 1/2 at rung 14 carries its bytes in
+  the same air), and rungs 14 to 16 enter the fine pass only if the deciding-rung rule names them.
+  100 payloads a point, up to 4 copies (a copy goes only for a payload not yet whole), 4 frames a
+  transmission, 4 s between transmissions. Coarse seeds are 1 to 999, one a point, recorded with
+  each row; fine-pass seeds start at 100001.
+
 ## 5. The prediction
 
 For a rung with payload B bytes a frame: p_k is the share of blocks whole after k copies (k = 1 to

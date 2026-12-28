@@ -3,7 +3,7 @@
 
     python -I ionos_frames.py --rung R --profile MPG|MPP|WGN --snr S --payloads N
         [--per-tx F] [--copies K] [--ref ofdm|tone] [--gap SECONDS] [--seed N]
-        [--arm w0|w1] [--llr OUT.npz]
+        [--arm w0|w1|d8|d8x2|d12[:rate]] [--llr OUT.npz]
 
 The shared frame-level tool of the weak-signal studies (docs/research/weak-signal/00-method.md
 §3.3). A transmission is F frames back to back at 48 kHz audio, RMS 0.25, as the link sends
@@ -22,7 +22,9 @@ Prints one JSON line: decoded[k] = payloads whole after k+1 copies. --llr keeps,
 received, its own rate-dematched LLR buffer before combining (llr<payload>_<copy>), and its
 equalised data symbols and their noise variances (sym…, nv…), for studies that combine or
 deinterleave otherwise. Frames are found by the real detector; a frame the detector misses has
-no entry. --arm w1 is the LONG receiver with the Wiener estimate (no change on the air).
+no entry. --arm w1 is the LONG receiver with the Wiener estimate (no change on the air); d8, d8x2 and d12
+send the rung's modulation and code rate on that grid (arms.py), ":rate" keeping LONG's bytes at
+a lower code rate.
 """
 from __future__ import annotations
 
@@ -38,7 +40,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "model"))
 from aether_model.phy.passband import AudioToBaseband  # noqa: E402
-from aether_model.phy.pipeline import Modem  # noqa: E402
+from aether_model.phy.pipeline import MODE_RETRY_CONFIDENCE, Modem  # noqa: E402
 from aether_model.waveform import WIDE_2300  # noqa: E402
 
 HELPER = ROOT / "bench/arsfi/ionos-stream/target/release/ionos-stream"
@@ -50,6 +52,7 @@ BLOCK = 960
 DELAY = 1920
 FS_AUDIO = 48000
 DECIM = 6
+DEBUG = bool(__import__("os").environ.get("IONOS_FRAMES_DEBUG"))
 
 
 def through(audio: np.ndarray, profile: str, seed: int, noise: float) -> np.ndarray:
@@ -77,9 +80,25 @@ def noise_power(profile: str, snr_db: float, ref: str, frame_ms: float) -> float
     return noise * (10 ** (TONE_GAIN_DB / 10) if ref == "tone" else 1.0)
 
 
+def arms_names() -> tuple[str, ...]:
+    return ("d8", "d8x2", "d8x2c", "d12", "d12x2c")
+
+
 def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, copies: int = 1,
         ref: str = "ofdm", gap_s: float = 4.0, seed: int = 1, arm: str = "w0",
-        keep_llr: dict | None = None) -> dict:
+        keep_llr: dict | None = None, genie: bool = False,
+        long: bool = False) -> dict:
+    asked = rung
+    if arm.split(":")[0] in tuple(arms_names()):
+        import sys
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import arms
+
+        grid, _, spend = arm.partition(":")
+        arms.install(grid, spend or "bytes")
+        if not long:
+            rung = arms.twin(rung)
     modem = Modem(WIDE_2300)
     if arm == "w1":
         modem.rx.channel_estimator = "wiener"
@@ -117,9 +136,13 @@ def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, cop
     want_all = np.array([s // DECIM for _, _, s, _ in sent])
     offset = 0
     if len(starts):
-        cands = [st - w for st in starts[:8] for w in want_all[:8] if abs(st - w) < 2000]
-        cands = cands or [0]
-        offset = min(cands, key=lambda o: np.sum(np.min(np.abs(starts[:, None] - (want_all + o)[None, :]), axis=0) > 40))
+        # every start against every frame sent near it; the offset that puts most of the sent
+        # frames within 40 samples of a detection wins (a false detection, or a missed frame,
+        # among the first few no longer decides it)
+        diff = starts[:, None] - want_all[None, :]
+        cands = np.unique(diff[np.abs(diff) < 2000]) if np.any(np.abs(diff) < 2000) else [0]
+        offset = int(min(cands, key=lambda o: int(np.sum(
+            np.min(np.abs(starts[:, None] - (want_all + o)[None, :]), axis=0) > 40))))
     buffers: dict[int, np.ndarray | None] = {}
     whole_at: dict[int, int] = {}
     named_right = named = 0
@@ -136,14 +159,32 @@ def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, cop
         sync = min(syncs, key=lambda q: abs(q.start - want))
         if abs(sync.start - want) > 40:
             continue
+        rv_sent = RV_SEQUENCE[c % len(RV_SEQUENCE)]
         try:
-            frame = modem.rx.receive(seg, sync)
-            payload, buf = modem.decode_frame(frame, buffers.get(i))
-        except (ValueError, IndexError):
+            truth = modem.rx.pre.chip_index(modem.air.ladder[rung].mode.index, rv_sent)
+            frame = modem.rx.receive(seg, sync, hypothesis=truth if genie else None)
+            try:
+                payload, buf = modem.decode_frame(frame, buffers.get(i))
+            except (ValueError, IndexError):
+                payload, buf = None, None
+            if payload is None and not genie and frame.mode_confidence < MODE_RETRY_CONFIDENCE:
+                # the receiver's own retry of the runner-up (mode, rv), as decode_sync does
+                alt = modem.rx.receive(seg, sync, hypothesis=frame.chip_runner_up)
+                try:
+                    p2, b2 = modem.decode_frame(alt, buffers.get(i))
+                except (ValueError, IndexError):
+                    p2, b2 = None, None
+                if p2 is not None:
+                    frame, payload, buf = alt, p2, b2
+            if buf is None:
+                continue
+        except (ValueError, IndexError) as err:
+            if DEBUG:
+                print(f"frame {i} copy {c}: {err!r}", file=sys.stderr)
             continue
         named += 1
         named_right += int(modem.air.rung_of(frame.mode) == rung
-                           and frame.rv == RV_SEQUENCE[c % len(RV_SEQUENCE)])
+                           and frame.rv == rv_sent)
         if keep_llr is not None:
             own = buf if buffers.get(i) is None else modem.decode_frame(frame, None)[1]
             keep_llr[f"llr{i}_{c}"] = np.asarray(own)
@@ -153,7 +194,7 @@ def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, cop
         if payload is not None and payload[:n] == data[i]:
             whole_at[i] = c
     decoded = [sum(1 for c in whole_at.values() if c <= k) for k in range(copies)]
-    return {"rung": rung, "profile": profile, "snr": snr, "ref": ref, "arm": arm,
+    return {"rung": asked, "sent_rung": rung, "profile": profile, "snr": snr, "ref": ref, "arm": arm, "genie": genie, "long": long,
             "payloads": payloads, "per_tx": per_tx, "copies": copies, "gap_s": gap_s,
             "seed": seed, "bytes": n, "decoded": decoded, "named": named,
             "named_right": named_right, "seconds": round(time.time() - t_run, 1)}
@@ -172,10 +213,14 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--arm", default="w0")
     ap.add_argument("--llr")
+    ap.add_argument("--long", action="store_true",
+                    help="with a d arm: send today's LONG rung to the arm's receiver")
+    ap.add_argument("--genie", action="store_true",
+                    help="tell the receiver the mode and RV (to explain a loss, never to decide)")
     a = ap.parse_args()
     keep = {} if a.llr else None
     print(json.dumps(run(a.rung, a.profile, a.snr, a.payloads, a.per_tx, a.copies, a.ref,
-                         a.gap, a.seed, a.arm, keep)))
+                         a.gap, a.seed, a.arm, keep, a.genie, a.long)))
     if keep is not None:
         np.savez_compressed(a.llr, **keep)
 
