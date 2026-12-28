@@ -788,6 +788,8 @@ quiet leaves the signal inside the sound card's own noise.
     [Identifying in the data signal](../user/fcc-regulatory-controls.md#identifying-in-the-data-signal).
     When your station decodes the other station's closing identifier, it knows that session is
     over and can answer or make the next call at once, where it would otherwise wait about 10 s.
+    Calling back a station whose identifier came in Morse, Aether waits out that station's 10 s,
+    as before.
   - **Morse**: your callsign as a tone, at the **Morse speed** below. It takes several seconds.
     To go back to Morse, choose **Morse** here and press **Save**. A station whose settings were
     saved with **Morse** keeps Morse after the update.

@@ -2029,11 +2029,15 @@ def fm_relayed(
     return run
 
 
-def closing_hold_ends() -> list[Recorder]:
+def closing_hold_ends(morse_slave: bool = False) -> list[Recorder]:
     """ADR-0127 §12: the slave decodes its master's closing identifier and its closing hold ends
     there, so the master's next call, made once its identifier is over, is answered at its first
-    quick try."""
-    a, b, ra, rb = _pair(WIDE, identifier_s=5.5, identify_by="data")
+    quick try. With a slave in Morse the master cannot tell it ends its hold, and its call back
+    waits out the slave's worst case."""
+    if morse_slave:
+        a, b, ra, rb = _pair(WIDE, identifier_s=5.5, sender={"identify_by": "data"})
+    else:
+        a, b, ra, rb = _pair(WIDE, identifier_s=5.5, identify_by="data")
     rng = random.Random(61)
     sim = TwoStationSim(a, b, snr_db=10.0, seed=61)
     a.connect("KK4XYZ")
@@ -2141,6 +2145,7 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     # a decoded closing identifier ends the slave's closing hold (ADR-0127 §12); last, for the
     # same reason
     "closing-hold-ends": closing_hold_ends,
+    "closing-hold-morse-slave": lambda: closing_hold_ends(morse_slave=True),
 }
 
 

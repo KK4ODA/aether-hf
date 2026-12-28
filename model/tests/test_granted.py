@@ -1484,8 +1484,8 @@ def test_a_call_after_a_decoded_closing_identifier_is_answered_at_its_first_try(
     air: str, method: str
 ) -> None:
     """ADR-0127 §12: a slave whose master's closing identifier it decoded knows the session is
-    over and answers the master's next call at once. Under Morse, which it cannot decode, its
-    closing hold runs its worst case and the first try falls inside it."""
+    over and answers the master's next call at once. Under Morse neither decodes the other's: the
+    master waits out the slave's closing hold before its first try, which is answered too, later."""
     a, b = _pair(AIRS[air], identifier_s=5.5, identify_by=method)
     sim = TwoStationSim(a, b, snr_db=10.0, seed=31)
     sent = _on_air(sim)
@@ -1498,6 +1498,7 @@ def test_a_call_after_a_decoded_closing_identifier_is_answered_at_its_first_try(
         sim.run(until=t)
     t += 0.5
     sim.run(until=t)
+    b_hold = b._hold_until
     before = len(sent[0])
     a.connect("KK4XYZ", heard_db=10.0)  # heard strong a minute ago: quick OFDM tries
     while a.state is not State.CONNECTED and t < sim.t + 120.0:
@@ -1505,10 +1506,49 @@ def test_a_call_after_a_decoded_closing_identifier_is_answered_at_its_first_try(
         sim.run(until=t)
     assert a.state is State.CONNECTED
     tries = [tx for tx in sent[0][before:] if _kind(tx) == "data"]
+    assert len(tries) == 1, len(tries)
+    first = sim.radiated(0)[before]
+    id_end = sim.radiated(0)[before - 1][1]
     if method == "data":
-        assert len(tries) == 1, len(tries)
+        assert first[0] < id_end + 2.0, (first, id_end)
     else:
-        assert len(tries) >= 2, len(tries)
+        assert first[0] >= b_hold - 1.0, (first, b_hold)
+    assert sim.overlaps() == []
+
+
+@pytest.mark.parametrize("air", ["2300", "500"])
+def test_a_call_back_to_a_morse_slave_waits_out_its_closing_hold(air: str) -> None:
+    """ADR-0127 §12: a master whose slave's identifier it did not decode in the data signal
+    (Morse, an older build, a lost frame) calls it back only once that slave's closing hold can
+    be over, so the first try is not refused."""
+    a, b = _pair(AIRS[air], identifier_s=5.5, identify_by="data")
+    b.set_identify_by("morse")
+    sim = TwoStationSim(a, b, snr_db=10.0, seed=31)
+    sent = _on_air(sim)
+    a.connect("KK4XYZ")
+    sim.run(until=40.0)
+    a.disconnect()
+    t = sim.t
+    while b.state is not State.IDLE and t < 200.0:
+        t += 0.05
+        sim.run(until=t)
+    b._closing_peer = ""  # a slave on a build before ADR-0127 §12 keeps its hold whole
+    b_hold = b._hold_until
+    while (a.state is not State.IDLE or a.identifier_owed) and t < 200.0:
+        t += 0.05
+        sim.run(until=t)
+    t += 0.5
+    sim.run(until=t)
+    before = len(sent[0])
+    a.connect("KK4XYZ", heard_db=10.0)
+    while a.state is not State.CONNECTED and t < sim.t + 120.0:
+        t += 0.05
+        sim.run(until=t)
+    assert a.state is State.CONNECTED
+    tries = [tx for tx in sent[0][before:] if _kind(tx) == "data"]
+    assert len(tries) == 1, len(tries)
+    assert b.state is State.CONNECTED
+    assert b._hold_until == b_hold or sim.radiated(0)[before][0] >= b_hold - 1.0
     assert sim.overlaps() == []
 
 
