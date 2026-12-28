@@ -109,6 +109,28 @@ the 15 % calibration (`00-method.md` §3.5): W0's prediction at the A2 point aga
 delivery of the beta.32 baseline's harness runs (from the spreading study, which runs them for all
 three studies). Until then the numbers are reported as decode curves.
 
+## 5a. The calibration's two quantities, fixed before any candidate is predicted (2026-12-28 16:40Z)
+
+Written after the beta.32 baseline came in and W0's MPG A2 rows of the coarse pass were read, and
+before any D arm's rows were read or any prediction was made for a candidate.
+
+* **F/T** is the baseline's data frames sent a second, pooled: every trial's data frames (the
+  sender's sidecar, measurement frames left out) over the time from its first to its last data
+  frame, the median over the trials: **MPG 0.614, MPP 0.594 frames a second**. The medians of F
+  and T taken apart (12/17.5 and 11/15.7) give 0.686 and 0.701, which overstate it: the trials
+  with more frames a transmission are not the ones with the longer exchanges.
+* **The steady delivery** is the rate between the moments 10 % and 90 % of a trial's bytes were
+  delivered (the receiver's sidecar: data frames decoded alone or by combining), the median over
+  the trials: **MPG 2,110 B/min, MPP 1,788 B/min** (19 trials each with both sidecars). It leaves
+  out the call, the first rung choice and the last, part-full transmission.
+* **W0's prediction** weights each rung's predicted bytes a frame sent (B·p_4/E) by the share of
+  data frames the baseline sent at that rung (its table), over the rungs the coarse pass has (7 to
+  12 on MPG: 96.6 % of the frames). At the fine pass the same weights apply to the fine-pass rows.
+  A candidate's prediction uses the same F/T and, for a fair comparison at fixed rate control, the
+  same weights over its twin rungs, and is also reported at its best single rung.
+* For the record, the baseline's bytes delivered a data frame sent are 54.2 (MPG) and 50.5 (MPP);
+  W0's coarse figure on MPG is 61.5. The model sees no rate-control tries, re-encodes or pieces.
+
 ## 6. Equal peak
 
 The method asks that a candidate be "not lower than the baseline's at the equal-peak point". A
