@@ -5642,6 +5642,10 @@ iframe.print-frame {
   color: inherit;
 }
 
+.reg-bands {
+  margin-top: var(--s2);
+}
+
 table.reg-view {
   width: 100%;
   margin-top: var(--s2);

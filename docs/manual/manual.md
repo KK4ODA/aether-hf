@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.106.0 |
+| **Version** | 1.107.0 |
 | **Updated** | 2026-12-28 |
 | **Describes** | Aether 0.3.0-beta.31 |
 | **Licence** | CC BY 4.0 |
@@ -572,8 +572,9 @@ settings.
   file chosen, in its own words.
 - **What this station may do**: under the file and class chosen, who wrote the file and whether a
   local ham has checked it, whether and where the station may run unattended, whether it may pass
-  messages for other people, and a table of each band with your privileges, its data segments and
-  where unattended operation is allowed, all in kHz. Each line's tooltip names the rule it comes
+  messages for other people, and, folded under **Band by band** until you click it, a table of
+  each band with your privileges, its data segments and where unattended operation is allowed,
+  all in kHz. Each line's tooltip names the rule it comes
   from; **Rules file** opens the regulator's own text. Safe mode shows only its own sentences.
 - **Sideband**: USB, the convention for data. On LSB the signal lands below the dial, mirrored.
 - **Field log**: your grid (six characters lets the log work out distances), rig, power in watts
@@ -584,7 +585,7 @@ settings.
   a 200 W radio down for data is easy, and that much power into a mobile antenna puts RF into
   the CAT cable.
 
-![Setup step 1 under the US file for a General licensee: What this station may do says KK4ODA checked the file on 25 December 2026, that unattended operation is allowed only in the automatic segments, that messages for others may go to 49 countries, and lists each band's privileges, data segment and unattended range in kHz](screens/setup-rules.png)
+![Setup step 1 under the US file for a General licensee: What this station may do says KK4ODA checked the file on 25 December 2026, that unattended operation is allowed only in the automatic segments, that messages for others may go to 49 countries, and Band by band, closed, holds the table of each band's privileges, data segment and unattended range in kHz](screens/setup-rules.png)
 
 *Figure 15. Setup step 1: what this station may do under the rules file and class chosen.*
 
@@ -2699,3 +2700,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.104.0 | 2026-12-27 | [Recording the radio's audio](#recording-the-radios-audio): a recording is written in the background, so a slow disk no longer holds up the radio; audio the disk falls more than a minute behind on is saved as silence, and the Log and the recording say so (ADR-0168). |
 | 1.105.0 | 2026-12-27 | [Step 5](#step-5-application-settings): **Interface size**, 80 % to 200 %, and **Ctrl +**, **Ctrl −** and **Ctrl 0**, for a window that looks small on a high-DPI screen (issue #73). |
 | 1.106.0 | 2026-12-28 | [Radios](#radios): each window's top bar shows its radio's control port beside the air (*Aether FM · 8525*), the number a program such as RadioPost needs for that radio. |
+| 1.107.0 | 2026-12-28 | [Step 1](#step-1-callsign-and-rules): the table of bands under *What this station may do* is folded under **Band by band**, closed until clicked, so the field log stays in view. |

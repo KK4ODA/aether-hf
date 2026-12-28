@@ -132,10 +132,13 @@ const CHECKS = [
       if (box.hidden) return out.concat(["What this station may do is hidden under the US file"]);
       if ($("reg-view-check").dataset.check !== "checked") out.push("the file's line is not marked checked");
       if (!$("reg-view-check").textContent.startsWith("Checked by KK4ODA")) out.push("the file's line says " + $("reg-view-check").textContent);
-      for (const id of ["reg-view", "reg-view-check", "reg-view-automatic", "reg-view-third", "reg-view-table"])
+      for (const id of ["reg-view", "reg-view-check", "reg-view-automatic", "reg-view-third", "reg-view-bands", "reg-view-table"])
         if (!$(id).title && !$(id).closest("[title]")) out.push(id + " has no tooltip");
       const classes = [...$("reg-license").options].map((o) => o.value).filter(Boolean);
       if (classes.join() !== "extra,advanced,general,technician,novice") out.push("the classes are " + classes.join());
+      if ($("reg-view-bands").hidden) out.push("the band table's fold is hidden under the US file");
+      if ($("reg-view-bands").open) out.push("the band table starts open");
+      if ($("reg-view-bands-summary").textContent !== "Band by band (" + $("reg-view-body").rows.length + " bands)") out.push("the fold's heading says " + $("reg-view-bands-summary").textContent);
       const rows = () => [...$("reg-view-body").rows].map((r) => r.cells[0].textContent);
       if (!rows().includes("20 m")) out.push("no 20 m row for a General: " + rows().join());
       $("reg-license").value = "technician";
@@ -146,7 +149,7 @@ const CHECKS = [
       $("reg-profile").dispatchEvent(new Event("change"));
       await sleep(400);
       if (box.hidden) out.push("safe mode hides the box");
-      else if (!$("reg-view-table").hidden) out.push("safe mode shows a table of bands");
+      else if (!$("reg-view-bands").hidden) out.push("safe mode shows a table of bands");
       if (!$("reg-view-automatic").textContent.includes("No automatic control")) out.push("safe mode says " + $("reg-view-automatic").textContent);
       $("reg-profile").value = "none";
       $("reg-profile").dispatchEvent(new Event("change"));

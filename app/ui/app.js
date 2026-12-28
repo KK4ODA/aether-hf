@@ -7350,7 +7350,10 @@ async function loadRegView(fillClasses, keepClass) {
   $("reg-view-third").textContent = view.third_party?.sentence ?? "Not said by this rules file.";
   const body = $("reg-view-body");
   body.replaceChildren();
-  $("reg-view-table").hidden = !(view.bands ?? []).length;
+  // the table folds (closed until opened): fourteen rows pushed the field log off the screen
+  const bands = view.bands ?? [];
+  $("reg-view-bands").hidden = !bands.length;
+  $("reg-view-bands-summary").textContent = `Band by band (${bands.length} ${bands.length === 1 ? "band" : "bands"})`;
   for (const band of view.bands ?? []) {
     const row = document.createElement("tr");
     const cells = [
