@@ -142,3 +142,93 @@ the noise rose by 1 dB. With more noise the link sends more tone frames (5.5 dB 
 and those raise the data way's mean square. So a fixed offset taken from one run does not hold
 the in-trial reading at 0 dB: the per-point rule and the link's choice of rungs move together.
 Which reference defines 0 dB for the weak-signal goal is the author's decision.
+
+## Which level is 0 dB: the decision for the author (2026-12-28)
+
+**Recommendation: keep 0 dB where Appendix A2 sets it, at each modem's own mean square measured
+on a clean path before the trial, and report equal peak power beside it.** Drop the per-point
+data-frame rule. That reverses the author's decision of 2026-12-27 for the bench's weak rerun, so
+it is his to make. No new run went into this section.
+
+### What ARSFI's text says
+
+The governing text is ARSFI's *Modem acceptance standard* of 3 December 2026, Appendix A2:
+
+> "Calibrate before scoring. At each receive input, measure the mean-square signal with noise
+> disabled and the mean-square noise with the signal muted. Use active transmit audio and
+> average fading power over a representative interval or ensemble."
+>
+> "Keep the noise fixed during a trial."
+>
+> "Verify each nominal point to within ±1 dB in both directions."
+>
+> "Use the same profile and SNR target for both directions."
+
+Path B (§2) and the weak screen (A3) ask for "0 dB in each of MPG and MPP" and to "begin every
+call at 0 dB".
+
+The text fixes three things: the S:N is a ratio of mean squares, the signal is measured with the
+noise off before scoring, and the noise then stays fixed. It is silent on four:
+
+* **Which audio is "representative"** for a modem whose frames differ in power. Aether's tone
+  frames run 5.5 dB above its OFDM frames, and the mix depends on the S:N. A clean path carries
+  almost only OFDM frames.
+* **What "verify" is checked against.** It does not say the S:N read during a trial must fall
+  within ±1 dB. Read with "calibrate before scoring", the check is the calibration's.
+* **Peak power.** The words peak, PEP and crest factor do not appear. Two modems at the same mean
+  square can need radios of very different peak power.
+* **Who measures the modem's level** on ARSFI's own IONOS SIM, whose S/N reference is not stated.
+
+### Three ways to set 0 dB
+
+**1. Each modem's own mean square on a clean path (A2 read literally).** The bench's first rule
+and the harness's `--reference ofdm --back ofdm`. For Aether it is the OFDM frames' level (a clean
+400 kB transfer reads within 0.5 dB of it on both channels, `bench/arsfi/weak/RESULTS.md`).
+
+* *A real station limited by peak power:* its OFDM frames' average sits about 5.5 dB under its
+  peak and its tone frames reach the peak, so the tone frames do arrive 5.5 dB above the OFDM
+  average, as on the air. Across modems the rule counts the average only, so it flatters a
+  high-crest modem against a constant-envelope one.
+* *Aether and the other modems:* each is measured at its own level by the same rule, and none
+  under noise. Aether's louder tone frames count in its favour, as they would on the air.
+* *Figures:* no published figure changes. It is the rule of the README's VARA comparison (Aether
+  MPG 1,573 and MPP 1,489, VARA 1,328 and 1,458), of the submission's weak screen (MPG 1,621, MPP
+  1,753 on Winlink Express, beta.26), and of this baseline's 1,945 and 1,648. The unpublished
+  weak runs of 2026-12-28 on the real-time bench used rule 2 and would be set aside; one other
+  modem's weak points would be run again at rule 1, about 2.5 hours.
+
+**2. The data frames' mean square during a trial (the per-point rule).** Noise set so that a
+calibration trial's own data way reads 0 dB, then fixed.
+
+* *A real station limited by peak power:* no station sets its noise from its own traffic. The rule
+  describes no radio.
+* *Aether and the other modems:* it treats them unequally. A modem at one power level reads the
+  same under rules 1 and 2. Aether reads louder the more tone frames it sends, so it gets more noise
+  exactly when it falls back, and the target moves with the draw: the per-point run above, set
+  from a 20-draw median, still read 2.15 and 2.55 dB in trial, and a single calibration trial reads
+  anywhere from 0.26 to 5.00 dB. It also rests on the in-trial reading, which A2 does not ask for.
+* *Figures:* every weak figure changes. Aether's harness falls to 1,362 and 1,240 B/min, under
+  1,500 on both channels, so the README's weak "Pass" and the submission's weak screen would need
+  the same rerun. The bench needs Aether's MPG trials 4 and 5 and both channels' MPP, about 6 hours.
+
+**3. Equal peak power.** 0 dB is the mean square of a constant-envelope signal at the radio's
+peak; each modem's average then sits its own crest factor lower. For Aether that is noise set
+against its tone frames (`--reference tone`).
+
+* *A real station limited by peak power:* this is that station. A 100 W radio gives every modem
+  the same peak, and the average each gets is what it gets on the air.
+* *Aether and the other modems:* fair to all, but it needs each modem's crest factor in the bench's
+  own audio chain. The other modems' are not measured; they could be read from their bench
+  recordings without a new trial. It is not ARSFI's rule, so it cannot decide a pass.
+* *Figures:* none exists for this build. The last is beta.24 on the harness, MPG 901 and MPP 914
+  B/min (2026-12-22). Study 1's one open lead (rungs 7 and 8 and the tone floor) lives here.
+
+### Why rule 1
+
+It is ARSFI's text, so it decides the submission, and it measures every modem the same way before
+any noise. Rule 2 departs from the text, moves with the modem's own mix, and penalizes the frames a
+modem sends louder because they are robust. Rule 3 answers another question, what a peak-limited
+radio gets, which users care about; it belongs beside rule 1 in every weak result, labelled, as the
+study method already asks. Rule 1's weak point is A2's silence on a "representative interval": a
+clean path shows almost no tone frames. This project's reading is the within-0.5 dB check against
+the OFDM frames in both directions; ARSFI's own test on its SIM settles it.
