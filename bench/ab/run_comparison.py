@@ -88,7 +88,18 @@ def main() -> int:
     ap.add_argument("--trials", type=int, default=5)
     ap.add_argument("--daemon", type=Path, default=BETA26, help="Aether's daemon")
     ap.add_argument("--runs", type=Path, default=BENCH / "runs")
+    ap.add_argument(
+        "--calibrate",
+        default=",".join(sorted(CALIBRATED)),
+        help="modems whose noise is calibrated at every point (the 04:15Z rule)",
+    )
+    ap.add_argument(
+        "--suffix",
+        default="",
+        help="appended to the counted batch's name, so a rerun under another rule is kept apart",
+    )
     args = ap.parse_args()
+    calibrated = set(filter(None, args.calibrate.split(",")))
     modems = args.modems.split(",")
     points: list[tr.Point] = []
     for spec in args.points.split(","):
@@ -116,13 +127,16 @@ def main() -> int:
                 "--copy-b", str(BENCH / copy_b),
                 "--templates", str(BENCH / templates),
             ]  # fmt: skip
-            if modem in CALIBRATED:
+            if modem in calibrated:
                 levels = calibrate(modem, point, args, env, clients + common)
                 if levels is None:
                     with log.open("a", encoding="utf-8") as f:
                         f.write(f"{stamp} stopped: calibration failed at {point.name} {modem}\n")
                     return 3
                 env["AETHER_AB_LEVELS"] = str(levels)
+                if stop.exists():
+                    # the batch checks its stop file only after a trial: do not start one
+                    return 0
             done = subprocess.run(
                 [
                     sys.executable,
@@ -134,7 +148,7 @@ def main() -> int:
                     "--modem",
                     f"cable-{modem}",
                     "--batch",
-                    f"count-{modem}",
+                    f"count-{modem}{args.suffix}",
                     "--stop-on-fault",
                     "--copy-a",
                     str(BENCH / copy_a),
