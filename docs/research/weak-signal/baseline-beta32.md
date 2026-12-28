@@ -89,6 +89,25 @@ Which noise reference the weak-signal goal uses is a method decision, not settle
 three studies compare candidates with this baseline as paired ratios at one operating point, so
 their verdicts hold either way; absolute figures wait for that decision.
 
+## Second baseline at the per-point reference (registered before its run)
+
+Written 2026-12-28 16:00Z, before the run, at the coordinator's request, so the studies can be
+read at both references.
+
+* **Target.** The bench's per-point rule carried onto the harness: per channel, the noise in both
+  directions is raised by the data way's in-trial S:N measured at the first rule's 0 dB, so that
+  the data frames' mean square reads 0 dB. One pass, no iteration, as the bench does.
+* **Offset.** The median over this page's 20 trials of the data way's measured S:N
+  (`channel.json` `ionos.a_to_b.snr_db`): MPG 1.18 dB, MPP 0.99 dB. The bench takes one
+  calibration trial; one trial here would have read 2.33 dB (MPG, seed 400) or 0.63 dB (MPP,
+  seed 401) out of a spread of 0.26 to 5.00 dB, so the median is used and the spread is said.
+* **Run.** The same daemon and seeds: `link_weak.py --seeds 20 --jobs 3 --reference ofdm --back
+  ofdm --snr -1.18 --only MPG`, and `--snr -0.99 --only MPP`.
+* **Check.** Report the new trials' median data-way S:N per channel. More noise sends more tone
+  frames, which are louder, so the median is expected above 0 dB; it is reported as measured,
+  not tuned again.
+* **Read.** Goodput and rung use as above, and each study's paired ratios at both references.
+
 ## Files
 
 * `/mnt/project-files/weak-signal/baseline-beta32/`: `results.csv` (the harness's rows),
