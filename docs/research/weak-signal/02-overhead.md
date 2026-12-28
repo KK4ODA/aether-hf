@@ -252,3 +252,18 @@ harder one, as follows:
   frame carried as many bytes as W0's mean OFDM frame (an upper bound on the dilution, since a
   tone frame carries less).
 * The screen's ×1.10 is applied to the diluted ratio.
+
+**Result.** D12x2c still passes at the per-point reference; D8x2c and D8x2c:rate pass on MPP only
+by a hair. The per-point baseline's mix is MPG tone rungs 9.0 %, OFDM rungs 7–12 90.6 %; MPP tone
+20.0 %, OFDM 80.0 % (rung 7 15.5 % and 17.2 %, rung 8 14.7 % and 15.9 %). Rungs 7 and 12 come
+from the coarse rows where the fine pass has none.
+
+| Arm | MPG, OFDM rungs | MPG, diluted | MPP, OFDM rungs | MPP, diluted |
+|---|---|---|---|---|
+| D12x2c | ×1.295 | ×1.269 | ×1.198 | ×1.158 |
+| D8x2c | ×1.289 | ×1.263 | ×1.132 | ×1.105 |
+| D8x2c:rate | ×1.182 | ×1.165 | ×1.128 | ×1.102 |
+
+The gain shrinks at this reference because a fifth of MPP's frames are tone frames, which the
+arms do not change, and the low rungs gain less than rungs 9–11. The recommendation of §8
+stands: D12x2c, with D8x2c as its fallback.
