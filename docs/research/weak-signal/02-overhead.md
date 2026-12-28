@@ -199,9 +199,9 @@ best single rung's bytes a frame sent against W0's best.
 
 The mix covers rungs 8–11 for D8x2c and D12x2c on MPG (83.6 % of the baseline's data frames),
 8–12 for the others (89.4–90.9 %). The gain is mostly the cells: D12x2c carries 1,520 data cells a
-frame against 1,176 (×1.29), D8x2c 1,454 (×1.24). First copies decode at least as often as W0's at
-every rung but one (D12x2c MPG rung 9 at −1.5 dB, 169 against 127 is above; none is below by
-more than a few frames), so the sparser grid costs nothing measurable in estimation on these
+frame against 1,176 (×1.29), D8x2c 1,454 (×1.24). No arm's first copies fall more than 2 frames in 400 below
+W0's at any rung and S:N (the lowest: D12x2c MPP rung 8 at −1.5 dB, 99 against 101), and most are
+above, so the sparser grid costs nothing measurable in estimation on these
 channels at these S:N values. Spending the cells on a lower code rate (":rate") decodes more first
 copies (MPG 0 dB rung 11: 114 of 400 against 41) but carries less a frame than spending them on
 bytes; with HARQ, bytes win.
