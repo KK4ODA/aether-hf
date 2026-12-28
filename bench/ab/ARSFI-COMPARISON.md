@@ -81,3 +81,13 @@ read only against this text; a change to it is a new decision, written here with
   failures come from ARDOP_Win or from the bench's audio path; ARDOP's weak points; then the rerun.
   (3) ARDOP's results are not published until the split test explains the failures; by Section 3
   its trials, failures included, count as run.
+- 2026-12-28 03:50Z, the split test (no noise, WGN, two trials each way, not counted; the TNCs'
+  debug logs counted): through the channel tool (`runs/split-channel`) 42 of 117 data bursts did
+  not decode whole; with each TNC's capture set straight to the other's playback cable, no
+  channel tool in the path (`runs/split-patch`, the templates' TNC files patched for the test and
+  put back after), 19 of 80. The failed bursts read -0.3 to 8.4 dB in ARDOP's own S:N on a path
+  with no noise. So the failures are not the channel tool's: they come from ARDOP_Win 1.9.5.622 on
+  this PC through the virtual cables, which carried VARA HF's and Aether's trials too. By Section 3
+  ARDOP's trials count as run; its results stay unpublished as decided at 13:09Z on 2026-12-27.
+  A first attempt at the patched run was not patched (the batch restores each copy from its
+  template) and is kept as `runs/split-patch.not-patched`.

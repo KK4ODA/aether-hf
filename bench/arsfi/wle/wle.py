@@ -209,6 +209,8 @@ class Copy:
         if not self.ui.press(menu, "Open Session:"):
             raise AutomationError("Open Session: not pressed")
         self.session = wait_for(f"{self.call} session window", self._session_window, 30)
+        # a window just made can still be untitled: wait for its title, then judge it
+        wait_for("the session window's title", lambda: self.ui.text(self.session).strip(), 10)
         title = self.ui.text(self.session)
         if not title.strip().endswith(self.call):
             raise AutomationError(f"session window holds another callsign: {title!r}")
