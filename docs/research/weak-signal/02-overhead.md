@@ -94,6 +94,25 @@ before the coarse pass.
   transmission, 4 s between transmissions. Coarse seeds are 1 to 999, one a point, recorded with
   each row; fine-pass seeds start at 100001.
 
+## 4b. The fine pass's arms and rungs (written 2026-12-28 18:00Z, before the fine pass)
+
+Written while the coarse pass was finishing. Its 0 dB A2 rows were seen for about two thirds of
+the points; the rule below is applied to all of them by `scratch/pick.py`, unchanged by what the
+rest show.
+
+* **Arms.** W0, and up to three D arms: those whose coarse mix-weighted prediction (§5a) at the
+  A2 point is at least ×1.10 W0's on both MPG and MPP, the three best by the smaller of the two
+  ratios. W1 is the receiver-only arm and is carried by the same rule.
+* **Rungs.** Per arm and channel, the coarse best rung at the A2 point by bytes a frame sent and
+  the rungs either side, joined with W0's baseline rungs 8 to 11 (each at least 10 % of the
+  baseline's data frames), within 7 to 12, at most five, nearest the best rung first. For every
+  arm this keeps the rungs that carry most of the baseline's frames, so the mix weighting of §5a
+  covers about nine tenths of them; the cover is reported with each prediction.
+* **S:N.** The three A2 values. At equal peak (−5.5 dB here), the rungs whose coarse first copy
+  decoded at least 10 % of its frames, at most three; where none does, the coarse rows stand and
+  the report says the controller would be on the tone floor there for every arm alike.
+* Seeds from 100001, one a point. 400 payloads a point, the coarse pass's other settings.
+
 ## 5. The prediction
 
 For a rung with payload B bytes a frame: p_k is the share of blocks whole after k copies (k = 1 to

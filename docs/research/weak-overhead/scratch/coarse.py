@@ -42,9 +42,9 @@ def key(p: dict) -> tuple:
     return (p["arm"], p["profile"], p["snr"], p["rung"], p["long"])
 
 
-def one(p: dict) -> dict:
+def one(p: dict, payloads: int = 100) -> dict:
     cmd = [sys.executable, "-I", str(HERE / "ionos_frames.py"), "--rung", str(p["rung"]),
-           "--profile", p["profile"], "--snr", str(p["snr"]), "--payloads", "100",
+           "--profile", p["profile"], "--snr", str(p["snr"]), "--payloads", str(payloads),
            "--copies", "4", "--per-tx", "4", "--gap", "4", "--seed", str(p["seed"]),
            "--arm", p["arm"], *(["--long"] if p["long"] else [])]
     res = subprocess.run(cmd, capture_output=True, text=True, check=False)
