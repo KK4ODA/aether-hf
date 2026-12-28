@@ -122,3 +122,18 @@ It would need its own screen and the author's decision.
 Costs, for the record, had a candidate passed: a long or spread group delivers nothing until the
 whole transmission is read (up to 12 s of latency a block); a message shorter than N frames
 gains nothing; and the protocol would need the count of frames fixed before the first is sent.
+
+## 6. Added point at the per-point reference (registered 2026-12-28 20:55Z, before its run)
+
+The second baseline (baseline-beta32.md) moves the link down: at the per-point reference rungs 7
+and 8 carry 30 to 33 % of data frames (A2: about 20 %) and tone rung 5 6 to 17 %. Those are the
+rungs where this screen saw a gain, so the A2 verdict may not hold there. One more screen point,
+registered before it runs:
+
+* Arms plain, spread_r, long_r (the whole-group arms lost at every rung and are left out); N = 12;
+  rungs 7, 8, 9, 10, 11; five seeds a point; everything else as §3.
+* Noise: the per-point offsets of the second baseline, MPG at -1.18 dB and MPP at -0.99 dB on
+  the OFDM reference.
+* Verdict as §4: each arm at its best rung against plain's best rung, bytes delivered per frame
+  sent. +5 % on either channel reopens the study (the method's §5 line); under it the "no"
+  stands at both references. The equal-peak point and tone rung 5 stay out of this screen.
