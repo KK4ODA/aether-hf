@@ -156,8 +156,6 @@ Fixed before any run, for every candidate of the three studies.
 * **The 500 Hz air**, unless a study says otherwise in its own file before its runs.
 * **The radio path** (AGC, ALC, keying delay): the harness has none. The equal-peak reference
   stands in for a transmitter's peak limit only.
-* **Other modems' numbers.** ARDOP Burst's bench results stay out of this repository, its pull
-  requests and issues, by the author's decision; its published design is cited, never its code.
 
 ## 7. Where results go
 
