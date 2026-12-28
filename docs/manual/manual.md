@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.105.0 |
-| **Updated** | 2026-12-27 |
+| **Version** | 1.106.0 |
+| **Updated** | 2026-12-28 |
 | **Describes** | Aether 0.3.0-beta.31 |
 | **Licence** | CC BY 4.0 |
 
@@ -915,6 +915,13 @@ radio's modem has a control port of its own: 8525 for the first one added, then 
 on, up to eight radios. A program that drives a radio, RadioPost for one, connects to that
 radio's port, and its external programs and KISS ports move up by ten the same way (8310 and
 8110 for the first radio added).
+
+In the full view, each window's top bar shows its radio's control port beside the air, *Aether HF · 8515* or
+*Aether FM · 8525*: the port that window's modem listens on, read from its own connection. In
+RadioPost's **Modem** for that radio it is `ws://127.0.0.1:8525/v1`. A program that says it
+cannot reach the modem there is pointed at the wrong radio, or that radio's window is closed:
+closing a radio's window stops its modem. The top bar's tooltip says the same, and that external
+programs and KISS programs use other ports (step 5).
 
 The radios added are listed under **Other radios** at the foot of step 2:
 
@@ -2691,3 +2698,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.103.0 | 2026-12-26 | Setup step 2: **Inverted** beside a serial keying line, for an interface whose line is on in receive and off to transmit (`invert` under `[ptt]`). |
 | 1.104.0 | 2026-12-27 | [Recording the radio's audio](#recording-the-radios-audio): a recording is written in the background, so a slow disk no longer holds up the radio; audio the disk falls more than a minute behind on is saved as silence, and the Log and the recording say so (ADR-0168). |
 | 1.105.0 | 2026-12-27 | [Step 5](#step-5-application-settings): **Interface size**, 80 % to 200 %, and **Ctrl +**, **Ctrl −** and **Ctrl 0**, for a window that looks small on a high-DPI screen (issue #73). |
+| 1.106.0 | 2026-12-28 | [Radios](#radios): each window's top bar shows its radio's control port beside the air (*Aether FM · 8525*), the number a program such as RadioPost needs for that radio. |

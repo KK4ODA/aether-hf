@@ -7049,12 +7049,32 @@ function airChanged() {
 let airTitled = null;
 let airShown = "hf";
 
+/// The header names the control port this window's modem listens on, the number RadioPost's
+/// Modem or Radio needs for this radio: the port the panel's own connection reached, so it is
+/// the one in use, never one guessed from the radio's place in the list (8515, 8525, …).
+function showControlPort() {
+  const shown = $("brand-port");
+  if (!shown) return;
+  let port = null;
+  try {
+    const url = new URL(endpoint());
+    port = url.port || (url.protocol === "wss:" ? "443" : "80");
+  } catch {
+    port = null;
+  }
+  shown.hidden = port == null;
+  if (port == null) return;
+  shown.textContent = `· ${port}`;
+  shown.title = `The control port this radio's modem listens on: in RadioPost, this radio is ws://127.0.0.1:${port}/v1. External programs and KISS programs use other ports (Setup step 5)`;
+}
+
 /// The main window's title names its air and its radio (Setup step 1's **Rig**), as an added
 /// radio's window does ("Aether — HF, FTDX10"); an added radio's window is titled by the shell.
 function applyAirTitle(air = airShown) {
   airShown = air;
   const rig = String(liveConfig?.operator?.rig ?? "").trim();
   const title = `Aether — ${air === "fm" ? "FM" : "HF"}${rig ? `, ${rig}` : ""}`;
+  showControlPort();
   if (title === airTitled) return;
   airTitled = title;
   // the header's name says which air this window's modem runs, in every window

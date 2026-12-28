@@ -198,6 +198,9 @@ const CHECKS = [
       if ($("radio-bandwidth-row").hidden) out.push("Bandwidth is hidden on HF");
       if ($("brand-air")?.textContent !== "HF") out.push("the header names the air " + $("brand-air")?.textContent + " on an HF station");
       if (!$("brand-air")?.title) out.push("the header's air has no tooltip");
+      if ($("brand-port")?.hidden) out.push("the header does not show the control port");
+      if ($("brand-port")?.textContent !== "· " + location.port) out.push("the header's port reads " + $("brand-port")?.textContent + ", the page is on " + location.port);
+      if (!$("brand-port")?.title.includes("ws://127.0.0.1:" + location.port + "/v1")) out.push("the port's tooltip does not give RadioPost's address");
       $("wz-air").value = "fm";
       $("wz-air").dispatchEvent(new Event("change", { bubbles: true }));
       await new Promise((r) => setTimeout(r, 100));

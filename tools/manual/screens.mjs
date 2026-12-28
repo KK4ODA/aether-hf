@@ -1643,7 +1643,12 @@ function serve() {
                              "cache-control": "no-store"});
     response.end(await readFile(file));
   });
-  return new Promise((done) => server.listen(0, "127.0.0.1", () => done(server)));
+  // on the first radio's control port where it is free, since the header shows the port the page
+  // was served from (8515 in every picture); any free port when an Aether already holds it
+  return new Promise((done) => {
+    server.once("error", () => server.listen(0, "127.0.0.1", () => done(server)));
+    server.listen(8515, "127.0.0.1", () => done(server));
+  });
 }
 
 // ── Chrome over the DevTools protocol ────────────────────────────────────────────────────────
