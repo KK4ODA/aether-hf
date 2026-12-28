@@ -109,7 +109,7 @@ the 15 % calibration (`00-method.md` §3.5): W0's prediction at the A2 point aga
 delivery of the beta.32 baseline's harness runs (from the spreading study, which runs them for all
 three studies). Until then the numbers are reported as decode curves.
 
-## 5a. The calibration's two quantities, fixed before any candidate is predicted (2026-12-28 16:40Z)
+## 5a. The calibration's two quantities, fixed before any candidate is predicted (2026-12-28 16:13Z)
 
 Written after the beta.32 baseline came in and W0's MPG A2 rows of the coarse pass were read, and
 before any D arm's rows were read or any prediction was made for a candidate.
