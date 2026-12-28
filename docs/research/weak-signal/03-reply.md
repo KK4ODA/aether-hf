@@ -231,3 +231,47 @@ One turn of a weak exchange is a header, its frames, two gaps (0.8 s) and a floo
 a 150 B turn (2 frames) 6.5 s becomes 4.8 s (x1.35); 1 kB (11 frames) 16.0 s becomes 14.3 s
 (x1.12); 4 kB about x1.10. A B2F exchange of short turns sits near the 150 B figure. This is the
 largest gain the study has found, and it is still a model figure.
+
+## 9. The harness A/B (registered 2026-12-28, before any run)
+
+The author's go of 2026-12-28 17:40Z: build a bench-only daemon with the 1.5 s reply and longer
+transmissions, then run the harness.
+
+### 9.1 What is built
+
+One build of v0.3.0-beta.32's tree (its `core/` unchanged until this study's commit), with an
+environment switch read once at start, `AETHER_WS3`, a list of tokens. Unset, the daemon is
+beta.32 byte for byte; both stations of a trial run the same setting.
+
+* **`r1`.** On the 2 300 Hz air the floor's control frame is R1 (`tone100-control`: 7 bytes,
+  the fast 100 Bd data symbols between the floor's sync blocks, 1.52 s), for every frame that
+  goes as a floor control frame: headers, answers, acceptances, `DISC` and the data
+  identifier. The engine's timing takes R1's length. The family rule (`_wants_floor`) is
+  unchanged. The 500 Hz air keeps its floor. R1's sync pattern is the 500 Hz air's pattern 25,
+  which a 2 300 Hz detector never looks for; a product would need patterns of its own.
+* **`l16`.** A fast session's largest room is 16 frames, not 12: `FAST_ROOMS` becomes
+  0, 1, 2, 3, 4, 5, 8, 16. Sixteen is the protocol's ceiling: the acknowledgement bitmap and the
+  window are 16 frames, and the count field holds 15 to follow. 24-frame rooms need a wider
+  bitmap, a longer control frame and so a new frame format: not a bench switch. They stay
+  arithmetic (§8.4), scaled now by what 16 shows.
+
+Arms: **OFF** (switch unset), **R1**, **L16**, **R1+L16**.
+
+### 9.2 Runs and order
+
+1. **Equivalence.** OFF, 3 draws a channel at the A2 point, on study 1's seeds. Each trial's
+   time within 5 % of study 1's same-seed trial, or the build is not beta.32 and nothing runs.
+2. **The A2 point.** R1, L16 and R1+L16, `link_weak.py --reference ofdm --back ofdm`, 20 draws
+   a channel on study 1's seeds (400 + 1000k on MPG, 401 + 1000k on MPP), paired with study 1's
+   beta.32 trials. The pass line is the method's harness pass (§5): aggregate ratio at least 1.10
+   on both MPG and MPP, every trial delivered; 1.05 to 1.10 is a narrow miss for the author.
+3. **Equal peak.** OFF and every arm that passed step 2 or missed narrowly, `--reference tone
+   --back tone`, 20 draws a channel, the same seeds. Pass: ratio at least 0.97 on both.
+4. **No loss.** For every arm still standing: the method's §4 sets, its bounds and reruns,
+   against OFF from this build on the same draws.
+5. **Short messages.** For every arm still standing: §6's harness measure.
+
+Reported always: each arm's aggregate at both references against 1,500 B/min, with study 1's
+caveat (paired ratios only), the in-trial S:N, the seeds, radiated overlaps. A failing pass line
+stops that arm; it is explained with a trace before anything changes, and nothing is retuned
+between runs.
