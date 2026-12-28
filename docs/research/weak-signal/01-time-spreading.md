@@ -92,7 +92,7 @@ Rung by rung (N = 12, ratio to plain at the same rung):
 | Rung | MPG spread_r | MPG long_r | MPP spread_r | MPP long_r |
 |---:|---:|---:|---:|---:|
 | 7 | 1.096 | 1.110 | 1.160 | 1.207 |
-| 8 | 1.019 | 1.120 | 0.977 (1 run) | not run |
+| 8 | 1.019 | 1.096 | 0.939 | 0.968 |
 | 9 | 1.006 | 1.036 | 0.976 | 0.961 |
 | 10 | 1.034 | 1.043 | 0.972 | 0.971 |
 | 11 | 0.973 | 0.980 | 1.008 | 1.017 |
@@ -100,8 +100,8 @@ Rung by rung (N = 12, ratio to plain at the same rung):
 What the numbers say:
 
 * **The gain lives where the link does not go.** Spreading and long words raise first copies
-  where a frame alone is close to decoding (rung 7: 84 to 94 % on MPG, 81 to 100 % on MPP).
-  There they deliver 10 to 21 % more a frame. But rung 7 carries 39 to 46 B a frame against
+  where a frame alone is close to decoding (rung 7, where plain decodes 84 % of first copies on MPG and 81 % on MPP; long words 94 and 100 %).
+  There they deliver 10 to 21 % more a frame (rung 8 on MPG too, 10 %). But rung 7 carries 39 to 46 B a frame against
   rung 11's 63 to 72, so it is never the best rung at this point.
 * **At the rungs the link uses, HARQ already takes the time diversity.** At rungs 10 and 11 a
   first copy seldom decodes in any arm (0 to 20 %). Each block then decodes by combining copies
