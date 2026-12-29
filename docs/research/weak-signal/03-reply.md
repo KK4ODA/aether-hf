@@ -318,7 +318,11 @@ faster), goodput ratios the arm's over the baseline's (over 1 is faster).
 |---|---|---|---|---|---|
 | R1 | x1.066 (2,073 B/min) | x1.168 (1,926) | 40/40 | 0 | narrow miss on MPG |
 | R1 + 15-frame rooms | x1.173 (2,282) | x1.164 (1,919) | 40/40 | 0 | passes |
+| 15-frame rooms alone | x1.045 (2,033) | x1.006 (1,658) | 40/40 | 0 | misses |
 | R1 + 16-frame rooms (withdrawn, §10) | x0.843 | x0.902 | 39/40 | 776 | count wrap |
+
+The rooms alone change little because the floor's 3.2 s replies still take most of each
+exchange; with R1 the reply shrinks and the longer transmissions then carry MPG from x1.066 to x1.173.
 
 ### 12.1a Equal peak (32 kB, noise against tone frames both ways, 20 draws, against the switch off on the same seeds)
 
