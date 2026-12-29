@@ -89,7 +89,16 @@ GRIDS = {
         "c8x2c", data_symbols=32, dense=True, every=8, step=8, plain=(16,), chipped=True,
         moving=True,
     ),
+    # study 2c (§13): LONG's pilot pattern through the moving receiver, for the reading only
+    "c4m": Grid(
+        "c4m", data_symbols=32, dense=True, every=4, step=4, plain=(8, 16, 24), chipped=True,
+        moving=True,
+    ),
 }
+
+READINGS: list[tuple[float, float]] = []
+"""Study 2c (§13): each frame received, its Doppler pick and delay window (read, never used by
+a grid that does not move)."""
 
 DOPPLERS_HZ = (1.0, 3.0, 6.0, 10.0, 20.0)
 """Study 2b: the Doppler spreads (2 sigma) a `moving` grid's time filter may be made for."""
@@ -232,6 +241,11 @@ class GridReceiver(D.DenseReceiver):
         if layout.moving:
             in_time = _moving_in_time(flat, held, pg, ratio, self.p.symbol_period_s)
         self.doppler_hz = getattr(in_time, "doppler_hz", None)
+        if self.doppler_hz is None:
+            # study 2c: read the pick on a grid whose filter keeps its own design
+            self.doppler_hz = _moving_in_time(
+                flat, held, pg, ratio, self.p.symbol_period_s
+            ).doppler_hz
         symbols = np.arange(n)
         grid = np.empty((n, len(pg)), dtype=np.complex128)
         left = 0.0
@@ -247,6 +261,7 @@ class GridReceiver(D.DenseReceiver):
         saved, self.grid = self.grid, pg
         delay = self._delay_window(rows, left)
         self.grid = saved
+        READINGS.append((float(self.doppler_hz), float(delay)))
         among = self._across(pg[:, None] - pg[None, :], delay)
         among = among + left * np.eye(len(pg))
         towards = self._across(pg[:, None] - self.carriers[None, :], delay)

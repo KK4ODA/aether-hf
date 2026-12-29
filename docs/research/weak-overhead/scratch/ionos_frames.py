@@ -86,7 +86,7 @@ MODEL_PROFILES = ("awgn", "good", "moderate", "poor", "nvis", "flutter", "low-mo
 
 
 def arms_names() -> tuple[str, ...]:
-    return ("d8", "d8x2", "d8x2c", "d12", "d12x2c", "c6x2c", "c8x2c")
+    return ("d8", "d8x2", "d8x2c", "d12", "d12x2c", "c6x2c", "c8x2c", "c4m")
 
 
 def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, copies: int = 1,
@@ -166,6 +166,10 @@ def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, cop
     buffers: dict[int, np.ndarray | None] = {}
     whole_at: dict[int, int] = {}
     named_right = named = 0
+    readings = []  # study 2c: [copy, payload, Doppler pick Hz, delay window ms] a frame read
+    reads = None
+    if arm.split(":")[0] in tuple(arms_names()):
+        reads = arms.READINGS
     for i, c, s, e in sent:
         if i in whole_at:
             continue
@@ -203,6 +207,8 @@ def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, cop
                 print(f"frame {i} copy {c}: {err!r}", file=sys.stderr)
             continue
         named += 1
+        if reads:
+            readings.append([c, i, reads[-1][0], round(reads[-1][1] * 1000, 2)])
         named_right += int(modem.air.rung_of(frame.mode) == rung
                            and frame.rv == rv_sent)
         if keep_llr is not None:
@@ -217,7 +223,7 @@ def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, cop
     return {"rung": asked, "sent_rung": rung, "profile": profile, "snr": snr, "ref": ref, "arm": arm, "genie": genie, "long": long,
             "payloads": payloads, "per_tx": per_tx, "copies": copies, "gap_s": gap_s,
             "seed": seed, "cfo": cfo, "bytes": n, "decoded": decoded, "named": named,
-            "named_right": named_right, "seconds": round(time.time() - t_run, 1)}
+            "named_right": named_right, "readings": readings, "seconds": round(time.time() - t_run, 1)}
 
 
 def main() -> None:
