@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.108.0 |
-| **Updated** | 2026-12-28 |
+| **Version** | 1.109.0 |
+| **Updated** | 2026-12-29 |
 | **Describes** | Aether 0.3.0-beta.34 |
 | **Licence** | CC BY 4.0 |
 
@@ -600,7 +600,9 @@ refuse, but you remain the control operator.
 
 - **Air**: **HF** for an SSB radio, **FM (beta)** for an FM radio on its data port. A station
   with only an FM radio picks FM here and never sets up an HF one. Saving a change restarts the
-  modem on the new air. Choosing FM sets the rules in step 1 to **None**: the rules check
+  modem on the new air. A profile keeps the air with the sound card and keying, so switching to
+  a profile saved on the other air restarts the modem on that air. A profile saved before
+  version 0.3.0-beta.35 names no air and leaves the air as it runs; save it once to keep its air. Choosing FM sets the rules in step 1 to **None**: the rules check
   knows how much spectrum the HF signals occupy, and not yet the FM ones. On FM, step 4 has no **Bandwidth** and this step no **Radio
   mode**; put the radio in FM or its data FM mode yourself. On an Icom use FM-D: in plain FM an
   Icom transmits the input its DATA OFF MOD menu names, often the microphone, and the Log says
@@ -2708,3 +2710,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.106.0 | 2026-12-28 | [Radios](#radios): each window's top bar shows its radio's control port beside the air (*Aether FM · 8525*), the number a program such as RadioPost needs for that radio. |
 | 1.107.0 | 2026-12-28 | [Step 1](#step-1-callsign-and-rules): the table of bands under *What this station may do* is folded under **Band by band**, closed until clicked, so the field log stays in view. |
 | 1.108.0 | 2026-12-28 | [Step 4](#step-4-modem-settings): **Identify by** is **Data signal** by default for a new station, and says how to go back to Morse; a decoded closing identifier ends the wait before the next call (ADR-0127 §12). |
+| 1.109.0 | 2026-12-29 | [Step 2. Radio interface](#step-2-radio-interface): a profile keeps the **Air**, and switching to a profile of the other air restarts the modem on it; a profile saved before names none and leaves the air as it runs. |

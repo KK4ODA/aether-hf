@@ -211,10 +211,10 @@ pub const RULES: &[Rule] = &[
         ..rule("radio.identify_by")
     },
     Rule {
-        scope: Scope::Machine,
         options: &["hf", "fm"],
-        why: "a modem runs the air of the radio it is wired to: a profile switched to must not \
-              change it (ADR-0112)",
+        why: "a profile carries the radio's air with its sound card and keying, so switching to \
+              an FM profile runs the FM air; a profile saved before it carried one keeps the \
+              air running (ADR-0112 §2.5)",
         ..rule("radio.air")
     },
     Rule {

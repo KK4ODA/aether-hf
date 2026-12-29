@@ -5100,7 +5100,8 @@ function describeMissing(missing) {
 }
 
 /// The changes a profile load made that matter on the air, said with their values: the
-/// transmit level (in dB), the radio control, the bandwidth, the devices, the callsign and the rules.
+/// transmit level (in dB), the radio control, the air, the bandwidth, the devices, the callsign
+/// and the rules.
 function profileChanges(before, after, changed) {
   if (!before || !after) return "";
   const get = (config, key) => key.split(".").reduce((node, part) => node?.[part], config);
@@ -5123,6 +5124,7 @@ function profileChanges(before, after, changed) {
   if (level[0] !== level[1]) said.push(`transmit level ${db(level[0])} → ${db(level[1])}`);
   if (changed.some((key) => key.startsWith("ptt."))) said.push(`radio control ${keying(before)} → ${keying(after)}`);
   for (const [key, name] of [
+    ["radio.air", "air"],
     ["radio.bandwidth", "bandwidth"],
     ["audio.input", "capture"],
     ["audio.output", "playback"],

@@ -88,3 +88,13 @@ installer.
   manual rule.
 - What it removes: nothing yet. What it rules out: a second copy of the shared code, and FM code
   in HF's physical layer.
+
+## 5. Amendment: the air is in profiles (2026-12-29)
+
+The author asked for each profile to keep its air: switching between an HF and an FM profile in
+one window had kept the air of the profile before. `radio.air` was a machine setting, left out of
+profiles on the reasoning that a modem runs the air of the radio it is wired to. A profile already
+carries that wiring (the sound card and the keying), so the air goes with them now: a profile saved
+on FM switches its window's modem to FM, which restarts it. A profile saved before this names no
+air, and loading it leaves the air running rather than taking HF, the default, so a working FM
+setup does not change on a switch (`KEPT_UNLESS_NAMED` in `profile.rs`).
