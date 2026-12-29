@@ -47,6 +47,7 @@ from aether_model.link.frames import (
     GrantKind,
     IdentFrame,
     decode_data,
+    identification_frames,
     is_identification,
 )
 from aether_model.link.granted import Deliver, Event, GrantConfig, GrantedEngine, State, Transmit
@@ -1818,6 +1819,36 @@ def caller_stops() -> list[Recorder]:
     return [ra, rb]
 
 
+def caller_identified() -> list[Recorder]:
+    """A caller that gave its call up without reading the acceptance and identified in data
+    (ADR-0146 §5, KG9NI's call of 2026-12-28): the called station, having read nothing of the
+    session but the call, leaves at once on the identifier and identifies, listening first."""
+    a, b, ra, rb = _pair(WIDE, identify_by="data", identifier_s=3.5)
+    sim = TwoStationSim(a, b, snr_db=-4.0, seed=3, hears=lambda rx, _tx: rx != 0)
+    a.connect("KK4XYZ")
+    t = sim.t
+    while b.state is not State.CONNECTED and t < 200.0:
+        t += 0.1
+        sim.run(until=t)
+    a.abort()
+    b.drain()
+    now = sim.t + 5.0
+    b.tick(now)
+    b.drain()
+    length = b.timing.control_frame_s_for(True)
+    for ident in identification_frames("W4ODA"):
+        frame = SimFrame(
+            Container.CONTROL, 0, 0, -6.0, now, now + length, ident.encode(), 0.0, floor=True
+        )
+        b.on_frame(frame, now + length)
+        now += length
+    b.tick(now + 1.0)
+    b.drain()
+    b.tick(now + 30.0)
+    b.drain()
+    return [ra, rb]
+
+
 def _one_family_pair(**cfg: Any) -> tuple[GrantedEngine, GrantedEngine, Recorder, Recorder]:
     """Two stations on an air of one family (ADR-0119 §2.1): :mod:`aether_model.link.bpsk_air`,
     the throwaway stand-in for FM's, ``floor_*`` empty."""
@@ -2146,6 +2177,9 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     # same reason
     "closing-hold-ends": closing_hold_ends,
     "closing-hold-morse-slave": lambda: closing_hold_ends(morse_slave=True),
+    # a called station whose caller identifies before anything of the session is read (ADR-0146
+    # §5); last, for the same reason
+    "caller-identified": caller_identified,
 }
 
 

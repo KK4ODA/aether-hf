@@ -976,7 +976,8 @@ deadline. The rules, numbered as in the formal specification
     `DISC` on the floor, granting the `DISC_ACK`'s slot, up to three times. A station's link
     timer is four exchanges of the size in use, 45 s at least; a called station that has decoded
     nothing of its caller but the call since its acceptance keeps one exchange, 45 s at least,
-    from the last try it heard (ADR-0146). The master also ends once more than eight slots in a
+    from the last try it heard, and leaves at once when it decodes its caller's identification
+    frame then (ADR-0146). The master also ends once more than eight slots in a
     row have gone silent ("no response").
 11. **Connection** (version 13, ADR-0126). A call is a set number of tries, *N* (the
     operator's setting: 2, 6, 8, 10 or 15; 2 unless set), each the `CONNECT_REQ` in one of three

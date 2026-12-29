@@ -354,7 +354,8 @@ fn dials_of(scan: &Value) -> Vec<u64> {
 #[must_use]
 pub fn disconnect_reason(detail: &str) -> &'static str {
     match detail {
-        "peer disconnected" => "remote",
+        // the caller identified before anything of the session was read (ADR-0146 §5): it left
+        "peer disconnected" | aether_link::CALLER_IDENTIFIED => "remote",
         "closed" | "aborted" | "closed (no DISC_ACK)" => "local",
         "link timeout" | "no response" => "timeout",
         _ => "failure",
@@ -1888,5 +1889,17 @@ impl Bridge {
             out.push(Out::Host(m));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod reason_tests {
+    use super::disconnect_reason;
+
+    #[test]
+    fn a_caller_that_identified_and_left_is_the_remote_ending() {
+        // ADR-0146 §5: the caller gave its call up and identified; the session was not lost
+        assert_eq!(disconnect_reason(aether_link::CALLER_IDENTIFIED), "remote");
+        assert_eq!(disconnect_reason("link timeout"), "timeout");
     }
 }

@@ -195,6 +195,11 @@ outermost parity. The order was 0, 1, 2, 3, under which a frame whose first copy
 could not decode until its fourth: RV 1 and RV 2 decode alone at no SNR, and RV 3 not at all on
 the 36 bit/s tone rung (85 s of tone frames at +5 dB on a 500 Hz path, the scenario harness)."""
 
+CALLER_IDENTIFIED = "caller identified"
+"""How a called station's session ends when the caller's identifier is read before anything of
+the session but the call (ADR-0146 §5): the caller has given up. Not in :data:`LEFT_UNHEARD`:
+the caller never came into the session, so nothing of it is answered afterwards."""
+
 LEFT_UNHEARD = frozenset({"aborted", "closed (no DISC_ACK)", "no response", "link timeout"})
 """How a session ends without the other station's word that it is over: frames of it heard
 afterwards are answered with a DISC (ADR-0052). Each is the reason a session's end is given,
@@ -4411,6 +4416,19 @@ class GrantedEngine:
         if heard is not None and 0.0 <= frame.t_start - heard[1] <= 0.25:
             text = heard[0] + text
         self.actions.append(Event("ident_heard", text))
+        if (
+            self.state is State.CONNECTED
+            and self.role is Role.SLAVE
+            and not self._caller_heard
+            and text == ident_callsign(self.remote_call)
+            and self._up_since is not None
+            and frame.t_start >= self._up_since
+        ):
+            # the caller identified with nothing of the session read here but the call: it gave
+            # the call up without reading the acceptance, and nothing of the session follows
+            # (ADR-0146 §5). This station identifies now, listening first.
+            self._end_session(CALLER_IDENTIFIED)
+            return
         if (
             text == self._closing_peer
             and self.state is State.IDLE
