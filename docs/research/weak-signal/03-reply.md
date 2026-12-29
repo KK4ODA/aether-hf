@@ -320,6 +320,17 @@ faster), goodput ratios the arm's over the baseline's (over 1 is faster).
 | R1 + 15-frame rooms | x1.173 (2,282) | x1.164 (1,919) | 40/40 | 0 | passes |
 | R1 + 16-frame rooms (withdrawn, §10) | x0.843 | x0.902 | 39/40 | 776 | count wrap |
 
+### 12.1a Equal peak (32 kB, noise against tone frames both ways, 20 draws, against the switch off on the same seeds)
+
+| Arm | MPG | MPP | Delivered | Radiated overlaps | Verdict (≥ 0.97) |
+|---|---|---|---|---|---|
+| Switch off | 916 B/min | 890 B/min | 40/40 | 0 | reference |
+| R1 | x1.028 (942) | x1.048 (932) | 40/40 | 0 | passes |
+| R1 + 15-frame rooms | x1.012 (927) | x1.034 (920) | 40/40 | 0 | passes |
+
+At equal peak the link runs on tone rungs, whose transmissions hold 4 frames or fewer, so the
+longer rooms do nothing there; the reply alone gives the 1-5 %.
+
 ### 12.2 No-loss sets (method §4), R1 + 15-frame rooms against the switch off
 
 * **Strong-signal speed points** (ARSFI's nine, 5 draws a point): every point x1.001 to x1.055 in
@@ -351,3 +362,12 @@ faster), goodput ratios the arm's over the baseline's (over 1 is faster).
 
 By §6's line (at least 10 % shorter), the sessions qualify on all four; the 1 kB message itself
 on one of four (MPG at equal peak), 8-9 % on the A2 two.
+
+### 12.4 Verdict
+
+R1 with 15-frame rooms passes every registered line: the A2 point at x1.173 (MPG) and x1.164 (MPP),
+equal peak at x1.012 and x1.034, and every no-loss set, with 0 radiated overlaps in about 580
+runs. Its weak short sessions end 11-21 % sooner. The 500 Hz rule of §4 could not be judged: the
+harness does not repeat itself there. Goodput stays under 1,500 B/min at equal peak (920-942);
+at A2 it is above, but by study 1's caveat only the paired ratios are quoted. Not built for the
+air: R1 borrows the 500 Hz air's sync pattern 25 and both parts need a link protocol change.
