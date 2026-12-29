@@ -583,3 +583,41 @@ every session on LONG. The coordinator asked that the same change leave room for
 1.5 s reply with 15-frame transmissions (03-reply.md §12, on its own branch), which Facundo keeps
 for one combined change; the capability, the switch and a link protocol bump, if one is needed,
 are designed once for both, and study 3's part still needs Facundo's own yes.
+
+### 13.1. The screen's result: one narrow miss, at MPP equal peak (2026-12-29)
+
+**Both switched arms pass six of the seven lines and miss line 2 on MPP by 1 point: ×0.959
+against ×0.97.** By §13 neither passes; the miss goes to Facundo with its numbers, as every narrow
+miss does. The reading did what the rule needs on every path: the first transmission picked
+D12x2c on all 40 slow points and LONG or C6x2c on all 24 fast ones, and the off check and 89 rows
+shared with §12's screen repeat exactly.
+
+| Line | A2 (LONG, D12x2c) | A3 (and C6x2c) | Bound |
+|---|---|---|---|
+| 1 weak MPG 0 dB, by the mix | ×1.322 (2 892 vs 2 188 B/min) | ×1.322 | ≥ ×1.10 |
+| 1 weak MPP 0 dB | ×1.223 (2 468 vs 2 018) | ×1.223 | ≥ ×1.10 |
+| 2 equal peak MPG | ×1.208 | ×1.208 | ≥ ×0.97 |
+| 2 equal peak MPP | **×0.959** | **×0.959** | ≥ ×0.97 |
+| 3 flutter +5 / +10 / +15 dB | ×1.000 each (LONG) | ×1.202 / ×1.400 / ×1.000 | ≥ ×0.97 |
+| 4 ITU Poor 0 / +5 dB | ×1.236 / ×1.339 | same | ≥ ×0.97 |
+| 4 ITU Moderate 0 / +5 dB | ×1.325 / ×1.428 | same | ≥ ×0.97 |
+| 5 high-moderate +10 dB | ×1.000 (LONG) | ×1.000 (LONG) | ≥ ×0.97 |
+| 6 D12x2c reads fast paths as fast | 597 of 600 transmissions | | ≥ 95 % |
+| 6 C6x2c reads high-moderate's delay | | 150 of 150 | ≥ 95 % |
+| 6 D12x2c reads slow paths as slow | 1 084 of 1 087 | | ≥ 90 % |
+
+**The miss.** At −5.5 dB on MPP every OFDM rung of either layout delivers 7 to 11 bytes a frame
+of 46 to 123: W0's best is rung 7 (75 of 100 whole after four copies, 10.9 bytes a frame),
+D12x2c's rung 9 (32 of 100, 10.5); D12x2c's rung 7 got 46 of 100. It is the edge of OFDM, where
+the session runs on the tone floor (§8 and §11), and each count has a binomial spread of about
+±5 of 100. The harness's equal-peak runs of D12x2c (§11) measured MPP ×1.012 with the whole stack
+choosing rungs. The model's line holds an OFDM rung that the session would not choose there.
+
+**A2 against A3.** The same verdict. A3's third layout adds +20 % and +40 % on flutter at +5 and
++10 dB and nothing elsewhere; §13 recommends A2 when the verdicts are equal.
+
+The reading costs little: one Doppler pick per frame from the pilots the receiver already has.
+Smoke runs before the screen (seed 3, 8 payloads, rung 9 on flutter +10 and MPP 0 dB) checked that
+every arm records its readings; nothing in §13 was set from them. Data:
+`/mnt/project-files/weak-signal/study2c-model/` (`screen.jsonl`, `JUDGEMENT.txt`); driver
+`scratch/screen2c.py`, judge `scratch/judge2c.py`.
