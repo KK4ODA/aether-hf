@@ -41,6 +41,10 @@ class Grid(M.FrameLayout):
     chipped: bool = False
     """The full pilot symbols of `plain` carry the mode's chips too, so the mode is named from
     all of them (the sequences are as many symbols long)."""
+    moving: bool = False
+    """Study 2b (§12): the receiver picks the Doppler spread its time filter is made for from
+    the pilots (leave-one-out error over `DOPPLERS_HZ`), and takes the noise as the smaller of
+    the time and the frequency reading, so that a fast-fading channel is not smoothed away."""
 
     @property
     def pilot_symbol_indices(self) -> tuple[int, ...]:
@@ -76,7 +80,24 @@ GRIDS = {
         "d12x2c", data_symbols=32, dense=True, every=12, step=4, plain=(16,), chipped=True
     ),
     "d12": Grid("d12", data_symbols=32, dense=True, every=12, step=4),
+    # study 2b (§12): a fixed comb, so every pilot carrier is seen in every symbol
+    "c6x2c": Grid(
+        "c6x2c", data_symbols=32, dense=True, every=6, step=6, plain=(16,), chipped=True,
+        moving=True,
+    ),
+    "c8x2c": Grid(
+        "c8x2c", data_symbols=32, dense=True, every=8, step=8, plain=(16,), chipped=True,
+        moving=True,
+    ),
 }
+
+DOPPLERS_HZ = (1.0, 3.0, 6.0, 10.0, 20.0)
+"""Study 2b: the Doppler spreads (2 sigma) a `moving` grid's time filter may be made for."""
+
+
+def _in_time_at(doppler_hz: float, symbols, period_s: float):  # noqa: ANN001, ANN202
+    phase = np.pi * doppler_hz / 2.0 * symbols * period_s
+    return np.exp(-2.0 * phase**2)
 
 
 def _modes(grid: Grid, spend: str) -> tuple[M.Mode, ...]:
@@ -165,6 +186,10 @@ class GridReceiver(D.DenseReceiver):
         held[0] = True
         for i in range(1, n):
             held[i, list(layout.pilot_carriers(i))] = True
+        # the carriers the comb visits (for the arms before study 2b, the waveform's own)
+        pg = np.array(sorted(set().union(
+            *(layout.pilot_carriers(i) for i in range(1, n) if i not in layout.plain)
+        )))
 
         raw = demod(sync.cfo_hz)
         both = held[period:] & held[:-period]
@@ -181,11 +206,11 @@ class GridReceiver(D.DenseReceiver):
 
         fourth = 0.0
         count = 0
-        own = np.full((n, len(self.grid)), np.nan)
+        own = np.full((n, len(pg)), np.nan)
         regular = {}
-        for g, k in enumerate(self.grid):
+        for g, k in enumerate(pg):
             at = np.flatnonzero(held[:, k])
-            if 0 < g < len(self.grid) - 1:
+            if 0 < g < len(pg) - 1:
                 at = at[at % period == at[-1] % period]
             regular[g] = at
             v = flat[at, k]
@@ -194,25 +219,37 @@ class GridReceiver(D.DenseReceiver):
             count += len(d4)
             own[at[1:-1], g] = np.abs(v[1:-1] - (v[:-2] + v[2:]) / 2.0) ** 2
         noise = fourth / count / 70.0
+        if layout.moving:
+            # the full pilot symbols' second difference across carriers 40 Hz apart: a channel
+            # that moves fast in time does not raise it
+            full = [0, *layout.plain]
+            d2 = flat[full, 2:] - 2.0 * flat[full, 1:-1] + flat[full, :-2]
+            noise = min(noise, float(np.mean(np.abs(d2) ** 2)) / 6.0)
         power = max(float(np.mean(np.abs(flat[held]) ** 2)) - noise, 1e-12)
         ratio = max(noise / power, D.RIDGE)
 
+        in_time = self._in_time
+        if layout.moving:
+            in_time = _moving_in_time(flat, held, pg, ratio, self.p.symbol_period_s)
+        self.doppler_hz = getattr(in_time, "doppler_hz", None)
         symbols = np.arange(n)
-        grid = np.empty((n, len(self.grid)), dtype=np.complex128)
+        grid = np.empty((n, len(pg)), dtype=np.complex128)
         left = 0.0
-        for g, k in enumerate(self.grid):
+        for g, k in enumerate(pg):
             at = np.flatnonzero(held[:, k])
-            among = self._in_time(at[:, None] - at[None, :]) + ratio * np.eye(len(at))
-            weights = np.linalg.solve(among, self._in_time(at[:, None] - symbols[None, :])).T
+            among = in_time(at[:, None] - at[None, :]) + ratio * np.eye(len(at))
+            weights = np.linalg.solve(among, in_time(at[:, None] - symbols[None, :])).T
             grid[:, g] = weights @ flat[at, k]
             left += float(np.sum(weights**2))
         left *= ratio / grid.size
 
         rows = grid[D.LIKELIHOOD_STRIDE // 2 :: D.LIKELIHOOD_STRIDE] / np.sqrt(power)
+        saved, self.grid = self.grid, pg
         delay = self._delay_window(rows, left)
-        among = self._across(self.grid[:, None] - self.grid[None, :], delay)
-        among = among + left * np.eye(len(self.grid))
-        towards = self._across(self.grid[:, None] - self.carriers[None, :], delay)
+        self.grid = saved
+        among = self._across(pg[:, None] - pg[None, :], delay)
+        among = among + left * np.eye(len(pg))
+        towards = self._across(pg[:, None] - self.carriers[None, :], delay)
         weights = np.linalg.solve(among, towards).T
         h = (grid @ weights.T) * rot
         error = left * float(np.mean(np.sum(weights**2, axis=1))) * power
@@ -228,7 +265,7 @@ class GridReceiver(D.DenseReceiver):
         )
         scatter = 2.0 / float(np.min(np.sum(seen, axis=0)))
         level = D.shaped_levels(level, scatter, float(np.mean(level)))
-        shape = np.exp(np.interp(self.carriers, self.grid, level)) / float(np.mean(np.exp(level)))
+        shape = np.exp(np.interp(self.carriers, pg, level)) / float(np.mean(np.exp(level)))
 
         eq, nv = [], []
         for i in range(1, n):
@@ -254,6 +291,30 @@ class GridReceiver(D.DenseReceiver):
             mode_confidence=named.confidence,
             follows=named.follows,
         )
+
+
+def _moving_in_time(flat, held, grid, ratio: float, period_s: float):  # noqa: ANN001, ANN202
+    """The time correlation of the Doppler spread whose filter predicts each pilot best from the
+    others (the leave-one-out error of the Wiener filter: e_i = (K^-1 y)_i / (K^-1)_ii)."""
+    best = None
+    for doppler in DOPPLERS_HZ:
+        err = 0.0
+        for k in grid:
+            at = np.flatnonzero(held[:, k])
+            y = flat[at, k]
+            kk = _in_time_at(doppler, at[:, None] - at[None, :], period_s)
+            inv = np.linalg.inv(kk + ratio * np.eye(len(at)))
+            e = (inv @ y) / np.real(np.diag(inv))
+            err += float(np.sum(np.abs(e) ** 2))
+        if best is None or err < best[0]:
+            best = (err, doppler)
+    doppler = best[1]
+
+    def in_time(symbols):  # noqa: ANN001, ANN202
+        return _in_time_at(doppler, symbols, period_s)
+
+    in_time.doppler_hz = doppler
+    return in_time
 
 
 def install(arm: str, spend: str = "bytes") -> None:

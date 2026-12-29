@@ -394,3 +394,70 @@ where the receiver measures fast motion. Either is a new
 arm with its own model screen, flutter included, before any harness run. Data:
 `/mnt/project-files/weak-signal/study2-harness/{peak,speed,typical,short,survival}/` (each with
 `JUDGEMENT.txt`); judges `bench/peakjudge.py` and `bench/nolossjudge.py`.
+
+## 12. Study 2b: a fixed comb that follows fast fading (written 2026-12-29, before any run)
+
+The coordinator asked, after §11, for the model study of a fixed version with fast fading added,
+its goal, channels and pass lines written before the first run, and a report before any harness
+run. This section is that record. Nothing below is changed after the first run.
+
+**The goal.** Keep most of the grid's gain on the weak MPG and MPP paths while following 10 Hz
+flutter as LONG does. A pilot carrier must be seen in every symbol (31 ms), as §11 requires.
+
+**The arms.**
+
+| Arm | Pilots | Data cells a frame | Against LONG |
+|---|---|---:|---:|
+| W0 | LONG today: every 4th carrier, full pilot symbols at 0, 8, 16, 24 | 1 176 | ×1.000 |
+| D12x2c | §9's grid: every 12th, moved by 4 a symbol | 1 571 | ×1.336 |
+| C8x2c | every 8th carrier (0, 8, … 56) in every symbol, chipped full pilot symbols at 0 and 16 | 1 519 | ×1.292 |
+| C6x2c | every 6th carrier (0, 6, … 54) and carrier 56 in every symbol, the same full pilot symbols | 1 426 | ×1.213 |
+
+Data cells are counted over the frame's 32 data symbols by the arms' own layouts. C8x2c and C6x2c
+send each rung's modulation and code rate (`spend` "bytes"), as D12x2c did. Their receiver is
+D12x2c's with two changes, both flagged `moving` in `scratch/arms.py`: the time filter is made
+for the Doppler spread, of 1, 3, 6, 10 and 20 Hz (2σ), whose filter predicts each pilot best from
+the others (the Wiener filter's leave-one-out error), where D12x2c's is made for 1 Hz always; and
+the noise is the smaller of the time reading and the full pilot symbols' second difference across
+carriers 40 Hz apart, which fast fading does not raise. Pilot carriers 320 Hz (C8) or 240 Hz (C6)
+apart resolve delays up to 3.1 or 4.2 ms; LONG's 160 Hz resolve 6.2 ms.
+
+**The channels.** The firmware's MPG and MPP, as §4. For fast fading the firmware has no profile,
+so the model's own channel (`aether_model.channel`) on the baseband, its S:N in 3 kHz against the
+frames' mean power (`ionos_frames.py` with a lower-case `--profile`):
+- `flutter` (CCIR flutter: two rays 0.5 ms apart, 10 Hz), with a 25 Hz carrier offset, at +5,
+  +10 and +15 dB: the harness's `15m-equatorial-flutter-2300` path is +10 dB.
+- ITU `poor` (2 ms, 1 Hz) and `moderate` (1 ms, 0.5 Hz) at 0 and +5 dB.
+- `high-moderate` (3 ms, 10 Hz) at +10 dB: reported, not judged (its delay is at C8's limit).
+
+**The points.** Each point is 100 payloads sent 4 times (RV 0, 0, 2, 3), 4 frames a
+transmission, 4 s apart, as §4a's coarse pass. The arms of a point share its seed, so they meet
+the same fading and noise. Rungs 7 to 12 on every channel; at the equal-peak point (−5.5 dB
+against OFDM, as §6) rungs 7 to 10. W0 and the two fixed combs run every channel; D12x2c runs
+flutter only, as the check that the screen can fail. One more cell checks the receiver change
+is off for D12x2c: §4a's coarse D12x2c point at MPG 0 dB rung 9 (seed 369) must give its old
+decodes, 59/95/98/98, exactly.
+
+**The measures.** For a rung: the share whole after the first copy, p₁, and the bytes a frame
+sent, B·p₄/E (§5). On MPG and MPP, a rung mix's delivery is §8's: the beta.32 baseline's rung mix
+(`summarize.py` MIX) over the rungs measured, times the baseline's frames a second.
+
+**The pass lines.** A candidate passes the model screen if it meets all five.
+1. Weak: at A2 0 dB, its delivery by the mix is at least ×1.10 W0's on MPG and on MPP.
+2. Equal peak (−5.5 dB): its best rung's bytes a frame are at least ×0.97 W0's, or both arms'
+   best rungs deliver under a tenth of the payload (both left to the tone floor, as in §8).
+3. Flutter, each of +5, +10 and +15 dB: its best rung's bytes a frame are at least ×0.90 W0's,
+   and on every rung where W0's p₁ is 50 % or more, its p₁ is no more than 10 points under W0's.
+4. ITU Poor and Moderate, each of 0 and +5 dB: its best rung's bytes a frame are at least ×0.97
+   W0's.
+5. The off check above repeats exactly.
+
+D12x2c is expected to fail line 3; if it passes, the screen cannot see what the harness saw, and
+the study stops there. If both fixed combs pass, the recommendation is the one with the larger
+weak gain; if neither passes, the study reports that and stops. Either way the result goes to
+Facundo before any harness run.
+
+Before this section was written, four smoke runs checked that the tool's model-channel path
+works: 12 payloads at flutter +10 dB, rung 9, seed 3, two copies. W0, C8x2c and C6x2c decoded
+12 of 12 first copies and D12x2c 0 of 12. They are not part of the screen (its seeds start at
+200001), and nothing above was set from them. The driver is `scratch/screen2b.py`.

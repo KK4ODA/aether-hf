@@ -80,14 +80,19 @@ def noise_power(profile: str, snr_db: float, ref: str, frame_ms: float) -> float
     return noise * (10 ** (TONE_GAIN_DB / 10) if ref == "tone" else 1.0)
 
 
+MODEL_PROFILES = ("awgn", "good", "moderate", "poor", "nvis", "flutter", "low-moderate",
+                  "low-disturbed", "high-moderate", "high-disturbed")
+"""Lower-case profiles are the model's channel (aether_model.channel), not the firmware's."""
+
+
 def arms_names() -> tuple[str, ...]:
-    return ("d8", "d8x2", "d8x2c", "d12", "d12x2c")
+    return ("d8", "d8x2", "d8x2c", "d12", "d12x2c", "c6x2c", "c8x2c")
 
 
 def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, copies: int = 1,
         ref: str = "ofdm", gap_s: float = 4.0, seed: int = 1, arm: str = "w0",
         keep_llr: dict | None = None, genie: bool = False,
-        long: bool = False) -> dict:
+        long: bool = False, cfo: float = 0.0) -> dict:
     asked = rung
     if arm.split(":")[0] in tuple(arms_names()):
         import sys
@@ -106,6 +111,7 @@ def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, cop
     n = modem.rung_payload_bytes(rung)
     data = [rng.integers(0, 256, n, dtype=np.uint8).tobytes() for _ in range(payloads)]
     gap = np.zeros(int(gap_s * FS_AUDIO), np.float32)
+    frames_bb: list = []
     pieces, sent = [gap], []  # sent: (payload index, copy, start sample at 48 kHz, end)
     pos = len(gap)
     for c in range(copies):
@@ -120,15 +126,29 @@ def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, cop
             for j, i in enumerate(group):
                 s = start + sum(lengths[:j]) * DECIM
                 sent.append((i, c, s, s + lengths[j] * DECIM))
+                frames_bb.append(bb[j])
             pieces += [au, gap]
             pos += len(au) + len(gap)
     audio = np.concatenate(pieces)
     active = np.concatenate([audio[s:e] for _, _, s, e in sent])
     frame_ms = float(np.mean(active.astype(np.float64) ** 2))
     t_run = time.time()
-    y = through(audio, profile, seed, noise_power(profile, snr, ref, frame_ms))
-    rx = AudioToBaseband(WIDE_2300)
-    bb_all = modem.detector.condition(rx.process(y))
+    if profile in MODEL_PROFILES:
+        # study 2b (§12): the model's own channel on the baseband, its S:N in 3 kHz against the
+        # frames' mean power (no firmware, no audio stage)
+        from aether_model.channel import ChannelConfig, HfChannel
+
+        stream = np.zeros(len(audio) // DECIM + 8, np.complex128)
+        for (i, c, s, e), piece in zip(sent, frames_bb, strict=True):
+            stream[s // DECIM : s // DECIM + len(piece)] = piece
+        power = float(np.mean(np.concatenate(frames_bb).__abs__() ** 2))
+        ch = HfChannel(ChannelConfig(profile=profile, snr_db=snr, fs=WIDE_2300.fs_baseband,
+                                     signal_power=power, cfo_hz=cfo, seed=seed))
+        bb_all = modem.detector.condition(ch.process(stream))
+    else:
+        y = through(audio, profile, seed, noise_power(profile, snr, ref, frame_ms))
+        rx = AudioToBaseband(WIDE_2300)
+        bb_all = modem.detector.condition(rx.process(y))
     # where each frame lands in the baseband: found once on the whole stream, by the offset
     # that best fits every sync the detector reports
     syncs_all = modem.detector.detect(bb_all, max_frames=len(sent) + 16)
@@ -196,7 +216,7 @@ def run(rung: int, profile: str, snr: float, payloads: int, per_tx: int = 4, cop
     decoded = [sum(1 for c in whole_at.values() if c <= k) for k in range(copies)]
     return {"rung": asked, "sent_rung": rung, "profile": profile, "snr": snr, "ref": ref, "arm": arm, "genie": genie, "long": long,
             "payloads": payloads, "per_tx": per_tx, "copies": copies, "gap_s": gap_s,
-            "seed": seed, "bytes": n, "decoded": decoded, "named": named,
+            "seed": seed, "cfo": cfo, "bytes": n, "decoded": decoded, "named": named,
             "named_right": named_right, "seconds": round(time.time() - t_run, 1)}
 
 
@@ -217,10 +237,12 @@ def main() -> None:
                     help="with a d arm: send today's LONG rung to the arm's receiver")
     ap.add_argument("--genie", action="store_true",
                     help="tell the receiver the mode and RV (to explain a loss, never to decide)")
+    ap.add_argument("--cfo", type=float, default=0.0,
+                    help="with a model profile: the carrier offset, Hz")
     a = ap.parse_args()
     keep = {} if a.llr else None
     print(json.dumps(run(a.rung, a.profile, a.snr, a.payloads, a.per_tx, a.copies, a.ref,
-                         a.gap, a.seed, a.arm, keep, a.genie, a.long)))
+                         a.gap, a.seed, a.arm, keep, a.genie, a.long, a.cfo)))
     if keep is not None:
         np.savez_compressed(a.llr, **keep)
 
