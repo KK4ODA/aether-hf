@@ -328,3 +328,25 @@ Steps 3 to 5 run only if step 2 passes or misses narrowly. Reported always: the 
 both references beside 1,500 B/min with study 1's caveat (paired ratios are the claim), the
 in-trial S:N, the rung use, the seeds and the radiated overlaps. A failing line stops the arm; it
 is explained with a trace before anything changes, and nothing is retuned between runs.
+
+## 10. The harness A/B: results (2026-12-29)
+
+**At A2's clean-path 0 dB the grid passes R1 on both channels: MPG ×1.345, MPP ×1.216, 40 of 40
+trials delivered, no radiated overlap.** Facundo chose that setting of 0 dB as the main ARSFI figure
+on 2026-12-29 (the equal-peak result goes beside it). This is our own harness, not ARSFI's test.
+
+The build is `bench/study2-grid.patch` on v0.3.0-beta.32 (`docs/research/weak-overhead/bench/`),
+daemon SHA-256 `31f74bf28d114dab76dbfb9cb9ddf6c2a306d29f2e61ea9f7a199509faa4f5f1`. With the switch
+off, `air_identity` prints exactly what beta.32's build prints, and three harness draws a channel
+give study 1's goodput to the byte a minute (MPG 1,854, 2,154, 1,913; MPP 1,692, 1,623, 1,802).
+With it on, every rung of the 2 300 Hz air round-trips with its count, and the receiver's SNR
+reading stays within 0.5 dB of today's from −4 to +30 dB (`tests/study_grid.rs`, AWGN).
+
+| 20 draws, A2 0 dB | beta.32 | grid | ratio | per-draw ratio (median, min, max) |
+|---|---:|---:|---:|---|
+| MPG, B/min | 1,945 | 2,615 | ×1.345 | ×1.373, ×1.002, ×1.808 |
+| MPP, B/min | 1,648 | 2,005 | ×1.216 | ×1.206, ×0.788, ×1.734 |
+
+One MPP draw (s17401) was slower than beta.32's (×0.79); no MPG draw was. The model had predicted
+×1.31 and ×1.27. Equal peak, the no-loss sets and the per-point reference follow in this section
+as they finish. Data: `/mnt/project-files/weak-signal/study2-harness/d12-a2/`.
