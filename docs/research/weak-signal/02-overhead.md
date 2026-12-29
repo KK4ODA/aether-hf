@@ -267,3 +267,64 @@ from the coarse rows where the fine pass has none.
 The gain shrinks at this reference because a fifth of MPP's frames are tone frames, which the
 arms do not change, and the low rungs gain less than rungs 9–11. The recommendation of §8
 stands: D12x2c, with D8x2c as its fallback.
+
+## 9. The harness A/B (registered 2026-12-29, before any build is run)
+
+The author's go of 2026-12-29 00:17Z: a bench-only daemon with the D12x2c grid, two daemons on
+MPG and MPP at both 0 dB references, paired against beta.32. Nothing is released.
+
+### 9.1 What is built
+
+One build of v0.3.0-beta.32's tree (commit d158bd33) with an environment switch read once at
+start, `AETHER_WS2`. Unset, the daemon is beta.32 byte for byte; both stations of a trial run the
+same setting. With `AETHER_WS2=d12`, on the 2 300 Hz air:
+
+* OFDM modes 1 to 10 (rungs 7 to 16) go out on the D12x2c grid of §4a: a pilot every 12th
+  carrier, moved by 4 carriers from one symbol to the next (the same carriers every third
+  symbol), both band edges always pilots, and full pilot symbols at data symbols 0 and 16. The
+  frame is as long as today's (34 symbols, 1.054 s). The payload is scrambled as the dense rungs'
+  is. Each rung keeps its modulation and code rate, so a frame carries more bytes (§3, "spend on
+  bytes"); the link learns the bytes a frame from the PHY, as it does for every rung.
+* The receiver of those frames is the dense rungs' receiver (ADR-0164: a Wiener estimate in time,
+  then across frequency) with the grid's pilot period (3 symbols) and its second full pilot
+  symbol, as the model's `GridReceiver` is.
+* Mode 0 (rung 6), modes 11 to 13 (rungs 17 to 19), the dense rungs 20 to 25, the tone rungs,
+  the control frames, the call, the protocol and the rate controller and its tables are
+  unchanged.
+
+**One difference from the model's arm: the mode's name.** The model gave the grid's frames chip
+sequences of their own, two symbols long, named against the ordinary ones (§4a). The build keeps
+each mode's ordinary chip sequence and sends its parts 0 and 2 on symbols 0 and 16, where a LONG
+frame sends them too. The receiver reads the chips of symbols 0, 8, 16 and 24 from each symbol's
+own pilots and takes the hypothesis with the largest correlation, normalised by the chips it
+spans: symbols 0 and 16 for modes 1 to 10, all four for the others. That keeps one sequence table
+and today's rung numbers. A grid frame is named from two symbols of chips, as in the model; a
+product would agree the grid at the call instead (§8). Before any run, a unit test checks that
+every mode's frame comes back named and decoded on a clean path, and the naming's false rate on
+noise is measured and reported.
+
+### 9.2 Runs and order
+
+1. **Equivalence.** Switch unset: the station example `air_identity` gives the same output as
+   beta.32's own build, and 3 draws a channel at the A2 point are each within 5 % of study 1's
+   same-seed trial. Otherwise the build is not beta.32 and nothing runs.
+2. **The A2 point.** `link_weak.py --seeds 20 --reference ofdm --back ofdm`, seeds 400 + 1000k
+   (MPG) and 401 + 1000k (MPP), paired with study 1's beta.32 trials (`baseline-beta32`). Pass:
+   the method's harness pass (R1, its §5): aggregate goodput ratio at least 1.10 on both MPG and
+   MPP, every trial the baseline delivered delivered, no radiated overlap. 1.05 to 1.10 is a
+   narrow miss for the author.
+3. **The per-point reference.** The same at MPG −1.18 dB and MPP −0.99 dB (`--snr`), paired with
+   `baseline-beta32-pp`'s trials on the same seeds. Judged by the same lines and reported beside
+   step 2, since which reference defines 0 dB is still the author's decision. A pass at one
+   reference and a miss at the other goes to him with both.
+4. **Equal peak.** `--reference tone --back tone`, 20 draws a channel, the same seeds, paired with
+   study 3's switch-off trials (`study3-harness/off-peak`, beta.32 by its own equivalence check).
+   Pass: ratio at least 0.97 on both.
+5. **No loss.** The method's §4 sets (strong speed points, typical paths, short messages,
+   survival) with their bounds, reruns and draw counts, paired with study 3's switch-off runs on
+   the same draws (`study3-harness/noloss/off-*`).
+
+Steps 3 to 5 run only if step 2 passes or misses narrowly. Reported always: the aggregates at
+both references beside 1,500 B/min with study 1's caveat (paired ratios are the claim), the
+in-trial S:N, the rung use, the seeds and the radiated overlaps. A failing line stops the arm; it
+is explained with a trace before anything changes, and nothing is retuned between runs.
