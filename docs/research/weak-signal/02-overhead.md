@@ -388,8 +388,9 @@ flutter channel (its paths were ITU Good, Moderate and Poor and the IONOS channe
 
 **What this leaves.** The grid's gain on the weak MPG and MPP paths stands (×1.345 and ×1.216 at
 A2, no loss at equal peak, faster on typical paths), but as built it cannot be offered: a station on
-a fluttering path would lose its OFDM rungs. Any successor must sample each pilot carrier at least
-every second symbol, or fall back to LONG where the receiver measures fast motion. Either is a new
+a fluttering path would lose its OFDM rungs. Any successor must sample its pilot carriers in every
+symbol, as LONG does (every second symbol follows only up to about 8 Hz), or fall back to LONG
+where the receiver measures fast motion. Either is a new
 arm with its own model screen, flutter included, before any harness run. Data:
 `/mnt/project-files/weak-signal/study2-harness/{peak,speed,typical,short,survival}/` (each with
 `JUDGEMENT.txt`); judges `bench/peakjudge.py` and `bench/nolossjudge.py`.
