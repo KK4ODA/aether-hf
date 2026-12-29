@@ -1,0 +1,472 @@
+From 1121e329f93a99faa34d33ec25039ab8f4116775 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 00:35:31 +0000
+Subject: [PATCH] bench(study 2): the every-12th-carrier grid for rungs 7-16
+ behind AETHER_WS2=d12
+
+Not for release. Unset, the daemon is byte for byte v0.3.0-beta.32 (air_identity).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ core/aether-phy/src/dense.rs        | 30 +++++++----
+ core/aether-phy/src/modes.rs        | 71 +++++++++++++++++++++++--
+ core/aether-phy/src/rx.rs           | 70 ++++++++++++++++++++++++
+ core/aether-phy/src/tx.rs           |  7 ++-
+ core/aether-phy/tests/study_grid.rs | 82 +++++++++++++++++++++++++++++
+ 5 files changed, 245 insertions(+), 15 deletions(-)
+ create mode 100644 core/aether-phy/tests/study_grid.rs
+
+diff --git a/core/aether-phy/src/dense.rs b/core/aether-phy/src/dense.rs
+index d594443..b363cc7 100644
+--- a/core/aether-phy/src/dense.rs
++++ b/core/aether-phy/src/dense.rs
+@@ -148,7 +148,7 @@ impl DenseReceiver {
+     // ── the first pilot symbol ────────────────────────────────────────
+ 
+     /// The first pilot symbol's chip carriers against the channel its known pilots show.
+-    fn chips(&self, first: &[Complex]) -> Vec<Complex> {
++    pub(crate) fn chips(&self, first: &[Complex]) -> Vec<Complex> {
+         let own: Vec<Complex> = self
+             .grid
+             .iter()
+@@ -271,17 +271,29 @@ impl DenseReceiver {
+         let n = self.layout.data_symbols;
+         let pre = self.layout.preamble_symbols;
+         let n_carriers = self.pilots.len();
+-        let ordinary = preamble.n_sequences();
++        // study 2's grid names its frames by the ordinary sequences (02-overhead.md §9.1)
++        let ordinary = if self.layout.plain.is_some() {
++            0
++        } else {
++            preamble.n_sequences()
++        };
+         let (mode, rv) = preamble.chip_hypothesis(ordinary + named.index);
++        let period = self.layout.period();
+ 
+         let mut known = vec![self.pilots.clone(); n];
+         let turn = follows_turn(named.follows);
+         for (&k, chip) in self.chips_at.iter().zip(preamble.mode_chips(mode, 0, rv)) {
+             known[0][k] = c::scale(turn, chip);
+         }
++        if let Some(plain) = self.layout.plain {
++            let part = plain / self.params.pilot_symbol_period;
++            for (&k, chip) in self.chips_at.iter().zip(preamble.mode_chips(mode, part, rv)) {
++                known[plain][k] = c::scale(turn, chip);
++            }
++        }
+         let held: Vec<Vec<bool>> = (0..n)
+             .map(|i| {
+-                let mut row = vec![i == 0; n_carriers];
++                let mut row = vec![i == 0 || self.layout.plain == Some(i); n_carriers];
+                 for k in self.layout.pilot_carriers(i) {
+                     row[k] = true;
+                 }
+@@ -304,13 +316,13 @@ impl DenseReceiver {
+         // the offset left over, from the pilots two symbols apart: the same carriers again
+         let rough = least_squares(&demodulate(sync.cfo_hz)?);
+         let mut turned = (0.0, 0.0);
+-        for i in 2..n {
+-            for k in (0..n_carriers).filter(|&k| held[i][k] && held[i - 2][k]) {
+-                turned = c::add(turned, c::mul(rough[i][k], c::conj(rough[i - 2][k])));
++        for i in period..n {
++            for k in (0..n_carriers).filter(|&k| held[i][k] && held[i - period][k]) {
++                turned = c::add(turned, c::mul(rough[i][k], c::conj(rough[i - period][k])));
+             }
+         }
+         let residual = turned.1.atan2(turned.0)
+-            / (4.0 * core::f64::consts::PI * self.params.symbol_period_s());
++            / (2.0 * core::f64::consts::PI * period as f64 * self.params.symbol_period_s());
+         let cfo_hz = sync.cfo_hz + residual;
+         let raw = demodulate(cfo_hz)?;
+         let mut flat = least_squares(&raw);
+@@ -340,11 +352,11 @@ impl DenseReceiver {
+         let mut count = 0usize;
+         let mut own = vec![vec![None; self.grid.len()]; n];
+         for (g, &k) in self.grid.iter().enumerate() {
+-            let parity = at[g][at[g].len() - 1] % 2;
++            let parity = at[g][at[g].len() - 1] % period;
+             let even: Vec<usize> = at[g]
+                 .iter()
+                 .copied()
+-                .filter(|i| g == 0 || g == last || i % 2 == parity)
++                .filter(|i| g == 0 || g == last || i % period == parity)
+                 .collect();
+             let v: Vec<Complex> = even.iter().map(|&i| flat[i][k]).collect();
+             for w in v.windows(5) {
+diff --git a/core/aether-phy/src/modes.rs b/core/aether-phy/src/modes.rs
+index 6123e47..ac74098 100644
+--- a/core/aether-phy/src/modes.rs
++++ b/core/aether-phy/src/modes.rs
+@@ -59,6 +59,13 @@ pub struct FrameLayout {
+     /// the next, both band edges always pilots. Over two symbols the pilots sit where the
+     /// ordinary comb's do.
+     pub dense: bool,
++    /// A dense-family layout's comb: a pilot every `every`-th carrier (study 2's bench grid
++    /// generalises ADR-0164's 8).
++    pub every: usize,
++    /// How far the comb moves from one symbol to the next.
++    pub step: usize,
++    /// A second full pilot symbol of a dense-family layout, carrying the mode's chips too.
++    pub plain: Option<usize>,
+ }
+ 
+ /// Data frames: 34 symbols, about 1.05 s.
+@@ -69,6 +76,9 @@ pub const LONG: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: false,
++    every: 0,
++    step: 0,
++    plain: None,
+ };
+ /// Control frames (ACK, connect, ping): 14 symbols, about 0.43 s.
+ pub const SHORT: FrameLayout = FrameLayout {
+@@ -78,6 +88,9 @@ pub const SHORT: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: false,
++    every: 0,
++    step: 0,
++    plain: None,
+ };
+ 
+ /// The fast rungs' data frames (ADR-0164): as long as [`LONG`], with 1 503 QAM symbols.
+@@ -88,8 +101,35 @@ pub const DENSE: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: true,
++    every: 8,
++    step: 4,
++    plain: None,
+ };
+ 
++/// Study 2's bench grid (docs/research/weak-signal/02-overhead.md §9): a pilot every 12th
++/// carrier moved by 4 a symbol, full pilot symbols 0 and 16. Only with `AETHER_WS2=d12`.
++pub const GRID12: FrameLayout = FrameLayout {
++    name: "grid12",
++    data_symbols: 32,
++    waveform: WIDE_2300,
++    preamble_symbols: PREAMBLE_SYMBOLS,
++    pilot_smoothing: 1,
++    dense: true,
++    every: 12,
++    step: 4,
++    plain: Some(16),
++};
++
++/// Whether study 2's bench switch is on: `AETHER_WS2=d12`, read once.
++#[must_use]
++pub fn study_grid() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var("AETHER_WS2").is_ok_and(|v| v == "d12"))
++}
++
++/// The OFDM modes study 2's grid carries: rungs 7 to 16 of the 2 300 Hz air.
++pub const GRID_MODES: core::ops::RangeInclusive<usize> = 1..=10;
++
+ /// The largest LDPC information block, CRC included (TS 38.212 §5.2.2, base graph 1).
+ pub const MAX_BLOCK_BITS: usize = 8448;
+ 
+@@ -97,15 +137,22 @@ impl FrameLayout {
+     /// Carriers between two pilots of one symbol.
+     #[must_use]
+     pub const fn comb(&self) -> usize {
+-        self.waveform.pilot_carrier_spacing * if self.dense { 2 } else { 1 }
++        if self.dense {
++            self.every
++        } else {
++            self.waveform.pilot_carrier_spacing
++        }
+     }
+ 
+     /// The pilot carriers of data symbol `symbol` when it is not a full pilot symbol.
+     #[must_use]
+     pub fn pilot_carriers(&self, symbol: usize) -> Vec<usize> {
+         let n = self.waveform.n_carriers();
+-        let first = if self.dense && symbol % 2 == 1 {
+-            self.comb() / 2
++        if self.dense && self.plain == Some(symbol) {
++            return (0..n).collect();
++        }
++        let first = if self.dense {
++            (self.step * symbol) % self.every
+         } else {
+             0
+         };
+@@ -127,7 +174,7 @@ impl FrameLayout {
+     #[must_use]
+     pub fn pilot_symbol_indices(&self) -> Vec<usize> {
+         if self.dense {
+-            return vec![0];
++            return core::iter::once(0).chain(self.plain).collect();
+         }
+         let period = self.waveform.pilot_symbol_period;
+         if period == 0 {
+@@ -153,12 +200,19 @@ impl FrameLayout {
+     pub fn qam_symbols(&self) -> usize {
+         if self.dense {
+             return (1..self.data_symbols)
++                .filter(|&i| self.plain != Some(i))
+                 .map(|i| self.data_carriers(i).len())
+                 .sum();
+         }
+         self.n_payload_symbols() * self.waveform.n_data_carriers()
+     }
+ 
++    /// Symbols after which a dense-family comb is back on the same carriers.
++    #[must_use]
++    pub const fn period(&self) -> usize {
++        if self.dense { self.every / self.step } else { 1 }
++    }
++
+     /// Preamble plus data symbols.
+     #[must_use]
+     pub fn total_symbols(&self) -> usize {
+@@ -318,6 +372,9 @@ pub const NARROW_LONG: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: false,
++    every: 0,
++    step: 0,
++    plain: None,
+ };
+ /// 500 Hz control frames: the same 14 symbols; 10 × 8 = 80 slots → 7 payload bytes at QPSK ½.
+ pub const NARROW_SHORT: FrameLayout = FrameLayout {
+@@ -327,6 +384,9 @@ pub const NARROW_SHORT: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: false,
++    every: 0,
++    step: 0,
++    plain: None,
+ };
+ 
+ /// The 500 Hz OFDM mode table, most robust first. Modes 0 and 1 were the OFDM floor family's
+@@ -387,7 +447,7 @@ impl Rung {
+         match self {
+             Self::Tone(kind) => kind.name.to_string(),
+             // some dense rungs carry a modulation and rate the ordinary ones have too (ADR-0164)
+-            Self::Ofdm(mode, layout) if layout.dense => format!("{} dense", mode.name()),
++            Self::Ofdm(mode, layout) if layout.name == "dense" => format!("{} dense", mode.name()),
+             Self::Ofdm(mode, _) => mode.name(),
+         }
+     }
+@@ -554,6 +614,7 @@ impl AirInterface {
+     pub fn mode_layout(&self, mode: usize) -> FrameLayout {
+         match self.dense {
+             Some(dense) if mode >= self.modes.len() => dense,
++            Some(_) if study_grid() && GRID_MODES.contains(&mode) => GRID12,
+             _ => self.long,
+         }
+     }
+diff --git a/core/aether-phy/src/rx.rs b/core/aether-phy/src/rx.rs
+index a4fb80c..9ec354a 100644
+--- a/core/aether-phy/src/rx.rs
++++ b/core/aether-phy/src/rx.rs
+@@ -280,6 +280,8 @@ pub struct FrameReceiver {
+     preamble: Preamble,
+     /// Reads the frames on the dense layout (ADR-0164), where the air has one.
+     dense: Option<DenseReceiver>,
++    /// Reads study 2's bench grid (02-overhead.md §9), only with `AETHER_WS2=d12`.
++    grid: Option<DenseReceiver>,
+     /// How far each per-symbol noise estimate is pulled back toward the frame-wide one.
+     /// Zero trusts fifteen pilots completely, one ignores them; a half flags a damaged symbol
+     /// without letting pilot noise alone condemn a clean one.
+@@ -336,6 +338,8 @@ impl FrameReceiver {
+             dense: air
+                 .dense
+                 .map(|layout| DenseReceiver::new(params, layout, &demodulator)),
++            grid: (crate::modes::study_grid() && air.dense.is_some())
++                .then(|| DenseReceiver::new(params, crate::modes::GRID12, &demodulator)),
+             demodulator,
+             preamble: Preamble::new(params),
+             noise_shrinkage: 0.5,
+@@ -444,6 +448,61 @@ impl FrameReceiver {
+         (sync.start, sync.start + layout.samples())
+     }
+ 
++    /// Study 2's naming (02-overhead.md §9.1): each ordinary hypothesis against the chips of
++    /// the symbols it spans, read from each symbol's own pilots: symbols 0 and 16 for the
++    /// grid's modes, all four full pilot symbols of LONG for the others. The metric is the
++    /// correlation over the root of those chips' energy, alike on noise whatever they span.
++    fn name_grid(
++        &self,
++        grid: &DenseReceiver,
++        data: &[Vec<Complex>],
++        hypothesis: Option<usize>,
++    ) -> crate::dense::Named {
++        let long = self.air.layout_for(true);
++        let z: Vec<Vec<Complex>> = long
++            .pilot_symbol_indices()
++            .iter()
++            .map(|&i| grid.chips(&data[i]))
++            .collect();
++        let width = z[0].len();
++        let energy: Vec<f64> = z
++            .iter()
++            .map(|part| part.iter().map(|&v| c::norm_sq(v)).sum())
++            .collect();
++        let n = self.preamble.n_sequences();
++        let mut found = vec![(0.0, 0.0); n];
++        let mut metric = vec![0.0f64; n];
++        for index in 0..n {
++            let (mode, _) = self.preamble.chip_hypothesis(index);
++            let parts: &[usize] = if crate::modes::GRID_MODES.contains(&mode) {
++                &[0, 2]
++            } else {
++                &[0, 1, 2, 3]
++            };
++            let sequence = self.preamble.chip_sequence(index);
++            let mut sum = (0.0, 0.0);
++            let mut power = 0.0;
++            for &part in parts {
++                for (&chip, &v) in sequence[part * width..(part + 1) * width].iter().zip(&z[part]) {
++                    sum = c::add(sum, c::scale(v, chip));
++                }
++                power += energy[part];
++            }
++            found[index] = sum;
++            metric[index] = c::norm_sq(sum).sqrt() / power.max(1e-30).sqrt();
++        }
++        let mut order: Vec<usize> = (0..n).collect();
++        order.sort_by(|&a, &b| metric[b].total_cmp(&metric[a]));
++        let chosen = hypothesis.filter(|&i| i < n).unwrap_or(order[0]);
++        let runner_up = if order[0] == chosen { order[1] } else { order[0] };
++        crate::dense::Named {
++            index: chosen,
++            runner_up,
++            confidence: metric[order[0]] / metric[order[1]].max(1e-30),
++            follows: follows_of(found[chosen]),
++        }
++    }
++
+     /// Demodulate and equalise one frame.
+     ///
+     /// `hypothesis` overrides the chip decision with a specific `(mode, rv)` index — used for
+@@ -517,6 +576,17 @@ impl FrameReceiver {
+                 return dense.receive(&self.preamble, sync, named, &demodulate);
+             }
+         }
++        let mut hypothesis = hypothesis;
++        if let Some(grid) = &self.grid
++            && sync.frame_type == FrameType::Data
++        {
++            let named = self.name_grid(grid, &raw[pre..], hypothesis);
++            let (mode, _) = self.preamble.chip_hypothesis(named.index);
++            if crate::modes::GRID_MODES.contains(&mode) {
++                return grid.receive(&self.preamble, sync, named, &demodulate);
++            }
++            hypothesis = Some(named.index);
++        }
+         let pilot_reference: Vec<Complex> = pilot_carriers
+             .iter()
+             .map(|&p| map.pilot_sequence()[p])
+diff --git a/core/aether-phy/src/tx.rs b/core/aether-phy/src/tx.rs
+index 4ae73e0..6c18a21 100644
+--- a/core/aether-phy/src/tx.rs
++++ b/core/aether-phy/src/tx.rs
+@@ -110,7 +110,12 @@ impl FrameTransmitter {
+                 let chips = match header.frame_type {
+                     FrameType::Data => Some(self.preamble.mode_chips(
+                         header.mode,
+-                        pilot_number,
++                        // study 2's grid sends the parts a LONG frame sends on these symbols
++                        if layout.plain.is_some() {
++                            index / layout.waveform.pilot_symbol_period
++                        } else {
++                            pilot_number
++                        },
+                         header.rv,
+                     )),
+                     FrameType::Control => None,
+diff --git a/core/aether-phy/tests/study_grid.rs b/core/aether-phy/tests/study_grid.rs
+new file mode 100644
+index 0000000..0aff0dd
+--- /dev/null
++++ b/core/aether-phy/tests/study_grid.rs
+@@ -0,0 +1,82 @@
++// SPDX-License-Identifier: MIT OR Apache-2.0
++//! Study 2's bench grid (docs/research/weak-signal/02-overhead.md §9): with `AETHER_WS2=d12`
++//! every rung of the 2 300 Hz air still comes back named and decoded on a clean path, rungs
++//! 7 to 16 carrying more bytes; and on a weak one the grid's frames are named as often as
++//! their own mode as today's LONG frames are (printed, for the record).
++//!
++//! Runs either way; `AETHER_WS2=d12 cargo test --release -p aether-phy --test study_grid --
++//! --nocapture` tries the grid.
++
++use aether_phy::{Complex, Modem, WIDE_2300};
++
++fn noise(seed: &mut u64) -> f64 {
++    // SplitMix64, Box-Muller
++    let mut next = || {
++        *seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
++        let mut z = *seed;
++        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
++        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
++        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
++    };
++    let (u, v) = (next().max(1e-300), next());
++    (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
++}
++
++#[test]
++fn the_grid_round_trips_and_names_its_frames() {
++    let on = aether_phy::modes::study_grid();
++    let mut modem = Modem::new(WIDE_2300, false);
++    let air = modem.air();
++    for rung in 6..=19 {
++        let bytes = air.rung(rung).payload_bytes();
++        let layout = match air.rung(rung) {
++            aether_phy::Rung::Ofdm(_, layout) => layout.name,
++            aether_phy::Rung::Tone(_) => "tone",
++        };
++        println!("rung {rung}: {bytes} B on {layout}");
++        assert_eq!(layout == "grid12", on && (7..=16).contains(&rung), "rung {rung}");
++        let payload: Vec<u8> = (0..bytes).map(|i| (i * 31 + rung) as u8).collect();
++        for follows in [0u8, 3] {
++            let burst = modem
++                .rung_burst_following(&payload, rung, 0, follows)
++                .expect("burst");
++            let mut buffer = vec![(0.0, 0.0); 700];
++            buffer.extend(burst);
++            buffer.extend(std::iter::repeat_n((0.0, 0.0), 1200));
++            let decoded = modem.decode_buffer(&buffer, 2);
++            assert_eq!(decoded.len(), 1, "rung {rung}");
++            assert_eq!(decoded[0].payload.as_deref(), Some(payload.as_slice()), "rung {rung}");
++            assert_eq!(decoded[0].frame.rung(&air), Some(rung));
++            assert_eq!(decoded[0].frame.follows(), Some(follows), "rung {rung}");
++        }
++    }
++    // weak AWGN: how often a frame is found and named its own rung (OFDM average 1 here)
++    let mut seed = 7u64;
++    for (rung, snr_db) in [(7, -4.0), (7, 0.0), (8, 2.0), (10, 4.0), (11, 10.0), (13, 20.0), (16, 30.0)] {
++        let bytes = air.rung(rung).payload_bytes();
++        let payload: Vec<u8> = (0..bytes).map(|i| (i * 7 + 1) as u8).collect();
++        let burst = modem.rung_burst(&payload, rung, 0).expect("burst");
++        let power = burst.iter().map(|&(a, b)| a * a + b * b).sum::<f64>() / burst.len() as f64;
++        // noise in the occupied band only roughly: the S:N here is per baseband sample
++        let sigma = (power / 10f64.powf(snr_db / 10.0) / 2.0).sqrt();
++        let (mut found, mut named, mut ok, mut snr) = (0, 0, 0, Vec::new());
++        for _ in 0..20 {
++            let mut buffer: Vec<Complex> = vec![(0.0, 0.0); 700];
++            buffer.extend(&burst);
++            buffer.extend(std::iter::repeat_n((0.0, 0.0), 1200));
++            for v in &mut buffer {
++                *v = (v.0 + sigma * noise(&mut seed), v.1 + sigma * noise(&mut seed));
++            }
++            let decoded = modem.decode_buffer(&buffer, 2);
++            if let Some(frame) = decoded.iter().find(|f| !f.frame.is_control()) {
++                found += 1;
++                named += usize::from(frame.frame.rung(&air) == Some(rung));
++                ok += usize::from(frame.payload.as_deref() == Some(payload.as_slice()));
++                snr.push(frame.frame.snr_3k_db());
++            }
++        }
++        snr.sort_by(f64::total_cmp);
++        let median = snr.get(snr.len() / 2).copied().unwrap_or(f64::NAN);
++        println!("rung {rung} at {snr_db} dB: found {found}, named {named}, decoded {ok} of 20, reading {median:.2} dB");
++    }
++}
+-- 
+2.43.0
+
