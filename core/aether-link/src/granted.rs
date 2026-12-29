@@ -234,6 +234,10 @@ fn check_tries(tries: Option<usize>) -> Result<(), &'static str> {
     }
 }
 
+/// How a called station's session ends when the caller's identifier is read before anything of
+/// the session but the call (ADR-0146 §5): the caller has given up. Not in [`LEFT_UNHEARD`]: the
+/// caller never came into the session, so nothing of it is answered afterwards.
+pub const CALLER_IDENTIFIED: &str = "caller identified";
 /// The reasons a session ends that leave the other station in it: its frames are answered with
 /// a DISC for a link timeout after (ADR-0052).
 const LEFT_UNHEARD: [&str; 4] = [
@@ -6382,7 +6386,19 @@ impl GrantedEngine {
             self.closing_peer.clear();
             self.hold_until = self.now.max(heard.t_end);
         }
+        let caller_gone = self.state == State::Connected
+            && self.role == Role::Slave
+            && !self.caller_heard
+            && text == ident_callsign(&self.remote_call)
+            && self.up_since.is_some_and(|up| heard.t_start >= up);
         self.event("ident_heard", text);
+        if caller_gone {
+            // the caller identified with nothing of the session read here but the call: it gave
+            // the call up without reading the acceptance, and nothing of the session follows
+            // (ADR-0146 §5). This station identifies now, listening first.
+            self.end_session(CALLER_IDENTIFIED, false);
+            return;
+        }
         if !pull {
             return;
         }

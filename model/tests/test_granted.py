@@ -43,6 +43,7 @@ from aether_model.link.frames import (
     data_capacity,
     decode_data,
     encode_data,
+    identification_frames,
     is_acceptance,
     is_identification,
     level_of,
@@ -2608,6 +2609,48 @@ def test_a_called_station_whose_caller_stopped_leaves_after_unheard_caller_s(
     assert 55.0 <= stopped() <= 61.5
     # the whole link timeout before (ADR-0146 §1)
     assert stopped(unheard_caller_s=math.inf) > 100.0
+
+
+@pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
+@pytest.mark.parametrize("heard_first", [False, True], ids=["unheard", "heard"])
+def test_a_called_station_whose_caller_identifies_leaves_at_once(
+    air: AirInterface, heard_first: bool
+) -> None:
+    """KG9NI's call to KK4ODA-1 of 2026-12-28 23:18Z: the gateway accepted it at -15.6 dB, read
+    nothing more of the session, read KG9NI's identifier 20 s later and still waited 46 s for its
+    silence to end the session. A caller's identifier is its last transmission of the contact
+    (ADR-0075, ADR-0127), so a called station that has read nothing of its caller but the call
+    ends the session when it reads it, and identifies itself (ADR-0146 §5). Once it has read its
+    caller, an identifier changes nothing: that rule is the closing exchange's."""
+    a, b = _pair(air, identify_by="data", identifier_s=3.5)
+    sim = TwoStationSim(a, b, snr_db=-4.0, seed=3, hears=lambda rx, _tx: rx != 0)
+    a.connect("KK4XYZ")
+    _step_until(sim, lambda: b.state is State.CONNECTED, 120.0)
+    assert b.state is State.CONNECTED, "the call was answered"
+    a.abort()
+    b.drain()
+    now = sim.t + 5.0
+    b.tick(now)
+    if heard_first:
+        b._caller_heard = True  # a frame of the session other than the call was read
+    length = a.timing.control_frame_s_for(True)
+    for ident in identification_frames("W4ODA"):
+        frame = SimFrame(
+            Container.CONTROL, 0, 0, -6.0, now, now + length, ident.encode(), 0.0, floor=True
+        )
+        b.on_frame(frame, now + length)
+        now += length
+    b.tick(now + 1.0)
+    actions = b.drain()
+    events = [f"{x.name}:{x.detail}" for x in actions if isinstance(x, Event)]
+    if heard_first:
+        assert b.state is State.CONNECTED, events
+        return
+    assert b.state is State.IDLE, events
+    assert "disconnected:caller identified" in events, events
+    # its own identifier goes at once, listening first: the caller has left the channel
+    sent = [x for x in actions if isinstance(x, SlotTransmit)]
+    assert sent and sent[0].identifier and sent[0].listen_first, sent
 
 
 @pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
