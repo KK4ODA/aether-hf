@@ -461,3 +461,46 @@ Before this section was written, four smoke runs checked that the tool's model-c
 works: 12 payloads at flutter +10 dB, rung 9, seed 3, two copies. W0, C8x2c and C6x2c decoded
 12 of 12 first copies and D12x2c 0 of 12. They are not part of the screen (its seeds start at
 200001), and nothing above was set from them. The driver is `scratch/screen2b.py`.
+
+## 12.1. The screen's result: neither fixed comb passes (2026-12-29)
+
+**Neither C8x2c nor C6x2c passes §12's screen: both follow 10 Hz flutter, better than LONG does,
+but both lose on MPP, at the weak point and at equal peak.** By §12's rule the study stops here
+and no harness run follows. The off check repeated D12x2c's decodes exactly (59/95/98/98), and
+D12x2c failed line 3 at every S:N, so the screen sees what the harness saw.
+
+| Line | C8x2c (every 8th carrier) | C6x2c (every 6th carrier) | Bound |
+|---|---|---|---|
+| 1 weak, MPG 0 dB | ×1.246 (2 727 vs 2 188 B/min) | ×1.227 | ≥ ×1.10 |
+| 1 weak, MPP 0 dB | ×0.478 | ×1.054 | ≥ ×1.10 |
+| 2 equal peak, MPG | ×1.066 | ×1.180 | ≥ ×0.97 |
+| 2 equal peak, MPP | ×0.278 | ×0.627 | ≥ ×0.97 |
+| 3 flutter +5 / +10 / +15 dB | ×1.384 / ×1.385 / ×1.253 | ×1.357 / ×1.400 / ×1.175 | ≥ ×0.90, p₁ ≥ W0's − 10 |
+| 4 ITU Poor 0 / +5 dB | ×0.555 / ×0.543 | ×1.055 / ×1.116 | ≥ ×0.97 |
+| 4 ITU Moderate 0 / +5 dB | ×1.212 / ×1.342 | ×1.232 / ×1.291 | ≥ ×0.97 |
+| high-moderate +10 dB (report) | ×0.194 | ×0.452 | none |
+| D12x2c on flutter (check) | ×0.162 / ×0.146 / ×0.144 | | must fail |
+
+On flutter the fixed combs decode where LONG does and more: at +10 dB, rung 12's first copies
+76 % (C8) and 85 % (C6) against LONG's 63 %, D12x2c's 0 %. The gain over LONG is the time filter
+that picks its Doppler spread (LONG interpolates in time by a fixed rule); the pilots seen in every
+symbol are what lets it follow at all.
+
+**Why they lose on MPP.** MPP is two rays 2 ms apart fading at 1 Hz (the firmware's own
+description). Its channel changes across the band about every 250 Hz (a notch every 500 Hz), so
+the receiver needs pilots close together in frequency; it needs few in time, since 1 Hz changes
+little across a 1 s frame. MPG (0.5 ms) changes across the band four times more slowly, and
+flutter (0.5 ms, 10 Hz) needs the opposite: pilots often in time, sparse in frequency. A pilot
+grid spends its pilots on one axis or the other. D12x2c spent them on frequency (each 4th carrier,
+seen every third symbol) and lost flutter; the fixed combs spend them on time (every 8th or 6th
+carrier, every symbol) and lose MPP and, for C8, ITU Poor; C6, at 240 Hz, is at the edge (it
+passes ITU Poor by 6–12 % and misses MPP's weak line). LONG has both (every 4th carrier, every
+symbol), which is why it costs 1 176 data cells where the others carry 1 426 to 1 571. The
+high-moderate path (3 ms and 10 Hz together) shows the same: LONG ×1, C6 ×0.45, C8 ×0.19.
+
+**What this leaves.** No single sparser grid keeps LONG's reach on every HF path in this model.
+A layout that cuts pilots would have to change with the path: today's LONG wherever fast fading
+and a long delay come together, and one of the sparser grids where the receiver measures that one
+of them is small. That needs a measurement, a choice and its signalling between stations (a link
+protocol change) and its own study. Data: `/mnt/project-files/weak-signal/study2b-model/`
+(`screen.jsonl`, `JUDGEMENT.txt`); judge `scratch/judge2b.py`.
