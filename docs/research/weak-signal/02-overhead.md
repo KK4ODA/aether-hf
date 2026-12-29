@@ -504,3 +504,82 @@ and a long delay come together, and one of the sparser grids where the receiver 
 of them is small. That needs a measurement, a choice and its signalling between stations (a link
 protocol change) and its own study. Data: `/mnt/project-files/weak-signal/study2b-model/`
 (`screen.jsonl`, `JUDGEMENT.txt`); judge `scratch/judge2b.py`.
+
+## 13. Study 2c: a pilot layout that changes with the path (written 2026-12-29, before any run)
+
+Facundo asked, after §12.1, to test a layout that changes with the path, with a switch to revert
+it, a link protocol change allowed since Aether is in beta. This section is the model study's
+record, written before its first run; nothing below is changed after it. A build and a harness
+run come only after the model result has gone to Facundo.
+
+**The idea.** §11 and §12.1 found that a sparser grid gives up one axis: D12x2c follows delays up
+to 5 ms but fading only to about 5 Hz, and C6x2c and C8x2c the reverse. A session can measure
+which axis its path needs and send the grid that serves it, falling back to LONG when it needs
+both or when the measurement is unsure.
+
+**The reading.** Two numbers a receiver already computes from the pilots of each frame, whatever
+its layout:
+- the Doppler spread whose time filter predicts each pilot best from the others (§12's
+  leave-one-out pick, of 1, 3, 6, 10 and 20 Hz), and
+- the delay window the pilots across frequency are likeliest under (the dense receiver's
+  `_delay_window`, of 0.8, 1.6, 3 and 5 ms).
+
+A transmission's reading is the largest Doppler pick and the largest delay window of its frames.
+On LONG frames the model reads them with LONG's pilot pattern (every 4th carrier in every symbol,
+full pilot symbols at 0, 8, 16 and 24) through §12's moving receiver, arm `c4m`; that arm is used
+only for the reading, since its mode naming is not today's air. On D12x2c and C6x2c frames the
+readings are those arms' own; D12x2c's time filter keeps its 1 Hz design, and its pick is computed
+only to be read.
+
+**The arms.**
+- **A2**, two layouts: D12x2c when the last reading's Doppler pick is 3 Hz or less, LONG
+  otherwise.
+- **A3**, three layouts: D12x2c as A2; otherwise C6x2c when the delay window is 0.8 ms; otherwise
+  LONG.
+
+The rule's thresholds follow from the grids, not from runs: D12x2c sees a carrier every 93 ms,
+which follows fading to about 5 Hz, so a 3 Hz pick keeps a margin; C6x2c's pilots 240 Hz apart
+lost the 2 ms paths of §12.1 and passed the 0.5 ms ones, so it is used only under the shortest
+window. A session starts on LONG and its first reading decides; the model scores each point on
+the layout the reading of the point's first transmission (four LONG frames) names, so a wrong
+first reading costs the point all its delivery on the wrong layout. If A2 and A3 both pass,
+A2 is recommended (one decision and one failure mode fewer), and A3's extra flutter gain is
+reported.
+
+**The points.** §12's points and seeds exactly (§12's rows are reused where an arm ran there,
+since a point's seed fixes its fading and noise), plus D12x2c on every cell where §12 left it
+out, plus `c4m` on every cell for the reading. Every row records its frames' Doppler picks and
+delay windows. The judge is `scratch/judge2c.py`.
+
+**The pass lines.** An arm passes the model screen if it meets all seven.
+1. Weak: at A2 0 dB, its delivery by the mix (§8) is at least ×1.10 W0's on MPG and on MPP.
+2. Equal peak (−5.5 dB): its best rung's bytes a frame are at least ×0.97 W0's, or both are left
+   to the tone floor (§12, line 2).
+3. Flutter at +5, +10 and +15 dB: its best rung's bytes a frame are at least ×0.97 W0's (§12's
+   ×0.90 is raised: falling back to LONG must cost nothing), and §12's line on p₁.
+4. ITU Poor and Moderate at 0 and +5 dB: at least ×0.97 W0's.
+5. High-moderate (3 ms, 10 Hz) at +10 dB: at least ×0.97 W0's (reported only in §12; judged
+   here, since the fallback is meant to cover it).
+6. The reading leaves a wrong layout: on flutter and high-moderate, at least 95 % of D12x2c's own
+   transmissions read a Doppler pick above 3 Hz; on high-moderate, at least 95 % of C6x2c's read a
+   window above 0.8 ms. And it does not flap: on MPG, MPP, Poor and Moderate, at least 90 % of
+   D12x2c's own transmissions read 3 Hz or less.
+7. The reading changes no decode: the off check of §12 (D12x2c, MPG 0 dB, rung 9, seed 369)
+   gives 59/95/98/98, and W0's and C6x2c's rows on three §12 points repeat exactly.
+
+Line 6 stands in for what a session does after it switches: it keeps reading, and a reading that
+names another layout moves it there. The model does not run a session; how fast a switch happens,
+what it costs and what a path that changes mid-session does are the harness's, to be registered
+before that run with the build's protocol.
+
+**The protocol, for the build that would follow.** Not built in this study; written here so the
+model's arms are what a build can carry. The receiver of data decides the layout it wants from
+its own reading and states it in each answer (two bits: LONG, D12x2c, C6x2c, a fourth value
+spare); the sender states in each header which layout its data frames use, so a lost answer never
+leaves the two stations on different layouts. A station says it can switch with a capability in
+the call and the acceptance, as the fast rungs did (ADR-0165), so an older station connects and
+stays on LONG. The revert switch is a station setting that leaves the capability out, which keeps
+every session on LONG. The coordinator asked that the same change leave room for study 3's
+1.5 s reply with 15-frame transmissions (03-reply.md §12, on its own branch), which Facundo keeps
+for one combined change; the capability, the switch and a link protocol bump, if one is needed,
+are designed once for both, and study 3's part still needs Facundo's own yes.
