@@ -101,3 +101,7 @@ read only against this text; a change to it is a new decision, written here with
   kept in the record, not used. Every ARDOP trial (`count-ardop`) used the replaced rule, its noise
   set 0.15 to 3.06 dB away from what its level run gives (A -13.10, B -14.35 dBFS, mean -13.73),
   so ARDOP's eleven points run again under this rule into `count-ardop-clean`, weak points first.
+- 2026-12-29 09:23Z: ARDOP's eleven points under the clean-path rule are done (`count-ardop-clean`,
+  55 counted trials, 52 delivered; the three not delivered each ran their whole deadline). Not
+  published, as decided on 2026-12-27: its bursts fail with no noise and no channel tool in the
+  path (2026-12-28 03:50Z).
