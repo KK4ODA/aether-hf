@@ -348,5 +348,48 @@ reading stays within 0.5 dB of today's from −4 to +30 dB (`tests/study_grid.rs
 | MPP, B/min | 1,648 | 2,005 | ×1.216 | ×1.206, ×0.788, ×1.734 |
 
 One MPP draw (s17401) was slower than beta.32's (×0.79); no MPG draw was. The model had predicted
-×1.31 and ×1.27. Equal peak, the no-loss sets and the per-point reference follow in this section
-as they finish. Data: `/mnt/project-files/weak-signal/study2-harness/d12-a2/`.
+×1.31 and ×1.27. Data: `/mnt/project-files/weak-signal/study2-harness/d12-a2/`.
+
+## 11. Equal peak and the no-loss sets: the grid fails on fast fading (2026-12-29)
+
+**The grid fails the survival line on 10 Hz flutter: `15m-equatorial-flutter-2300` takes ×4.2
+the air of beta.32 (bound ×1.25), because its pilots sample each carrier too seldom to follow
+the fading.** Every other line passes. By §9's rule the failing line stops the arm: the weak
+short messages and the per-point reference were stopped unfinished, and nothing was retuned.
+
+| Set (paired with study 3's switch-off runs) | Runs | Result | Bound |
+|---|---:|---|---|
+| Equal peak, MPG | 20 | 913 vs 916 B/min, ×0.996, all delivered, no overlap | ≥ ×0.97 |
+| Equal peak, MPP | 20 | 900 vs 890 B/min, ×1.012, all delivered, no overlap | ≥ ×0.97 |
+| Strong speed points (9 × 5) | 45 | pooled ×0.999, worst point MPG +20 ×0.985 | each ≥ ×0.97, pooled ≥ ×0.99 |
+| Typical paths (8 × 10) | 80 | 80 of 80, median air ×0.826, every scenario ×0.78–×0.995 | ≤ ×1.03 |
+| Short messages, 2 300 Hz (2 × 10) | 20 | a message ×1.000 (Winlink exchange), ×0.983 (30 m QSB reply) | ≤ ×1.03 |
+| Short messages, 500 Hz (2 × 10) | 20 | a message ×1.000 (P2P), ×1.030 (VarAC chat) | not judged, below |
+| Survival (7 × 3) | 21 | 21 of 21 delivered, no overlap; flutter air ×4.216 | each ≤ ×1.25 |
+
+No run of any set had a radiated overlap. The grid acts only on the 2 300 Hz air (`mode_layout`
+needs the dense air), so the 500 Hz pair differs from beta.32 only by the harness's own spread,
+which study 3 measured at ×1.078 with the same daemon run twice (03-reply.md §12); as there, the
+500 Hz rule of §4 cannot be judged. The other survival scenarios: long-path echo ×0.833, VARA QRM
+×0.806, AWGN ×1.029, good throughput ×1.038, band closing ×1.000, RTTY contest ×1.232 (inside
+the bound by 2 %).
+
+**The trace.** The flutter path is ITU flutter, 10 Hz, at +10 dB. On its three draws beta.32 sent
+its data at rungs 8 to 11 and the receivers decoded 37 of 37 frames at rungs 8 to 10 (rung 11, 7
+of 12). The grid's stations started at the same rungs and decoded 2 of 62 at rungs 7 to 10 (0 of
+27 at rung 10, 2 of 23 at rung 7, 0 of 12 at rung 8); the rate controller then stepped down to the
+tone rungs, which carried the message at 87–91 bit/s against beta.32's 430–937. The arithmetic
+matches. An OFDM symbol is 31 ms. LONG puts a pilot on every fourth carrier in every symbol, so the
+receiver sees each pilot carrier's fading every 31 ms and can follow it up to about 16 Hz. The grid
+moves its pilots by four carriers a symbol, so a carrier is seen every third symbol, every 93 ms:
+fading faster than about 5 Hz aliases, and 10 Hz flutter is twice that. The model study had no
+flutter channel (its paths were ITU Good, Moderate and Poor and the IONOS channels, all under
+2 Hz), which ADR-0080 had warned of: bench a receiver change on flutter too.
+
+**What this leaves.** The grid's gain on the weak MPG and MPP paths stands (×1.345 and ×1.216 at
+A2, no loss at equal peak, faster on typical paths), but as built it cannot be offered: a station on
+a fluttering path would lose its OFDM rungs. Any successor must sample each pilot carrier at least
+every second symbol, or fall back to LONG where the receiver measures fast motion. Either is a new
+arm with its own model screen, flutter included, before any harness run. Data:
+`/mnt/project-files/weak-signal/study2-harness/{peak,speed,typical,short,survival}/` (each with
+`JUDGEMENT.txt`); judges `bench/peakjudge.py` and `bench/nolossjudge.py`.
