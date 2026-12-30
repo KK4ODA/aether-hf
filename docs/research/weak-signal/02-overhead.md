@@ -773,5 +773,5 @@ WGN +30 depend on the two stations' callsigns by 5 %.
 
 **Verdict.** Every line the layout can act on passes: A2 ×1.324 and ×1.249, equal peak ×0.998
 and ×0.991, typical, short and survival, the rule on the air both ways, no radiated overlap in
-246 runs. The registered speed line fails on two WGN points, by 0.7 and 2.2 points under ×0.97,
+266 runs. The registered speed line fails on two WGN points, by 0.7 and 2.2 points under ×0.97,
 for the reason above. Whether that miss stands is Facundo's decision (§14.2).
