@@ -1,6 +1,6 @@
 # Open modem benchmark: specification
 
-Status: **draft 0.2**, written 2026-12-30. No figure has been measured under it yet. Its rules
+Status: **draft 0.3**, written 2026-12-30. No figure has been measured under it yet. Its rules
 are fixed before any run, and a run is judged only by the version of this text it names.
 
 This is a method for measuring how much data an amateur radio data modem delivers over a
@@ -104,10 +104,10 @@ transmitter with two limits:
   for digital modes held keyed.
 
 Each keyed transmission's power is limited by whichever of the two binds first: its peak
-(taken as the 99.9th percentile of instantaneous power over the transmission) at or under PEP,
-and its mean at or under the continuous limit. The operator has one drive control, so the
-trial's whole transmit audio scales by one gain, set by the transmission that binds hardest.
-From the recorded transmit audio:
+(taken as the 99.9th percentile of instantaneous envelope power over the transmission) at or
+under PEP, and its mean at or under the continuous limit. The operator has one drive control,
+so the trial's whole transmit audio scales by one gain, set by the transmission that binds
+hardest. From the recorded transmit audio:
 
     g      = min over transmissions k of  min( PEP / peak_k ,  C / mean_k )
     x_same = S:N_measured + 10·log10( PEP / (g · mean_trial) )
@@ -124,8 +124,13 @@ is right in it (the peaks cost something) and adds the limit it leaves out.
 
 ### 2.5 Peak-to-average report
 
-For each mode, the complementary cumulative distribution (CCDF) of instantaneous power over
-mean power, over all keyed audio of all trials, and its 99.9 % and 99.99 % points.
+Envelope power is the power of the RF envelope an SSB transmitter makes from the audio: the
+squared magnitude of the audio's analytic signal (the audio and its Hilbert transform), halved,
+so that its mean equals the audio's mean square. A steady tone's envelope is flat, so its peak
+reads 0 dB over its mean, as its PEP does; its audio samples alone would read 3 dB.
+
+For each mode, the complementary cumulative distribution (CCDF) of instantaneous envelope
+power over mean power, over all keyed audio of all trials, and its 99.9 % and 99.99 % points.
 
 ### 2.6 Modes and bandwidth
 
@@ -164,10 +169,10 @@ written here, as a new version of this text, before any FM figure is measured.
 
 ### 4.1 Driver
 
-An open driver (in this repository) runs both stations' programs. It talks to each modem
-through that modem's own published host interface: the VARA TNC command set for modems that
-speak it, ARDOP's host interface, Aether's control API, or KISS. No mail program is in the
-loop, so a client's limits are not counted against the modem.
+An open driver (in this repository, `bench/open/`) runs both stations' programs. It talks to
+each modem through that modem's own published host interface: the VARA TNC command set for
+modems that speak it, ARDOP's host interface, Aether's control API, or KISS. No mail program is
+in the loop, so a client's limits are not counted against the modem.
 
 ### 4.2 Sequence
 
@@ -279,3 +284,4 @@ trial.
 |---|---|---|
 | 0.1 | 2026-12-30 | First draft. |
 | 0.2 | 2026-12-30 | Two routes (§4.7) and the pilot (§4.8). |
+| 0.3 | 2026-12-30 | Peaks are of the envelope (§2.4, §2.5); the driver is `bench/open/`. |

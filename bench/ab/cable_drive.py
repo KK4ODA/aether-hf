@@ -86,10 +86,11 @@ def start_modems(modem: str, run_dir: Path, daemon: Path) -> list[subprocess.Pop
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("name")
-    ap.add_argument("mode", choices=("WGN", "MPG", "MPP"))
+    ap.add_argument("mode", choices=("WGN", "MPG", "MPM", "MPP"))
     ap.add_argument("snr", help="dB, or 'none' for no noise (the level measurement)")
     ap.add_argument("--modem", choices=("vara", "aether", "ardop"), required=True)
     ap.add_argument("--seed", type=int)
+    ap.add_argument("--return-seed", type=int, help="B to A's seed (the open benchmark's 1000k+2)")
     ap.add_argument("--life-s", type=float, default=3600)
     ap.add_argument(
         "--levels",
@@ -110,11 +111,15 @@ def main() -> int:
         seed = int.from_bytes(hashlib.sha256(key).digest()[:3], "big")
 
     channel_args = ["--profile", args.mode, "--seed", str(seed)]
+    if args.return_seed is not None:
+        channel_args += ["--return-seed", str(args.return_seed)]
     if args.snr != "none":
         levels = json.loads(args.levels.read_text(encoding="utf-8"))[args.modem]
         # one noise for both directions, set from the louder station's level would favour
         # neither; the two stations of one modem run the same drive, so their mean is used
         level = (float(levels["a"]) + float(levels["b"])) / 2.0
+        if os.environ.get("AETHER_AB_LEVEL_DBFS"):
+            level = float(os.environ["AETHER_AB_LEVEL_DBFS"])  # the open benchmark's own level
         channel_args += ["--snr", args.snr, "--signal-dbfs", f"{level:.2f}"]
     channel_args += ["--duration", "0", "--report", str(run_dir / "ionos.json")]
     channel_args += ["--stop-file", str(run_dir / "stop")]
