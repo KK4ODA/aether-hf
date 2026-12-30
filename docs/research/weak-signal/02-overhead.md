@@ -775,3 +775,7 @@ WGN +30 depend on the two stations' callsigns by 5 %.
 and ×0.991, typical, short and survival, the rule on the air both ways, no radiated overlap in
 266 runs. The registered speed line fails on two WGN points, by 0.7 and 2.2 points under ×0.97,
 for the reason above. Whether that miss stands is Facundo's decision (§14.2).
+
+**Decision (Facundo, 2026-12-30 12:46Z).** The WGN speed miss is accepted as the call's reading,
+not the layout: study 2c passes. The layout is a candidate for the one combined protocol change,
+which needs his OK before any build. Nothing is merged or released.
