@@ -729,6 +729,11 @@ Data: `/mnt/project-files/weak-signal/study2c-harness/<part>/`.
 | 4. Equal peak | 20 a channel | MPG 914 against 916 (×0.998), MPP 882 against 890 (×0.991); 40 of 40; no overlap | ×0.97 each | pass |
 | 5a. Strong speed points | 9 × 5 | 45 of 45; pooled ×0.993; WGN +25 ×0.963, WGN +30 ×0.948; every other point ×0.984 to ×1.011 | each ×0.97, pooled ×0.99 | **fail** |
 | 6. The rule, A2 trials | 40 directions | grid asked in 40 of 40 | 95 % | pass |
+| 5b. Typical paths | 8 × 10 | 80 of 80; median air ×0.854; scenarios ×0.806 to ×1.015 | ≤ ×1.03 | pass |
+| 5c. Short messages, 2 300 Hz | 2 × 10 | 20 of 20; air ×1.001 (30 m QSB reply), ×0.893 (Winlink exchange) | ≤ ×1.03 | pass |
+| 5c. Short messages, 500 Hz | 2 × 10 | 20 of 20; ×1.017 (P2P), ×1.054 (VarAC chat) | not judged (§11) | — |
+| 5d. Survival | 7 × 3 | 21 of 21; flutter ×1.003; VARA QRM ×0.778; the rest ×0.997 to ×1.000 | each ≤ ×1.25 | pass |
+| 6. The rule, flutter | 6 directions | long layout in 6 of 6 | 95 % | pass |
 
 Per draw at A2 the ratio ran from ×1.039 to ×1.804 on MPG (median ×1.364) and ×0.959 to ×1.658
 on MPP (median ×1.244). At the A2 point MPG and MPP both stand over 1,500 B/min; study 1's
@@ -746,4 +751,27 @@ frame is set by the waveform and the receiver, not the channel's noise, and it d
 frame carries: the first data frames after the call read 0.3 to 0.8 dB higher in the new build
 than in beta.32's, the other way. This is inferred from the ten draws' constant offset; it was not
 isolated by a build that sends beta.32's call with the rest of 2c. By §14.2 the arm stops here;
-nothing was changed or rerun.
+nothing was changed or rerun, and the remaining sets were run to complete the record.
+
+**A check of the trace (a diagnostic, not a pass line).** If the call's content sets the start, any
+other change to the call's bytes should move it as much, and a callsign is such a change. The WGN
+points ran again with the callsigns N4ABC and KD9QRS in place of W4ODA and KK4XYZ, 3 draws a
+point, on the same daemon with the switch unset (beta.32 exactly, step 1) and set:
+
+| WGN | Switch unset (beta.32), B/min | Switch set, B/min | Call read, unset / set |
+|---|---:|---:|---|
+| +20 | 41,174 | 41,072 | 17.6–18.0 / 17.8 dB |
+| +25 | 49,013 | 50,432 | 19.3–19.9 / 20.1–20.6 dB |
+| +30 | 50,491 | 53,215 | 20.2–20.3 / 20.9–21.0 dB |
+
+With these callsigns beta.32 itself reads the call about 0.7 dB lower and loses what 2c lost with
+the harness's callsigns (WGN +30 50,491 B/min, to the unit what 2c gave), and the layout's bit
+turns it the other way (×1.054 at +30). The speed line's miss is the call's reading, which moves
+by about a decibel with any change to the call's bytes, callsigns included; it is not the layout,
+which sent no grid frame on these points. The same reading already makes beta.32's speed at
+WGN +30 depend on the two stations' callsigns by 5 %.
+
+**Verdict.** Every line the layout can act on passes: A2 ×1.324 and ×1.249, equal peak ×0.998
+and ×0.991, typical, short and survival, the rule on the air both ways, no radiated overlap in
+246 runs. The registered speed line fails on two WGN points, by 0.7 and 2.2 points under ×0.97,
+for the reason above. Whether that miss stands is Facundo's decision (§14.2).
