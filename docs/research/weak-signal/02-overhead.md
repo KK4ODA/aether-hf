@@ -690,3 +690,60 @@ Steps 3 to 6 run only if 1 and 2 pass. A failing line stops the arm and is expla
 before anything changes; nothing is retuned between runs. The per-point reference is not run:
 Facundo chose A2 (§10). Reported always: the aggregates beside 1,500 B/min with study 1's caveat,
 the layout and rung use, the seeds and the radiated overlaps.
+
+### 14.3 How the build differs from §14.1
+
+Four points of the build differ from §14.1's text. None changes a pass line.
+
+* **The acceptance's bit** is byte 2, bit 6, not byte 1, bit 1. Byte 2 carries the SNR in its low
+  six bits, and beta.32 reads it as `& 0x3F` (checked in its source), so the bit is left alone
+  by an older station. Byte 1's bit 1 is in use. A unit test round-trips the call's and the
+  acceptance's bits and checks that every older field reads the same.
+* **The switch to D12x2c is a capacity swap.** When the other station's wish for the grid
+  arrives, the table of bytes a frame carries, and the rate controller's copy of it, take the
+  grid's values for rungs 7 to 16 for the rest of the session. A frame goes as a grid twin when
+  its payload fills the grid's capacity. Blocks already cut at the long layout's size keep the
+  long layout for every copy and every re-encode, so HARQ never mixes layouts within a block.
+  §14.1 had a re-encoded block take the layout asked for at the time; here it keeps its own.
+* **The receiver names grid twins only after its station asked for the grid.** The first build
+  named both layouts in every session. Against a beta.32 caller, the new called station took one
+  long-layout frame (MPG seed 400, 274.98 s) for a grid twin at acquisition confidence 1.11, lost
+  that copy, and the session took another course (856.6 s against beta.32's 1,023.9 s). With the
+  search gated, the same pair repeats beta.32's times to the tenth of a second (1,023.9 and
+  879.7 s). Before its wish, a station's peer sends no grid frame, so nothing is lost by the gate.
+  In the model (§8) joint naming lost up to 4 blocks in 100; the gate also removes that
+  cost for every session that never asks.
+* **`missed` in the daemon's frame log** is printed from the raw field, so in a layout session a
+  set wish bit shows as "missed 4+". Only the display is wrong; no decision reads it.
+
+### 14.4 Results (2026-12-30)
+
+Daemon `aetherd-2c` (SHA-256 `90973d26…`), the switch set, paired with the runs §14.2 names.
+Data: `/mnt/project-files/weak-signal/study2c-harness/<part>/`.
+
+| Step | Runs | Result | Line | Verdict |
+|---|---|---|---|---|
+| 1. Equivalence, switch unset | `air_identity`, 3 draws a channel | byte for byte; B/min equal to beta.32 to the unit | identical, within 5 % | pass |
+| 2. Older stations | 2 draws each way on MPG | delivered, times equal to beta.32's to 0.1 s, no grid frame | connect, deliver, no grid | pass |
+| 3. A2 point | 20 a channel | MPG 2,575 against 1,945 B/min (×1.324), MPP 2,059 against 1,648 (×1.249); 40 of 40 delivered; no overlap | ×1.10 each | pass |
+| 4. Equal peak | 20 a channel | MPG 914 against 916 (×0.998), MPP 882 against 890 (×0.991); 40 of 40; no overlap | ×0.97 each | pass |
+| 5a. Strong speed points | 9 × 5 | 45 of 45; pooled ×0.993; WGN +25 ×0.963, WGN +30 ×0.948; every other point ×0.984 to ×1.011 | each ×0.97, pooled ×0.99 | **fail** |
+| 6. The rule, A2 trials | 40 directions | grid asked in 40 of 40 | 95 % | pass |
+
+Per draw at A2 the ratio ran from ×1.039 to ×1.804 on MPG (median ×1.364) and ×0.959 to ×1.658
+on MPP (median ×1.244). At the A2 point MPG and MPP both stand over 1,500 B/min; study 1's
+caveat on what the harness's 0 dB means holds (baseline-beta32.md).
+
+**Why the speed line fails.** No grid frame went on either WGN point: the sender used the dense
+rungs 22 to 25, which have no twin, in all ten draws. What changed is where it started. The
+called station read the caller's call (the robust OFDM connect request) 1.1 to 1.3 dB lower than
+beta.32's call on every one of the ten WGN +25 and +30 draws (WGN +30: 20.08 to 20.34 dB against
+21.33 to 21.62), stated 20 dB in its acceptance where beta.32's stated 21, and the sender's rate
+controller opened at rung 22 where beta.32 opened at 23 (+25: 19.2 against 20.3 to 20.7). On a
+120 kB message it climbed back a rung later each time: 5.2 % less on WGN +30, 3.7 % on +25. The
+call differs from beta.32's in one bit (the layout offer, §14.3). At these SNRs the reading of a
+frame is set by the waveform and the receiver, not the channel's noise, and it depends on what the
+frame carries: the first data frames after the call read 0.6 to 0.9 dB higher in the new build
+than in beta.32's, the other way. This is inferred from the ten draws' constant offset; it was not
+isolated by a build that sends beta.32's call with the rest of 2c. By §14.2 the arm stops here;
+nothing was changed or rerun.
