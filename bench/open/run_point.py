@@ -4,6 +4,7 @@ or the clean-path level a point's noise is set from (§2.3).
 
     python bench/open/run_point.py --modem vara|aether --version V --mode 2300 --path MPG
         --point 10 --seed K [--pilot] [--window 600] [--runs DIR] [--levels FILE]
+        [--call-a CALL] [--call-b CALL]
     python bench/open/run_point.py ... --level        # no noise; writes the level
 
 The channel and the modems are ``bench/ab/cable_drive.py``'s (the virtual cables, the IONOS
@@ -47,6 +48,8 @@ def main() -> int:
     ap.add_argument("--runs", type=Path, default=BENCH / "open-runs")
     ap.add_argument("--levels", type=Path, default=BENCH / "open-levels.json")
     ap.add_argument("--daemon", help="aetherd for --modem aether")
+    ap.add_argument("--call-a", default="N0BNA", help="station A's callsign (MYCALL)")
+    ap.add_argument("--call-b", default="N0BNB", help="station B's callsign (MYCALL)")
     args = ap.parse_args()
 
     key = f"{args.modem}/{args.mode}/{args.path}"
@@ -104,6 +107,10 @@ def main() -> int:
                 f"127.0.0.1:{HOST_PORTS['b']}",
                 "--seed",
                 str(args.seed),
+                "--call-a",
+                args.call_a,
+                "--call-b",
+                args.call_b,
                 "--bw",
                 str(args.mode),
                 "--window",
@@ -136,6 +143,7 @@ def main() -> int:
         "valid": valid,
         "invalid_reason": reason,
         "window_s": args.window,
+        "callsigns": {"a": args.call_a, "b": args.call_b},
     }
     (run / "meta.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
 
