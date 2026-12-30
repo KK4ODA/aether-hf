@@ -12,8 +12,9 @@ channel, both stations' modems on their host ports 8400 and 8420); the trial is
 folder, ``RUNS/<modem>-<mode>-<path>-<point>-s<K>``, gets ``trial.json``, ``channel.json`` and
 ``meta.json``, which ``views.py`` reads.
 
-``--level`` runs the trial with no noise and records the sender's mean transmit level, dBFS,
-in ``LEVELS[modem/mode/path]``; a counted trial then sets its noise from that level.
+``--level`` runs the trial with no noise and records the sender's mean transmit level in
+300-3300 Hz, dBFS, in ``LEVELS[modem/mode/path]``; a counted trial then sets its noise from
+that level.
 """
 
 from __future__ import annotations
@@ -142,7 +143,8 @@ def main() -> int:
     if args.level:
         trial = json.loads((run / "trial.json").read_text(encoding="utf-8"))
         sent = channel["a_to_b"] if trial["sender"] == "a" else channel["b_to_a"]
-        level = sent["open_benchmark"]["tx_mean_dbfs"]
+        # S:N is measured in 300-3300 Hz, so the noise is set from the mean in that band (§2.3)
+        level = sent["open_benchmark"]["tx_band_mean_dbfs"]
         levels = json.loads(args.levels.read_text(encoding="utf-8")) if args.levels.exists() else {}
         levels[key] = level
         args.levels.write_text(json.dumps(levels, indent=1) + "\n", encoding="utf-8")
