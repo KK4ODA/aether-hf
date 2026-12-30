@@ -621,3 +621,72 @@ Smoke runs before the screen (seed 3, 8 payloads, rung 9 on flutter +10 and MPP 
 every arm records its readings; nothing in §13 was set from them. Data:
 `/mnt/project-files/weak-signal/study2c-model/` (`screen.jsonl`, `JUDGEMENT.txt`); driver
 `scratch/screen2c.py`, judge `scratch/judge2c.py`.
+
+## 14. Study 2c on the harness: the build and its pass lines (written 2026-12-30, before any build)
+
+Facundo's go of 2026-12-30 01:18Z: build the two-layout rule (A2 of §13) bench-only, with a revert
+switch, and test it on the harness against beta.32, the narrow miss of §13.1 accepted. Nothing is
+released or merged.
+
+### 14.1 What is built
+
+One build of v0.3.0-beta.32's tree (d158bd33) behind an environment switch read once at start,
+`AETHER_LAYOUT`. Unset, the daemon is beta.32 byte for byte and offers nothing new. With
+`AETHER_LAYOUT=d12`, on the 2 300 Hz air:
+
+* **Two layouts for rungs 7 to 16.** LONG as today, and D12x2c of §4a (a pilot every 12th carrier
+  moved by 4 a symbol, both band edges always pilots, full pilot symbols at data symbols 0 and
+  16, the payload scrambled, each rung's modulation and code rate kept, so a frame carries more
+  bytes). The D12x2c frames carry chip sequences of their own on symbols 0 and 16, chosen against
+  the ordinary ones as the model's were (§4a), so the receiver names layout and mode together
+  from the frame, as in §13's screen. Study 2's build kept the ordinary sequences; this one
+  cannot, since both layouts are now on the air.
+* **The reading.** For each OFDM data frame of the other station, the receiver picks the Doppler
+  spread among 1, 3, 6, 10 and 20 Hz whose Wiener filter in time predicts each pilot carrier best
+  from its other pilots (leave-one-out), as the model's receiver does (§12, §13's `c4m` arm on
+  LONG frames). A transmission's reading is the largest pick of its frames.
+* **The rule (A2).** A station decides once a session which layout it wants for the other
+  station's data: from the first transmission of the other station in which it reads any OFDM
+  data frame, D12x2c if that transmission's reading is 3 Hz or less, LONG otherwise. Until then,
+  and for good if no such transmission comes, it wants LONG.
+* **Saying it.** The call offers the ability (bit 4 of the turnaround byte, which every earlier
+  station reads under its mask), and the acceptance answers (byte 1, bit 1, which earlier
+  acceptances leave clear). In a session where both offered it, every header and every answer
+  carries the sender's wish in byte 6 bit 6, and the field it takes, `missed`, shrinks to two
+  bits (0, 1, 2 frames, 3 for more or unknown). `missed` is only shown and recorded; no decision
+  reads it.
+* **Following it.** A station cuts its new blocks of rungs 7 to 16 in the layout the other station
+  last asked for; a block keeps its layout for every copy, and a re-encoded block takes the
+  layout asked for at the time. The rate controller is unchanged: it reads the bytes a frame of
+  the layout in use carries, as in study 2's build.
+* **The revert switch** is the environment variable here. In a product it is a station setting
+  that leaves the offer out of the call and the acceptance; the station then sends and asks for
+  LONG only. One switched station with an older one, or with one switched off, therefore runs
+  LONG.
+
+Study 3's 1.5 s reply and 15-frame transmissions need no bit of this: 15 fits the fast session's
+four-bit count, and the reply wait is a setting. A product build of both would be one change.
+
+### 14.2 Runs, order and pass lines
+
+1. **Equivalence.** Switch unset: `air_identity` identical to beta.32's output, the granted
+   vectors replay, and 3 draws a channel at the A2 point each within 5 % of study 1's same-seed
+   beta.32 trial. Otherwise nothing runs.
+2. **Older stations.** A unit test and two harness draws each way at the A2 point on MPG: a
+   switched station with beta.32 connects, delivers, and sends no D12x2c frame.
+3. **The A2 point.** `link_weak.py --seeds 20 --reference ofdm --back ofdm`, paired with
+   `baseline-beta32` as in §9.2 step 2. Pass: aggregate ratio at least ×1.10 on MPG and on MPP,
+   every trial delivered, no radiated overlap. ×1.05 to ×1.10 is a narrow miss for Facundo.
+4. **Equal peak.** As §9.2 step 4: 20 draws a channel, ratio at least ×0.97 on both, paired with
+   study 3's switch-off runs. MPP missed this line by a point in the model (§13.1); it is judged
+   by the same bound, and a narrow miss goes to Facundo.
+5. **No loss.** §9.2 step 5's sets with §11's bounds (strong speed points, typical paths, short
+   messages, survival with `15m-equatorial-flutter-2300`), paired with study 3's switch-off runs.
+6. **The rule on the air.** From the sidecars: in the A2 trials of step 3, the receiver wants
+   D12x2c in at least 95 % of the session directions where it read a frame; on the flutter
+   scenario, LONG in at least 95 %. Each session direction is counted once.
+
+Steps 3 to 6 run only if 1 and 2 pass. A failing line stops the arm and is explained with a trace
+before anything changes; nothing is retuned between runs. The per-point reference is not run:
+Facundo chose A2 (§10). Reported always: the aggregates beside 1,500 B/min with study 1's caveat,
+the layout and rung use, the seeds and the radiated overlaps.
