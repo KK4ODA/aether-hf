@@ -231,7 +231,7 @@ index 1d272b4f..cdbdc7c1 100644
      fn snr_ties_round_to_even() {
          // pinned because it differs between languages: see the note on `snr_byte`
 diff --git a/core/aether-link/src/granted.rs b/core/aether-link/src/granted.rs
-index 45e19ac2..5f1e4e20 100644
+index 45e19ac2..7681cc52 100644
 --- a/core/aether-link/src/granted.rs
 +++ b/core/aether-link/src/granted.rs
 @@ -523,6 +523,10 @@ pub struct GrantConfig {
@@ -331,7 +331,7 @@ index 45e19ac2..5f1e4e20 100644
          self.peer_turnaround_s = 0.0;
          self.peer_identifier_s = 0.0;
          self.peer_left = false;
-@@ -2356,6 +2395,72 @@ impl GrantedEngine {
+@@ -2356,6 +2395,78 @@ impl GrantedEngine {
          self.config.capabilities & self.peer_capabilities & CAP_FAST != 0
      }
  
@@ -346,6 +346,12 @@ index 45e19ac2..5f1e4e20 100644
 +    #[must_use]
 +    pub fn grid_tx(&self) -> bool {
 +        self.long_capacity.is_some()
++    }
++
++    /// Study 2c: this station has asked the other for the grid, so grid twins may arrive.
++    #[must_use]
++    pub fn expects_grid(&self) -> bool {
++        self.wish_bit()
 +    }
 +
 +    /// Study 2c: what the wish bit says now.
@@ -404,7 +410,7 @@ index 45e19ac2..5f1e4e20 100644
      /// A rate controller that has measured nothing, on the rungs this session has.
      fn fresh_rate(&self) -> RateController {
          rate_for(&self.timing, self.fast()).for_air(wide_air(&self.config))
-@@ -2746,7 +2851,11 @@ impl GrantedEngine {
+@@ -2746,7 +2857,11 @@ impl GrantedEngine {
              } else {
                  GrantFrame::decode(&payload)
              };
@@ -417,7 +423,7 @@ index 45e19ac2..5f1e4e20 100644
                  self.on_control(&ctl, &heard);
              }
              return;
-@@ -2762,6 +2871,12 @@ impl GrantedEngine {
+@@ -2762,6 +2877,12 @@ impl GrantedEngine {
          if payload.is_none() && !heard.trusted {
              return; // untrusted and unread: nothing at all
          }
@@ -430,7 +436,7 @@ index 45e19ac2..5f1e4e20 100644
          if heard.floor != self.timing.is_floor(heard.mode) {
              self.stats.frames_failed += 1; // the chips are noise
          } else if self.role == Role::Master {
-@@ -3260,12 +3375,22 @@ impl GrantedEngine {
+@@ -3260,12 +3381,22 @@ impl GrantedEngine {
                          follows: 0,
                          level_qdb: 0,
                          relay: false,
@@ -453,7 +459,7 @@ index 45e19ac2..5f1e4e20 100644
          if let Some(last) = frames.last() {
              self.sent_floor = self.is_floor_tx(last);
          }
-@@ -3307,7 +3432,10 @@ impl GrantedEngine {
+@@ -3307,7 +3438,10 @@ impl GrantedEngine {
          }
      }
  
@@ -465,7 +471,7 @@ index 45e19ac2..5f1e4e20 100644
          TxFrame {
              container: Container::Control,
              payload: ctl.encode(),
-@@ -3317,6 +3445,7 @@ impl GrantedEngine {
+@@ -3317,6 +3451,7 @@ impl GrantedEngine {
              follows: 0,
              level_qdb: 0,
              relay: false,
@@ -473,7 +479,7 @@ index 45e19ac2..5f1e4e20 100644
          }
      }
  
-@@ -3472,6 +3601,7 @@ impl GrantedEngine {
+@@ -3472,6 +3607,7 @@ impl GrantedEngine {
              follows: 0,
              level_qdb: 0,
              relay: false,
@@ -481,7 +487,7 @@ index 45e19ac2..5f1e4e20 100644
          }
      }
  
-@@ -3633,6 +3763,7 @@ impl GrantedEngine {
+@@ -3633,6 +3769,7 @@ impl GrantedEngine {
              snr_db: None,
              turnaround_s: self.config.turnaround_s,
              identifier_s: 0.0,
@@ -489,7 +495,7 @@ index 45e19ac2..5f1e4e20 100644
          };
          body.encode()
              .ok()
-@@ -3671,6 +3802,7 @@ impl GrantedEngine {
+@@ -3671,6 +3808,7 @@ impl GrantedEngine {
              snr_db: None,
              turnaround_s: self.config.turnaround_s,
              identifier_s: self.my_ident_s,
@@ -497,7 +503,7 @@ index 45e19ac2..5f1e4e20 100644
          };
          let Ok(body) = body.encode() else { return };
          let Ok(stated) = ConnectBody::decode(&body) else {
-@@ -3843,6 +3975,7 @@ impl GrantedEngine {
+@@ -3843,6 +3981,7 @@ impl GrantedEngine {
          self.echo_until = f64::NEG_INFINITY;
          self.my_ident_s = self.ident_for(&req.dst);
          self.peer_capabilities = req.caps & !CAP_LEVEL_MASK & !CAP_VIA;
@@ -505,7 +511,7 @@ index 45e19ac2..5f1e4e20 100644
          self.rate = self.fresh_rate(); // on the rungs this session has
          self.price_controllers();
          self.peer_turnaround_s = turnaround;
-@@ -3919,6 +4052,7 @@ impl GrantedEngine {
+@@ -3919,6 +4058,7 @@ impl GrantedEngine {
              compression: self.config.capabilities & CAP_COMPRESSION != 0,
              chat: self.config.capabilities & CAP_CHAT != 0,
              fast: self.fast(),
@@ -513,7 +519,7 @@ index 45e19ac2..5f1e4e20 100644
          };
          let frame = TxFrame {
              container: Container::Control,
-@@ -3929,6 +4063,7 @@ impl GrantedEngine {
+@@ -3929,6 +4069,7 @@ impl GrantedEngine {
              follows: 0,
              level_qdb: 0,
              relay: false,
@@ -521,7 +527,7 @@ index 45e19ac2..5f1e4e20 100644
          };
          let keying = Keying {
              lead_s: self.timing.call_lead_s,
-@@ -3962,6 +4097,7 @@ impl GrantedEngine {
+@@ -3962,6 +4103,7 @@ impl GrantedEngine {
          }
          self.deadlines.remove(Timer::Connect);
          self.peer_capabilities = acc.capabilities();
@@ -529,7 +535,7 @@ index 45e19ac2..5f1e4e20 100644
          self.rate = self.fresh_rate(); // on the rungs this session has
          self.price_controllers();
          self.peer_turnaround_s = acc.turnaround_s;
-@@ -4570,6 +4706,7 @@ impl GrantedEngine {
+@@ -4570,6 +4712,7 @@ impl GrantedEngine {
  
      #[allow(clippy::too_many_lines)]
      fn send_header(&mut self) {
@@ -537,7 +543,7 @@ index 45e19ac2..5f1e4e20 100644
          // the slave's slot is sized in the family it says its data goes in (`data_floor`), and
          // the header says which: the slave reckons its room as `n` frames of it. Sized in one
          // family and stated in another, five OFDM frames' slot was read as five tone frames,
-@@ -4676,8 +4813,10 @@ impl GrantedEngine {
+@@ -4676,8 +4819,10 @@ impl GrantedEngine {
                  n: u8::try_from(if open_window { index } else { n }).unwrap_or(7),
                  wide: self.wide(),
                  fast: self.fast(),
@@ -549,7 +555,7 @@ index 45e19ac2..5f1e4e20 100644
              self.ack_owed = false;
          }
          let mut slot = Slot::new(
-@@ -4698,6 +4837,7 @@ impl GrantedEngine {
+@@ -4698,6 +4843,7 @@ impl GrantedEngine {
      /// goes right behind the `DISC_ACK`. The master's goes on its own once that slot is over
      /// (ADR-0075), the last thing either station sends for the session.
      fn send_disc(&mut self) {
@@ -557,7 +563,7 @@ index 45e19ac2..5f1e4e20 100644
          self.disc_tries += 1;
          let wanted = self.wants_floor() || self.on_floor(self.silent >= 1);
          let floor = self.hdr_floor || self.on_floor(self.silent >= 1) || self.floor_only();
-@@ -4726,7 +4866,7 @@ impl GrantedEngine {
+@@ -4726,7 +4872,7 @@ impl GrantedEngine {
          );
          slot.level = level;
          slot.granter_turnaround_s = self.config.turnaround_s;
@@ -566,7 +572,7 @@ index 45e19ac2..5f1e4e20 100644
      }
  
      // ── the slave ─────────────────────────────────────────────────────
-@@ -5040,6 +5180,7 @@ impl GrantedEngine {
+@@ -5040,6 +5186,7 @@ impl GrantedEngine {
      }
  
      fn send_answer(&mut self, floor: bool, room_s: f64, keying: Keying, window_end: Option<f64>) {
@@ -574,7 +580,7 @@ index 45e19ac2..5f1e4e20 100644
          let records = std::mem::take(&mut self.rx);
          let snr = self.observe(&records);
          self.restart_rx();
-@@ -5077,8 +5218,10 @@ impl GrantedEngine {
+@@ -5077,8 +5224,10 @@ impl GrantedEngine {
              n: u8::try_from(queued).unwrap_or(7),
              wide: self.wide(),
              fast: self.fast(),
@@ -586,7 +592,7 @@ index 45e19ac2..5f1e4e20 100644
          frames.extend(data);
          let mut keying = keying;
          if let Some(window_end) = window_end {
-@@ -5157,6 +5300,7 @@ impl GrantedEngine {
+@@ -5157,6 +5306,7 @@ impl GrantedEngine {
      /// answered again, identifier and all, so the identifier stays last (ADR-0075). Or a DISC, to
      /// a left session's header, after which the other station closes.
      fn send_disc_answer(&mut self, answer: &Answer) {
@@ -594,7 +600,7 @@ index 45e19ac2..5f1e4e20 100644
          let kind = if answer.what == AnswerKind::DiscAck {
              GrantKind::DiscAck
          } else {
-@@ -5177,7 +5321,7 @@ impl GrantedEngine {
+@@ -5177,7 +5327,7 @@ impl GrantedEngine {
              self.stats.left_answered += 1;
          }
          self.transmit(
@@ -603,7 +609,7 @@ index 45e19ac2..5f1e4e20 100644
              Keying::answering(answer, ident_s),
              None,
          );
-@@ -5567,6 +5711,7 @@ impl GrantedEngine {
+@@ -5567,6 +5717,7 @@ impl GrantedEngine {
                  follows,
                  level_qdb: rec.level_qdb,
                  relay: false,
@@ -611,7 +617,7 @@ index 45e19ac2..5f1e4e20 100644
              });
              // every copy of a block, re-encoded or not, is charged to the rung it was cut at
              let air = self.frame_s(self.timing.is_floor(rung));
-@@ -5643,6 +5788,7 @@ impl GrantedEngine {
+@@ -5643,6 +5794,7 @@ impl GrantedEngine {
                  follows,
                  level_qdb: rec.level_qdb,
                  relay: false,
@@ -619,7 +625,7 @@ index 45e19ac2..5f1e4e20 100644
              });
          }
          self.stats.frames_sent += frames.len();
-@@ -5694,6 +5840,7 @@ impl GrantedEngine {
+@@ -5694,6 +5846,7 @@ impl GrantedEngine {
                  follows,
                  level_qdb: 0,
                  relay: false,
@@ -627,7 +633,7 @@ index 45e19ac2..5f1e4e20 100644
              });
          }
          self.stats.frames_sent += count;
-@@ -5838,7 +5985,7 @@ impl GrantedEngine {
+@@ -5838,7 +5991,7 @@ impl GrantedEngine {
              self.stats.frames_failed += 1;
              return Some(index);
          };
@@ -636,7 +642,7 @@ index 45e19ac2..5f1e4e20 100644
              self.harq.remove(&guess); // re-encoded at another mode: start over
          }
          if let Some((prev, combines, _)) = self.harq.get(&guess).cloned() {
-@@ -5849,13 +5996,13 @@ impl GrantedEngine {
+@@ -5849,13 +6002,13 @@ impl GrantedEngine {
                  return self.keep(index, &combined);
              }
              let entry = if combines + 1 >= self.config.max_combines {
@@ -653,7 +659,7 @@ index 45e19ac2..5f1e4e20 100644
          }
          self.stats.frames_failed += 1;
          Some(index)
-@@ -6311,7 +6458,7 @@ impl GrantedEngine {
+@@ -6311,7 +6464,7 @@ impl GrantedEngine {
          );
          slot.level = self.silence_level;
          slot.granter_turnaround_s = self.config.turnaround_s;
@@ -662,7 +668,7 @@ index 45e19ac2..5f1e4e20 100644
          if self.leave_repeats > 0 {
              self.deadlines.set(Timer::Leave, self.hold_until);
          } else {
-@@ -6528,6 +6675,7 @@ mod tests {
+@@ -6528,6 +6681,7 @@ mod tests {
              call_lead_s: 0.0,
              echo_limit: Vec::new(),
              common_modes: Some(crate::rate::WIDE_COMMON_RUNGS),
@@ -670,7 +676,7 @@ index 45e19ac2..5f1e4e20 100644
          }
      }
  
-@@ -6582,6 +6730,7 @@ mod tests {
+@@ -6582,6 +6736,7 @@ mod tests {
              relay: false,
              t_start: 4.885,
              t_end: 10.2449,
@@ -906,7 +912,7 @@ index d3099f9f..e0e665d0 100644
      #[must_use]
      pub fn samples(&self, air: &AirInterface) -> usize {
 diff --git a/core/aether-phy/src/modes.rs b/core/aether-phy/src/modes.rs
-index 6123e477..55c7a2c4 100644
+index 6123e477..318b254a 100644
 --- a/core/aether-phy/src/modes.rs
 +++ b/core/aether-phy/src/modes.rs
 @@ -59,6 +59,13 @@ pub struct FrameLayout {
@@ -943,7 +949,7 @@ index 6123e477..55c7a2c4 100644
  };
  
  /// The fast rungs' data frames (ADR-0164): as long as [`LONG`], with 1 503 QAM symbols.
-@@ -88,8 +101,60 @@ pub const DENSE: FrameLayout = FrameLayout {
+@@ -88,8 +101,76 @@ pub const DENSE: FrameLayout = FrameLayout {
      preamble_symbols: PREAMBLE_SYMBOLS,
      pilot_smoothing: 1,
      dense: true,
@@ -975,6 +981,22 @@ index 6123e477..55c7a2c4 100644
 +    *ON.get_or_init(|| std::env::var("AETHER_LAYOUT").is_ok_and(|v| v == "d12"))
 +}
 +
++static GRID_SEARCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++
++/// Study 2c: whether receivers name grid twins at all. A daemon turns it on only while its
++/// session has asked the other station for the grid, so a long-layout frame is never taken for a
++/// twin in a session that sends none (found on the harness against beta.32). On by default for
++/// tools and tests.
++pub fn set_grid_search(on: bool) {
++    GRID_SEARCH.store(on, std::sync::atomic::Ordering::Relaxed);
++}
++
++/// Study 2c: what [`set_grid_search`] last said.
++#[must_use]
++pub fn grid_search() -> bool {
++    GRID_SEARCH.load(std::sync::atomic::Ordering::Relaxed)
++}
++
 +/// The ordinary OFDM modes that have a grid twin: rungs 7 to 16 of the 2 300 Hz air.
 +pub const GRID_MODES: core::ops::RangeInclusive<usize> = 1..=10;
 +
@@ -1004,7 +1026,7 @@ index 6123e477..55c7a2c4 100644
  /// The largest LDPC information block, CRC included (TS 38.212 §5.2.2, base graph 1).
  pub const MAX_BLOCK_BITS: usize = 8448;
  
-@@ -97,15 +162,22 @@ impl FrameLayout {
+@@ -97,15 +178,22 @@ impl FrameLayout {
      /// Carriers between two pilots of one symbol.
      #[must_use]
      pub const fn comb(&self) -> usize {
@@ -1030,7 +1052,7 @@ index 6123e477..55c7a2c4 100644
          } else {
              0
          };
-@@ -127,7 +199,7 @@ impl FrameLayout {
+@@ -127,7 +215,7 @@ impl FrameLayout {
      #[must_use]
      pub fn pilot_symbol_indices(&self) -> Vec<usize> {
          if self.dense {
@@ -1039,7 +1061,7 @@ index 6123e477..55c7a2c4 100644
          }
          let period = self.waveform.pilot_symbol_period;
          if period == 0 {
-@@ -153,12 +225,19 @@ impl FrameLayout {
+@@ -153,12 +241,19 @@ impl FrameLayout {
      pub fn qam_symbols(&self) -> usize {
          if self.dense {
              return (1..self.data_symbols)
@@ -1059,7 +1081,7 @@ index 6123e477..55c7a2c4 100644
      /// Preamble plus data symbols.
      #[must_use]
      pub fn total_symbols(&self) -> usize {
-@@ -318,6 +397,9 @@ pub const NARROW_LONG: FrameLayout = FrameLayout {
+@@ -318,6 +413,9 @@ pub const NARROW_LONG: FrameLayout = FrameLayout {
      preamble_symbols: PREAMBLE_SYMBOLS,
      pilot_smoothing: 1,
      dense: false,
@@ -1069,7 +1091,7 @@ index 6123e477..55c7a2c4 100644
  };
  /// 500 Hz control frames: the same 14 symbols; 10 × 8 = 80 slots → 7 payload bytes at QPSK ½.
  pub const NARROW_SHORT: FrameLayout = FrameLayout {
-@@ -327,6 +409,9 @@ pub const NARROW_SHORT: FrameLayout = FrameLayout {
+@@ -327,6 +425,9 @@ pub const NARROW_SHORT: FrameLayout = FrameLayout {
      preamble_symbols: PREAMBLE_SYMBOLS,
      pilot_smoothing: 1,
      dense: false,
@@ -1079,7 +1101,7 @@ index 6123e477..55c7a2c4 100644
  };
  
  /// The 500 Hz OFDM mode table, most robust first. Modes 0 and 1 were the OFDM floor family's
-@@ -387,7 +472,7 @@ impl Rung {
+@@ -387,7 +488,7 @@ impl Rung {
          match self {
              Self::Tone(kind) => kind.name.to_string(),
              // some dense rungs carry a modulation and rate the ordinary ones have too (ADR-0164)
@@ -1088,7 +1110,7 @@ index 6123e477..55c7a2c4 100644
              Self::Ofdm(mode, _) => mode.name(),
          }
      }
-@@ -546,13 +631,51 @@ impl AirInterface {
+@@ -546,13 +647,51 @@ impl AirInterface {
              .modes
              .get(index)
              .or_else(|| self.dense_modes.get(index.wrapping_sub(self.modes.len())))
@@ -1140,7 +1162,7 @@ index 6123e477..55c7a2c4 100644
              Some(dense) if mode >= self.modes.len() => dense,
              _ => self.long,
          }
-@@ -616,6 +739,9 @@ impl AirInterface {
+@@ -616,6 +755,9 @@ impl AirInterface {
      /// The rung an OFDM mode sits on, if it sits on one.
      #[must_use]
      pub fn rung_of(&self, ofdm_mode: usize) -> Option<usize> {
@@ -1301,7 +1323,7 @@ index ab98ea0f..7b60721b 100644
          let start = pilot_symbol_index * self.n_data_carriers;
          assert!(
 diff --git a/core/aether-phy/src/rx.rs b/core/aether-phy/src/rx.rs
-index a4fb80c8..91e8e9ba 100644
+index a4fb80c8..9dbfe6f4 100644
 --- a/core/aether-phy/src/rx.rs
 +++ b/core/aether-phy/src/rx.rs
 @@ -146,6 +146,123 @@ pub struct ReceivedFrame {
@@ -1510,7 +1532,7 @@ index a4fb80c8..91e8e9ba 100644
      /// Demodulate and equalise one frame.
      ///
      /// `hypothesis` overrides the chip decision with a specific `(mode, rv)` index — used for
-@@ -511,12 +689,19 @@ impl FrameReceiver {
+@@ -511,12 +689,20 @@ impl FrameReceiver {
                  None => dense.named(&self.preamble, first),
                  Some(index) => index
                      .checked_sub(self.preamble.n_sequences())
@@ -1522,6 +1544,7 @@ index a4fb80c8..91e8e9ba 100644
              }
          }
 +        if let Some(grid) = &self.grid
++            && crate::modes::grid_search()
 +            && sync.frame_type == FrameType::Data
 +            && let Some(named) = self.name_grid(grid, &raw[pre..], hypothesis)
 +        {
@@ -1530,7 +1553,7 @@ index a4fb80c8..91e8e9ba 100644
          let pilot_reference: Vec<Complex> = pilot_carriers
              .iter()
              .map(|&p| map.pilot_sequence()[p])
-@@ -701,6 +886,20 @@ impl FrameReceiver {
+@@ -701,6 +887,20 @@ impl FrameReceiver {
                  None => interpolate(row),
              }
          };
@@ -1551,7 +1574,7 @@ index a4fb80c8..91e8e9ba 100644
          let moving = if self.track_motion {
              motion(&comb, &raw, &known, &is_pilot_symbol, pre)
          } else {
-@@ -836,6 +1035,7 @@ impl FrameReceiver {
+@@ -836,6 +1036,7 @@ impl FrameReceiver {
              mode_confidence: confidence,
              follows,
              motion_weight: moving.map(|(weight, _)| weight),
@@ -1892,7 +1915,7 @@ index a9a05269..0545a957 100644
  
  impl HeardFrame {
 diff --git a/core/aetherd/src/station.rs b/core/aetherd/src/station.rs
-index 9404f12e..f76a6e42 100644
+index 9404f12e..841e451f 100644
 --- a/core/aetherd/src/station.rs
 +++ b/core/aetherd/src/station.rs
 @@ -258,6 +258,9 @@ pub struct PhyFrame {
@@ -1937,7 +1960,17 @@ index 9404f12e..f76a6e42 100644
          };
          for n in 0..bursts {
              if n > 0 {
-@@ -4699,6 +4713,8 @@ impl<P: Ptt> Station<P> {
+@@ -3905,6 +3919,9 @@ impl<P: Ptt> Station<P> {
+         self.refresh_ceiling(false);
+         self.engine.set_answer_gap(self.answer_gap_s());
+         self.engine.tick(now);
++        if aether_phy::modes::layout_switch() {
++            aether_phy::modes::set_grid_search(self.engine.expects_grid());
++        }
+         if self.ptt.poll(now)? == WatchdogState::Tripped {
+             // the key was stuck: drop whatever was still queued rather than resume mid-burst
+             self.stats.watchdog_trips += 1;
+@@ -4699,6 +4716,8 @@ impl<P: Ptt> Station<P> {
                  follows: decoded.follows,
                  echo: decoded.echo,
                  relay: decoded.relay,
@@ -1946,7 +1979,7 @@ index 9404f12e..f76a6e42 100644
                  soft: decoded.soft,
                  decoder: self.air.decoder(),
                  trusted,
-@@ -5832,6 +5848,7 @@ impl<P: Ptt> Station<P> {
+@@ -5832,6 +5851,7 @@ impl<P: Ptt> Station<P> {
                  follows: 0,
                  level_qdb: 0,
                  relay: false,
@@ -1954,7 +1987,7 @@ index 9404f12e..f76a6e42 100644
              })
              .collect()
      }
-@@ -5934,13 +5951,18 @@ impl<P: Ptt> Station<P> {
+@@ -5934,13 +5954,18 @@ impl<P: Ptt> Station<P> {
                  Container::Data => {
                      let kind = decode_data(&frame.payload)
                          .map_or_else(|_| "?".to_owned(), |(h, _)| format!("{:?}", h.kind));
@@ -1975,7 +2008,7 @@ index 9404f12e..f76a6e42 100644
                  }
              })
              .collect();
-@@ -11262,6 +11284,7 @@ mod tests {
+@@ -11262,6 +11287,7 @@ mod tests {
                      follows: 0,
                      level_qdb: 0,
                      relay: false,
@@ -1983,7 +2016,7 @@ index 9404f12e..f76a6e42 100644
                  })
                  .collect();
              station
-@@ -11748,6 +11771,7 @@ mod tests {
+@@ -11748,6 +11774,7 @@ mod tests {
              follows: 0,
              level_qdb: 0,
              relay: false,
@@ -1991,7 +2024,7 @@ index 9404f12e..f76a6e42 100644
          };
          let identifier_s = station.identifier_length_for("W4ODA");
          let rate = station.config.params.audio_rate as f64;
-@@ -12869,7 +12893,7 @@ mod tests {
+@@ -12869,7 +12896,7 @@ mod tests {
      fn a_call_in_another_link_protocol_says_who_needs_to_update() {
          // a station of an older version calls: the engine ignores it, as it always has, and the
          // panel now says why and which side needs updating — not only a log line (ADR-0041)
@@ -2000,7 +2033,7 @@ index 9404f12e..f76a6e42 100644
          let mut air = Air::new(1.0, 0.0005);
          let body = ConnectBody {
              src: "W4ODA".into(),
-@@ -12879,6 +12903,7 @@ mod tests {
+@@ -12879,6 +12906,7 @@ mod tests {
              snr_db: None,
              turnaround_s: 0.0,
              identifier_s: 0.0,
@@ -2008,7 +2041,7 @@ index 9404f12e..f76a6e42 100644
          }
          .encode()
          .expect("body");
-@@ -12901,6 +12926,7 @@ mod tests {
+@@ -12901,6 +12929,7 @@ mod tests {
                  follows: 0,
                  level_qdb: 0,
                  relay: false,
@@ -2016,7 +2049,7 @@ index 9404f12e..f76a6e42 100644
              }],
              Origin::station("test"),
          ));
-@@ -15671,6 +15697,7 @@ mod tests {
+@@ -15671,6 +15700,7 @@ mod tests {
                          mode_confidence: 1.0,
                          follows: 0,
                          motion_weight: None,
@@ -2024,7 +2057,7 @@ index 9404f12e..f76a6e42 100644
                      }),
                  },
                  0,
-@@ -15758,6 +15785,7 @@ mod tests {
+@@ -15758,6 +15788,7 @@ mod tests {
                  snr_db: None,
                  turnaround_s: 0.0,
                  identifier_s: 0.0,
@@ -2032,7 +2065,7 @@ index 9404f12e..f76a6e42 100644
              }
              .encode()
              .expect("a body");
-@@ -16479,6 +16507,7 @@ mod tests {
+@@ -16479,6 +16510,7 @@ mod tests {
                  follows: 0,
                  level_qdb: 0,
                  relay: false,
