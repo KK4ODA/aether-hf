@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.109.0 |
-| **Updated** | 2026-12-29 |
+| **Version** | 1.110.0 |
+| **Updated** | 2026-12-30 |
 | **Describes** | Aether 0.3.0-beta.37 |
 | **Licence** | CC BY 4.0 |
 
@@ -1781,6 +1781,12 @@ control port.
 Leave the numbers as they are unless another program needs one. Never give the external programs port
 8515 or 8514: Aether then refuses to start.
 
+Aether's window needs port 8515 for itself. ARDOP (ardopcf) uses 8515 by default, and so may a
+program you run beside Aether, such as a BPQ node. If another program holds the port when Aether
+starts, Aether says *Port 8515 on this computer is in use by another program* and starts no
+modem. Stop that program or move it to another port (`ardopcf 8615`, with the same number in
+BPQ's ARDOP port), then start Aether again. On Linux, `ss -ltnp` names the program on each port.
+
 ## 21. Winlink Express, Pat and VarAC
 
 Turn on **External programs** in Setup step 5, then point the program's VARA HF settings at
@@ -2711,3 +2717,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.107.0 | 2026-12-28 | [Step 1](#step-1-callsign-and-rules): the table of bands under *What this station may do* is folded under **Band by band**, closed until clicked, so the field log stays in view. |
 | 1.108.0 | 2026-12-28 | [Step 4](#step-4-modem-settings): **Identify by** is **Data signal** by default for a new station, and says how to go back to Morse; a decoded closing identifier ends the wait before the next call (ADR-0127 §12). |
 | 1.109.0 | 2026-12-29 | [Step 2. Radio interface](#step-2-radio-interface): a profile keeps the **Air**, and switching to a profile of the other air restarts the modem on it; a profile saved before names none and leaves the air as it runs. |
+| 1.110.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program, such as ARDOP, holds port 8515, Aether says so and starts no modem; Aether's window had loaded a blank page saying *Could not parse HTTP response*. |

@@ -238,7 +238,9 @@ fn main() {
             if let Some(message) = &app.state::<StartupError>().0 {
                 // going back is the wrong advice when the settings are a newer version's:
                 // that is what going back did (beta.56 to beta.52, 2026-09-25)
-                let hint = if message.contains("written by a newer aetherd") {
+                let hint = if message.contains("in use by another program") {
+                    "On Linux, `ss -ltnp` lists which program holds each port."
+                } else if message.contains("written by a newer aetherd") {
                     "Your settings were written by a newer version of Aether than this one. \
                      Install that version again: Help > Releases on GitHub."
                 } else {
@@ -590,7 +592,12 @@ pub(crate) fn ensure_daemon_at(
 ) -> Result<Option<Child>, String> {
     if reachable_at(control) {
         // Somebody is already running one — a service, or a terminal. Attaching is right:
-        // two modems on one sound card is not a situation to invent behaviour for.
+        // two modems on one sound card is not a situation to invent behaviour for. But only
+        // to an Aether modem: ARDOP's command port is 8515 too, and a window loaded from it
+        // said only "Could not parse HTTP response" (issue #82).
+        if !answers_as_aether(control) {
+            return Err(port_taken(control));
+        }
         return Ok(None);
     }
 
@@ -905,7 +912,32 @@ fn reachable() -> bool {
     reachable_at(CONTROL)
 }
 
-/// Whether a daemon answers on the control port `control`.
+/// Whether what listens on `control` is an Aether modem: it answers the control API's
+/// `status`. Asked three times over about three seconds, since a modem that has only just
+/// started listening may be slow to answer its first request.
+pub(crate) fn answers_as_aether(control: &str) -> bool {
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        if daemon_status_at(control).is_some_and(|status| status.is_object()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// What the operator is told when another program holds a modem's control port.
+pub(crate) fn port_taken(control: &str) -> String {
+    let port = control.rsplit(':').next().unwrap_or(control);
+    format!(
+        "Port {port} on this computer is in use by another program, so Aether's modem cannot \
+         start there. ARDOP (ardopcf) uses port 8515 by default. Stop that program or move it \
+         to another port, then start Aether again."
+    )
+}
+
+/// Whether anything listens on the control port `control`.
 pub(crate) fn reachable_at(control: &str) -> bool {
     control.parse().is_ok_and(|address| {
         TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
@@ -1213,8 +1245,40 @@ pub(crate) fn ask_to_stop_at(control: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{RESTART_SAID, plain_path};
+    use super::{RESTART_SAID, answers_as_aether, plain_path, port_taken};
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
     use std::path::PathBuf;
+
+    /// A listener on a free port that answers every connection with `reply`.
+    fn listener_saying(reply: &'static [u8]) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let address = listener.local_addr().expect("its address").to_string();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut request = [0_u8; 512];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(reply);
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn a_program_that_is_not_aether_on_the_port_is_not_attached_to() {
+        // ardopcf answers a stray line on its command port with a FAULT, never HTTP (#82)
+        let ardop = listener_saying(b"FAULT Command not recognized\r");
+        assert!(!answers_as_aether(&ardop));
+        let other_web_server = listener_saying(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        assert!(!answers_as_aether(&other_web_server));
+        let aether = listener_saying(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 27\r\n\r\n{\"result\":{\"state\":\"idle\"}}",
+        );
+        assert!(answers_as_aether(&aether));
+        let said = port_taken("127.0.0.1:8515");
+        assert!(said.starts_with("Port 8515 on this computer is in use by another program"));
+    }
 
     #[test]
     fn a_canonical_windows_path_opens_without_its_prefix() {
