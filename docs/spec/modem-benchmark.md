@@ -1,6 +1,6 @@
 # Open modem benchmark: specification
 
-Status: **draft 0.1**, written 2026-12-30. No figure has been measured under it yet. Its rules
+Status: **draft 0.2**, written 2026-12-30. No figure has been measured under it yet. Its rules
 are fixed before any run, and a run is judged only by the version of this text it names.
 
 This is a method for measuring how much data an amateur radio data modem delivers over a
@@ -210,6 +210,25 @@ connect two stations on the bench (callsigns, ports, sound devices). Every setti
 published with the results. Transmit audio is set so that the modem's 99.99 % peak sits 6 dB
 under the sound card's full scale, with no clipping.
 
+### 4.7 Two routes
+
+**Audio bench (real time).** Each station's modem plays into and records from sound devices
+(virtual audio cables), and the channel runs between them in real time. Every published table
+that compares modems comes from this route, for every modem in it.
+
+**Lockstep harness.** A modem whose program can take its audio from a channel server directly
+(Aether's `aetherd --channel`) may run two stations in lockstep with the same channel and seeds,
+faster than real time and several at once. It has no sound-card latency or jitter, so its
+figures can differ from the audio bench's. It is used only to compare two builds of one modem
+(§5.1), both builds on this route, and its rows are marked `lockstep`. They never appear in a
+table beside another modem's.
+
+### 4.8 Pilot
+
+Before a campaign's counted trials, a pilot runs one seed at four points (WGN +30, MPG +10,
+MPP 0 and MPP −10) for each mode, to check the driver, the channel, the S:N measurement and the
+results file. Pilot trials are recorded and marked as such, and are not counted.
+
 ---
 
 ## 5. Results
@@ -259,3 +278,4 @@ trial.
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-30 | First draft. |
+| 0.2 | 2026-12-30 | Two routes (§4.7) and the pilot (§4.8). |
