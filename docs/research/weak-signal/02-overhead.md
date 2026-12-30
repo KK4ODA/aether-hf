@@ -743,7 +743,7 @@ controller opened at rung 22 where beta.32 opened at 23 (+25: 19.2 against 20.3 
 120 kB message it climbed back a rung later each time: 5.2 % less on WGN +30, 3.7 % on +25. The
 call differs from beta.32's in one bit (the layout offer, §14.3). At these SNRs the reading of a
 frame is set by the waveform and the receiver, not the channel's noise, and it depends on what the
-frame carries: the first data frames after the call read 0.6 to 0.9 dB higher in the new build
+frame carries: the first data frames after the call read 0.3 to 0.8 dB higher in the new build
 than in beta.32's, the other way. This is inferred from the ten draws' constant offset; it was not
 isolated by a build that sends beta.32's call with the rest of 2c. By §14.2 the arm stops here;
 nothing was changed or rerun.
