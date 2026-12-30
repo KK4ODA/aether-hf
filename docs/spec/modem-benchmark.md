@@ -83,8 +83,8 @@ waveforms (tone frames and OFDM frames, for example) has no single peak-to-avera
 its S:N is measured, not computed from one.
 
 The noise power is set before each trial and held fixed through it. It is set from the sending
-modem's mean level in that mode, measured on a clean path (no noise, the same path profile)
-before the campaign, so that the nominal point is met on average. Each trial records the S:N it
+modem's mean level in that mode in 300–3300 Hz, the band the S:N is measured in, on a clean
+path (no noise, the same path profile) before the campaign, so that the nominal point is met on average. Each trial records the S:N it
 actually ran at, by the definition above. The curve of a mode is drawn with each point at the
 **median measured S:N** of its trials, so a modem whose mix of waveforms changes with the path
 is placed where it really ran.
@@ -290,4 +290,4 @@ trial.
 |---|---|---|
 | 0.1 | 2026-12-30 | First draft. |
 | 0.2 | 2026-12-30 | Two routes (§4.7) and the pilot (§4.8). |
-| 0.3 | 2026-12-30 | Peaks are of the envelope (§2.4, §2.5); the driver is `bench/open/`; a point is placed where it ran, never rerun to meet its nominal S:N (§2.3). |
+| 0.3 | 2026-12-30 | Peaks are of the envelope (§2.4, §2.5); the driver is `bench/open/`; a point is placed where it ran, never rerun to meet its nominal S:N; its noise is set from the clean-path mean in 300–3300 Hz (§2.3). |

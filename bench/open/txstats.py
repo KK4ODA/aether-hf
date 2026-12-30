@@ -12,12 +12,20 @@ the RF envelope an SSB transmitter makes from the audio, so a steady tone reads 
 mean, as its PEP does, where the audio's own samples would read 3 dB. From those, ``summary``
 gives the mean power over every transmitted sample (the receiver view's signal), each
 transmission's 99.9 % peak (the same-radio view's), and the CCDF of envelope power over mean
-power (§2.5).
+power (§2.5). It also gives the mean in 300-3300 Hz over the same samples, which is what a
+point's noise is set from (§2.3): S:N is measured in that band, and a modem that puts some of
+its power outside it would otherwise run every point under its nominal S:N.
 """
 
 from __future__ import annotations
 
 import numpy as np
+from scipy.signal import butter, sosfilt, sosfilt_zi
+
+AUDIO_RATE = 48_000
+BAND_HZ = (300.0, 3300.0)
+"""A2's band, where S:N is measured; the channel's own filter (``tools/channel_server.py``)."""
+BAND = butter(8, list(BAND_HZ), btype="bandpass", fs=AUDIO_RATE, output="sos")
 
 ACTIVE = 1e-6
 GAP_BLOCKS = 5
@@ -67,6 +75,8 @@ class TxStats:
         self._quiet = 0
         self.blocks = 0
         self._prev = np.zeros(0)
+        self._zi = sosfilt_zi(BAND) * 0.0
+        self.band_sumsq = 0.0
 
     def feed(self, audio: np.ndarray) -> None:
         self.blocks += 1
@@ -74,6 +84,7 @@ class TxStats:
         if len(prev) != len(audio):
             prev = np.zeros(len(audio))
         ms = float(np.mean(np.square(audio)))
+        band, self._zi = sosfilt(BAND, self._prev, zi=self._zi)
         if ms > ACTIVE:
             if self._cur is None:
                 self._cur = {
@@ -89,6 +100,7 @@ class TxStats:
             self._cur["n"] += len(audio)
             self.total += h
             self.sumsq += float(np.dot(audio, audio))
+            self.band_sumsq += float(np.dot(band, band))
             self.n += len(audio)
         elif self._cur is not None:
             self._quiet += 1
@@ -113,7 +125,12 @@ class TxStats:
     def summary(self) -> dict:
         self._close()
         if not self.n:
-            return {"tx_mean_dbfs": None, "transmissions": [], "ccdf": []}
+            return {
+                "tx_mean_dbfs": None,
+                "tx_band_mean_dbfs": None,
+                "transmissions": [],
+                "ccdf": [],
+            }
         mean = 10 * np.log10(self.sumsq / self.n)
         # CCDF: the share of samples whose power exceeds the mean by x dB, x = 0..14 by 0.5
         c = np.cumsum(self.total[::-1])[::-1] / self.n
@@ -123,6 +140,9 @@ class TxStats:
             ccdf.append([round(float(x), 1), float(c[i])])
         return {
             "tx_mean_dbfs": round(float(mean), 2),
+            "tx_band_mean_dbfs": round(
+                float(10 * np.log10(max(self.band_sumsq, 1e-30) / self.n)), 2
+            ),
             "tx_samples": self.n,
             "papr999_db": round(_quantile_db(self.total, 0.999) - float(mean), 2),
             "papr9999_db": round(_quantile_db(self.total, 0.9999) - float(mean), 2),
