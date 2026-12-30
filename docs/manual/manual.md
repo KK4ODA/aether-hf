@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.110.0 |
+| **Version** | 1.111.0 |
 | **Updated** | 2026-12-30 |
 | **Describes** | Aether 0.3.0-beta.38 |
 | **Licence** | CC BY 4.0 |
@@ -925,8 +925,10 @@ on, up to eight radios. A program that drives a radio, RadioPost for one, connec
 radio's port, and its external programs and KISS ports move up by ten the same way (8310 and
 8110 for the first radio added).
 
-In the full view, each window's top bar shows its radio's control port beside the air, *Aether HF · 8515* or
-*Aether FM · 8525*: the port that window's modem listens on, read from its own connection. In
+Each window's top bar shows its radio's control port in a box beside the air, *Aether HF*
+**Port 8515** or *Aether FM* **Port 8525**: the port that window's modem listens on, read from its own
+connection. Compact shows the box beside the mark, and a full view narrower than about 1180
+pixels leaves out the word Aether to give the display the room. Mini leaves the port out. In
 RadioPost's **Modem** for that radio it is `ws://127.0.0.1:8525/v1`. A program that says it
 cannot reach the modem there is pointed at the wrong radio, or that radio's window is closed:
 closing a radio's window stops its modem. The top bar's tooltip says the same, and that external
@@ -2718,3 +2720,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.108.0 | 2026-12-28 | [Step 4](#step-4-modem-settings): **Identify by** is **Data signal** by default for a new station, and says how to go back to Morse; a decoded closing identifier ends the wait before the next call (ADR-0127 §12). |
 | 1.109.0 | 2026-12-29 | [Step 2. Radio interface](#step-2-radio-interface): a profile keeps the **Air**, and switching to a profile of the other air restarts the modem on it; a profile saved before names none and leaves the air as it runs. |
 | 1.110.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program, such as ARDOP, holds port 8515, Aether says so and starts no modem; Aether's window had loaded a blank page saying *Could not parse HTTP response*. |
+| 1.111.0 | 2026-12-30 | [Radios](#radios): the control port shows in a box, **Port 8515**, in the full view and in Compact. |

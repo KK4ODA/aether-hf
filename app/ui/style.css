@@ -266,11 +266,23 @@ header.bar {
   font-weight: 400;
 }
 
+/* The control port, as a tag beside the name: the number RadioPost and other programs need
+   for this radio, so it reads at a glance in every theme and in Compact, where the name is
+   left out. Dim and small, Facundo missed it entirely (beta.37, 2026-12-30). */
 .brand .brand-port {
-  color: var(--text-2);
-  font-family: var(--mono);
-  font-size: var(--fs-sm);
-  font-weight: 400;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text);
+  font: 500 var(--fs-sm) / 1 var(--numerals);
+  font-variant-numeric: tabular-nums;
+}
+
+.brand .brand-port[hidden] {
+  display: none;
 }
 
 .bar-title {
@@ -4423,6 +4435,11 @@ body.compact .brand {
   height: var(--control-h-sm);
 }
 
+/* Mini is the readings alone: the port stays in Full and Compact */
+body.compact.mini .brand-port {
+  display: none;
+}
+
 body.compact main {
   padding: 0 var(--s3) var(--s3);
 }
@@ -4644,6 +4661,12 @@ body.compact.fitting:not(.mini) #history-card canvas {
    the dial (both are on the Status and Session tabs), and on a phone it takes a row */
 @media (max-width: 1180px) {
   #strip-rung {
+    display: none;
+  }
+
+  /* the name gives way to the well too: the air and the port stay, and the title bar says
+     Aether */
+  .brand .brand-word {
     display: none;
   }
 }

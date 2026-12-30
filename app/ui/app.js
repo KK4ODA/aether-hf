@@ -7066,7 +7066,7 @@ function showControlPort() {
   }
   shown.hidden = port == null;
   if (port == null) return;
-  shown.textContent = `· ${port}`;
+  shown.textContent = `Port ${port}`;
   shown.title = `The control port this radio's modem listens on: in RadioPost, this radio is ws://127.0.0.1:${port}/v1. External programs and KISS programs use other ports (Setup step 5)`;
 }
 
