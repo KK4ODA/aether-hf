@@ -55,8 +55,9 @@
 ; stop. `POST /v1/shutdown` over loopback needs no token.
 !define AETHER_SHUTDOWN_URL "http://127.0.0.1:8515/v1/shutdown"
 ; The radios added in Setup each have a modem of their own, on 8525, 8535 and up to 8585
-; (`radios.rs`): curl asks each in turn, and a port nobody listens on refuses at once.
-!define AETHER_SHUTDOWN_MORE "http://127.0.0.1:[8525-8585:10]/v1/shutdown"
+; (`radios.rs`), and a first radio moved off a held 8515 is on 8595 to 8695 (`port.rs`):
+; curl asks each in turn, and a port nobody listens on refuses at once.
+!define AETHER_SHUTDOWN_MORE "http://127.0.0.1:[8525-8695:10]/v1/shutdown"
 ; RM_PROCESS_INFO: the process id and start time (12 bytes), the application's name (256
 ; wide characters), the service's (64), its type, status, session and restartability.
 !define AETHER_RM_PROCESS_INFO 668

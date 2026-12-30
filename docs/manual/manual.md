@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.111.0 |
+| **Version** | 1.112.0 |
 | **Updated** | 2026-12-30 |
 | **Describes** | Aether 0.3.0-beta.39 |
 | **Licence** | CC BY 4.0 |
@@ -1783,11 +1783,19 @@ control port.
 Leave the numbers as they are unless another program needs one. Never give the external programs port
 8515 or 8514: Aether then refuses to start.
 
-Aether's window needs port 8515 for itself. ARDOP (ardopcf) uses 8515 by default, and so may a
-program you run beside Aether, such as a BPQ node. If another program holds the port when Aether
-starts, Aether says *Port 8515 on this computer is in use by another program* and starts no
-modem. Stop that program or move it to another port (`ardopcf 8615`, with the same number in
-BPQ's ARDOP port), then start Aether again. On Linux, `ss -ltnp` names the program on each port.
+Aether's window uses port 8515 unless its settings name another. ARDOP (ardopcf and ardop2)
+uses 8515 by default, and so may a program you run beside Aether, such as a BPQ node. If another
+program holds the port when Aether starts, Aether says *Port 8515 on this computer is in use by
+another program* and offers a free port in its place, such as 8595, with the button **Use port
+8595**. Aether writes it into its settings (`[control] bind` in `station.toml`), starts the
+modem there and keeps it from then on; the window's **Port** box shows the new number. Its RPMI
+port moves with it, 85 above (8680). Programs that reach Aether by its port need the new number:
+in RadioPost and RadioPost Gateway, set **Modem** to `ws://127.0.0.1:8595/v1` (Getting started
+looks only on 8515 to 8585). **Not now** starts no modem. You can also choose the port yourself:
+with Aether closed, set `bind = "127.0.0.1:<port>"` under `[control]` in `station.toml`, which
+**Help > Open the configuration folder** shows. Keep clear of 8525 to 8585, which radios added
+with **+ Add a radio** take. Or move the other program (`ardopcf 8615`, with the same number in
+BPQ's ARDOP port). On Linux, `ss -ltnp` names the program on each port.
 
 ## 21. Winlink Express, Pat and VarAC
 
@@ -2721,3 +2729,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.109.0 | 2026-12-29 | [Step 2. Radio interface](#step-2-radio-interface): a profile keeps the **Air**, and switching to a profile of the other air restarts the modem on it; a profile saved before names none and leaves the air as it runs. |
 | 1.110.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program, such as ARDOP, holds port 8515, Aether says so and starts no modem; Aether's window had loaded a blank page saying *Could not parse HTTP response*. |
 | 1.111.0 | 2026-12-30 | [Radios](#radios): the control port shows in a box, **Port 8515**, in the full view and in Compact. |
+| 1.112.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program holds port 8515, Aether offers a free port and keeps it; the window follows `[control] bind` in the settings. |
