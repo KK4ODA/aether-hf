@@ -128,3 +128,18 @@ and a run with the old gateway and a new caller is reported for each candidate.
 4. Candidates through the harness in the order the timing model ranks them, two at a time on the
    container's cores.
 5. Results, with the reach and collision reports, to the author, who picks what to build.
+
+## 8. Amendment 1 (2026-12-31, before any run of a measure)
+
+Reading the engine's own schedules (`scratch/offsets.py`, `GrantedEngine.call_offsets`) showed
+that T2 gains little: the slot a both-ways try grants is sized for a floor acceptance, so a
+quick try can follow it only 11.0 s later, and the pattern H C H C puts a try every 11.0 and
+2.9 s in turn (a pair every 13.9 s). Quick tries alone go every 2.9 s, as C C C S does today for
+a station heard strong. Two candidates are added, the pass lines unchanged:
+
+* **T4, three quick tries before each both-ways try** for a station not heard lately: C C C H,
+  repeated. A try every 2.9 s for 8.7 s, then a both-ways try for a weak path.
+* **F3, T4's pattern in F1's frames.**
+
+The default call of each candidate is the longest of its pattern whose channel time stays within
+30 s (L3); a lasting call repeats the pattern until it spans `call_s`.
