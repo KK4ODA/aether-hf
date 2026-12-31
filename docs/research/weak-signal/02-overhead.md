@@ -779,3 +779,59 @@ for the reason above. Whether that miss stands is Facundo's decision (§14.2).
 **Decision (Facundo, 2026-12-30 12:46Z).** The WGN speed miss is accepted as the call's reading,
 not the layout: study 2c passes. The layout is a candidate for the one combined protocol change,
 which needs his OK before any build. Nothing is merged or released.
+
+## 15. The combined build under the open benchmark (written 2026-12-31, before any build or run)
+
+Facundo paused the build of the layout with study 3's reply and longer transmissions until the
+open benchmark was settled (2026-12-30 13:29Z). The method is `docs/spec/modem-benchmark.md`
+(draft 0.2 on master; its tools, draft 0.3, in PR 87). The counted real-time campaign is paused
+until Aether improves at 2300 and 500 Hz, so this change is judged by the method's route for two
+builds of one modem: the lockstep harness (§4.7, §5.1), rows marked `lockstep`.
+
+**The builds.** Arm B is the current release, v0.3.0-beta.40, the build the paused campaign's
+seed-1 rows ran. Arm C is beta.40 with three changes behind one switch, `AETHER_LAYOUT`, read as a
+list of words:
+
+* `d12`: study 2c's layout (§13, §14), unchanged;
+* `reply`: study 3's 1.52 s reply frame R1 for every floor control frame except the
+  identification frames, and transmissions of up to 15 data frames (`03-reply.md` §12).
+
+Both are offered in the call and the acceptance and used only when both stations offer them, so
+a station without them connects as today. The switch unset is beta.40, and arm C's figures are
+taken with `d12,reply`. Neither change acts at 500 Hz.
+
+**The trial.** As §4 of the method: the call at time 0, more pseudo-random bytes queued than any
+build sends, goodput the bytes delivered in order by 600 s of air × 60 / 600, connect time apart.
+The harness has two departures, the same for both arms: the byte stream is the harness's own
+seeded stream, not SplitMix64 of the seed, and time is the channel's air clock.
+
+**The grid.** 2300 Hz: WGN, MPG, MPM and MPP at −10 … +30 dB in 5 dB steps, five seeds (§4.4's
+forward and return seeds, the sender alternating by seed), 180 trials an arm. The noise of each
+point is set once from each build's clean-path mean in 300–3300 Hz on that path and held fixed
+(§2.3, D16); each trial records its measured mean S:N, `x_same` (§2.4) and its frame types'
+levels. 500 Hz: the pilot's four points, one seed, both arms, to show the two builds identical
+there.
+
+**Pass lines.** All judged paired by seed (§5.1), on the receiver view unless named.
+
+1. *Weak gain.* The ratio of medians is ×1.10 or more at MPG 0 dB and MPP 0 dB.
+2. *No loss.* At every 2300 Hz point whose beta.40 median is 1,000 B/min or more, the ratio of
+   medians is ×0.95 or more. Under 1,000 B/min (a few hundred bytes a trial) the ratio is
+   reported, not judged.
+3. *Same-radio view.* Each arm's curve (median goodput against median `x_same`, joined
+   log-linearly) is read at beta.40's `x_same` points; arm C is ×0.95 of beta.40 or more wherever
+   both are 1,000 B/min or more. This replaces the old equal-peak line.
+4. *Speed points and the call's reading.* The call's bytes change, and §14.4 showed that any
+   change to them moves the call's SNR reading by about 1 dB and the first rung with it, by up to
+   5 % at WGN +25 and +30. So line 2 at WGN +20, +25 and +30 is judged on the pooled ratio over
+   three callsign pairs (W4ODA/KK4XYZ, N4ABC/KD9QRS and a third fixed before the runs), five seeds
+   each, and must be ×0.97 or more.
+5. *Survival.* `15m-equatorial-flutter-2300` (not in the IONOS grid), three draws: completes in
+   all, air ×1.25 of beta.40 or less.
+6. *Older stations.* Arm C calls and is called by beta.40 with the switch unset, both ways, two
+   draws each: 4 of 4 connect and deliver.
+7. *Switch off.* `air_identity` byte for byte against beta.40, and the 500 Hz pilot points equal.
+8. *No radiated overlap* in any run.
+
+Lines 6–8 are checked before the grid. A failing line stops the arm; it is explained with a trace
+before anything changes. Nothing is merged or released.
