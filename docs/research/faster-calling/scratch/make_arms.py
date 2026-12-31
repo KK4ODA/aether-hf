@@ -16,7 +16,8 @@ DIALS = [3_590_000, 10_145_000, 14_105_000, 18_105_000]
 WEAK = {"awgn": -20.0, "moderate": -16.0}
 
 
-def scenario(name, bw, profile, snr, seed, steps, expect, n=0, tag="fc", seconds=600):
+def scenario(name, bw, profile, snr, seed, steps, expect, n=0, tag="fc", seconds=600, fixed=False):
+    b_dial = f"dial_hz = {DIALS[0]}\n" if fixed else ""  # P: a station on one dial
     dials = DIALS[:n] if n else DIALS[:1]
     scan = [f'  "scan b {",".join(str(d) for d in dials)}",'] if n else []
     body = "\n".join(scan + [f'  "{s}",' for s in steps])
@@ -33,7 +34,7 @@ callsign = "W4ODA"
 dial_hz = {dials[-1]}
 [stations.b]
 callsign = "KK4XYZ-10"
-
+{b_dial}
 [path]
 profile = "{profile}"
 snr_db = {snr}
@@ -67,7 +68,7 @@ def main() -> None:
                     (out / f"P-{profile}-{bw}-{lab}-o{k}.toml").write_text(scenario(
                         f"P-{profile}-{bw}-{lab}-o{k}", bw, profile, snr, 7200 + b + p + q + k,
                         [f"wait {2.0 + 0.7 * k:.1f}", "connect", "disconnect", "wait 15"],
-                        "connected = true"))
+                        "connected = true", fixed=True))
             (out / f"G-weak-moderate-{bw}-3ch-p{k}.toml").write_text(scenario(
                 f"G-weak-moderate-{bw}-3ch-p{k}", bw, "moderate", -16.0, 7500 + b + k,
                 [f"wait {round(2.0 + k * 3 * 4.5 / 10, 1)}", "connect call_s=scan", "wait 15"],
