@@ -2400,7 +2400,10 @@ fn report_frames(
     for learned in station.take_gap_changes() {
         let gap_ms = (learned.gap_s > 0.0).then(|| (learned.gap_s * 1000.0).round() as u32);
         let lost_ms = learned.lost_s.map(|lost| (lost * 1000.0).round() as u32);
-        if daemon.heard.set_answer_gap(&learned.callsign, gap_ms, lost_ms) {
+        if daemon
+            .heard
+            .set_answer_gap(&learned.callsign, gap_ms, lost_ms)
+        {
             heard_changed_at.get_or_insert_with(std::time::Instant::now);
         }
     }

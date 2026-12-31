@@ -951,6 +951,11 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
         record.mkdir(parents=True, exist_ok=True)
         config = run.dir / who / "station.toml"
         schema = schema_of(binary)
+        # `remembered_gaps = [["KE4QCM", 1950], ["K4NWX", 1000, 750]]`: answer gaps an earlier
+        # run learned (ADR-0054), kept in the stations heard, and the largest gap each station's
+        # answer was lost at (§6), which an older build ignores
+        if cfg.get("remembered_gaps"):
+            write_remembered_gaps(run.dir / who / "heard.json", cfg["remembered_gaps"])
         agw_port = free_port() if cfg.get("agw") and schema >= 22 else 0
         kiss_port = free_port() if cfg.get("kiss") and schema >= 7 else 0
         # a radio's declared turnaround (schema 12, granted slots): what its operator set
@@ -2814,6 +2819,32 @@ def advice_given(run: Run) -> list[str]:
             text = st.log.read_text(encoding="utf-8", errors="replace")
             out += [f"{st.who} {m.group(1)}" for m in ADVICE.finditer(text)]
     return out
+
+
+def write_remembered_gaps(path: Path, gaps: list) -> None:
+    """A stations-heard list holding only the answer gaps a scenario says an earlier run
+    learned (ADR-0054): ``[callsign, gap_ms]`` or ``[callsign, gap_ms, lost_ms]``."""
+    stations = []
+    for entry in gaps:
+        callsign, gap_ms = str(entry[0]), int(entry[1])
+        station = {
+            "callsign": callsign,
+            "first_heard_ms": 1,
+            "last_heard_ms": 1,
+            "count": 1,
+            "snr_db": 0.0,
+            "best_snr_db": 0.0,
+            "frequency_hz": None,
+            "mode": 0,
+            "activity": "connected",
+            "detail": None,
+            "connected": True,
+            "answer_gap_ms": gap_ms,
+        }
+        if len(entry) > 2:
+            station["answer_gap_lost_ms"] = int(entry[2])
+        stations.append(station)
+    path.write_text(json.dumps({"schema": 1, "stations": stations}), encoding="utf-8")
 
 
 SEED_STEP = 1000

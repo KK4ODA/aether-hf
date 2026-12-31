@@ -154,7 +154,8 @@ pub struct Learned {
     pub gap_s: f64,
     /// The largest gap its answer was lost at, seconds; none when no loss is on record.
     pub lost_s: Option<f64>,
-    /// Why it changed.
+    /// Why it changed; empty when only the loss mark moved, which the log does not say (a
+    /// raise at the ceiling says nothing, §6).
     pub why: String,
 }
 
@@ -189,8 +190,8 @@ impl LearnedGaps {
     }
 
     /// The largest gap a station's answer was lost at, seconds; none when none is on record.
-    #[must_use]
-    pub fn lost_s(&self, callsign: &str) -> Option<f64> {
+    #[cfg(test)]
+    fn lost_s(&self, callsign: &str) -> Option<f64> {
         self.lost
             .get(&base_callsign(callsign).to_ascii_uppercase())
             .copied()
@@ -377,11 +378,12 @@ impl LearnedGaps {
         let lost_moved = before > *lost;
         *lost = lost.max(before);
         let lost_s = Some(*lost);
-        (gap_s > before || lost_moved).then(|| Learned {
+        let rose = gap_s > before;
+        (rose || lost_moved).then(|| Learned {
             callsign: call.to_owned(),
             gap_s,
             lost_s,
-            why: why.to_owned(),
+            why: if rose { why.to_owned() } else { String::new() },
         })
     }
 }
@@ -569,6 +571,10 @@ mod tests {
         let again = gaps.called("KG9NI", 33.0).expect("the loss mark moved");
         assert!((again.gap_s - MOST_S).abs() < 1e-9);
         assert_eq!(again.lost_s, Some(MOST_S));
+        assert!(
+            again.why.is_empty(),
+            "a raise at the ceiling says nothing: {again:?}"
+        );
         gaps.accepted("KG9NI", 33.0);
         assert!(gaps.session_went_on("KG9NI").is_none());
         let back = gaps.heard_there("KG9NI", -21.0).expect("taken back");
@@ -674,14 +680,20 @@ mod tests {
         let mut gaps = LearnedGaps::default();
         gaps.remember("W4VOX", 1.0, None);
         clean_session(&mut gaps, "W4VOX", 0.0);
-        assert!(gaps.gap_s("W4VOX").is_some_and(|gap| (gap - 0.75).abs() < 1e-9));
+        assert!(
+            gaps.gap_s("W4VOX")
+                .is_some_and(|gap| (gap - 0.75).abs() < 1e-9)
+        );
         gaps.accepted("W4VOX", 100.0);
         gaps.aired(Answer::Call, 100.5, FLOOR);
         let raised = gaps.called("W4VOX", 107.0).expect("raised");
         assert!((raised.gap_s - 1.0).abs() < 1e-9);
         assert_eq!(raised.lost_s, Some(0.75));
         gaps.accepted("W4VOX", 107.0);
-        assert!(gaps.session_went_on("W4VOX").is_none(), "came up after a loss");
+        assert!(
+            gaps.session_went_on("W4VOX").is_none(),
+            "came up after a loss"
+        );
         gaps.heard_there("W4VOX", FLOOR + WEAK_MARGIN_DB + 5.0);
         gaps.session_ended("W4VOX");
         let eased = clean_session(&mut gaps, "W4VOX", 200.0).expect("eased");

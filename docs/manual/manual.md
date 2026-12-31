@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.112.0 |
-| **Updated** | 2026-12-30 |
+| **Version** | 1.113.0 |
+| **Updated** | 2026-12-31 |
 | **Describes** | Aether 0.3.0-beta.40 |
 | **Licence** | CC BY 4.0 |
 
@@ -777,7 +777,9 @@ quiet leaves the signal inside the sound card's own noise.
   Leave it at 0 unless the other station keys by VOX and has not set its own turnaround; then
   500 to 800 ms gives its radio time to get back to receive. Aether also learns a gap for each
   station that keeps calling again after being answered, and takes it back when that station then
-  reports hearing yours too weakly: its answer was lost to the path, not to the gap.
+  reports hearing yours too weakly: its answer was lost to the path, not to the gap. A learned
+  gap comes down a quarter second with each clean session, until one step above the longest gap
+  at which that station's answer was ever lost; from there it comes down 25 ms a session.
 - **Longest key**: the watchdog's limit on one transmission, 30 s by default. Aether sizes its
   transmissions to fit inside it.
 - **Identify by**: how your station sends its callsign at the end of each session, the last thing
@@ -2730,3 +2732,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.110.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program, such as ARDOP, holds port 8515, Aether says so and starts no modem; Aether's window had loaded a blank page saying *Could not parse HTTP response*. |
 | 1.111.0 | 2026-12-30 | [Radios](#radios): the control port shows in a box, **Port 8515**, in the full view and in Compact. |
 | 1.112.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program holds port 8515, Aether offers a free port and keeps it; the window follows `[control] bind` in the settings. |
+| 1.113.0 | 2026-12-31 | [Step 4](#step-4-modem-settings)'s **Answer gap**: a learned gap comes down a quarter second a clean session, until one step above the longest gap the station's answer was lost at. KK4ODA-1 had kept 1950 ms for a station that needed none for three weeks. |

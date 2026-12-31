@@ -4856,6 +4856,10 @@ impl<P: Ptt> Station<P> {
     /// Say and keep the learned gaps that changed.
     fn note_gaps(&mut self, changed: Vec<gaps::Learned>) {
         for learned in changed {
+            if learned.why.is_empty() {
+                self.gaps.changed(learned);
+                continue;
+            }
             self.note(
                 "gap",
                 &format!(

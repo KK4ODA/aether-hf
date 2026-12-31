@@ -1,0 +1,46 @@
+name = "80m-vox-caller-old-gap-500"
+description = """80 m at 500 Hz, 12 dB: the caller's radio is keyed by VOX and holds its
+transmitter for 900 ms after its audio stops, deaf (KE4QCM's FT-100, 2026-10-09). The called
+station keeps a 1000 ms gap for it from an earlier run with no loss on record (ADR-0054 §7). On
+2026-12-31 both builds lost the first acceptance of every session alike: a strong call is
+answered at a fixed time the learned gap does not move. Kept to watch that case."""
+tags = ["80m", "vox", "multi-session", "gap"]
+bandwidth = 500
+seconds = 4800
+seed = 71
+connect_within_s = 240
+
+[stations.a]
+callsign = "KE4QCM"
+[stations.a.radio]
+vox_hold_ms = 900
+rx_recovery_ms = 100
+[stations.b]
+callsign = "KK4ODA"
+answer_gap_ms = 0
+remembered_gaps = [["KE4QCM", 1000]]
+
+[path]
+profile = "moderate"
+snr_db = 12.0
+cfo_hz = 3.0
+
+[script]
+steps = [
+  "connect", "message 200", "disconnect", "wait 15",
+  "connect", "message 200", "disconnect", "wait 15",
+  "connect", "message 200", "disconnect", "wait 15",
+  "connect", "message 200", "disconnect", "wait 15",
+  "connect", "message 200", "disconnect", "wait 15",
+  "connect", "message 200", "disconnect", "wait 15",
+  "connect", "message 200", "disconnect", "wait 15",
+  "connect", "message 200", "disconnect", "wait 15",
+  "connect", "message 200", "disconnect", "wait 15",
+  "connect", "message 200", "disconnect"
+]
+continue_on_failure = true
+
+[expect]
+connected = true
+delivered = true
+idle = true
