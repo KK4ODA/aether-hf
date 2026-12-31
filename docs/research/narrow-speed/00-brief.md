@@ -217,3 +217,10 @@ Model estimate against P1: ×1.13, ×1.10 and ×1.25 of the target at WGN +30, M
 MPG +10 sits on the line. The occupied bandwidth is unchanged: the dense layout uses the same 12
 carriers, and its 26 dB width is measured again before any release (P5). The next step is a
 bench-only build and the harness A/B under P2 to P4, then the open bench for P1.
+
+### 8.6 Decision (2026-12-31 14:03Z)
+
+Facundo chose to fold this design into the combined protocol change that waits in the weak-signal
+studies (study 2c's layout switch, study 3's reply and 15-frame rooms; `docs/research/weak-signal/02-overhead.md`
+§15). The 500 Hz part is built and judged with that change, under P1 to P6 here, when he restarts it.
+Nothing is built before then.
