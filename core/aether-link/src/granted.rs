@@ -3538,6 +3538,13 @@ impl GrantedEngine {
             if pattern.is_empty() {
                 return vec![b'H'; n];
             }
+            // Bench only: "CCC+H" is the prefix CCC, then H for each of the n tries.
+            if let Some(at) = pattern.iter().position(|&b| b == b'+') {
+                let (prefix, body) = (&pattern[..at], &pattern[at + 1..]);
+                let mut plan = prefix.to_vec();
+                plan.extend(body.iter().copied().cycle().take(n * body.len().max(1)));
+                return plan;
+            }
             let mut plan: Vec<u8> = pattern.iter().copied().cycle().take(2 * n).collect();
             plan.push(pattern[0]);
             return plan;

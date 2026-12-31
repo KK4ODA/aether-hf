@@ -150,3 +150,19 @@ Today's grid connects 107 of 120 calls (89 %) within 20 s, so L1's "Q20 at least
 today's" could not be met by any candidate. The author chose to drop that clause: L1 judges on the
 median T and the paired mean difference alone, and Q20 (and the share within 10 s, 35 % today) is
 reported. Nothing else changes.
+
+## 10. Amendment 3 (2026-12-31 22:36Z, before any run of M): the mix that keeps the tone parts
+
+T4 failed L2 (02-harness.md): on a weak fading path only an H try's tone part is read, and T4
+sends fewer of them. Candidate **M** is three quick C tries first, then today's H tries:
+`C C C H H` by default (23.7 s of channel time, the pause left out; two tone parts, as today), and
+`C C C H H ...` for a lasting call, as many H tries as fit its `call_s`. On a weak path it loses
+the time of the three C tries, about one H try in a lasting call. The bench switch is
+`AETHER_UNHEARD_PLAN=CCC+H` (prefix, then the body for each of the n tries). The coordinator
+chose this step while the author is away; nothing from it ships.
+
+M is judged on the same sets, seeds and lines as T4: L1 as amended (median T at most 0.85 of
+today's, paired mean difference with its 95 % interval below 0, no dial count slower), L2 as
+written (good and Moderate -16 dB cells; the AWGN -20 dB cells, where no call connects on either
+build, are reported), L3 (default at most 30 s; lasting within `call_s` + one try), L4. Reported:
+Q20, the share within 10 s, D, G-weak, hidden callers. M is then set beside today's call and T4.
