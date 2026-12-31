@@ -143,3 +143,10 @@ a station heard strong. Two candidates are added, the pass lines unchanged:
 
 The default call of each candidate is the longest of its pattern whose channel time stays within
 30 s (L3); a lasting call repeats the pattern until it spans `call_s`.
+
+## 9. Amendment 2 (2026-12-31 21:54Z, before any T4 run)
+
+Today's grid connects 107 of 120 calls (89 %) within 20 s, so L1's "Q20 at least 15 points over
+today's" could not be met by any candidate. The author chose to drop that clause: L1 judges on the
+median T and the paired mean difference alone, and Q20 (and the share within 10 s, 35 % today) is
+reported. Nothing else changes.
