@@ -16,7 +16,7 @@ Same sets, seeds and tools as 02-harness.md; M is `AETHER_UNHEARD_PLAN=CCC+H` on
 | Grid paired mean difference | | -5.8 s [-6.6, -5.0] | -5.7 s [-6.5, -4.9] |
 | Grid up within 10 s / 20 s | 35 % / 89 % | 77 % / 93 % | 77 % / 94 % |
 | Slowest dial count's median T | 15.3 s | 8.1 s | 8.1 s |
-| Default call to a 3-dial gateway, connected | 21 of 40 | 39 of 40 | 40 of 40 |
+| Default call to a 3-dial gateway, connected | 21 of 40 | 40 of 40 | 40 of 40 |
 | One channel, good path, median T | 8.2 s | 2.8-2.9 s | 2.8-2.9 s |
 | One channel, Moderate -16 dB, connected | 9 of 20 | 4 of 20 | 10 of 20 |
 | One channel, Moderate -16 dB, median T (2300 / 500 Hz) | 141.2 / 240 s | 240 / 240 s | 148.0 / 146.3 s |
