@@ -2088,6 +2088,26 @@ def closing_hold_ends(morse_slave: bool = False) -> list[Recorder]:
     return [ra, rb]
 
 
+def fast_slave_aborts() -> list[Recorder]:
+    """The called station aborts a fast session (ADR-0165) mid-transfer: still idle, it reads
+    the master's next header with the session's counts and answers it with a DISC in its slot
+    (ADR-0052); then a master aborts one, its leaving DISCs going as the session's."""
+    a, b, ra, rb = _pair(WIDE, seeds=(111, 112), fast=(True, True), reply_wait_s=0.0)
+    rng = random.Random(111)
+    sim = TwoStationSim(a, b, snr_db=25.0, seed=111)
+    a.connect("KK4XYZ")
+    a.send(_message(rng, 200000))
+    sim.run(until=60.0)
+    b.abort()
+    sim.run(until=200.0)
+    a.connect("KK4XYZ")
+    a.send(_message(rng, 200000))
+    sim.run(until=260.0)
+    a.abort()
+    sim.run(until=400.0)
+    return [ra, rb]
+
+
 SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "clean-wide": clean_wide,
     "weak-narrow": weak_narrow,
@@ -2180,6 +2200,9 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     # a called station whose caller identifies before anything of the session is read (ADR-0146
     # §5); last, for the same reason
     "caller-identified": caller_identified,
+    # a leaving station reads and sends a fast session's control frames as the session did; last,
+    # for the same reason
+    "fast-slave-aborts": fast_slave_aborts,
 }
 
 

@@ -2869,3 +2869,26 @@ def test_a_fast_session_keeps_its_slots_apart_both_ways(snr_db: float) -> None:
         done = _exchange(sim, a, b, _message(rng, size), _message(rng, size))
         assert done is not None
         assert not sim.overlaps()
+
+
+@pytest.mark.parametrize("snr_db", [12.0, 25.0])
+def test_an_aborting_slave_of_a_fast_session_answers_its_headers_in_their_slots(
+    snr_db: float,
+) -> None:
+    """A slave that aborts a fast session answers the master's next header with a DISC
+    (ADR-0052). It ended the session, but the master is still in it and counts its frames the
+    fast way: read as an ordinary session's, a count of eight or more lost its fourth bit, and
+    the DISC keyed into the master's own transmission (beta.40 on the harness, a third of the
+    runs whose called station aborted). The leaving station reads them as the session did."""
+    for seed in range(6):
+        a, b = _pair(WIDE, reply_wait_s=0.0)
+        sim = TwoStationSim(a, b, snr_db=snr_db, seed=seed)
+        a.connect("KK4XYZ")
+        a.send(_message(random.Random(seed), 200000))
+        sim.run(until=60.0)
+        assert a.connected
+        b.abort()
+        sim.run(until=sim.t + 120.0)
+        assert a.state is State.IDLE, seed
+        assert b.stats.left_answered >= 1, seed
+        assert sim.overlaps() == [], seed

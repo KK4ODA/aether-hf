@@ -1072,6 +1072,11 @@ pub struct GrantedEngine {
     /// slave (only a master sends headers: to a station that was the master, a header with the
     /// number is another session's — ADR-0098).
     left: Option<(u8, f64, bool, bool)>,
+    /// The session in `left` was a fast one (ADR-0165): the other station, still in it, sends
+    /// and reads its control frames that way, so this one does until the leaving is over. Read
+    /// as an ordinary session's, a header's count lost its fourth bit, and the leaving DISC
+    /// answering it keyed into the master's next transmission.
+    left_fast: bool,
     /// A call this station withdrew after a try of it had gone out: its session number, and
     /// until when an acceptance of it is answered with a DISC. The station called may have
     /// answered already, and would sit in a session with nobody until its link timeout; it is
@@ -1406,6 +1411,7 @@ impl GrantedEngine {
             in_flight: VecDeque::new(),
             hold_until: 0.0,
             left: None,
+            left_fast: false,
             withdrawn: None,
             leave_repeats: 0,
             call_jitter: 0.0,
@@ -2369,9 +2375,14 @@ impl GrantedEngine {
     }
 
     /// Whether both stations of this session offer the dense rungs and the longer transmissions
-    /// (ADR-0165): its control frames count otherwise ([`GrantFrame::decode_fast`]).
+    /// (ADR-0165): its control frames count otherwise ([`GrantFrame::decode_fast`]). Idle,
+    /// whether the session this station left was such one, whose control frames it still reads
+    /// and sends while the leaving lasts.
     #[must_use]
     pub const fn fast(&self) -> bool {
+        if matches!(self.state, State::Idle) && self.left.is_some() {
+            return self.left_fast;
+        }
         self.config.capabilities & self.peer_capabilities & CAP_FAST != 0
     }
 
@@ -6297,6 +6308,7 @@ impl GrantedEngine {
         self.peer_turnaround_s = acc.turnaround_s;
         self.peer_identifier_s = acc.identifier_s;
         self.left = Some((session, self.now + self.link_timeout(), false, false));
+        self.left_fast = self.config.capabilities & CAP_FAST != 0 && acc.fast;
         self.leave_repeats = self.config.leave_repeats;
         self.deadlines
             .set(Timer::Leave, self.now.max(self.hold_until));
@@ -6497,6 +6509,7 @@ impl GrantedEngine {
             && self.my_ident_s > 0.0
             && !reason.ends_with(" called again");
         let was_master = self.role == Role::Master;
+        let fast = self.fast();
         self.ended_peer_snr_db = self.peer_snr_db;
         self.ended_undelivered = self.tx_undelivered_bytes();
         let kept = (
@@ -6517,6 +6530,7 @@ impl GrantedEngine {
             self.silence_level,
         ) = kept;
         self.left = left;
+        self.left_fast = fast;
         self.id_owed = if owes { self.my_ident_s } else { 0.0 };
         self.id_call.clone_from(&self.my_call);
         self.id_peer = if was_master {

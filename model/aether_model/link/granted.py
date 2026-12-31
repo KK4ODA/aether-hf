@@ -827,6 +827,11 @@ class GrantedEngine:
         DISC_ACK; otherwise a header is answered with a DISC — ADR-0052), and whether this
         station was its slave (only a master sends headers: to a station that was the master, a
         header with the number is another session's — ADR-0098)."""
+        self._left_fast = False
+        """The session in :attr:`_left` was a fast one (ADR-0165): the other station, still in
+        it, sends and reads its control frames that way, so this one does until the leaving is
+        over — read as an ordinary session's, a header's count lost its fourth bit, and the
+        leaving DISC answering it keyed into the master's next transmission."""
         self._withdrawn: tuple[int, float] | None = None
         """A call this station withdrew after a try of it had gone out: its session number, and
         until when an acceptance of it is answered with a DISC. The station called may have
@@ -1505,7 +1510,10 @@ class GrantedEngine:
     @property
     def _fast(self) -> bool:
         """Whether both stations of this session offer the dense rungs and the longer
-        transmissions (ADR-0165)."""
+        transmissions (ADR-0165) — or, idle, whether the session this station left was such
+        one, whose control frames it still reads and sends while the leaving lasts."""
+        if self.state is State.IDLE and self._left is not None:
+            return self._left_fast
         return bool(self.cfg.capabilities & self.peer_capabilities & CAP_FAST)
 
     @property
@@ -4351,6 +4359,7 @@ class GrantedEngine:
         self._peer_turnaround_s = acc.turnaround_s
         self._peer_identifier_s = acc.identifier_s
         self._left = (session, self.now + self._link_timeout(), False, False)
+        self._left_fast = bool(self.cfg.capabilities & CAP_FAST) and acc.fast
         self._leave_repeats = self.cfg.leave_repeats
         self._arm_at("leave", max(self.now, self._hold_until))
         self.actions.append(
@@ -4513,6 +4522,7 @@ class GrantedEngine:
             and not reason.endswith(" called again")
         )
         was_master = self.role is Role.MASTER
+        fast = self._fast
         self.ended_peer_snr_db = self.peer_snr_db
         self.ended_undelivered = self.tx_undelivered_bytes
         kept = (self._peer_turnaround_s, self._peer_identifier_s, self._silence_level)
@@ -4525,6 +4535,7 @@ class GrantedEngine:
         # what answering or leaving the old session in its slots still needs
         self._peer_turnaround_s, self._peer_identifier_s, self._silence_level = kept
         self._left = left
+        self._left_fast = fast
         self._id_owed = self._my_ident_s if owes else 0.0
         self._id_call = self.my_call
         self._id_peer = ident_callsign(self.remote_call) if was_master else ""
