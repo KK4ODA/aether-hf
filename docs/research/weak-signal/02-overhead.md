@@ -912,3 +912,54 @@ switch off the fault remains. It is a separate fix for the release.
 
 Not measured: the real-time bench (paused by the author), the air, and the 500 Hz part, which is
 next.
+
+## 16. The 500 Hz part on the same switch (written 2026-12-31 21:30Z, before any build or run)
+
+Facundo folded the 500 Hz speed design (`docs/research/narrow-speed/00-brief.md` §8.5, branch
+`claude/project-thread-936ap6`) into this change (14:03Z) and chose to add it after §15's result
+(14:12Z). On 21:23Z he chose how its speed line is read while the real-time bench is paused: on
+the lockstep harness now, provisionally, and finally on the open bench when he resumes it. His
+fold of §8.5 is read as his yes to all three of its items, the rate controller's step included
+(brief §5, "the rate controller rule").
+
+**The change.** A fourth word, `narrow`, in `AETHER_LAYOUT`, offered in the call and the acceptance
+as `reply` is; used at 500 Hz only when both stations offer it:
+
+1. transmissions of up to 12 data frames at 500 Hz (`FAST_ROOMS`), where today's are 6;
+2. a 500 Hz dense layout (ADR-0164's on the 12 carriers: 3 pilots a symbol, one full pilot
+   symbol; 11 modes, QPSK 1/2 to 256-QAM 7/8), used only while the receiver's Doppler reading
+   is 3 Hz or less (§13's switch), named by the session as §14's layout is;
+3. the rate controller at 500 Hz may try the best-valued OFDM rung above the tone floor, not only
+   the next rung, and reads a tone frame's S:N as a lower bound.
+
+The 2300 Hz air is untouched by `narrow`. Arm D is §15's arm C with `d12,reply,narrow`; arm B is
+beta.40, which is byte-identical to arm C at 500 Hz (§15.1 line 7).
+
+**Lines.** The brief's P1 to P6, made exact for the harness. Paired by seed; a narrow miss goes to
+Facundo with its trace.
+
+- **P1, provisional.** The lockstep trial of §15 at 500 Hz, WGN +30, MPG +10 and MPP 0, five seeds,
+  noise from each build's 500 Hz clean-path level held fixed: arm D's median is at least 10,074,
+  3,838 and 1,375 B/min (×1.10 of VARA 500's pilot rows), measured S:N reported beside. Final only
+  on the open bench.
+- **P2, weak end.** MPP −10 at 500 Hz (the trial, five seeds) and the 500 Hz scenarios at or below
+  0 dB: `40m-drifting-rig-500`, `40m-wle-p2p-500`, `80m-asymmetric-500`, `80m-capture-skips-500`,
+  `80m-floor-top-start-500`, `80m-local-rfi-ladder-500`, `80m-varac-keyed-weak-file-500`,
+  `80m-weak-500`, `80m-weak-both-ways-ladder-500`, three draws an arm. No median rate under ×0.97 of
+  beta.40, no median air time over ×1.03, no scenario passing fewer draws. The two real-time
+  scenarios at or below 0 dB are left out (wall-clock runs).
+- **P3, survival.** `80m-flutter-500`, `80m-nvis-disturbed-500`, `80m-nvis-evening-500`,
+  `80m-agc-carrier-outside-500`, `80m-trimode-client-vanishes-500`, three draws: every draw
+  completes, median air ×1.25 of beta.40 or less.
+- **P4, compatibility.** Arm D calling beta.40 and called by it on every non-real-time 500 Hz
+  scenario, one draw each way: every one passes.
+- **P5, bandwidth.** `tools/make_occupancy.py`'s measure of every new 500 Hz rung: 26 dB width at
+  most 709 Hz, 99 % width at most today's widest 500 Hz OFDM rung's.
+- **P6, model gate.** Met by the brief's screen (§8.1: ×1.10 to ×1.25 at the three points; flutter
+  kept on LONG by the switch).
+- **P7, 2300 Hz unchanged.** Arm D at 2300 Hz on §15's deciding points (MPG 0, MPP 0, WGN +30, five
+  seeds): medians within ±3 % of arm C's, and `air_identity` with the switch off byte for byte
+  against beta.40.
+- **P8, no radiated overlap** in any arm D run.
+
+Nothing is merged or released.
