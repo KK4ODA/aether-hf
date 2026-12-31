@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft: goals and pass lines proposed, not yet agreed |
+| Status | Draft: goal decided (P1), other pass lines proposed |
 | Started | 2026-12-31 |
 | Asked by | KK4ODA ("What explains the lead of VARA vs Aether at 500 Hz"; "Yes, start") |
 
@@ -117,8 +117,10 @@ L1 to L3 together bound WGN +30 at about 706 × 1.17 × 1.4 × 1.25 ≈ 1,450 bi
 
 Written before any run. The author agrees them, or changes them, before gate 1 starts.
 
-- **P1 Goal.** On the open bench, Aether's 500 Hz median B/min at WGN +30, MPG +10 and MPP 0 is at
-  least VARA 500's row at the same point (×1.00), measured S:N reported beside it.
+- **P1 Goal (decided 2026-12-31).** On the open bench, Aether's 500 Hz median B/min at WGN +30,
+  MPG +10 and MPP 0 is at least ×1.10 of VARA 500's row at the same point, measured S:N reported
+  beside it: 10,074, 3,838 and 1,375 B/min against the pilot's VARA rows. More is welcome; 10 % is
+  the line.
 - **P2 Weak end.** MPP −10 and every 500 Hz harness scenario at or below 0 dB: no median under
   ×0.97 of today's build.
 - **P3 Survival.** Flutter, NVIS and the 500 Hz edge-of-budget scenarios: completes, no radiated
