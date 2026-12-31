@@ -88,7 +88,7 @@ Each is sized in the model first. The products below are upper bounds on a stron
 | L5 Back to OFDM from tones | The tone reading put on the OFDM scale, or a try across the edge | MPP 0: up to about ×2 (rungs 6 to 7 against rung 4) | The rate controller rule; weak paths |
 
 L1 to L3 together bound WGN +30 at about 706 × 1.17 × 1.4 × 1.25 ≈ 1,450 bit/s, against VARA's
-1,221. L5 is a question for the author before any work (section 6).
+1,221. L5 is in scope by the author's decision of 2026-12-31: the study may size and propose it, and brings it to him before any build.
 
 ## 5. Constraints
 
@@ -100,7 +100,8 @@ L1 to L3 together bound WGN +30 at about 706 × 1.17 × 1.4 × 1.25 ≈ 1,450 bi
 - **The weak end.** No 500 Hz point at or below 0 dB delivers less.
 - **VARA is a black box.** Only VARA's published documents and our own measured rows are used.
 - **The rate controller rule.** A change to how the controller judges a path needs the author's
-  decision and on-air evidence; this study may only propose one.
+  decision. He allowed this study to size and propose the step from tones back to OFDM (L5,
+  2026-12-31); nothing is built without his yes.
 
 ## 6. Instruments and gates
 
