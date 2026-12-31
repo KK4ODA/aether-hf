@@ -377,6 +377,10 @@ pub struct GrantConfig {
     /// this much over the OFDM control frame's threshold, on the floor otherwise; a station last
     /// heard this much over it is called with quick tries first (ADR-0126 §2.2, §2.3).
     pub call_answer_margin_db: f64,
+    /// Bench only (docs/research/faster-calling): the tries of a call to a station not heard
+    /// lately as a repeating pattern (`b"CCCH"`), `2n + 1` tries for `n` set; empty is
+    /// ADR-0126's both-ways tries.
+    pub unheard_plan: Vec<u8>,
     /// DISCs a leaving master sends, unanswered, before it leaves without the `DISC_ACK`.
     pub disc_retries: usize,
     /// A leaving master gives up on what it has not got acknowledged after this many whole
@@ -551,6 +555,7 @@ impl Default for GrantConfig {
             link_timeout_exchanges: 4.0,
             unheard_caller_s: 45.0,
             unheard_caller_exchanges: 1.0,
+            unheard_plan: Vec::new(),
             initial_mode: 0,
             max_mode: 25,
             ceiling: None,
@@ -3529,7 +3534,13 @@ impl GrantedEngine {
             return vec![b'S'; n];
         }
         let Some(heard) = heard_db else {
-            return vec![b'H'; n];
+            let pattern = &self.config.unheard_plan;
+            if pattern.is_empty() {
+                return vec![b'H'; n];
+            }
+            let mut plan: Vec<u8> = pattern.iter().copied().cycle().take(2 * n).collect();
+            plan.push(pattern[0]);
+            return plan;
         };
         if heard >= self.ctl_threshold() + self.config.call_answer_margin_db {
             let mut plan = vec![b'C'; 3];
