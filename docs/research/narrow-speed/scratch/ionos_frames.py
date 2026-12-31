@@ -43,6 +43,11 @@ from aether_model.phy.passband import AudioToBaseband  # noqa: E402
 from aether_model.phy.pipeline import MODE_RETRY_CONFIDENCE, Modem  # noqa: E402
 from aether_model.waveform import NARROW_500, WIDE_2300  # noqa: E402
 
+if "--dense500" in sys.argv:
+    sys.argv.remove("--dense500")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import narrow_dense  # noqa: E402, F401  (bench only: the dense layout on the 500 Hz air)
+
 PARAMS = WIDE_2300
 """The air: --bw 500 sets NARROW_500 (the 500 Hz study, docs/research/narrow-speed)."""
 

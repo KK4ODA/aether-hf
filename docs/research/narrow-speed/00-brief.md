@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Pass lines agreed 2026-12-31 (P1 to P6); model screen next |
+| Status | Model screen done 2026-12-31; a design is recommended (section 8) |
 | Started | 2026-12-31 |
 | Asked by | KK4ODA ("What explains the lead of VARA vs Aether at 500 Hz"; "Yes, start") |
 
@@ -132,3 +132,88 @@ Written before any run. The author accepted P2 to P6 as written "with some flexi
   points it targets and no point under ×0.97.
 
 A narrow miss goes to the author with its trace; it does not pass by rule.
+
+## 8. Gate 1: the model screen (2026-12-31)
+
+Each rung's frames went through the IONOS firmware stream (`scratch/ionos_frames.py --bw 500`),
+60 payloads a point in three seeds, 6 frames a transmission, 2.6 s between transmissions, up to
+three copies combined at the link's RV sequence. The figure is the bytes delivered per second of
+frame air, counting every copy sent. B/min converts it with the pilot's duty: 6 frames of 1.054 s
+in an 8.9 s cycle (0.71), or 12 frames in a 15.2 s cycle (0.83) for lever L1. The dense layout on
+the 500 Hz air is the bench-only `scratch/narrow_dense.py`: ADR-0164's layout on the 12 carriers
+(3 pilots a symbol where LONG has 4, one full pilot symbol where LONG has four), 279 data cells
+against LONG's 224 (×1.245), with ADR-0164's six modes and five slower ones. Dense frames were
+named by `--genie`: 500 Hz has 12 chips a pilot symbol, too few for ADR-0164's 24 sequences at
+|ρ| ≤ 0.45 (section 8.4). Data in `/mnt/project-files/narrow-speed/screen0..3.jsonl`.
+
+### 8.1 The three points
+
+| Point | Target (P1) | Best today, 6 frames | Rung | Best dense, 12 frames | Rung | Against target |
+|---|---|---|---|---|---|---|
+| WGN +30 | 10,074 | 5,537 | 14 (64-QAM 5/6) | 11,387 | 256-QAM 7/8 dense | ×1.13 |
+| MPG +10 | 3,838 | 2,792 | 12 (64-QAM 2/3) | 4,237 | 64-QAM 2/3 dense | ×1.10 |
+| MPP 0 | 1,375 | 1,115 | 9 (16-QAM 1/2) | 1,713 | 16-QAM 1/2 dense | ×1.25 |
+
+Today's best rung at WGN +30 gives 5,537 B/min in the model, and the pilot measured 5,293: the
+model's duty and the bench agree within 5 %. At MPP 0 the pilot ran tone rung 4 (811 B/min); the
+best LONG rung in the model gives 1,115, ×1.37 more, which is what the rate controller left (8.3).
+
+Each lever alone falls short at every point. Twelve-frame transmissions (L1) give ×1.17 everywhere.
+The dense layout (L3) gives ×1.245 more cells, and on MPG and MPP it lets a lower code rate carry
+the bytes a LONG frame carried at a higher one: 64-QAM 2/3 dense carries 136 bytes and decodes 104
+of 180 first copies on MPG +10, where 64-QAM 5/6 on LONG carries 137 and decodes 53. 256-QAM (L2)
+is needed only at WGN +30, where 7/8 decodes every frame. L4 (longer codes) was not screened: no
+point needs it.
+
+### 8.2 Survival
+
+| Path | Best LONG, B/s of air | Best dense | Verdict |
+|---|---|---|---|
+| flutter +10 dB | 44.2 (16-QAM 1/2) | 0.3 | dense fails |
+| flutter +15 dB | 41.5 (16-QAM 2/3) | 0 | dense fails |
+| ITU Poor +5 dB | 46.4 (16-QAM 1/2) | 62.7 (16-QAM 2/3 dense) | dense ×1.35 |
+| NVIS +10 dB | 0.9 | 0 | both fail; the tone floor's path |
+
+The dense layout loses ITU flutter (10 Hz) at 500 Hz as weak-overhead study 2 found at 2300 Hz
+(`docs/research/weak-signal/02-overhead.md` §11): a carrier is a pilot every second symbol, 62 ms,
+which follows about 8 Hz. So the dense layout can only go where the path is slow, which is what
+study 2c's layout switch does (a session reads its Doppler and keeps LONG above 3 Hz; §13 there,
+flutter ×1.000 on the harness).
+
+### 8.3 The tone-to-OFDM step (L5)
+
+`scratch/c1_values.py` replays C1 on the MPP 0 pilot (both sidecars, beta.26) and prints its value
+for each rung at each transmission. The replay agrees with the session in 23 of 23 data
+transmissions. At 27.6 s C1 valued rung 6 at 22.4 and rung 4 (tone) at 15.8, but it only tries the
+rung directly above, rung 5, valued 16.0. That try at 37 s failed, its wait doubled, and rung 5's
+value fell to 11.4 to 11.9 for the rest of the session, under rung 4's 14.7. Meanwhile the reading,
+taken from tone frames only, slid from +0.7 to −1.2 to −1.7 dB, and rung 6's prior success fell
+from 0.99 to 0.4 to 0.7. The model screen says rung 6 delivers 23.8 B/s of air at this point and
+rung 9 26.2, against rung 4's 17.4. Two causes, both in the rate controller: the climb tries only
+the neighbour above, and rung 5 (25 bytes a frame) is a poor neighbour at 500 Hz; and a reading
+from tone frames is a lower bound (ADR-0016) that C1 takes at face value.
+
+### 8.4 What the screen did not settle
+
+- Naming: 500 Hz has 12 chips a pilot symbol. A dense frame cannot be named by its own chips as at
+  2300 Hz; study 2c's route (the session agrees the layout, and the receiver searches the dense
+  hypotheses only after its station asked for them) is the candidate.
+- Duty: 12-frame transmissions at 500 Hz assume the 2.6 s between transmissions holds. It did at
+  2300 Hz (ADR-0165).
+- The controller's choice on the new rungs, and the weak end (P2): only the harness answers these.
+
+### 8.5 Recommended design
+
+One 500 Hz change, offered by a capability bit so a station without it runs as today (P4):
+
+1. **Twelve-frame transmissions at 500 Hz** (ADR-0165's `FAST_ROOMS`), when both stations say so.
+2. **A 500 Hz dense layout**, with eleven modes from QPSK 1/2 to 256-QAM 7/8, used in a session only
+   while the receiver's Doppler reading is 3 Hz or less (study 2c's switch), named as study 2c
+   names its layout. LONG and the tone floor stay as they are.
+3. **The tone-to-OFDM step**: C1 may try the best-valued OFDM rung above the floor, not only the
+   neighbour, and treats a tone frame's reading as the lower bound it is.
+
+Model estimate against P1: ×1.13, ×1.10 and ×1.25 of the target at WGN +30, MPG +10 and MPP 0.
+MPG +10 sits on the line. The occupied bandwidth is unchanged: the dense layout uses the same 12
+carriers, and its 26 dB width is measured again before any release (P5). The next step is a
+bench-only build and the harness A/B under P2 to P4, then the open bench for P1.
