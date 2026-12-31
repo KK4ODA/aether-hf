@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft: goal decided (P1), other pass lines proposed |
+| Status | Pass lines agreed 2026-12-31 (P1 to P6); model screen next |
 | Started | 2026-12-31 |
 | Asked by | KK4ODA ("What explains the lead of VARA vs Aether at 500 Hz"; "Yes, start") |
 
@@ -114,9 +114,9 @@ L1 to L3 together bound WGN +30 at about 706 × 1.17 × 1.4 × 1.25 ≈ 1,450 bi
 3. **Open bench.** The four pilot points and the counted grid on AriFacuPC, real time, against
    VARA's rows. Only with the author's yes for the machine and the run.
 
-## 7. Pass lines (proposed)
+## 7. Pass lines (agreed 2026-12-31)
 
-Written before any run. The author agrees them, or changes them, before gate 1 starts.
+Written before any run. The author accepted P2 to P6 as written "with some flexibility": a narrow miss is put to him with its trace and decided case by case.
 
 - **P1 Goal (decided 2026-12-31).** On the open bench, Aether's 500 Hz median B/min at WGN +30,
   MPG +10 and MPP 0 is at least ×1.10 of VARA 500's row at the same point, measured S:N reported
