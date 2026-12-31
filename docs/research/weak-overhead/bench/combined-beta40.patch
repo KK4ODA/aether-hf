@@ -1,0 +1,3313 @@
+diff --git a/bench/arsfi/calibration.json b/bench/arsfi/calibration.json
+index f11b2bf4..461e6702 100644
+--- a/bench/arsfi/calibration.json
++++ b/bench/arsfi/calibration.json
+@@ -19,6 +19,10 @@
+   "MPP": {
+    "gain_db": 1.054,
+    "spread_db": 0.6
++  },
++  "MPM": {
++   "gain_db": 1.056,
++   "spread_db": 1.16
+   }
+  },
+  "noise_in_band": 0.9946
+diff --git a/bench/open/lockstep.py b/bench/open/lockstep.py
+new file mode 100644
+index 00000000..3e03769b
+--- /dev/null
++++ b/bench/open/lockstep.py
+@@ -0,0 +1,201 @@
++# SPDX-License-Identifier: MIT OR Apache-2.0
++"""The open benchmark's trial on the lockstep harness, for two builds of Aether
++(``docs/spec/modem-benchmark.md`` §4.7, §5.1; ``docs/research/weak-signal/02-overhead.md`` §15).
++
++    python bench/open/lockstep.py level --arm C --daemon PATH --out DIR [--layout d12,reply]
++    python bench/open/lockstep.py point --arm C --daemon PATH --out DIR --path MPG --snr 0 \
++        --seeds 1-5 [--calls W4ODA/KK4XYZ] [--jobs 4]
++    python bench/open/lockstep.py table DIR [DIR ...]
++
++A trial is §4's: the call at time 0 from the seed's sender (A for odd seeds, B for even), more
++bytes queued than any build sends, and the bytes the other station was handed in order by 600 s
++of the channel's air. The paths are the harness's IONOS paths with the method's seeds (forward
++1000k + 1, return 1000k + 2: the scenario's seed is 100k). A point's noise is set from the arm's
++clean-path level on that path (``level``), the sender's mean in 300-3300 Hz, and held fixed
++(§2.3, D16); each row carries the S:N its sender met and ``x_same`` (§2.4) from the channel's
++transmit statistics. Rows are marked ``lockstep``.
++"""
++
++from __future__ import annotations
++
++import argparse
++import csv
++import json
++import os
++import re
++import subprocess
++import sys
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parents[1]
++sys.path.insert(0, str(HERE))
++
++from views import x_same  # noqa: E402
++
++PATHS = ("WGN", "MPG", "MPM", "MPP")
++WINDOW_S = 600
++QUEUED = 900_000
++TX_LEVEL = 0.25
++
++
++def gain_db(path: str) -> float:
++    cal = json.loads((ROOT / "bench/arsfi/calibration.json").read_text(encoding="utf-8"))
++    return float(cal["gain"][path]["gain_db"])
++
++
++def scenario(path: str, k: int, calls: tuple[str, str], noise: float | None, bw: int) -> str:
++    sender = "a" if k % 2 else "b"
++    connect = "connect" if sender == "a" else "connect from=b"
++    noise_line = "" if noise is None else f"noise_power = {noise!r}\n"
++    return (
++        f'name = "open-{bw}-{path}"\nseed = {100 * k}\nbandwidth = {bw}\n'
++        f"seconds = {WINDOW_S + 400}\n"
++        f'\n[path]\nionos = "{path}"\n{noise_line}'
++        f'\n[stations.a]\ncallsign = "{calls[0]}"\ntx_level = {TX_LEVEL}\n'
++        f'\n[stations.b]\ncallsign = "{calls[1]}"\ntx_level = {TX_LEVEL}\n'
++        f'\n[script]\nsteps = ["{connect}", "window {sender} {WINDOW_S} {QUEUED}", "abort"]\n'
++        "\n[expect]\nconnected = true\n"
++    )
++
++
++def run(files: list[Path], args: argparse.Namespace, out: Path) -> None:
++    env = dict(os.environ)
++    env.pop("AETHER_LAYOUT", None)
++    if args.layout:
++        env["AETHER_LAYOUT"] = args.layout
++    subprocess.run(
++        [sys.executable, str(ROOT / "tools/session_matrix.py"), *map(str, files),
++         "--daemon", str(args.daemon), "--seeds", "1", "--jobs", str(args.jobs),
++         "--drop-passing-audio", "--out", str(out), "--csv", str(out / "results.csv")],
++        env=env, check=False,
++    )  # fmt: skip
++
++
++def trial_row(run_dir: Path, arm: str, path: str, point: float | None, k: int, calls) -> dict:
++    sender = "a" if k % 2 else "b"
++    row = {"route": "lockstep", "arm": arm, "path": path, "point_db": point, "seed": k,
++           "sender": sender, "calls": "/".join(calls), "valid": False}  # fmt: skip
++    ch_file = run_dir / "channel.json"
++    res_file = run_dir / "result.json"
++    if not ch_file.exists():
++        row["why"] = "no channel.json"
++        return row
++    ch = json.loads(ch_file.read_text(encoding="utf-8"))
++    d = ch["ionos"]["a_to_b" if sender == "a" else "b_to_a"]
++    stats = d["open_benchmark"]
++    row["tx_band_mean_dbfs"] = stats["tx_band_mean_dbfs"]
++    row["tx_mean_dbfs"] = stats["tx_mean_dbfs"]
++    row["papr999_db"] = stats.get("papr999_db")
++    row["transmissions"] = len(stats["transmissions"])
++    row["snr_db"] = d.get("snr_db")
++    if row["snr_db"] is not None and stats["transmissions"]:
++        xs, binds = x_same(row["snr_db"], stats)
++        row["x_same_db"], row["binds"] = round(xs, 2), binds
++    row["rf_overlaps"] = len(ch.get("rf_overlaps", []))
++    transfers = ""
++    if res_file.exists():
++        res = json.loads(res_file.read_text(encoding="utf-8"))
++        transfers = " | ".join(res.get("transfers", [])) if isinstance(res.get("transfers"), list) else str(res.get("transfers", ""))
++    m = re.search(r"window (\d+) B ([\d.]+) s", transfers)
++    c = re.search(r"call [ab] ([\d.]+) s", transfers)
++    row["connect_s"] = float(c[1]) if c else None
++    if m:
++        row["bytes"] = int(m[1])
++        row["window_s"] = float(m[2])
++        row["goodput_bpm"] = round(int(m[1]) * 60 / WINDOW_S, 1)
++        row["valid"] = True
++    else:
++        row["bytes"], row["goodput_bpm"] = 0, 0.0
++        row["valid"] = c is None  # a call that never connected is a zero, still a trial
++        row["why"] = transfers or "no transfers"
++    return row
++
++
++def find_run(out: Path, name: str) -> Path | None:
++    hits = sorted(p for p in out.iterdir() if p.is_dir() and p.name.startswith(name))
++    return hits[-1] if hits else None
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("what", choices=("level", "point", "table"))
++    ap.add_argument("dirs", nargs="*", type=Path)
++    ap.add_argument("--arm")
++    ap.add_argument("--daemon", type=Path)
++    ap.add_argument("--layout", default="")
++    ap.add_argument("--out", type=Path)
++    ap.add_argument("--path", choices=PATHS, action="append")
++    ap.add_argument("--snr", type=float, action="append")
++    ap.add_argument("--seeds", default="1-5")
++    ap.add_argument("--calls", default="W4ODA/KK4XYZ")
++    ap.add_argument("--bw", type=int, default=2300)
++    ap.add_argument("--jobs", type=int, default=4)
++    args = ap.parse_args()
++    calls = tuple(args.calls.split("/"))
++    lo, _, hi = args.seeds.partition("-")
++    seeds = list(range(int(lo), int(hi or lo) + 1))
++
++    if args.what == "table":
++        rows = []
++        for d in args.dirs:
++            rows += [json.loads(line) for line in (d / "rows.jsonl").read_text().splitlines()]
++        cols = sorted({k for r in rows for k in r})
++        w = csv.DictWriter(sys.stdout, fieldnames=cols)
++        w.writeheader()
++        w.writerows(rows)
++        return 0
++
++    out = args.out
++    out.mkdir(parents=True, exist_ok=True)
++    levels_file = out / "levels.json"
++    levels = json.loads(levels_file.read_text()) if levels_file.exists() else {}
++    paths = args.path or list(PATHS)
++    jobs = []  # (file, path, point, k)
++    scen = out / "scenarios"
++    scen.mkdir(exist_ok=True)
++    for path in paths:
++        if args.what == "level":
++            k = 1
++            f = scen / f"level-{args.bw}-{path}.toml"
++            text = scenario(path, k, calls, None, args.bw).replace(
++                f'name = "open-{args.bw}-{path}"', f'name = "level-{args.bw}-{path}"'
++            )
++            f.write_text(text, encoding="utf-8")
++            jobs.append((f, path, None, k))
++            continue
++        key = f"{args.bw}/{path}"
++        if key not in levels:
++            sys.exit(f"no clean-path level for {key} in {levels_file}: run level first")
++        for snr in args.snr or []:
++            noise = 10.0 ** ((levels[key] + gain_db(path) - snr) / 10.0)
++            for k in seeds:
++                tag = f"{args.calls.replace('/', '-')}"
++                f = scen / f"open-{args.bw}-{path}-{snr:+g}-k{k}-{tag}.toml"
++                text = scenario(path, k, calls, noise, args.bw).replace(
++                    f'name = "open-{args.bw}-{path}"',
++                    f'name = "open-{args.bw}-{path}-{snr:+g}-k{k}-{tag}"',
++                )
++                f.write_text(text, encoding="utf-8")
++                jobs.append((f, path, snr, k))
++    run([j[0] for j in jobs], args, out)
++    with (out / "rows.jsonl").open("a", encoding="utf-8") as rf:
++        for f, path, point, k in jobs:
++            name = f.stem
++            d = find_run(out, name)
++            row = trial_row(d, args.arm, path, point, k, calls) if d else {
++                "arm": args.arm, "path": path, "point_db": point, "seed": k, "valid": False,
++                "why": "no run"}  # fmt: skip
++            row["bw"] = args.bw
++            row["run"] = name
++            if args.what == "level":
++                levels[f"{args.bw}/{path}"] = row.get("tx_band_mean_dbfs")
++            rf.write(json.dumps(row) + "\n")
++            print(json.dumps(row))
++    if args.what == "level":
++        levels_file.write_text(json.dumps(levels, indent=1) + "\n", encoding="utf-8")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/bench/open/run_point.py b/bench/open/run_point.py
+new file mode 100644
+index 00000000..83e862e8
+--- /dev/null
++++ b/bench/open/run_point.py
+@@ -0,0 +1,176 @@
++# SPDX-License-Identifier: MIT OR Apache-2.0
++"""One trial of the open benchmark on the audio bench (``docs/spec/modem-benchmark.md`` §4),
++or the clean-path level a point's noise is set from (§2.3).
++
++    python bench/open/run_point.py --modem vara|aether --version V --mode 2300 --path MPG
++        --point 10 --seed K [--pilot] [--window 600] [--runs DIR] [--levels FILE]
++        [--call-a CALL] [--call-b CALL]
++    python bench/open/run_point.py ... --level        # no noise; writes the level
++
++The channel and the modems are ``bench/ab/cable_drive.py``'s (the virtual cables, the IONOS
++channel, both stations' modems on their host ports 8400 and 8420); the trial is
++``vara_driver.py``'s. Seed K gives the channel seeds 1000K + 1 and 1000K + 2 (§4.4). The trial's
++folder, ``RUNS/<modem>-<mode>-<path>-<point>-s<K>``, gets ``trial.json``, ``channel.json`` and
++``meta.json``, which ``views.py`` reads.
++
++``--level`` runs the trial with no noise and records the sender's mean transmit level in
++300-3300 Hz, dBFS, in ``LEVELS[modem/mode/path]``; a counted trial then sets its noise from
++that level.
++"""
++
++from __future__ import annotations
++
++import argparse
++import json
++import os
++import subprocess
++import sys
++import time
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parents[1]
++BENCH = Path(os.environ.get("AETHER_AB_BENCH", r"C:\Dev\AetherBench\vara-ab"))
++HOST_PORTS = {"a": 8400, "b": 8420}
++NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
++    ap.add_argument("--modem", choices=("vara", "aether"), required=True)
++    ap.add_argument("--version", required=True, help="the modem's version, as published")
++    ap.add_argument("--mode", type=int, required=True, help="bandwidth: 500, 2300 or 2750")
++    ap.add_argument("--path", choices=("WGN", "MPG", "MPM", "MPP"), required=True)
++    ap.add_argument("--point", type=float, help="nominal S:N, dB")
++    ap.add_argument("--seed", type=int, required=True)
++    ap.add_argument("--level", action="store_true", help="measure the clean-path level instead")
++    ap.add_argument("--pilot", action="store_true")
++    ap.add_argument("--window", type=float, default=600.0)
++    ap.add_argument("--runs", type=Path, default=BENCH / "open-runs")
++    ap.add_argument("--levels", type=Path, default=BENCH / "open-levels.json")
++    ap.add_argument("--daemon", help="aetherd for --modem aether")
++    ap.add_argument("--call-a", default="N0BNA", help="station A's callsign (MYCALL)")
++    ap.add_argument("--call-b", default="N0BNB", help="station B's callsign (MYCALL)")
++    args = ap.parse_args()
++
++    key = f"{args.modem}/{args.mode}/{args.path}"
++    point = "level" if args.level else f"{args.point:+g}"
++    name = f"{args.modem}-{args.mode}-{args.path}-{point}-s{args.seed}"
++    run = args.runs / name
++    run.mkdir(parents=True, exist_ok=True)
++    env = dict(os.environ, PYTHONIOENCODING="utf-8")
++    snr = "none"
++    if not args.level:
++        levels = json.loads(args.levels.read_text(encoding="utf-8"))
++        if key not in levels:
++            sys.exit(f"no clean-path level for {key}: run with --level first")
++        env["AETHER_AB_LEVEL_DBFS"] = f"{levels[key]:.2f}"
++        snr = f"{args.point:g}"
++    cmd = [
++        sys.executable,
++        str(ROOT / "bench" / "ab" / "cable_drive.py"),
++        name,
++        args.path,
++        snr,
++        "--modem",
++        args.modem,
++        "--seed",
++        str(1000 * args.seed + 1),
++        "--return-seed",
++        str(1000 * args.seed + 2),
++        "--runs",
++        str(args.runs),
++        "--life-s",
++        str(args.window + 600),
++    ]
++    if args.daemon:
++        cmd += ["--daemon", args.daemon]
++    (run / "stop").unlink(missing_ok=True)
++    (run / "ports.json").unlink(missing_ok=True)
++    with (run / "drive.out").open("w", encoding="utf-8") as log:
++        bench = subprocess.Popen(
++            cmd, stdout=log, stderr=subprocess.STDOUT, env=env, creationflags=NO_WINDOW
++        )
++    try:
++        began = time.monotonic()
++        while not (run / "ports.json").exists():
++            if bench.poll() is not None or time.monotonic() - began > 120:
++                sys.exit(f"the bench did not come up: see {run / 'drive.out'}")
++            time.sleep(0.5)
++        time.sleep(5.0)  # the modems' first lines and the channel settle
++        driver = subprocess.run(
++            [
++                sys.executable,
++                str(HERE / "vara_driver.py"),
++                "--a",
++                f"127.0.0.1:{HOST_PORTS['a']}",
++                "--b",
++                f"127.0.0.1:{HOST_PORTS['b']}",
++                "--seed",
++                str(args.seed),
++                "--call-a",
++                args.call_a,
++                "--call-b",
++                args.call_b,
++                "--bw",
++                str(args.mode),
++                "--window",
++                str(args.window),
++                "--out",
++                str(run / "trial.json"),
++            ],
++            env=env,
++            check=False,
++            timeout=args.window + 400,
++        )
++        valid, reason = driver.returncode == 0, "" if driver.returncode == 0 else "driver failed"
++    finally:
++        (run / "stop").touch()
++        try:
++            bench.wait(timeout=120)
++        except subprocess.TimeoutExpired:
++            bench.kill()
++    channel = json.loads((run / "channel.json").read_text(encoding="utf-8"))["ionos"]
++    if any(channel.get("over_under", [])):
++        valid, reason = False, f"bench dropped samples {channel['over_under']}"
++    meta = {
++        "modem": args.modem,
++        "modem_version": args.version,
++        "mode": args.mode,
++        "path": args.path,
++        "point_db": None if args.level else args.point,
++        "pilot": args.pilot or args.level,
++        "route": "audio",
++        "valid": valid,
++        "invalid_reason": reason,
++        "window_s": args.window,
++        "callsigns": {"a": args.call_a, "b": args.call_b},
++    }
++    (run / "meta.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
++
++    if args.level:
++        trial = json.loads((run / "trial.json").read_text(encoding="utf-8"))
++        sent = channel["a_to_b"] if trial["sender"] == "a" else channel["b_to_a"]
++        # S:N is measured in 300-3300 Hz, so the noise is set from the mean in that band (§2.3)
++        level = sent["open_benchmark"]["tx_band_mean_dbfs"]
++        levels = json.loads(args.levels.read_text(encoding="utf-8")) if args.levels.exists() else {}
++        levels[key] = level
++        args.levels.write_text(json.dumps(levels, indent=1) + "\n", encoding="utf-8")
++        print(f"{key}: clean-path level {level} dBFS")
++    else:
++        subprocess.run(
++            [
++                sys.executable,
++                str(HERE / "views.py"),
++                str(run),
++                "--csv",
++                str(args.runs / "results.csv"),
++            ],
++            env=env,
++            check=False,
++        )
++    return 0 if valid else 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/bench/open/txstats.py b/bench/open/txstats.py
+new file mode 100644
+index 00000000..9a0c4719
+--- /dev/null
++++ b/bench/open/txstats.py
+@@ -0,0 +1,151 @@
++# SPDX-License-Identifier: MIT OR Apache-2.0
++"""What a sender put on the cable, kept small enough to write with every trial
++(``docs/spec/modem-benchmark.md`` §2.3 to §2.5).
++
++The channel hands each block of the sender's audio to ``TxStats.feed`` before it fades it. A
++block over ``ACTIVE`` (-60 dBFS mean square) counts as the sender being on; a run of active
++blocks is one transmission, and a transmission ends after ``GAP_BLOCKS`` quiet blocks. For each
++transmission the stats keep its mean square and a histogram of its instantaneous envelope power,
++in 0.1 dB bins; the whole trial's histogram is their sum. The envelope is the analytic signal's
++(the audio and its Hilbert transform), halved, so that its mean is the audio's mean square: it is
++the RF envelope an SSB transmitter makes from the audio, so a steady tone reads 0 dB over its
++mean, as its PEP does, where the audio's own samples would read 3 dB. From those, ``summary``
++gives the mean power over every transmitted sample (the receiver view's signal), each
++transmission's 99.9 % peak (the same-radio view's), and the CCDF of envelope power over mean
++power (§2.5). It also gives the mean in 300-3300 Hz over the same samples, which is what a
++point's noise is set from (§2.3): S:N is measured in that band, and a modem that puts some of
++its power outside it would otherwise run every point under its nominal S:N.
++"""
++
++from __future__ import annotations
++
++import numpy as np
++from scipy.signal import butter, sosfilt, sosfilt_zi
++
++AUDIO_RATE = 48_000
++BAND_HZ = (300.0, 3300.0)
++"""A2's band, where S:N is measured; the channel's own filter (``tools/channel_server.py``)."""
++BAND = butter(8, list(BAND_HZ), btype="bandpass", fs=AUDIO_RATE, output="sos")
++
++ACTIVE = 1e-6
++GAP_BLOCKS = 5
++LOW_DB = -90.0
++HIGH_DB = 10.0
++STEP_DB = 0.1
++BINS = round((HIGH_DB - LOW_DB) / STEP_DB)
++
++
++def envelope_power(prev: np.ndarray, cur: np.ndarray) -> np.ndarray:
++    """|analytic signal|^2 / 2 of ``cur``, computed over ``prev`` + ``cur`` so the block's edge
++    is not the transform's."""
++    x = np.concatenate([prev, cur]).astype(np.float64)
++    n = len(x)
++    h = np.zeros(n)
++    h[0] = 1.0
++    if n % 2 == 0:
++        h[n // 2] = 1.0
++        h[1 : n // 2] = 2.0
++    else:
++        h[1 : (n + 1) // 2] = 2.0
++    a = np.fft.ifft(np.fft.fft(x) * h)
++    return (np.abs(a[len(prev) :]) ** 2) / 2.0
++
++
++def _hist(p: np.ndarray) -> np.ndarray:
++    db = 10.0 * np.log10(np.maximum(p, 1e-30))
++    idx = np.clip(((db - LOW_DB) / STEP_DB).astype(np.int64), 0, BINS - 1)
++    return np.bincount(idx, minlength=BINS)
++
++
++def _quantile_db(hist: np.ndarray, q: float) -> float:
++    """The instantaneous power, dBFS, that a share ``q`` of the samples lie at or below
++    (the upper edge of the bin it falls in)."""
++    c = np.cumsum(hist)
++    i = int(np.searchsorted(c, q * c[-1]))
++    return LOW_DB + (i + 1) * STEP_DB
++
++
++class TxStats:
++    def __init__(self) -> None:
++        self.total = np.zeros(BINS, dtype=np.int64)
++        self.sumsq = 0.0
++        self.n = 0
++        self.txs: list[dict] = []
++        self._cur: dict | None = None
++        self._quiet = 0
++        self.blocks = 0
++        self._prev = np.zeros(0)
++        self._zi = sosfilt_zi(BAND) * 0.0
++        self.band_sumsq = 0.0
++
++    def feed(self, audio: np.ndarray) -> None:
++        self.blocks += 1
++        prev, self._prev = self._prev, np.asarray(audio, dtype=np.float64)
++        if len(prev) != len(audio):
++            prev = np.zeros(len(audio))
++        ms = float(np.mean(np.square(audio)))
++        band, self._zi = sosfilt(BAND, self._prev, zi=self._zi)
++        if ms > ACTIVE:
++            if self._cur is None:
++                self._cur = {
++                    "start_block": self.blocks - 1,
++                    "sumsq": 0.0,
++                    "n": 0,
++                    "hist": np.zeros(BINS, dtype=np.int64),
++                }
++            self._quiet = 0
++            h = _hist(envelope_power(prev, self._prev))
++            self._cur["hist"] += h
++            self._cur["sumsq"] += float(np.dot(audio, audio))
++            self._cur["n"] += len(audio)
++            self.total += h
++            self.sumsq += float(np.dot(audio, audio))
++            self.band_sumsq += float(np.dot(band, band))
++            self.n += len(audio)
++        elif self._cur is not None:
++            self._quiet += 1
++            if self._quiet >= GAP_BLOCKS:
++                self._close()
++
++    def _close(self) -> None:
++        cur, self._cur = self._cur, None
++        if cur is None or cur["n"] == 0:
++            return
++        mean = 10 * np.log10(cur["sumsq"] / cur["n"])
++        self.txs.append(
++            {
++                "start_block": cur["start_block"],
++                "samples": cur["n"],
++                "mean_dbfs": round(float(mean), 2),
++                "peak999_dbfs": round(_quantile_db(cur["hist"], 0.999), 2),
++                "peak9999_dbfs": round(_quantile_db(cur["hist"], 0.9999), 2),
++            }
++        )
++
++    def summary(self) -> dict:
++        self._close()
++        if not self.n:
++            return {
++                "tx_mean_dbfs": None,
++                "tx_band_mean_dbfs": None,
++                "transmissions": [],
++                "ccdf": [],
++            }
++        mean = 10 * np.log10(self.sumsq / self.n)
++        # CCDF: the share of samples whose power exceeds the mean by x dB, x = 0..14 by 0.5
++        c = np.cumsum(self.total[::-1])[::-1] / self.n
++        ccdf = []
++        for x in np.arange(0.0, 14.01, 0.5):
++            i = int(np.clip(((mean + x) - LOW_DB) / STEP_DB, 0, BINS - 1))
++            ccdf.append([round(float(x), 1), float(c[i])])
++        return {
++            "tx_mean_dbfs": round(float(mean), 2),
++            "tx_band_mean_dbfs": round(
++                float(10 * np.log10(max(self.band_sumsq, 1e-30) / self.n)), 2
++            ),
++            "tx_samples": self.n,
++            "papr999_db": round(_quantile_db(self.total, 0.999) - float(mean), 2),
++            "papr9999_db": round(_quantile_db(self.total, 0.9999) - float(mean), 2),
++            "transmissions": self.txs,
++            "ccdf": ccdf,
++        }
+diff --git a/bench/open/views.py b/bench/open/views.py
+new file mode 100644
+index 00000000..a5c4ebdd
+--- /dev/null
++++ b/bench/open/views.py
+@@ -0,0 +1,129 @@
++# SPDX-License-Identifier: MIT OR Apache-2.0
++"""The open benchmark's numbers from one trial's records (``docs/spec/modem-benchmark.md`` §2.4,
++§2.5, §5): the receiver view's S:N, the same-radio view's ``x_same`` and the CSV row.
++
++    python bench/open/views.py TRIAL_DIR [TRIAL_DIR ...] [--csv results.csv]
++
++A trial's folder holds the driver's ``trial.json`` and the channel's ``channel.json`` (its
++``--report``), with ``meta.json`` naming the modem, its version, the mode, the path, the
++nominal point and whether it is a pilot. Rows are appended to the CSV, one a trial.
++"""
++
++from __future__ import annotations
++
++import argparse
++import csv
++import json
++import math
++from pathlib import Path
++
++METHOD = "draft 0.3"
++CONTINUOUS_UNDER_PEP_DB = 3.0
++
++COLUMNS = [
++    "method",
++    "route",
++    "pilot",
++    "modem",
++    "modem_version",
++    "mode",
++    "path",
++    "point_db",
++    "seed",
++    "sender",
++    "valid",
++    "invalid_reason",
++    "connect_s",
++    "bytes",
++    "goodput_bpm",
++    "snr_db",
++    "x_same_db",
++    "binds",
++    "transmissions",
++    "papr999_db",
++    "papr9999_db",
++    "tx_mean_dbfs",
++    "dropped_samples",
++]
++
++
++def x_same(
++    snr_db: float, stats: dict, under_db: float = CONTINUOUS_UNDER_PEP_DB
++) -> tuple[float, str]:
++    """§2.4: the S:N the trial would have had as PEP over noise through a radio held to its PEP
++    and, for the mean of a transmission, ``under_db`` under it, one drive gain for the trial.
++
++    Work in dB with PEP = 0: a transmission k allows a gain of min(-peak_k, -under - mean_k);
++    the trial's gain g is the least of those. Then x_same = snr + (0 - (g + mean_trial)).
++    Returns x_same and which limit bound ("peak" or "continuous")."""
++    best = math.inf
++    binds = ""
++    for t in stats["transmissions"]:
++        by_peak = -t["peak999_dbfs"]
++        by_mean = -under_db - t["mean_dbfs"]
++        g = min(by_peak, by_mean)
++        if g < best:
++            best = g
++            binds = "peak" if by_peak <= by_mean else "continuous"
++    return snr_db - (best + stats["tx_mean_dbfs"]), binds
++
++
++def row(trial_dir: Path) -> dict:
++    t = json.loads((trial_dir / "trial.json").read_text(encoding="utf-8"))
++    ch = json.loads((trial_dir / "channel.json").read_text(encoding="utf-8"))
++    ch = ch.get("ionos", ch)  # cable_drive.py wraps the channel's report
++    meta = json.loads((trial_dir / "meta.json").read_text(encoding="utf-8"))
++    direction = ch["a_to_b"] if t["sender"] == "a" else ch["b_to_a"]
++    stats = direction["open_benchmark"]
++    snr = direction.get("snr_db")
++    xs, binds = (None, "")
++    if snr is not None and stats["transmissions"]:
++        xs, binds = x_same(snr, stats)
++    over_under = ch.get("over_under", [])
++    return {
++        "method": METHOD,
++        "route": meta.get("route", "audio"),
++        "pilot": int(bool(meta.get("pilot"))),
++        "modem": meta["modem"],
++        "modem_version": meta["modem_version"],
++        "mode": meta["mode"],
++        "path": meta["path"],
++        "point_db": meta["point_db"],
++        "seed": t["seed"],
++        "sender": t["sender"],
++        "valid": int(meta.get("valid", True)),
++        "invalid_reason": meta.get("invalid_reason", ""),
++        "connect_s": "" if t["connect_s"] is None else round(t["connect_s"], 2),
++        "bytes": t["matched_bytes"],
++        "goodput_bpm": round(t["goodput_bpm"], 1),
++        "snr_db": "" if snr is None else snr,
++        "x_same_db": "" if xs is None else round(xs, 2),
++        "binds": binds,
++        "transmissions": len(stats["transmissions"]),
++        "papr999_db": stats.get("papr999_db", ""),
++        "papr9999_db": stats.get("papr9999_db", ""),
++        "tx_mean_dbfs": stats.get("tx_mean_dbfs", ""),
++        "dropped_samples": sum(over_under) if over_under else "",
++    }
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
++    ap.add_argument("trials", nargs="+", type=Path)
++    ap.add_argument("--csv", type=Path)
++    args = ap.parse_args()
++    rows = [row(d) for d in args.trials]
++    if args.csv:
++        new = not args.csv.exists()
++        with args.csv.open("a", newline="", encoding="utf-8") as f:
++            w = csv.DictWriter(f, fieldnames=COLUMNS)
++            if new:
++                w.writeheader()
++            w.writerows(rows)
++    for r in rows:
++        print(json.dumps(r))
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/core/aether-link/src/digipeater.rs b/core/aether-link/src/digipeater.rs
+index 55859e8b..e193d474 100644
+--- a/core/aether-link/src/digipeater.rs
++++ b/core/aether-link/src/digipeater.rs
+@@ -498,6 +498,8 @@ fn again(frame: &dyn SoftFrame, payload: Vec<u8>) -> TxFrame {
+         follows: frame.follows().unwrap_or(0),
+         level_qdb: 0,
+         relay: true,
++        grid: false,
++        r1: false,
+     }
+ }
+ 
+@@ -528,6 +530,8 @@ mod tests {
+             call_lead_s: 0.0,
+             echo_limit: Vec::new(),
+             common_modes: None,
++            grid_capacity: Vec::new(),
++            reply_control_s: None,
+         }
+     }
+ 
+diff --git a/core/aether-link/src/frames.rs b/core/aether-link/src/frames.rs
+index 1d272b4f..064e64fd 100644
+--- a/core/aether-link/src/frames.rs
++++ b/core/aether-link/src/frames.rs
+@@ -408,6 +408,10 @@ pub struct ConnectBody {
+     /// a master grants a slot that much longer when the slave's identifier is due. Absent
+     /// before protocol 8.
+     pub identifier_s: f64,
++    /// The caller offers study 2c's layout ([`CONNECT_LAYOUT`]).
++    pub layout: bool,
++    /// The caller offers study 3's reply frame and 15-frame rooms ([`CONNECT_REPLY`]).
++    pub reply: bool,
+ }
+ 
+ /// Capability bit 0: stream compression (deflate) — offered, and used only if both offer.
+@@ -565,6 +569,10 @@ pub const CAP_FAST: u8 = 0x80;
+ /// weigh on 12.6 s of data where they weighed on 6.3.
+ pub const FAST_MAX_DATA: usize = 12;
+ 
++/// The combined bench build's largest room (02-overhead.md §15): a header's count is four bits,
++/// so 15 frames is the ceiling (study 3 found 16 wrap to 0).
++pub const LONG_MAX_DATA: usize = 15;
++
+ /// What a control frame's three-bit `n` means in such a session: the floor's rooms exactly (five
+ /// of its frames fill the 30 s a key may last), the ordinary family's in three larger steps.
+ pub const FAST_ROOMS: [u8; 8] = [0, 1, 2, 3, 4, 5, 8, FAST_MAX_DATA as u8];
+@@ -721,7 +729,11 @@ impl ConnectBody {
+             // whole steps up, as the model's ceil less a hair: 0.25 s says 0.3, 0.2 says 0.2
+             let turnaround = (self.turnaround_s * 10.0 - 1e-9).ceil().clamp(0.0, 15.0);
+             let identifier = (self.identifier_s * 2.0 - 1e-9).ceil().clamp(0.0, 255.0);
+-            out.push(turnaround as u8);
++            out.push(
++                turnaround as u8
++                    | if self.layout { CONNECT_LAYOUT } else { 0 }
++                    | if self.reply { CONNECT_REPLY } else { 0 },
++            );
+             out.push(identifier as u8);
+         }
+         Ok(out)
+@@ -736,14 +748,16 @@ impl ConnectBody {
+             return Err(FrameError::TooShort);
+         }
+         let version = body[2 * CALL_BYTES + 1];
+-        let (turnaround_s, identifier_s) =
++        let (turnaround_s, identifier_s, layout, reply) =
+             if version >= GRANTED_VERSION && body.len() >= CONNECT_BODY_8_BYTES {
+                 (
+                     f64::from(body[2 * CALL_BYTES + 3] & 0x0F) / 10.0,
+                     f64::from(body[2 * CALL_BYTES + 4]) / 2.0,
++                    body[2 * CALL_BYTES + 3] & CONNECT_LAYOUT != 0,
++                    body[2 * CALL_BYTES + 3] & CONNECT_REPLY != 0,
+                 )
+             } else {
+-                (0.0, 0.0)
++                (0.0, 0.0, false, false)
+             };
+         Ok(Self {
+             src: unpack_callsign(&body[..CALL_BYTES])?,
+@@ -756,10 +770,22 @@ impl ConnectBody {
+                 .and_then(|&byte| snr_from_byte(byte)),
+             turnaround_s,
+             identifier_s,
++            layout,
++            reply,
+         })
+     }
+ }
+ 
++/// The call's turnaround byte, bit 5: the caller offers study 3's reply frame R1 and 15-frame
++/// rooms (02-overhead.md §15). An older station reads only the low nibble; never set without
++/// the bench switch.
++pub const CONNECT_REPLY: u8 = 0x20;
++
++/// The call's turnaround byte, bit 4: the caller offers study 2c's path-following layout
++/// (02-overhead.md §14). The byte's low nibble is the turnaround; an older station reads only
++/// that, and the bit is never set without the bench switch.
++pub const CONNECT_LAYOUT: u8 = 0x10;
++
+ // ── CONTROL container ─────────────────────────────────────────────────
+ 
+ /// What a protocol 8 control frame is (ADR-0069).
+@@ -881,6 +907,12 @@ pub struct GrantFrame {
+     /// header; in an answer, of the frames queued beyond the `count` it carries. An open window's
+     /// `n` is its size step, as ever.
+     pub fast: bool,
++    /// A session of two stations that offer study 2c's path-following layout
++    /// (02-overhead.md §14): byte 6's bit 6 is `wish` and `missed` keeps two bits, 3 for
++    /// "3 or more, or unknown" ([`Self::with_layout`]).
++    pub layout: bool,
++    /// In a layout session: the sender asks for the grid twins on rungs 7 to 16.
++    pub wish: bool,
+ }
+ 
+ impl GrantFrame {
+@@ -905,13 +937,36 @@ impl GrantFrame {
+             n: 0,
+             wide: false,
+             fast: false,
++            layout: false,
++            wish: false,
+         }
+     }
+ 
++    /// Read a frame decoded by [`Self::decode`] or [`Self::decode_fast`] as one of a layout
++    /// session: byte 6's bit 6 is the wish, the missed count two bits.
++    #[must_use]
++    pub fn with_layout(mut self, payload: &[u8]) -> Self {
++        self.layout = true;
++        if let Some(&byte) = payload.get(6) {
++            self.wish = byte & 0x40 != 0;
++            let missed = (byte >> 4) & 0x03;
++            self.missed = if missed == 3 { MISSED_UNKNOWN } else { missed };
++        }
++        self
++    }
++
+     /// Serialise into [`CONTROL_BYTES`] bytes, or two more when the frame is `wide` and a field
+     /// needs them (ADR-0151).
+     #[must_use]
+     pub fn encode(&self) -> Vec<u8> {
++        if self.layout {
++            let mut plain = *self;
++            plain.layout = false;
++            plain.missed = self.missed.min(3);
++            let mut out = plain.encode();
++            out[6] |= u8::from(self.wish) << 6;
++            return out;
++        }
+         let snr = match self.snr_db {
+             None => GRANT_SNR_UNKNOWN,
+             Some(value) => ((value.round_ties_even().clamp(-31.0, 31.0) as i8) as u8) & 0x3F,
+@@ -1020,6 +1075,8 @@ impl GrantFrame {
+             n: (payload[6] & 0x07) | (((high >> 4) & 0x03) << 3),
+             wide: false,
+             fast: false,
++            layout: false,
++            wish: false,
+         })
+     }
+ 
+@@ -1038,6 +1095,20 @@ impl GrantFrame {
+         Ok(ctl)
+     }
+ 
++    /// Read a fast session's frame in a session whose largest room is 15 frames (the combined
++    /// bench build, 02-overhead.md §15): [`FAST_ROOMS`]' last index stands for 15, not
++    /// [`FAST_MAX_DATA`]. Its encoding is unchanged: any room over 12 frames states that index.
++    #[must_use]
++    pub fn with_long_rooms(mut self) -> Self {
++        if self.fast
++            && !self.window_step()
++            && self.n.checked_sub(self.rooms_after()) == Some(FAST_MAX_DATA as u8)
++        {
++            self.n = LONG_MAX_DATA as u8 + self.rooms_after();
++        }
++        self
++    }
++
+     /// Acknowledgement semantics: has `seq` been received — below the base, or set in the
+     /// bitmap? A report acknowledges only
+     /// what is below `base`.
+@@ -1171,6 +1242,13 @@ pub struct AcceptFrame {
+     /// The called station offers [`CAP_FAST`] to a caller that did (ADR-0165): byte 2's bit 7,
+     /// which an acceptance of an earlier version leaves clear.
+     pub fast: bool,
++    /// The called station offers study 2c's layout to a caller that did (02-overhead.md §14):
++    /// byte 2's bit 6, which an acceptance of an earlier version leaves clear.
++    pub layout: bool,
++    /// The called station offers study 3's reply frame and 15-frame rooms to a caller that did
++    /// (02-overhead.md §15): byte 0's bit 2, which an older station neither sets nor reads (byte 1's
++    /// high bits must stay clear: they name an acceptance).
++    pub reply: bool,
+ }
+ 
+ impl AcceptFrame {
+@@ -1192,9 +1270,9 @@ impl AcceptFrame {
+             Some(value) => ((value.round_ties_even().clamp(-31.0, 31.0) as i8) as u8) & 0x3F,
+         };
+         [
+-            (GrantKind::Answer.to_bits() << 6) | (self.level & 0x03),
++            (GrantKind::Answer.to_bits() << 6) | (u8::from(self.reply) << 2) | (self.level & 0x03),
+             u8::from(self.chat),
+-            (u8::from(self.fast) << 7) | snr,
++            (u8::from(self.fast) << 7) | (u8::from(self.layout) << 6) | snr,
+             ((self.bandwidth & 0x03) << 6) | (self.version & 0x3F),
+             ((self.caller & 0x7F) << 1) | u8::from(self.compression),
+             self.session,
+@@ -1233,6 +1311,8 @@ impl AcceptFrame {
+             compression: payload[4] & 0x01 != 0,
+             chat: payload[1] & 0x01 != 0,
+             fast: payload[2] & 0x80 != 0,
++            layout: payload[2] & 0x40 != 0,
++            reply: payload[0] & 0x04 != 0,
+         })
+     }
+ }
+@@ -1931,12 +2011,71 @@ mod tests {
+             snr_db: None,
+             turnaround_s: 0.0,
+             identifier_s: 0.0,
++            layout: false,
++            reply: false,
+         };
+         let encoded = body.encode().expect("encode");
+         assert_eq!(encoded.len(), CONNECT_BODY_BYTES);
+         assert_eq!(ConnectBody::decode(&encoded).expect("decode"), body);
+     }
+ 
++    #[test]
++    fn study_2c_bits_round_trip_and_leave_older_fields_alone() {
++        // the call: bit 4 of the turnaround byte, which an older station masks off
++        let mut body = ConnectBody {
++            src: "W4ODA".into(),
++            dst: "KK4XYZ".into(),
++            caps: 0b101,
++            version: PROTOCOL_VERSION,
++            snr_db: Some(-3.0),
++            turnaround_s: 0.7,
++            identifier_s: 3.5,
++            layout: false,
++            reply: false,
++        };
++        let plain = body.encode().expect("encode");
++        body.layout = true;
++        let offered = body.encode().expect("encode");
++        let differing: Vec<usize> = (0..plain.len()).filter(|&i| plain[i] != offered[i]).collect();
++        assert_eq!(differing.len(), 1, "one byte differs");
++        assert_eq!(offered[differing[0]] ^ plain[differing[0]], CONNECT_LAYOUT);
++        assert_eq!(ConnectBody::decode(&offered).expect("decode"), body);
++        // the acceptance: byte 2 bit 6, beside the SNR an older station reads as the low six
++        let mut accept = AcceptFrame {
++            caller: 0x55,
++            session: 9,
++            level: 2,
++            snr_db: Some(-7.0),
++            bandwidth: 1,
++            version: 13,
++            turnaround_s: 0.5,
++            identifier_s: 3.5,
++            compression: true,
++            chat: false,
++            fast: true,
++            layout: false,
++            reply: false,
++        };
++        let a0 = accept.encode();
++        accept.layout = true;
++        let a1 = accept.encode();
++        assert_eq!(a1[2] ^ a0[2], 0x40);
++        assert_eq!(a1[2] & 0x3F, a0[2] & 0x3F, "the SNR an older station reads");
++        assert_eq!(AcceptFrame::decode(&a1).expect("decode"), accept);
++        // a header of a layout session: the wish in byte 6 bit 6, missed in two bits
++        for (missed, wish) in [(0, false), (2, true), (3, true), (MISSED_UNKNOWN, false)] {
++            let mut frame = GrantFrame::new(GrantKind::Header, 5);
++            frame.missed = missed;
++            frame.layout = true;
++            frame.wish = wish;
++            let bytes = frame.encode();
++            let read = GrantFrame::decode(&bytes).expect("decode").with_layout(&bytes);
++            assert_eq!(read.wish, wish);
++            let expect = if missed >= 3 { MISSED_UNKNOWN } else { missed };
++            assert_eq!(read.missed, expect, "missed {missed}");
++        }
++    }
++
+     #[test]
+     fn snr_ties_round_to_even() {
+         // pinned because it differs between languages: see the note on `snr_byte`
+@@ -2166,3 +2305,33 @@ pub fn identification_frames(call: &str) -> Vec<IdentFrame> {
+         })
+         .collect()
+ }
++
++#[cfg(test)]
++mod reply_bit_tests {
++    use super::*;
++
++    #[test]
++    fn an_acceptance_offering_the_reply_frame_is_still_an_acceptance() {
++        let acc = AcceptFrame {
++            caller: 0x55,
++            session: 96,
++            level: 2,
++            snr_db: Some(12.0),
++            bandwidth: 2,
++            version: 13,
++            turnaround_s: 0.3,
++            identifier_s: 3.5,
++            compression: false,
++            chat: true,
++            fast: true,
++            layout: true,
++            reply: true,
++        };
++        let bytes = acc.encode();
++        assert!(is_acceptance(&bytes), "the reply bit hides the acceptance: {bytes:?}");
++        let back = AcceptFrame::decode(&bytes).expect("decodes");
++        assert!(back.reply && back.chat && back.layout && back.level == 2, "{back:?}");
++        let plain = AcceptFrame { reply: false, ..acc };
++        assert!(!AcceptFrame::decode(&plain.encode()).expect("decodes").reply);
++    }
++}
+diff --git a/core/aether-link/src/granted.rs b/core/aether-link/src/granted.rs
+index 5723377d..d0a8d6f5 100644
+--- a/core/aether-link/src/granted.rs
++++ b/core/aether-link/src/granted.rs
+@@ -51,7 +51,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
+ use crate::{
+     frames::{
+         AcceptFrame, CAP_CHAT, CAP_COMPRESSION, CAP_FAST, CAP_LEVEL_MASK, CAP_VIA,
+-        CONNECT_BODY_8_BYTES, ConnectBody, DataHeader, DataKind, FAST_MAX_DATA, FAST_ROOMS,
++        CONNECT_BODY_8_BYTES, ConnectBody, DataHeader, DataKind, FAST_MAX_DATA, FAST_ROOMS, LONG_MAX_DATA,
+         FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame, MAX_BURST, MAX_FOLLOWS, MISSED_UNKNOWN,
+         PROTOCOL_VERSION, Piece, ProbeBody, REPORT, ViaBody, WIDE_FIELD_MAX, WIDE_MISSED_UNKNOWN,
+         WIDE_WINDOW, WINDOW, bandwidth_code, bandwidth_hz_of, caller_code, data_capacity,
+@@ -527,6 +527,10 @@ pub struct GrantConfig {
+     pub on_time_to_lower: usize,
+     /// Slots answered on time after which a slave asks for one level less.
+     pub need_ease_after: usize,
++    /// Study 2c's bench switch (02-overhead.md §14): this station offers the path-following
++    /// layout, and the air has grid twins ([`PhyTiming::grid_capacity`]). Off, nothing of it is
++    /// said or done.
++    pub layout: bool,
+ }
+ 
+ impl Default for GrantConfig {
+@@ -583,6 +587,7 @@ impl Default for GrantConfig {
+             hold_unknown: true,
+             on_time_to_lower: 4,
+             need_ease_after: 6,
++            layout: false,
+         }
+     }
+ }
+@@ -735,6 +740,8 @@ struct Heard {
+     relay: bool,
+     t_start: f64,
+     t_end: f64,
++    /// Sent in a grid twin's layout (study 2c).
++    grid: bool,
+ }
+ 
+ impl Heard {
+@@ -749,8 +756,14 @@ impl Heard {
+             relay: frame.relay(),
+             t_start: frame.t_start(),
+             t_end: frame.t_end(),
++            grid: frame.grid(),
+         }
+     }
++
++    /// The mode HARQ keeps a buffer under: a grid twin's codeword is another length.
++    const fn harq_mode(&self) -> usize {
++        self.mode + if self.grid { 1000 } else { 0 }
++    }
+ }
+ 
+ #[derive(Debug, Clone)]
+@@ -1159,6 +1172,24 @@ pub struct GrantedEngine {
+     /// The readings of the last `family_readings` frames of the other's decoded.
+     heard_recent: Vec<f64>,
+     peer_capabilities: u8,
++    /// Study 2c: the other station offers the layout (its call's or acceptance's bit).
++    peer_layout: bool,
++    /// The combined bench build: the other station offers study 3's reply ([`Self::reply`]).
++    peer_reply: bool,
++    /// The session left ([`Self::left`]) ran 15-frame rooms: its master's headers, still
++    /// answered with a DISC, are read with them (02-overhead.md §15).
++    left_long: bool,
++    /// Study 2c: the highest Doppler pick on the other station's OFDM data frames read so far,
++    /// until this station decides its wish.
++    layout_pick: Option<f64>,
++    /// Study 2c: this station's wish, decided once a session at its first transmission after a
++    /// pick ([`Self::decide_wish`]).
++    my_wish: Option<bool>,
++    /// Study 2c: the other station asked for the grid; once set, this station sends its rungs
++    /// 7 to 16 as grid twins for the rest of the session.
++    peer_wish: bool,
++    /// The capacity table before the grid's replaced it, to put back at the session's end.
++    long_capacity: Option<Vec<usize>>,
+     peer_turnaround_s: f64,
+     peer_identifier_s: f64,
+     /// The master read the slave's DISC: the slave has left, and the master closes the session
+@@ -1327,6 +1358,9 @@ pub fn rate_controller_for(timing: &PhyTiming, wide: bool) -> RateController {
+ /// [`CAP_FAST`] have when `fast` (ADR-0165): with the dense rungs in it, the front
+ /// ([`crate::rate::usable_modes`]) leaves out ordinary rungs that are the best another session
+ /// has.
++/// Study 2c's rule A2 (02-overhead.md §13): the grid for Doppler picks this low.
++pub const LAYOUT_DOPPLER_HZ: f64 = 3.0;
++
+ fn rate_for(timing: &PhyTiming, fast: bool) -> RateController {
+     let mut thresholds = if timing.mode_threshold_db.is_empty() {
+         crate::rate::AWGN_THRESHOLD_DB.to_vec()
+@@ -1446,6 +1480,13 @@ impl GrantedEngine {
+             heard_db: None,
+             heard_recent: Vec::new(),
+             peer_capabilities: 0,
++            peer_layout: false,
++            peer_reply: false,
++            left_long: false,
++            layout_pick: None,
++            my_wish: None,
++            peer_wish: false,
++            long_capacity: None,
+             peer_turnaround_s: 0.0,
+             peer_identifier_s: 0.0,
+             peer_left: false,
+@@ -1529,6 +1570,12 @@ impl GrantedEngine {
+         self.heard_db = None;
+         self.heard_recent.clear();
+         self.peer_capabilities = 0;
++        self.peer_layout = false;
++        self.peer_reply = false;
++        self.layout_pick = None;
++        self.my_wish = None;
++        self.peer_wish = false;
++        self.restore_capacity();
+         self.peer_turnaround_s = 0.0;
+         self.peer_identifier_s = 0.0;
+         self.peer_left = false;
+@@ -2375,14 +2422,96 @@ impl GrantedEngine {
+         self.config.capabilities & self.peer_capabilities & CAP_FAST != 0
+     }
+ 
++    /// Study 2c: both stations offer the path-following layout (02-overhead.md §14), so this
++    /// session's control frames carry the wish bit ([`GrantFrame::with_layout`]).
++    #[must_use]
++    pub fn layout(&self) -> bool {
++        self.config.layout && self.peer_layout && !self.timing.grid_capacity.is_empty()
++    }
++
++    /// The combined bench build (02-overhead.md §15): both stations offer study 3's reply, so
++    /// this session's floor control frames go as R1 ([`PhyTiming::reply_control_s`]), except
++    /// the identification frames, and its largest room is 15 frames.
++    #[must_use]
++    pub fn reply(&self) -> bool {
++        self.timing.reply_control_s.is_some() && self.peer_reply && self.fast()
++    }
++
++    /// Study 2c: this station's rungs 7 to 16 go as grid twins.
++    #[must_use]
++    pub fn grid_tx(&self) -> bool {
++        self.long_capacity.is_some()
++    }
++
++    /// Study 2c: this station has asked the other for the grid, so grid twins may arrive.
++    #[must_use]
++    pub fn expects_grid(&self) -> bool {
++        self.wish_bit()
++    }
++
++    /// Study 2c: what the wish bit says now.
++    fn wish_bit(&self) -> bool {
++        self.layout() && self.my_wish == Some(true)
++    }
++
++    /// Study 2c's rule A2: the grid when the highest Doppler pick on the first transmission of
++    /// the other station with an OFDM data frame read is 3 Hz or less. Decided at this station's
++    /// first transmission after such a frame, once a session.
++    fn decide_wish(&mut self) {
++        if self.my_wish.is_none()
++            && self.layout()
++            && let Some(pick) = self.layout_pick
++        {
++            let wish = pick <= LAYOUT_DOPPLER_HZ;
++            self.my_wish = Some(wish);
++            self.event(
++                "layout",
++                format!("asks for the {} (Doppler pick {pick} Hz)", if wish { "grid" } else { "long layout" }),
++            );
++        }
++    }
++
++    /// Study 2c: the other station's wish read from a control frame. The grid's capacities
++    /// replace the long layout's for every rung with a twin, in the table and the rate
++    /// controller, at most once a session.
++    fn take_wish(&mut self, wish: bool) {
++        if !wish || self.peer_wish || !self.layout() {
++            return;
++        }
++        self.peer_wish = true;
++        let grid = self.timing.grid_capacity.clone();
++        let mut table = self.timing.data_capacity.clone();
++        for (m, &cap) in grid.iter().enumerate() {
++            if cap > 0 && m < table.len() {
++                table[m] = cap;
++            }
++        }
++        self.long_capacity = Some(std::mem::replace(&mut self.timing.data_capacity, table));
++        let n = self.rate.mode_count();
++        let payload: Vec<usize> = (0..n)
++            .map(|m| self.timing.data_capacity.get(m).copied().unwrap_or(0))
++            .collect();
++        let capacity: Vec<usize> = payload.iter().map(|&c| data_capacity(c)).collect();
++        self.rate.set_capacities(&payload, &capacity);
++        self.event("layout", "sends the grid on rungs with a twin".to_owned());
++    }
++
++    fn restore_capacity(&mut self) {
++        if let Some(table) = self.long_capacity.take() {
++            self.timing.data_capacity = table;
++        }
++    }
++
+     /// A rate controller that has measured nothing, on the rungs this session has.
+     fn fresh_rate(&self) -> RateController {
+         rate_for(&self.timing, self.fast()).for_air(wide_air(&self.config))
+     }
+ 
+-    const fn max_data(&self) -> usize {
++    fn max_data(&self) -> usize {
+         if self.wide() {
+             WIDE_MAX_DATA
++        } else if self.reply() {
++            LONG_MAX_DATA
+         } else if self.fast() {
+             FAST_MAX_DATA
+         } else {
+@@ -2394,8 +2523,10 @@ impl GrantedEngine {
+         if self.wide() { WIDE_WINDOW } else { WINDOW }
+     }
+ 
+-    const fn want_max(&self) -> usize {
+-        if self.fast() {
++    fn want_max(&self) -> usize {
++        if self.reply() {
++            2 * LONG_MAX_DATA
++        } else if self.fast() {
+             // an answer's own frames, and the largest room beyond them
+             2 * FAST_MAX_DATA
+         } else if self.wide() {
+@@ -2513,7 +2644,8 @@ impl GrantedEngine {
+     #[must_use]
+     pub fn data_identifier_s(&self, call: &str) -> f64 {
+         let n = identification_frames(call).len() as f64;
+-        (n * self.ctl_s(true) * 2.0 - 1e-9).ceil() / 2.0
++        // the identification frames keep the floor's control frame in every session
++        (n * self.timing.control_frame_s_for(true) * 2.0 - 1e-9).ceil() / 2.0
+     }
+ 
+     fn ident_for(&self, call: &str) -> f64 {
+@@ -2760,12 +2892,20 @@ impl GrantedEngine {
+                 }
+                 return;
+             }
+-            let ctl = if self.fast() {
++            let left_long = self.state == State::Idle && self.left_long && self.left.is_some();
++            let ctl = if self.fast() || left_long {
+                 GrantFrame::decode_fast(&payload)
+             } else {
+                 GrantFrame::decode(&payload)
+             };
+-            if let Ok(ctl) = ctl {
++            let layout = self.layout();
++            // a left session's master still sends the rooms it ran with
++            let long = self.reply() || left_long;
++            let ctl = ctl.map(|c| if long { c.with_long_rooms() } else { c });
++            if let Ok(ctl) = ctl.map(|c| if layout { c.with_layout(&payload) } else { c }) {
++                if ctl.session == self.session & 0x7F {
++                    self.take_wish(ctl.wish);
++                }
+                 self.on_control(&ctl, &heard);
+             }
+             return;
+@@ -2781,6 +2921,12 @@ impl GrantedEngine {
+         if payload.is_none() && !heard.trusted {
+             return; // untrusted and unread: nothing at all
+         }
++        if payload.is_some()
++            && self.my_wish.is_none()
++            && let Some(pick) = frame.doppler_hz()
++        {
++            self.layout_pick = Some(self.layout_pick.map_or(pick, |p| p.max(pick)));
++        }
+         if heard.floor != self.timing.is_floor(heard.mode) {
+             self.stats.frames_failed += 1; // the chips are noise
+         } else if self.role == Role::Master {
+@@ -2937,8 +3083,18 @@ impl GrantedEngine {
+             .unwrap_or(self.config.levels_s.len() - 1)
+     }
+ 
++    /// A session of 15-frame rooms is on, or this idle station left one whose other station
++    /// may still be in it: its floor control frames, a leaving DISC among them, go as R1, the
++    /// length that station grants them (02-overhead.md §15).
++    fn reply_frames(&self) -> bool {
++        self.reply() || (self.state == State::Idle && self.left_long && self.left.is_some())
++    }
++
+     fn ctl_s(&self, floor: bool) -> f64 {
+-        self.timing.control_frame_s_for(floor)
++        match self.timing.reply_control_s {
++            Some(r1) if floor && self.reply_frames() => r1,
++            _ => self.timing.control_frame_s_for(floor),
++        }
+     }
+ 
+     fn frame_s(&self, floor: bool) -> f64 {
+@@ -3279,12 +3435,34 @@ impl GrantedEngine {
+                         follows: 0,
+                         level_qdb: 0,
+                         relay: false,
++                        grid: false,
++                        r1: false,
+                     });
+                     ident_frames += 1;
+                 }
+             }
+             identifier_s = 0.0;
+         }
++        if self.grid_tx() {
++            // study 2c: a data frame cut at the grid's capacity at a rung with a twin goes as it
++            for f in &mut frames {
++                f.grid = f.container == Container::Data
++                    && !f.relay
++                    && self.timing.grid_capacity.get(f.mode).is_some_and(|&c| c > 0)
++                    && f.payload.len() == self.timing.capacity(f.mode);
++            }
++        }
++        if self.reply_frames() {
++            // the combined bench build: a session's floor control frames go as R1, the
++            // identification frames as every station reads them
++            for f in &mut frames {
++                f.r1 = f.container == Container::Control
++                    && f.floor
++                    && !f.relay
++                    && !is_identification(&f.payload)
++                    && !is_acceptance(&f.payload);
++            }
++        }
+         if let Some(last) = frames.last() {
+             self.sent_floor = self.is_floor_tx(last);
+         }
+@@ -3326,7 +3504,10 @@ impl GrantedEngine {
+         }
+     }
+ 
+-    fn control(ctl: &GrantFrame, floor: bool) -> TxFrame {
++    fn control(&self, ctl: &GrantFrame, floor: bool) -> TxFrame {
++        let mut ctl = *ctl;
++        ctl.layout = self.layout();
++        ctl.wish = self.wish_bit();
+         TxFrame {
+             container: Container::Control,
+             payload: ctl.encode(),
+@@ -3336,6 +3517,8 @@ impl GrantedEngine {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         }
+     }
+ 
+@@ -3491,6 +3674,8 @@ impl GrantedEngine {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         }
+     }
+ 
+@@ -3652,6 +3837,8 @@ impl GrantedEngine {
+             snr_db: None,
+             turnaround_s: self.config.turnaround_s,
+             identifier_s: 0.0,
++            layout: false,
++            reply: false,
+         };
+         body.encode()
+             .ok()
+@@ -3690,6 +3877,8 @@ impl GrantedEngine {
+             snr_db: None,
+             turnaround_s: self.config.turnaround_s,
+             identifier_s: self.my_ident_s,
++            layout: self.config.layout && !self.timing.grid_capacity.is_empty(),
++            reply: self.timing.reply_control_s.is_some(),
+         };
+         let Ok(body) = body.encode() else { return };
+         let Ok(stated) = ConnectBody::decode(&body) else {
+@@ -3862,6 +4051,8 @@ impl GrantedEngine {
+         self.echo_until = f64::NEG_INFINITY;
+         self.my_ident_s = self.ident_for(&req.dst);
+         self.peer_capabilities = req.caps & !CAP_LEVEL_MASK & !CAP_VIA;
++        self.peer_layout = req.layout;
++        self.peer_reply = req.reply;
+         self.rate = self.fresh_rate(); // on the rungs this session has
+         self.price_controllers();
+         self.peer_turnaround_s = turnaround;
+@@ -3938,6 +4129,8 @@ impl GrantedEngine {
+             compression: self.config.capabilities & CAP_COMPRESSION != 0,
+             chat: self.config.capabilities & CAP_CHAT != 0,
+             fast: self.fast(),
++            layout: self.layout(),
++            reply: self.reply(),
+         };
+         let frame = TxFrame {
+             container: Container::Control,
+@@ -3948,6 +4141,8 @@ impl GrantedEngine {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         let keying = Keying {
+             lead_s: self.timing.call_lead_s,
+@@ -3981,6 +4176,8 @@ impl GrantedEngine {
+         }
+         self.deadlines.remove(Timer::Connect);
+         self.peer_capabilities = acc.capabilities();
++        self.peer_layout = acc.layout;
++        self.peer_reply = acc.reply;
+         self.rate = self.fresh_rate(); // on the rungs this session has
+         self.price_controllers();
+         self.peer_turnaround_s = acc.turnaround_s;
+@@ -4561,9 +4758,13 @@ impl GrantedEngine {
+             let room = limit - self.ctl_s(true) - self.peer_identifier_s;
+             fit = fit.min(whole(room / frame));
+         }
+-        let held = FAST_ROOMS
+-            .iter()
+-            .map(|&r| usize::from(r))
++        let mut rooms = FAST_ROOMS;
++        if self.reply() {
++            rooms[rooms.len() - 1] = LONG_MAX_DATA as u8;
++        }
++        let held = rooms
++            .into_iter()
++            .map(usize::from)
+             .take_while(|&r| r <= fit);
+         held.clone()
+             .find(|&r| r >= n)
+@@ -4591,6 +4792,7 @@ impl GrantedEngine {
+ 
+     #[allow(clippy::too_many_lines)]
+     fn send_header(&mut self) {
++        self.decide_wish();
+         // the slave's slot is sized in the family it says its data goes in (`data_floor`), and
+         // the header says which: the slave reckons its room as `n` frames of it. Sized in one
+         // family and stated in another, five OFDM frames' slot was read as five tone frames,
+@@ -4697,8 +4899,10 @@ impl GrantedEngine {
+                 n: u8::try_from(if open_window { index } else { n }).unwrap_or(7),
+                 wide: self.wide(),
+                 fast: self.fast(),
++                layout: false,
++                wish: false,
+             };
+-            frames.insert(0, Self::control(&ctl, hdr_floor));
++            frames.insert(0, self.control(&ctl, hdr_floor));
+             self.ack_owed = false;
+         }
+         let mut slot = Slot::new(
+@@ -4719,6 +4923,7 @@ impl GrantedEngine {
+     /// goes right behind the `DISC_ACK`. The master's goes on its own once that slot is over
+     /// (ADR-0075), the last thing either station sends for the session.
+     fn send_disc(&mut self) {
++        self.decide_wish();
+         self.disc_tries += 1;
+         let wanted = self.wants_floor() || self.on_floor(self.silent >= 1);
+         let floor = self.hdr_floor || self.on_floor(self.silent >= 1) || self.floor_only();
+@@ -4747,7 +4952,7 @@ impl GrantedEngine {
+         );
+         slot.level = level;
+         slot.granter_turnaround_s = self.config.turnaround_s;
+-        self.key_granting(slot, vec![Self::control(&ctl, floor)], 0.0);
++        self.key_granting(slot, vec![self.control(&ctl, floor)], 0.0);
+     }
+ 
+     // ── the slave ─────────────────────────────────────────────────────
+@@ -5061,6 +5266,7 @@ impl GrantedEngine {
+     }
+ 
+     fn send_answer(&mut self, floor: bool, room_s: f64, keying: Keying, window_end: Option<f64>) {
++        self.decide_wish();
+         let records = std::mem::take(&mut self.rx);
+         let snr = self.observe(&records);
+         self.restart_rx();
+@@ -5098,8 +5304,10 @@ impl GrantedEngine {
+             n: u8::try_from(queued).unwrap_or(7),
+             wide: self.wide(),
+             fast: self.fast(),
++            layout: false,
++            wish: false,
+         };
+-        let mut frames = vec![Self::control(&ctl, floor)];
++        let mut frames = vec![self.control(&ctl, floor)];
+         frames.extend(data);
+         let mut keying = keying;
+         if let Some(window_end) = window_end {
+@@ -5178,6 +5386,7 @@ impl GrantedEngine {
+     /// answered again, identifier and all, so the identifier stays last (ADR-0075). Or a DISC, to
+     /// a left session's header, after which the other station closes.
+     fn send_disc_answer(&mut self, answer: &Answer) {
++        self.decide_wish();
+         let kind = if answer.what == AnswerKind::DiscAck {
+             GrantKind::DiscAck
+         } else {
+@@ -5198,7 +5407,7 @@ impl GrantedEngine {
+             self.stats.left_answered += 1;
+         }
+         self.transmit(
+-            vec![Self::control(&ctl, answer.floor)],
++            vec![self.control(&ctl, answer.floor)],
+             Keying::answering(answer, ident_s),
+             None,
+         );
+@@ -5599,6 +5808,8 @@ impl GrantedEngine {
+                 follows,
+                 level_qdb: rec.level_qdb,
+                 relay: false,
++                grid: false,
++                r1: false,
+             });
+             // every copy of a block, re-encoded or not, is charged to the rung it was cut at
+             let air = self.frame_s(self.timing.is_floor(rung));
+@@ -5675,6 +5886,8 @@ impl GrantedEngine {
+                 follows,
+                 level_qdb: rec.level_qdb,
+                 relay: false,
++                grid: false,
++                r1: false,
+             });
+         }
+         self.stats.frames_sent += frames.len();
+@@ -5726,6 +5939,8 @@ impl GrantedEngine {
+                 follows,
+                 level_qdb: 0,
+                 relay: false,
++                grid: false,
++                r1: false,
+             });
+         }
+         self.stats.frames_sent += count;
+@@ -5870,7 +6085,7 @@ impl GrantedEngine {
+             self.stats.frames_failed += 1;
+             return Some(index);
+         };
+-        if self.harq.get(&guess).is_some_and(|h| h.2 != frame.mode) {
++        if self.harq.get(&guess).is_some_and(|h| h.2 != frame.harq_mode()) {
+             self.harq.remove(&guess); // re-encoded at another mode: start over
+         }
+         if let Some((prev, combines, _)) = self.harq.get(&guess).cloned() {
+@@ -5881,13 +6096,13 @@ impl GrantedEngine {
+                 return self.keep(index, &combined);
+             }
+             let entry = if combines + 1 >= self.config.max_combines {
+-                (buffer, 0, frame.mode)
++                (buffer, 0, frame.harq_mode())
+             } else {
+-                (merged, combines + 1, frame.mode)
++                (merged, combines + 1, frame.harq_mode())
+             };
+             self.harq.insert(guess, entry);
+         } else {
+-            self.harq.insert(guess, (buffer, 0, frame.mode));
++            self.harq.insert(guess, (buffer, 0, frame.harq_mode()));
+         }
+         self.stats.frames_failed += 1;
+         Some(index)
+@@ -6343,7 +6558,7 @@ impl GrantedEngine {
+         );
+         slot.level = self.silence_level;
+         slot.granter_turnaround_s = self.config.turnaround_s;
+-        self.key_granting(slot, vec![Self::control(&ctl, floor)], 0.0);
++        self.key_granting(slot, vec![self.control(&ctl, floor)], 0.0);
+         if self.leave_repeats > 0 {
+             self.deadlines.set(Timer::Leave, self.hold_until);
+         } else {
+@@ -6497,6 +6712,7 @@ impl GrantedEngine {
+             && self.my_ident_s > 0.0
+             && !reason.ends_with(" called again");
+         let was_master = self.role == Role::Master;
++        let long = self.reply();
+         self.ended_peer_snr_db = self.peer_snr_db;
+         self.ended_undelivered = self.tx_undelivered_bytes();
+         let kept = (
+@@ -6517,6 +6733,7 @@ impl GrantedEngine {
+             self.silence_level,
+         ) = kept;
+         self.left = left;
++        self.left_long = long && self.left.is_some();
+         self.id_owed = if owes { self.my_ident_s } else { 0.0 };
+         self.id_call.clone_from(&self.my_call);
+         self.id_peer = if was_master {
+@@ -6590,6 +6807,8 @@ mod tests {
+             call_lead_s: 0.0,
+             echo_limit: Vec::new(),
+             common_modes: Some(crate::rate::WIDE_COMMON_RUNGS),
++            grid_capacity: Vec::new(),
++            reply_control_s: None,
+         }
+     }
+ 
+@@ -6644,6 +6863,7 @@ mod tests {
+             relay: false,
+             t_start: 4.885,
+             t_end: 10.2449,
++            grid: false,
+         };
+         engine.role = Role::Slave;
+         engine.session = 7;
+diff --git a/core/aether-link/src/phy.rs b/core/aether-link/src/phy.rs
+index 8898318d..81f373ab 100644
+--- a/core/aether-link/src/phy.rs
++++ b/core/aether-link/src/phy.rs
+@@ -46,6 +46,12 @@ pub struct TxFrame {
+     /// A digipeater's relay of another station's frame (ADR-0152): its bytes, rung and RV are
+     /// the original's. On the air the relay header's flag says it for its transmission.
+     pub relay: bool,
++    /// Study 2c (02-overhead.md §14): a data frame at a rung with a grid twin, to go in the
++    /// twin's layout ([`PhyTiming::grid_capacity`]). Never set without the bench switch.
++    pub grid: bool,
++    /// The combined bench build (02-overhead.md §15): a floor control frame to go as study 3's
++    /// reply frame R1 ([`PhyTiming::reply_control_s`]). Never set without the bench switch.
++    pub r1: bool,
+ }
+ 
+ /// A frame the physical layer detected, whether or not its payload decoded.
+@@ -84,6 +90,16 @@ pub trait SoftFrame {
+     fn relay(&self) -> bool {
+         false
+     }
++    /// Whether an OFDM data frame came in a grid twin's layout (study 2c); `false` from a PHY
++    /// that has none.
++    fn grid(&self) -> bool {
++        false
++    }
++    /// Study 2c's Doppler pick on an ordinary OFDM data frame (`aether_phy::rx::DOPPLERS_HZ`);
++    /// `None` from a PHY that does not read it, and with the bench switch off.
++    fn doppler_hz(&self) -> Option<f64> {
++        None
++    }
+     /// When the frame started, in the receiver's clock.
+     fn t_start(&self) -> f64;
+     /// When it finished.
+@@ -154,6 +170,12 @@ pub struct PhyTiming {
+     /// How many of the leading modes every station of this air has: the rest go only between two
+     /// stations that offer [`CAP_FAST`](crate::frames::CAP_FAST) (ADR-0165). `None`: all.
+     pub common_modes: Option<usize>,
++    /// Study 2c: payload bytes of each mode's grid twin, 0 for a mode with none; empty, the air
++    /// has no twins (the bench switch off, or not the 2 300 Hz air).
++    pub grid_capacity: Vec<usize>,
++    /// The combined bench build (02-overhead.md §15): the air time of study 3's reply frame R1
++    /// when the air offers it, `None` otherwise. Never set without the bench switch.
++    pub reply_control_s: Option<f64>,
+ }
+ 
+ impl PhyTiming {
+@@ -204,7 +226,10 @@ impl PhyTiming {
+     pub fn frame_s(&self, frame: &TxFrame) -> f64 {
+         match frame.container {
+             Container::Data => self.data_frame_s_for(frame.mode),
+-            Container::Control => self.control_frame_s_for(frame.floor),
++            Container::Control => match self.reply_control_s {
++                Some(r1) if frame.floor && frame.r1 => r1,
++                _ => self.control_frame_s_for(frame.floor),
++            },
+         }
+     }
+ }
+diff --git a/core/aether-link/src/rate.rs b/core/aether-link/src/rate.rs
+index de388105..b44daa00 100644
+--- a/core/aether-link/src/rate.rs
++++ b/core/aether-link/src/rate.rs
+@@ -391,6 +391,19 @@ pub struct RateController {
+ }
+ 
+ impl RateController {
++    /// How many modes the table has.
++    #[must_use]
++    pub fn mode_count(&self) -> usize {
++        self.thresholds.len()
++    }
++
++    /// Study 2c: a new payload and capacity for each mode, as the grid twins have; what has been
++    /// measured is kept, each frame having been counted at its own capacity.
++    pub fn set_capacities(&mut self, payload: &[usize], capacity: &[usize]) {
++        self.modes = usable_modes_by_rate(&self.thresholds, payload, &self.frame_s);
++        self.capacity = capacity.to_vec();
++    }
++
+     /// One for an air's table.
+     ///
+     /// # Panics
+diff --git a/core/aether-link/tests/granted_vectors.rs b/core/aether-link/tests/granted_vectors.rs
+index b6f5d20a..c26551e6 100644
+--- a/core/aether-link/tests/granted_vectors.rs
++++ b/core/aether-link/tests/granted_vectors.rs
+@@ -101,6 +101,8 @@ fn timing(doc: &Value) -> PhyTiming {
+             .map(|limits| limits.iter().map(opt).collect())
+             .unwrap_or_default(),
+         common_modes: doc.get("common_modes").map(int),
++        grid_capacity: Vec::new(),
++        reply_control_s: None,
+     }
+ }
+ 
+@@ -132,6 +134,7 @@ fn config(doc: &Value) -> GrantConfig {
+         unheard_caller_exchanges: num(&doc["unheard_caller_exchanges"]),
+         initial_mode: int(&doc["initial_mode"]),
+         max_mode: int(&doc["max_mode"]),
++        layout: false,
+         ceiling: opt_int(&doc["ceiling"]),
+         silence_step: int(&doc["silence_step"]),
+         max_combines: int(&doc["max_combines"]),
+diff --git a/core/aether-link/tests/model_vectors.rs b/core/aether-link/tests/model_vectors.rs
+index 32fca231..b9154cf7 100644
+--- a/core/aether-link/tests/model_vectors.rs
++++ b/core/aether-link/tests/model_vectors.rs
+@@ -280,6 +280,8 @@ fn connect_bodies_match_the_model() {
+             version: int(case, "version") as u8,
+             turnaround_s: case["turnaround_s"].as_f64().unwrap_or(0.0),
+             identifier_s: case["identifier_s"].as_f64().unwrap_or(0.0),
++            layout: false,
++            reply: false,
+         };
+         let expected = from_hex(case["encoded"].as_str().expect("encoded"));
+         assert_eq!(
+@@ -346,6 +348,8 @@ fn grant_frame(case: &Value) -> GrantFrame {
+         n: int(case, "n") as u8,
+         wide: case["wide"].as_bool().unwrap_or(false),
+         fast: case["fast"].as_bool().expect("fast"),
++        layout: false,
++        wish: false,
+     }
+ }
+ 
+@@ -420,6 +424,8 @@ fn accept_frame(doc: &Value) -> AcceptFrame {
+         compression: doc["compression"].as_bool().expect("compression"),
+         chat: doc["chat"].as_bool().expect("chat"),
+         fast: doc["fast"].as_bool().expect("fast"),
++        layout: false,
++        reply: false,
+     }
+ }
+ 
+diff --git a/core/aether-phy/src/bench.rs b/core/aether-phy/src/bench.rs
+new file mode 100644
+index 00000000..55cb3b12
+--- /dev/null
++++ b/core/aether-phy/src/bench.rs
+@@ -0,0 +1,44 @@
++// SPDX-License-Identifier: MIT OR Apache-2.0
++//! Bench-only parts of the combined weak-signal build (`docs/research/weak-signal/02-overhead.md`
++//! §15): study 3's reply frame R1 (`03-reply.md` §9), which a session uses only when both
++//! stations offer it. With `AETHER_LAYOUT` naming no `reply`, nothing here changes anything.
++//! Never in a release.
++
++use crate::tone::ToneKind;
++
++/// Whether `AETHER_LAYOUT` names `token` (a comma-separated list, read once).
++#[must_use]
++pub fn token(token: &str) -> bool {
++    static TOKENS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
++    TOKENS
++        .get_or_init(|| {
++            std::env::var("AETHER_LAYOUT")
++                .unwrap_or_default()
++                .split(',')
++                .map(|t| t.trim().to_ascii_lowercase())
++                .filter(|t| !t.is_empty())
++                .collect()
++        })
++        .iter()
++        .any(|t| t == token)
++}
++
++/// Whether the station offers study 3's reply: R1 for floor control frames and 15-frame rooms.
++#[must_use]
++pub fn reply_switch() -> bool {
++    token("reply")
++}
++
++/// Study 3's R1: the floor's control frame with its data at the fast kinds' 100 Bd, 1.52 s.
++/// Its sync pattern is the 500 Hz air's pattern 25, which the 2 300 Hz detector looks for only
++/// with [`reply_switch`] on.
++pub static R1: ToneKind = ToneKind {
++    name: "tone100-control",
++    payload_bytes: 7,
++    data_symbols: 56,
++    patterns: &[25],
++    control: true,
++    data_symbol_samples: 80,
++    data_ramp_samples: 8,
++    data_tones: 16,
++};
+diff --git a/core/aether-phy/src/dense.rs b/core/aether-phy/src/dense.rs
+index d594443d..a4648ba8 100644
+--- a/core/aether-phy/src/dense.rs
++++ b/core/aether-phy/src/dense.rs
+@@ -148,7 +148,7 @@ impl DenseReceiver {
+     // ── the first pilot symbol ────────────────────────────────────────
+ 
+     /// The first pilot symbol's chip carriers against the channel its known pilots show.
+-    fn chips(&self, first: &[Complex]) -> Vec<Complex> {
++    pub(crate) fn chips(&self, first: &[Complex]) -> Vec<Complex> {
+         let own: Vec<Complex> = self
+             .grid
+             .iter()
+@@ -271,17 +271,30 @@ impl DenseReceiver {
+         let n = self.layout.data_symbols;
+         let pre = self.layout.preamble_symbols;
+         let n_carriers = self.pilots.len();
+-        let ordinary = preamble.n_sequences();
++        // study 2c's grid twins have sequences of their own, after the dense ones (02-overhead.md §14)
++        let ordinary = if self.layout.plain.is_some() {
++            preamble.grid_sequence_base()
++        } else {
++            preamble.n_sequences()
++        };
+         let (mode, rv) = preamble.chip_hypothesis(ordinary + named.index);
++        let period = self.layout.period();
+ 
+         let mut known = vec![self.pilots.clone(); n];
+         let turn = follows_turn(named.follows);
+         for (&k, chip) in self.chips_at.iter().zip(preamble.mode_chips(mode, 0, rv)) {
+             known[0][k] = c::scale(turn, chip);
+         }
++        if let Some(plain) = self.layout.plain {
++            let part = 1;
++            debug_assert_eq!(self.layout.pilot_symbol_indices(), vec![0, plain]);
++            for (&k, chip) in self.chips_at.iter().zip(preamble.mode_chips(mode, part, rv)) {
++                known[plain][k] = c::scale(turn, chip);
++            }
++        }
+         let held: Vec<Vec<bool>> = (0..n)
+             .map(|i| {
+-                let mut row = vec![i == 0; n_carriers];
++                let mut row = vec![i == 0 || self.layout.plain == Some(i); n_carriers];
+                 for k in self.layout.pilot_carriers(i) {
+                     row[k] = true;
+                 }
+@@ -304,13 +317,13 @@ impl DenseReceiver {
+         // the offset left over, from the pilots two symbols apart: the same carriers again
+         let rough = least_squares(&demodulate(sync.cfo_hz)?);
+         let mut turned = (0.0, 0.0);
+-        for i in 2..n {
+-            for k in (0..n_carriers).filter(|&k| held[i][k] && held[i - 2][k]) {
+-                turned = c::add(turned, c::mul(rough[i][k], c::conj(rough[i - 2][k])));
++        for i in period..n {
++            for k in (0..n_carriers).filter(|&k| held[i][k] && held[i - period][k]) {
++                turned = c::add(turned, c::mul(rough[i][k], c::conj(rough[i - period][k])));
+             }
+         }
+         let residual = turned.1.atan2(turned.0)
+-            / (4.0 * core::f64::consts::PI * self.params.symbol_period_s());
++            / (2.0 * core::f64::consts::PI * period as f64 * self.params.symbol_period_s());
+         let cfo_hz = sync.cfo_hz + residual;
+         let raw = demodulate(cfo_hz)?;
+         let mut flat = least_squares(&raw);
+@@ -340,11 +353,11 @@ impl DenseReceiver {
+         let mut count = 0usize;
+         let mut own = vec![vec![None; self.grid.len()]; n];
+         for (g, &k) in self.grid.iter().enumerate() {
+-            let parity = at[g][at[g].len() - 1] % 2;
++            let parity = at[g][at[g].len() - 1] % period;
+             let even: Vec<usize> = at[g]
+                 .iter()
+                 .copied()
+-                .filter(|i| g == 0 || g == last || i % 2 == parity)
++                .filter(|i| g == 0 || g == last || i % period == parity)
+                 .collect();
+             let v: Vec<Complex> = even.iter().map(|&i| flat[i][k]).collect();
+             for w in v.windows(5) {
+@@ -471,6 +484,7 @@ impl DenseReceiver {
+             mode_confidence: named.confidence,
+             follows: named.follows,
+             motion_weight: None,
++            doppler_hz: None,
+         })
+     }
+ }
+diff --git a/core/aether-phy/src/lib.rs b/core/aether-phy/src/lib.rs
+index f8ed4b73..bc4e50e2 100644
+--- a/core/aether-phy/src/lib.rs
++++ b/core/aether-phy/src/lib.rs
+@@ -21,6 +21,7 @@
+ //! constellation can absorb; `without_papr_reduction` turns it off for a benchmark or a
+ //! comparison against an unclipped reference.
+ 
++pub mod bench;
+ pub mod blanker;
+ pub mod codec;
+ pub mod constellation;
+diff --git a/core/aether-phy/src/modem.rs b/core/aether-phy/src/modem.rs
+index d3099f9f..02a65751 100644
+--- a/core/aether-phy/src/modem.rs
++++ b/core/aether-phy/src/modem.rs
+@@ -219,6 +219,22 @@ impl Received {
+         }
+     }
+ 
++    /// Whether an OFDM DATA frame went in a grid twin's layout (study 2c, 02-overhead.md §14).
++    #[must_use]
++    pub fn grid(&self, air: &AirInterface) -> bool {
++        match self {
++            Self::Ofdm(frame) => !self.is_control() && air.is_grid(frame.mode),
++            Self::Tone(..) => false,
++        }
++    }
++
++    /// Study 2c's Doppler pick on an ordinary LONG DATA frame ([`crate::rx::DOPPLERS_HZ`]);
++    /// `None` for every other frame and with the layout switch off.
++    #[must_use]
++    pub fn doppler_hz(&self) -> Option<f64> {
++        self.ofdm().and_then(|frame| frame.doppler_hz)
++    }
++
+     /// The frame's length in samples.
+     #[must_use]
+     pub fn samples(&self, air: &AirInterface) -> usize {
+@@ -475,9 +491,24 @@ impl Modem {
+         payload: &[u8],
+         rv: u8,
+         floor: bool,
++    ) -> Result<Vec<Complex>, ModemError> {
++        self.control_burst_kind(payload, rv, floor, false)
++    }
++
++    /// [`Self::control_burst_of`], with study 3's R1 in place of the floor's control frame when
++    /// `r1` (bench only, 02-overhead.md §15).
++    ///
++    /// # Errors
++    /// If the payload is too long for the control frame.
++    pub fn control_burst_kind(
++        &mut self,
++        payload: &[u8],
++        rv: u8,
++        floor: bool,
++        r1: bool,
+     ) -> Result<Vec<Complex>, ModemError> {
+         if floor {
+-            let kind = self.air.tone_control();
++            let kind = if r1 { &crate::bench::R1 } else { self.air.tone_control() };
+             let mut padded = payload.to_vec();
+             padded.resize(padded.len().max(kind.payload_bytes), 0);
+             // one redundancy version: the tone control frame names only one
+diff --git a/core/aether-phy/src/modes.rs b/core/aether-phy/src/modes.rs
+index 6123e477..c69a0b20 100644
+--- a/core/aether-phy/src/modes.rs
++++ b/core/aether-phy/src/modes.rs
+@@ -59,6 +59,13 @@ pub struct FrameLayout {
+     /// the next, both band edges always pilots. Over two symbols the pilots sit where the
+     /// ordinary comb's do.
+     pub dense: bool,
++    /// A dense-family layout's comb: a pilot every `every`-th carrier (study 2's bench grid
++    /// generalises ADR-0164's 8).
++    pub every: usize,
++    /// How far the comb moves from one symbol to the next.
++    pub step: usize,
++    /// A second full pilot symbol of a dense-family layout, carrying the mode's chips too.
++    pub plain: Option<usize>,
+ }
+ 
+ /// Data frames: 34 symbols, about 1.05 s.
+@@ -69,6 +76,9 @@ pub const LONG: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: false,
++    every: 0,
++    step: 0,
++    plain: None,
+ };
+ /// Control frames (ACK, connect, ping): 14 symbols, about 0.43 s.
+ pub const SHORT: FrameLayout = FrameLayout {
+@@ -78,6 +88,9 @@ pub const SHORT: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: false,
++    every: 0,
++    step: 0,
++    plain: None,
+ };
+ 
+ /// The fast rungs' data frames (ADR-0164): as long as [`LONG`], with 1 503 QAM symbols.
+@@ -88,8 +101,76 @@ pub const DENSE: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: true,
++    every: 8,
++    step: 4,
++    plain: None,
+ };
+ 
++/// Study 2's bench grid (docs/research/weak-signal/02-overhead.md §9, §14): a pilot every 12th
++/// carrier moved by 4 a symbol, full pilot symbols 0 and 16. Only with `AETHER_LAYOUT=d12`,
++/// and only for the grid twins of rungs 7 to 16 a session asked for.
++pub const GRID12: FrameLayout = FrameLayout {
++    name: "grid12",
++    data_symbols: 32,
++    waveform: WIDE_2300,
++    preamble_symbols: PREAMBLE_SYMBOLS,
++    pilot_smoothing: 1,
++    dense: true,
++    every: 12,
++    step: 4,
++    plain: Some(16),
++};
++
++/// Whether study 2c's bench switch is on: `AETHER_LAYOUT=d12`, read once. Off, the station is
++/// beta.32's byte for byte.
++#[must_use]
++pub fn layout_switch() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| crate::bench::token("d12"))
++}
++
++static GRID_SEARCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++
++/// Study 2c: whether receivers name grid twins at all. A daemon turns it on only while its
++/// session has asked the other station for the grid, so a long-layout frame is never taken for a
++/// twin in a session that sends none (found on the harness against beta.32). On by default for
++/// tools and tests.
++pub fn set_grid_search(on: bool) {
++    GRID_SEARCH.store(on, std::sync::atomic::Ordering::Relaxed);
++}
++
++/// Study 2c: what [`set_grid_search`] last said.
++#[must_use]
++pub fn grid_search() -> bool {
++    GRID_SEARCH.load(std::sync::atomic::Ordering::Relaxed)
++}
++
++/// The ordinary OFDM modes that have a grid twin: rungs 7 to 16 of the 2 300 Hz air.
++pub const GRID_MODES: core::ops::RangeInclusive<usize> = 1..=10;
++
++const fn twin(j: usize) -> Mode {
++    let m = MODES[1 + j];
++    Mode {
++        index: 20 + j,
++        ..m
++    }
++}
++
++/// The grid twins (study 2c): mode, rate and modulation of ordinary modes 1 to 10 on [`GRID12`],
++/// signalled by chip sequences of their own after the dense ones.
++pub const GRID_TWINS: [Mode; 10] = [
++    twin(0),
++    twin(1),
++    twin(2),
++    twin(3),
++    twin(4),
++    twin(5),
++    twin(6),
++    twin(7),
++    twin(8),
++    twin(9),
++];
++
+ /// The largest LDPC information block, CRC included (TS 38.212 §5.2.2, base graph 1).
+ pub const MAX_BLOCK_BITS: usize = 8448;
+ 
+@@ -97,15 +178,22 @@ impl FrameLayout {
+     /// Carriers between two pilots of one symbol.
+     #[must_use]
+     pub const fn comb(&self) -> usize {
+-        self.waveform.pilot_carrier_spacing * if self.dense { 2 } else { 1 }
++        if self.dense {
++            self.every
++        } else {
++            self.waveform.pilot_carrier_spacing
++        }
+     }
+ 
+     /// The pilot carriers of data symbol `symbol` when it is not a full pilot symbol.
+     #[must_use]
+     pub fn pilot_carriers(&self, symbol: usize) -> Vec<usize> {
+         let n = self.waveform.n_carriers();
+-        let first = if self.dense && symbol % 2 == 1 {
+-            self.comb() / 2
++        if self.dense && self.plain == Some(symbol) {
++            return (0..n).collect();
++        }
++        let first = if self.dense {
++            (self.step * symbol) % self.every
+         } else {
+             0
+         };
+@@ -127,7 +215,7 @@ impl FrameLayout {
+     #[must_use]
+     pub fn pilot_symbol_indices(&self) -> Vec<usize> {
+         if self.dense {
+-            return vec![0];
++            return core::iter::once(0).chain(self.plain).collect();
+         }
+         let period = self.waveform.pilot_symbol_period;
+         if period == 0 {
+@@ -153,12 +241,19 @@ impl FrameLayout {
+     pub fn qam_symbols(&self) -> usize {
+         if self.dense {
+             return (1..self.data_symbols)
++                .filter(|&i| self.plain != Some(i))
+                 .map(|i| self.data_carriers(i).len())
+                 .sum();
+         }
+         self.n_payload_symbols() * self.waveform.n_data_carriers()
+     }
+ 
++    /// Symbols after which a dense-family comb is back on the same carriers.
++    #[must_use]
++    pub const fn period(&self) -> usize {
++        if self.dense { self.every / self.step } else { 1 }
++    }
++
+     /// Preamble plus data symbols.
+     #[must_use]
+     pub fn total_symbols(&self) -> usize {
+@@ -318,6 +413,9 @@ pub const NARROW_LONG: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: false,
++    every: 0,
++    step: 0,
++    plain: None,
+ };
+ /// 500 Hz control frames: the same 14 symbols; 10 × 8 = 80 slots → 7 payload bytes at QPSK ½.
+ pub const NARROW_SHORT: FrameLayout = FrameLayout {
+@@ -327,6 +425,9 @@ pub const NARROW_SHORT: FrameLayout = FrameLayout {
+     preamble_symbols: PREAMBLE_SYMBOLS,
+     pilot_smoothing: 1,
+     dense: false,
++    every: 0,
++    step: 0,
++    plain: None,
+ };
+ 
+ /// The 500 Hz OFDM mode table, most robust first. Modes 0 and 1 were the OFDM floor family's
+@@ -387,7 +488,7 @@ impl Rung {
+         match self {
+             Self::Tone(kind) => kind.name.to_string(),
+             // some dense rungs carry a modulation and rate the ordinary ones have too (ADR-0164)
+-            Self::Ofdm(mode, layout) if layout.dense => format!("{} dense", mode.name()),
++            Self::Ofdm(mode, layout) if layout.name == "dense" => format!("{} dense", mode.name()),
+             Self::Ofdm(mode, _) => mode.name(),
+         }
+     }
+@@ -518,9 +619,13 @@ impl AirInterface {
+     /// kinds of [`tone_data`](Self::tone_data).
+     #[must_use]
+     pub fn tone_kinds(&self) -> Vec<&'static ToneKind> {
+-        std::iter::once(self.tone_control())
++        let mut kinds: Vec<&'static ToneKind> = std::iter::once(self.tone_control())
+             .chain(self.tone_data())
+-            .collect()
++            .collect();
++        if matches!(self.middle_tones, MiddleTones::Fast) && crate::bench::reply_switch() {
++            kinds.push(&crate::bench::R1);
++        }
++        kinds
+     }
+ 
+     /// The tone floor's control frame: control frames while the link runs the floor.
+@@ -546,13 +651,51 @@ impl AirInterface {
+             .modes
+             .get(index)
+             .or_else(|| self.dense_modes.get(index.wrapping_sub(self.modes.len())))
++            .or_else(|| self.grid_twins().get(index.wrapping_sub(self.grid_base())))
+             .unwrap_or_else(|| panic!("no OFDM mode {index}"))
+     }
+ 
++    /// The grid twins this air has: [`GRID_TWINS`] on the 2 300 Hz air with the switch on,
++    /// none otherwise.
++    #[must_use]
++    pub fn grid_twins(&self) -> &'static [Mode] {
++        if self.dense.is_some() && layout_switch() {
++            &GRID_TWINS
++        } else {
++            &[]
++        }
++    }
++
++    /// The first grid twin's mode index: after the ordinary and dense modes.
++    #[must_use]
++    pub const fn grid_base(&self) -> usize {
++        self.modes.len() + self.dense_modes.len()
++    }
++
++    /// Whether an OFDM mode index is a grid twin's.
++    #[must_use]
++    pub fn is_grid(&self, mode: usize) -> bool {
++        mode >= self.grid_base() && mode - self.grid_base() < self.grid_twins().len()
++    }
++
++    /// The grid twin of a rung, if the rung has one on this air.
++    #[must_use]
++    pub fn grid_twin(&self, rung: usize) -> Option<Mode> {
++        if self.grid_twins().is_empty() || rung < self.floor_modes() || rung >= self.common_rungs()
++        {
++            return None;
++        }
++        let ordinary = self.ofdm_ladder[rung - self.floor_modes()];
++        GRID_MODES
++            .contains(&ordinary)
++            .then(|| self.grid_twins()[ordinary - GRID_MODES.start()])
++    }
++
+     /// The layout a DATA frame at `mode` goes out on.
+     #[must_use]
+     pub fn mode_layout(&self, mode: usize) -> FrameLayout {
+         match self.dense {
++            Some(_) if self.is_grid(mode) => GRID12,
+             Some(dense) if mode >= self.modes.len() => dense,
+             _ => self.long,
+         }
+@@ -616,6 +759,9 @@ impl AirInterface {
+     /// The rung an OFDM mode sits on, if it sits on one.
+     #[must_use]
+     pub fn rung_of(&self, ofdm_mode: usize) -> Option<usize> {
++        if self.is_grid(ofdm_mode) {
++            return self.rung_of(ofdm_mode - self.grid_base() + GRID_MODES.start());
++        }
+         if let Some(dense) = ofdm_mode.checked_sub(self.modes.len()) {
+             return (dense < self.dense_modes.len()).then(|| self.common_rungs() + dense);
+         }
+diff --git a/core/aether-phy/src/preamble.rs b/core/aether-phy/src/preamble.rs
+index ab98ea0f..7b60721b 100644
+--- a/core/aether-phy/src/preamble.rs
++++ b/core/aether-phy/src/preamble.rs
+@@ -98,7 +98,8 @@ impl FrameHeader {
+     /// # Errors
+     /// If the mode or redundancy version is out of range.
+     pub fn new(frame_type: FrameType, mode: usize, rv: u8) -> Result<Self, HeaderError> {
+-        if mode >= MODE_INDICES {
++        let grid = crate::modes::layout_switch() && mode >= MODE_INDICES && mode < MODE_INDICES + 10;
++        if mode >= MODE_INDICES && !grid {
+             return Err(HeaderError::BadMode(mode));
+         }
+         if usize::from(rv) >= N_RV {
+@@ -186,8 +187,58 @@ pub struct Preamble {
+     n_data_carriers: usize,
+     n_modes: usize,
+     tables: &'static tables::Tables,
++    /// Grid twins (study 2c): [`AirInterface::grid_twins`]'s length, none with the switch off.
++    n_grid: usize,
+ }
+ 
++/// The grid twins' chip sequences (study 2c): ±1 chips over symbols 0 and 16 of a grid frame,
++/// two pilot symbols' data carriers, drawn by SplitMix64 and kept only when each correlates at
++/// most [`GRID_CORRELATION_BOUND`] of its length with every ordinary sequence on the parts a LONG
++/// frame sends on those symbols (0 and 2), with every dense sequence on symbol 0, and with each
++/// grid sequence drawn before it.
++fn grid_chips(tables: &tables::Tables, n_data: usize, count: usize) -> Vec<f64> {
++    let length = 2 * n_data;
++    let mut state: u64 = 20_261_230;
++    let mut next = || {
++        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
++        let mut z = state;
++        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
++        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
++        z ^ (z >> 31)
++    };
++    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>().abs();
++    let ordinary: Vec<Vec<f64>> = (0..N_RV * tables.n_modes)
++        .map(|i| {
++            let s = &tables.mode_chips[i * tables.chip_length..(i + 1) * tables.chip_length];
++            [&s[..n_data], &s[2 * n_data..3 * n_data]].concat()
++        })
++        .collect();
++    let dense: Vec<&[f64]> = (0..N_RV * tables.dense_modes)
++        .map(|i| &tables.dense_chips[i * tables.dense_length..(i + 1) * tables.dense_length])
++        .collect();
++    let mut kept: Vec<Vec<f64>> = Vec::with_capacity(count);
++    while kept.len() < count {
++        let candidate: Vec<f64> = (0..length)
++            .map(|_| if next() >> 63 == 0 { 1.0 } else { -1.0 })
++            .collect();
++        let bound = GRID_CORRELATION_BOUND * length as f64;
++        let part_bound = GRID_CORRELATION_BOUND * n_data as f64;
++        if ordinary.iter().all(|o| dot(&candidate, o) <= bound)
++            && dense
++                .iter()
++                .all(|d| dot(&candidate[..n_data], &d[..n_data.min(d.len())]) <= part_bound)
++            && kept.iter().all(|k| dot(&candidate, k) <= bound)
++        {
++            kept.push(candidate);
++        }
++    }
++    kept.concat()
++}
++
++/// The grid twins' sequences' largest correlation with any other, a share of their length: the
++/// model's `DENSE_CORRELATION_BOUND`.
++pub const GRID_CORRELATION_BOUND: f64 = 0.45;
++
+ impl Preamble {
+     /// Build it.
+     ///
+@@ -248,6 +299,7 @@ impl Preamble {
+             n_data_carriers: map.data_carriers().len(),
+             n_modes: air.n_modes(),
+             tables,
++            n_grid: air.grid_twins().len(),
+         };
+         // every pair of preamble sequences of this waveform must be well separated
+         let sequences = [
+@@ -308,10 +360,39 @@ impl Preamble {
+         &self.tables.dense_chips[index * length..(index + 1) * length]
+     }
+ 
++    /// (mode, RV) chip sequences of the grid twins (study 2c): none with the switch off.
++    #[must_use]
++    pub const fn n_grid_sequences(&self) -> usize {
++        N_RV * self.n_grid
++    }
++
++    /// Where the grid twins' sequences start among the chip hypotheses.
++    #[must_use]
++    pub const fn grid_sequence_base(&self) -> usize {
++        self.n_sequences() + self.n_dense_sequences()
++    }
++
++    /// One grid twin's chip sequence, two pilot symbols long, by its place among them.
++    ///
++    /// # Panics
++    /// If there is no such sequence.
++    #[must_use]
++    pub fn grid_sequence(&self, index: usize) -> &'static [f64] {
++        static GRID: std::sync::OnceLock<Vec<f64>> = std::sync::OnceLock::new();
++        assert!(index < self.n_grid_sequences(), "no grid sequence {index}");
++        let n_data = self.n_data_carriers;
++        let all = GRID.get_or_init(|| grid_chips(self.tables, n_data, N_RV * self.n_grid));
++        &all[index * 2 * n_data..(index + 1) * 2 * n_data]
++    }
++
+     /// Index of the chip hypothesis `(mode, rv)` on this air interface: the ordinary sequences
+-    /// first, then the dense layout's.
++    /// first, then the dense layout's, then the grid twins'.
+     #[must_use]
+     pub const fn chip_index(&self, mode: usize, rv: u8) -> usize {
++        let grid = self.n_modes + self.tables.dense_modes;
++        if self.n_grid > 0 && mode >= grid && mode - grid < self.n_grid {
++            return self.grid_sequence_base() + chip_index(mode - grid, rv, self.n_grid);
++        }
+         if mode >= self.n_modes && mode - self.n_modes < self.tables.dense_modes {
+             return self.n_sequences()
+                 + chip_index(mode - self.n_modes, rv, self.tables.dense_modes);
+@@ -322,6 +403,10 @@ impl Preamble {
+     /// The `(mode, rv)` a chip-sequence index means on this air interface.
+     #[must_use]
+     pub const fn chip_hypothesis(&self, index: usize) -> (usize, u8) {
++        if self.n_grid > 0 && index >= self.grid_sequence_base() {
++            let (mode, rv) = chip_hypothesis(index - self.grid_sequence_base(), self.n_grid);
++            return (self.n_modes + self.tables.dense_modes + mode, rv);
++        }
+         if index >= self.n_sequences() {
+             let (mode, rv) = chip_hypothesis(index - self.n_sequences(), self.tables.dense_modes);
+             return (self.n_modes + mode, rv);
+@@ -379,9 +464,13 @@ impl Preamble {
+     #[must_use]
+     pub fn mode_chips(&self, mode: usize, pilot_symbol_index: usize, rv: u8) -> Vec<f64> {
+         let index = self.chip_index(mode, rv);
+-        let sequence = match index.checked_sub(self.n_sequences()) {
+-            Some(dense) => self.dense_sequence(dense),
+-            None => self.chip_sequence(index),
++        let sequence = if self.n_grid > 0 && index >= self.grid_sequence_base() {
++            self.grid_sequence(index - self.grid_sequence_base())
++        } else {
++            match index.checked_sub(self.n_sequences()) {
++                Some(dense) => self.dense_sequence(dense),
++                None => self.chip_sequence(index),
++            }
+         };
+         let start = pilot_symbol_index * self.n_data_carriers;
+         assert!(
+diff --git a/core/aether-phy/src/rx.rs b/core/aether-phy/src/rx.rs
+index a4fb80c8..9dbfe6f4 100644
+--- a/core/aether-phy/src/rx.rs
++++ b/core/aether-phy/src/rx.rs
+@@ -146,6 +146,123 @@ pub struct ReceivedFrame {
+     /// channel moved within the frame (ADR-0082) — under a third, and the less the faster it
+     /// moved; `None` for a channel steady over the frame, estimated as always.
+     pub motion_weight: Option<f64>,
++    /// Study 2c's Doppler pick (02-overhead.md §13, §14): on an ordinary LONG data frame with the
++    /// layout switch on, the spread among [`DOPPLERS_HZ`] whose time filter predicts each comb
++    /// pilot best from the others. `None` otherwise.
++    pub doppler_hz: Option<f64>,
++}
++
++/// Study 2c: the Doppler spreads (2 sigma) the pick chooses among.
++pub const DOPPLERS_HZ: [f64; 5] = [1.0, 3.0, 6.0, 10.0, 20.0];
++
++/// The inverse of a small symmetric positive-definite matrix, by Gauss-Jordan.
++fn inverse(mut a: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
++    let n = a.len();
++    let mut inv: Vec<Vec<f64>> = (0..n)
++        .map(|i| (0..n).map(|j| f64::from(u8::from(i == j))).collect())
++        .collect();
++    for col in 0..n {
++        let pivot = (col..n)
++            .max_by(|&x, &y| a[x][col].abs().total_cmp(&a[y][col].abs()))
++            .unwrap_or(col);
++        a.swap(col, pivot);
++        inv.swap(col, pivot);
++        let d = a[col][col];
++        for j in 0..n {
++            a[col][j] /= d;
++            inv[col][j] /= d;
++        }
++        for row in 0..n {
++            if row != col {
++                let f = a[row][col];
++                if f != 0.0 {
++                    for j in 0..n {
++                        a[row][j] -= f * a[col][j];
++                        inv[row][j] -= f * inv[col][j];
++                    }
++                }
++            }
++        }
++    }
++    inv
++}
++
++/// Study 2c's Doppler pick, as the model's c4m arm reads it (`arms.py`, `_moving_in_time`):
++/// `flat` is each data symbol's carriers over their known values, `comb` the carriers that hold
++/// a pilot in every symbol, `full` the full pilot symbols.
++fn doppler_pick(flat: &[Vec<Complex>], comb: &[usize], full: &[usize], period_s: f64) -> f64 {
++    let n = flat.len();
++    let n_carriers = flat[0].len();
++    let mut fourth = 0.0;
++    let mut count = 0usize;
++    for &k in comb {
++        for i in 0..n.saturating_sub(4) {
++            let d = (0..5).fold((0.0, 0.0), |acc, j| {
++                let w = [1.0, -4.0, 6.0, -4.0, 1.0][j];
++                c::add(acc, c::scale(flat[i + j][k], w))
++            });
++            fourth += c::norm_sq(d);
++            count += 1;
++        }
++    }
++    let mut noise = fourth / count.max(1) as f64 / 70.0;
++    let mut across = 0.0;
++    let mut pairs = 0usize;
++    for &s in full {
++        for k in 0..n_carriers.saturating_sub(2) {
++            let d = c::add(
++                c::sub(flat[s][k + 2], c::scale(flat[s][k + 1], 2.0)),
++                flat[s][k],
++            );
++            across += c::norm_sq(d);
++            pairs += 1;
++        }
++    }
++    if pairs > 0 {
++        noise = noise.min(across / pairs as f64 / 6.0);
++    }
++    let mut energy = 0.0;
++    let mut cells = 0usize;
++    for (i, row) in flat.iter().enumerate() {
++        for (k, &v) in row.iter().enumerate() {
++            if full.contains(&i) || comb.contains(&k) {
++                energy += c::norm_sq(v);
++                cells += 1;
++            }
++        }
++    }
++    let power = (energy / cells.max(1) as f64 - noise).max(1e-12);
++    let ratio = (noise / power).max(1e-5);
++    let mut best: Option<(f64, f64)> = None;
++    for doppler in DOPPLERS_HZ {
++        let kernel: Vec<Vec<f64>> = (0..n)
++            .map(|i| {
++                (0..n)
++                    .map(|j| {
++                        let phase = core::f64::consts::PI * doppler / 2.0
++                            * (i as f64 - j as f64)
++                            * period_s;
++                        (-2.0 * phase * phase).exp() + if i == j { ratio } else { 0.0 }
++                    })
++                    .collect()
++            })
++            .collect();
++        let inv = inverse(kernel);
++        let mut err = 0.0;
++        for &k in comb {
++            for i in 0..n {
++                let mut e = (0.0, 0.0);
++                for (j, row) in flat.iter().enumerate() {
++                    e = c::add(e, c::scale(row[k], inv[i][j]));
++                }
++                err += c::norm_sq(e) / (inv[i][i] * inv[i][i]);
++            }
++        }
++        if best.is_none_or(|(b, _)| err < b) {
++            best = Some((err, doppler));
++        }
++    }
++    best.map_or(DOPPLERS_HZ[0], |(_, d)| d)
+ }
+ 
+ /// How much the channel must move for the receiver to follow it (ADR-0082): the comb pilots'
+@@ -280,6 +397,8 @@ pub struct FrameReceiver {
+     preamble: Preamble,
+     /// Reads the frames on the dense layout (ADR-0164), where the air has one.
+     dense: Option<DenseReceiver>,
++    /// Reads study 2c's grid twins (02-overhead.md §14), only with `AETHER_LAYOUT=d12`.
++    grid: Option<DenseReceiver>,
+     /// How far each per-symbol noise estimate is pulled back toward the frame-wide one.
+     /// Zero trusts fifteen pilots completely, one ignores them; a half flags a damaged symbol
+     /// without letting pilot noise alone condemn a clean one.
+@@ -336,6 +455,8 @@ impl FrameReceiver {
+             dense: air
+                 .dense
+                 .map(|layout| DenseReceiver::new(params, layout, &demodulator)),
++            grid: (!air.grid_twins().is_empty())
++                .then(|| DenseReceiver::new(params, crate::modes::GRID12, &demodulator)),
+             demodulator,
+             preamble: Preamble::new(params),
+             noise_shrinkage: 0.5,
+@@ -444,6 +565,63 @@ impl FrameReceiver {
+         (sync.start, sync.start + layout.samples())
+     }
+ 
++    /// Study 2c's naming (02-overhead.md §13, §14): the chips of symbols 0 and 16, read from each
++    /// symbol's own pilots, against every grid twin's sequence and against every ordinary
++    /// sequence's parts on those symbols (0 and 2). A grid twin is named only when its best match
++    /// beats the best ordinary one; otherwise the frame is named as before, from all four full
++    /// pilot symbols. `hypothesis`, the runner-up's try, names a grid sequence by its index among
++    /// all chip hypotheses.
++    fn name_grid(
++        &self,
++        grid: &DenseReceiver,
++        data: &[Vec<Complex>],
++        hypothesis: Option<usize>,
++    ) -> Option<crate::dense::Named> {
++        let base = self.preamble.grid_sequence_base();
++        let n_grid = self.preamble.n_grid_sequences();
++        if let Some(h) = hypothesis
++            && !(base..base + n_grid).contains(&h)
++        {
++            return None;
++        }
++        let z: Vec<Vec<Complex>> = [0, 16].iter().map(|&i| grid.chips(&data[i])).collect();
++        let width = z[0].len();
++        let against = |sequence: &[f64], parts: [usize; 2]| -> Complex {
++            let mut sum = (0.0, 0.0);
++            for (slot, &part) in parts.iter().enumerate() {
++                for (&chip, &v) in sequence[part * width..(part + 1) * width].iter().zip(&z[slot]) {
++                    sum = c::add(sum, c::scale(v, chip));
++                }
++            }
++            sum
++        };
++        let found: Vec<Complex> = (0..n_grid)
++            .map(|g| against(self.preamble.grid_sequence(g), [0, 1]))
++            .collect();
++        let metric: Vec<f64> = found.iter().map(|&v| c::norm_sq(v)).collect();
++        let mut order: Vec<usize> = (0..n_grid).collect();
++        order.sort_by(|&a, &b| metric[b].total_cmp(&metric[a]));
++        if let Some(h) = hypothesis {
++            let chosen = h - base;
++            let runner_up = if order[0] == chosen { order[1] } else { order[0] };
++            return Some(crate::dense::Named {
++                index: chosen,
++                runner_up,
++                confidence: 1.0,
++                follows: follows_of(found[chosen]),
++            });
++        }
++        let ordinary = (0..self.preamble.n_sequences())
++            .map(|i| c::norm_sq(against(self.preamble.chip_sequence(i), [0, 2])))
++            .fold(0.0f64, f64::max);
++        (metric[order[0]] > ordinary).then(|| crate::dense::Named {
++            index: order[0],
++            runner_up: order[1],
++            confidence: (metric[order[0]] / metric[order[1]].max(1e-30)).sqrt(),
++            follows: follows_of(found[order[0]]),
++        })
++    }
++
+     /// Demodulate and equalise one frame.
+     ///
+     /// `hypothesis` overrides the chip decision with a specific `(mode, rv)` index — used for
+@@ -511,12 +689,20 @@ impl FrameReceiver {
+                 None => dense.named(&self.preamble, first),
+                 Some(index) => index
+                     .checked_sub(self.preamble.n_sequences())
++                    .filter(|&i| i < self.preamble.n_dense_sequences())
+                     .map(|i| dense.hypothesis(&self.preamble, first, i)),
+             };
+             if let Some(named) = named {
+                 return dense.receive(&self.preamble, sync, named, &demodulate);
+             }
+         }
++        if let Some(grid) = &self.grid
++            && crate::modes::grid_search()
++            && sync.frame_type == FrameType::Data
++            && let Some(named) = self.name_grid(grid, &raw[pre..], hypothesis)
++        {
++            return grid.receive(&self.preamble, sync, named, &demodulate);
++        }
+         let pilot_reference: Vec<Complex> = pilot_carriers
+             .iter()
+             .map(|&p| map.pilot_sequence()[p])
+@@ -701,6 +887,20 @@ impl FrameReceiver {
+                 None => interpolate(row),
+             }
+         };
++        let doppler_hz = (self.grid.is_some() && sync.frame_type == FrameType::Data).then(|| {
++            let flat: Vec<Vec<Complex>> = (pre..n_sym)
++                .map(|symbol| {
++                    (0..n_carriers)
++                        .map(|carrier| {
++                            let v = c::div(raw[symbol][carrier], known[symbol][carrier]);
++                            turn.as_ref().map_or(v, |t| c::mul(v, c::conj(t[carrier])))
++                        })
++                        .collect()
++                })
++                .collect();
++            let full: Vec<usize> = pilot_symbols.iter().map(|s| s - pre).collect();
++            doppler_pick(&flat, &pilot_carriers, &full, self.params.symbol_period_s())
++        });
+         let moving = if self.track_motion {
+             motion(&comb, &raw, &known, &is_pilot_symbol, pre)
+         } else {
+@@ -836,6 +1036,7 @@ impl FrameReceiver {
+             mode_confidence: confidence,
+             follows,
+             motion_weight: moving.map(|(weight, _)| weight),
++            doppler_hz,
+         })
+     }
+ }
+diff --git a/core/aether-phy/src/tone.rs b/core/aether-phy/src/tone.rs
+index 38623a7d..6bdc8f92 100644
+--- a/core/aether-phy/src/tone.rs
++++ b/core/aether-phy/src/tone.rs
+@@ -74,10 +74,14 @@ pub fn narrow_kinds() -> &'static [ToneKind] {
+ /// kinds, the fast kinds — what [`ToneDetector::new`] is built for.
+ #[must_use]
+ pub fn kinds() -> Vec<&'static ToneKind> {
+-    std::iter::once(control_kind())
++    let mut kinds: Vec<&'static ToneKind> = std::iter::once(control_kind())
+         .chain(data_kinds().iter())
+         .chain(fast_kinds().iter())
+-        .collect()
++        .collect();
++    if crate::bench::reply_switch() {
++        kinds.push(&crate::bench::R1);
++    }
++    kinds
+ }
+ 
+ /// Every kind of both airs, the narrow middle ones last.
+diff --git a/core/aether-phy/tests/study_grid.rs b/core/aether-phy/tests/study_grid.rs
+new file mode 100644
+index 00000000..b15ea709
+--- /dev/null
++++ b/core/aether-phy/tests/study_grid.rs
+@@ -0,0 +1,178 @@
++// SPDX-License-Identifier: MIT OR Apache-2.0
++//! Study 2c's grid twins (docs/research/weak-signal/02-overhead.md §14): with `AETHER_LAYOUT=d12`
++//! rungs 7 to 16 have a twin on the every-12th-carrier grid, carrying more bytes; every rung and
++//! every twin comes back named, at its own rung, and decoded on a clean path, and an ordinary
++//! frame stays ordinary. Off, there are no twins and the ladder is beta.32's. A weak path's
++//! naming is printed for the record.
++//!
++//! Runs either way; `AETHER_LAYOUT=d12 cargo test --release -p aether-phy --test study_grid --
++//! --nocapture` tries the twins.
++
++use aether_phy::{Complex, Modem, WIDE_2300};
++
++fn noise(seed: &mut u64) -> f64 {
++    // SplitMix64, Box-Muller
++    let mut next = || {
++        *seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
++        let mut z = *seed;
++        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
++        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
++        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
++    };
++    let (u, v) = (next().max(1e-300), next());
++    (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
++}
++
++#[test]
++fn the_grid_round_trips_and_names_its_frames() {
++    let on = aether_phy::modes::layout_switch();
++    let mut modem = Modem::new(WIDE_2300, false);
++    let air = modem.air();
++    assert_eq!(air.grid_twins().len(), if on { 10 } else { 0 });
++    let mut cases: Vec<(usize, Option<aether_phy::Mode>)> = (6..=19).map(|r| (r, None)).collect();
++    cases.extend((7..=16).filter_map(|r| air.grid_twin(r).map(|m| (r, Some(m)))));
++    for (rung, twin) in cases {
++        let bytes = match twin {
++            Some(mode) => mode.payload_bytes(&aether_phy::modes::GRID12),
++            None => air.rung(rung).payload_bytes(),
++        };
++        let layout = match (twin, air.rung(rung)) {
++            (Some(_), _) => "grid12",
++            (None, aether_phy::Rung::Ofdm(_, layout)) => layout.name,
++            (None, aether_phy::Rung::Tone(_)) => "tone",
++        };
++        println!("rung {rung}: {bytes} B on {layout}");
++        let payload: Vec<u8> = (0..bytes).map(|i| (i * 31 + rung) as u8).collect();
++        for follows in [0u8, 3] {
++            let burst = match twin {
++                Some(mode) => modem.data_burst_following(&payload, mode, 0, follows),
++                None => modem.rung_burst_following(&payload, rung, 0, follows),
++            }
++            .expect("burst");
++            let mut buffer = vec![(0.0, 0.0); 700];
++            buffer.extend(burst);
++            buffer.extend(std::iter::repeat_n((0.0, 0.0), 1200));
++            let decoded = modem.decode_buffer(&buffer, 2);
++            assert_eq!(decoded.len(), 1, "rung {rung}");
++            assert_eq!(decoded[0].payload.as_deref(), Some(payload.as_slice()), "rung {rung}");
++            assert_eq!(decoded[0].frame.rung(&air), Some(rung));
++            assert_eq!(decoded[0].frame.follows(), Some(follows), "rung {rung}");
++            assert_eq!(decoded[0].frame.grid(&air), twin.is_some(), "rung {rung}");
++            let ofdm_data = !decoded[0].frame.is_tone() && twin.is_none();
++            assert_eq!(decoded[0].frame.doppler_hz().is_some(), on && ofdm_data, "rung {rung}");
++        }
++    }
++    // weak AWGN: how often a frame is found and named its own rung (OFDM average 1 here)
++    let mut seed = 7u64;
++    let points = [(7, -4.0), (7, 0.0), (8, 2.0), (10, 4.0), (11, 10.0), (13, 20.0), (16, 30.0)];
++    let weak: Vec<(usize, f64, Option<aether_phy::Mode>)> = points
++        .iter()
++        .map(|&(r, s)| (r, s, None))
++        .chain(points.iter().filter_map(|&(r, s)| air.grid_twin(r).map(|m| (r, s, Some(m)))))
++        .collect();
++    for (rung, snr_db, twin) in weak {
++        let bytes = match twin {
++            Some(mode) => mode.payload_bytes(&aether_phy::modes::GRID12),
++            None => air.rung(rung).payload_bytes(),
++        };
++        let payload: Vec<u8> = (0..bytes).map(|i| (i * 7 + 1) as u8).collect();
++        let burst = match twin {
++            Some(mode) => modem.data_burst_following(&payload, mode, 0, 0),
++            None => modem.rung_burst(&payload, rung, 0),
++        }
++        .expect("burst");
++        let power = burst.iter().map(|&(a, b)| a * a + b * b).sum::<f64>() / burst.len() as f64;
++        // noise in the occupied band only roughly: the S:N here is per baseband sample
++        let sigma = (power / 10f64.powf(snr_db / 10.0) / 2.0).sqrt();
++        let (mut found, mut named, mut ok, mut snr) = (0, 0, 0, Vec::new());
++        let mut picks = std::collections::BTreeMap::<u64, usize>::new();
++        for _ in 0..20 {
++            let mut buffer: Vec<Complex> = vec![(0.0, 0.0); 700];
++            buffer.extend(&burst);
++            buffer.extend(std::iter::repeat_n((0.0, 0.0), 1200));
++            for v in &mut buffer {
++                *v = (v.0 + sigma * noise(&mut seed), v.1 + sigma * noise(&mut seed));
++            }
++            let decoded = modem.decode_buffer(&buffer, 2);
++            if let Some(frame) = decoded.iter().find(|f| !f.frame.is_control()) {
++                found += 1;
++                named += usize::from(
++                    frame.frame.rung(&air) == Some(rung) && frame.frame.grid(&air) == twin.is_some(),
++                );
++                if let Some(d) = frame.frame.doppler_hz() {
++                    *picks.entry(d as u64).or_default() += 1;
++                }
++                ok += usize::from(frame.payload.as_deref() == Some(payload.as_slice()));
++                snr.push(frame.frame.snr_3k_db());
++            }
++        }
++        snr.sort_by(f64::total_cmp);
++        let median = snr.get(snr.len() / 2).copied().unwrap_or(f64::NAN);
++        let layout = if twin.is_some() { "grid" } else { "long" };
++        println!(
++            "rung {rung} {layout} at {snr_db} dB: found {found}, named {named}, decoded {ok} of 20, reading {median:.2} dB, doppler picks {picks:?}"
++        );
++    }
++}
++
++/// A fading path: `rays` sinusoids whose frequencies are drawn from a Gaussian of 2-sigma
++/// `doppler_hz`, each of random phase, at unit mean power.
++fn faded(burst: &[Complex], doppler_hz: f64, rays: usize, seed: &mut u64) -> Vec<Complex> {
++    let fs = WIDE_2300.fs_baseband;
++    let tones: Vec<(f64, f64)> = (0..rays)
++        .map(|_| (doppler_hz / 2.0 * noise(seed), std::f64::consts::TAU * (noise(seed) * 7.0)))
++        .collect();
++    let scale = 1.0 / (rays as f64).sqrt();
++    burst
++        .iter()
++        .enumerate()
++        .map(|(n, &(re, im))| {
++            let t = n as f64 / fs;
++            let (gr, gi) = tones.iter().fold((0.0, 0.0), |(a, b), &(f, p)| {
++                let ph = std::f64::consts::TAU * f * t + p;
++                (a + ph.cos() * scale, b + ph.sin() * scale)
++            });
++            (re * gr - im * gi, re * gi + im * gr)
++        })
++        .collect()
++}
++
++#[test]
++fn the_doppler_pick_tells_a_steady_path_from_flutter() {
++    if !aether_phy::modes::layout_switch() {
++        return;
++    }
++    let mut modem = Modem::new(WIDE_2300, false);
++    let air = modem.air();
++    let rung = 8;
++    let bytes = air.rung(rung).payload_bytes();
++    let payload: Vec<u8> = (0..bytes).map(|i| (i * 5 + 3) as u8).collect();
++    let burst = modem.rung_burst(&payload, rung, 0).expect("burst");
++    let power = burst.iter().map(|&(a, b)| a * a + b * b).sum::<f64>() / burst.len() as f64;
++    let sigma = (power / 10f64.powf(15.0 / 10.0) / 2.0).sqrt();
++    let mut seed = 11u64;
++    for doppler in [0.1, 1.0, 10.0] {
++        let mut picks = std::collections::BTreeMap::<u64, usize>::new();
++        for _ in 0..12 {
++            let mut buffer: Vec<Complex> = vec![(0.0, 0.0); 700];
++            buffer.extend(faded(&burst, doppler, 12, &mut seed));
++            buffer.extend(std::iter::repeat_n((0.0, 0.0), 1200));
++            for v in &mut buffer {
++                *v = (v.0 + sigma * noise(&mut seed), v.1 + sigma * noise(&mut seed));
++            }
++            if let Some(frame) = modem.decode_buffer(&buffer, 2).iter().find(|f| !f.frame.is_control()) {
++                if let Some(d) = frame.frame.doppler_hz() {
++                    *picks.entry(d as u64).or_default() += 1;
++                }
++            }
++        }
++        println!("{doppler} Hz: picks {picks:?}");
++        let grid = picks.iter().filter(|&(&d, _)| d <= 3).map(|(_, n)| n).sum::<usize>();
++        let all = picks.values().sum::<usize>();
++        if doppler <= 1.0 {
++            assert!(grid * 10 >= all * 9, "{doppler} Hz: {picks:?}");
++        } else {
++            assert!(grid * 10 <= all, "{doppler} Hz: {picks:?}");
++        }
++    }
++}
+diff --git a/core/aetherd/src/air/fm.rs b/core/aetherd/src/air/fm.rs
+index 1e3c26a8..d9470043 100644
+--- a/core/aetherd/src/air/fm.rs
++++ b/core/aetherd/src/air/fm.rs
+@@ -162,6 +162,8 @@ pub fn phy_timing() -> PhyTiming {
+         call_lead_s: level::LADDER_S,
+         echo_limit: Vec::new(),
+         common_modes: None,
++        grid_capacity: Vec::new(),
++        reply_control_s: None,
+     }
+ }
+ 
+@@ -889,6 +891,8 @@ impl FmAir {
+             symbols: soft.symbols.iter().map(|c| (c.re, c.im)).collect(),
+             payload,
+             soft: Box::new(soft),
++            grid: false,
++            doppler_hz: None,
+         })
+     }
+ 
+@@ -1533,6 +1537,8 @@ mod tests {
+             follows: 1,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         let data = TxFrame {
+             container: Container::Data,
+@@ -1543,6 +1549,8 @@ mod tests {
+             follows: 0,
+             level_qdb: -40,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         let audio = tx
+             .render(&[control.clone(), data.clone()], 0.0)
+@@ -1589,6 +1597,8 @@ mod tests {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         let audio = a
+             .render(&[call], level::LADDER_S)
+@@ -1623,6 +1633,8 @@ mod tests {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         let audio = b
+             .render(&[accept], level::LADDER_S)
+@@ -1717,6 +1729,8 @@ mod tests {
+                     follows: (21 - seq).min(3),
+                     level_qdb: 0,
+                     relay: false,
++                    grid: false,
++                    r1: false,
+                 }
+             })
+             .collect();
+@@ -1779,6 +1793,8 @@ mod tests {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         let audio = a
+             .render(&[call], level::LADDER_S)
+@@ -1812,6 +1828,8 @@ mod tests {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         // the acceptance with its report is lost on the air
+         let _lost = b.render(&[control()], level::LADDER_S).expect("renders");
+diff --git a/core/aetherd/src/air/hf.rs b/core/aetherd/src/air/hf.rs
+index a756a20a..0bde0714 100644
+--- a/core/aetherd/src/air/hf.rs
++++ b/core/aetherd/src/air/hf.rs
+@@ -120,6 +120,8 @@ impl HfAir {
+             symbols: frame
+                 .ofdm()
+                 .map_or_else(Vec::new, |ofdm| ofdm.symbols.clone()),
++            grid: frame.grid(&air),
++            doppler_hz: frame.doppler_hz(),
+             payload: decoded.payload,
+             soft: Box::new(decoded.frame),
+         }
+@@ -263,6 +265,16 @@ impl Air for HfAir {
+             let burst = match frame.container {
+                 // a rung of the ladder: the tone floor's, at its peak, or an OFDM mode; an OFDM
+                 // frame says how many of the burst follow it (ADR-0041)
++                // study 2c: a frame the engine marked goes in its rung's grid twin
++                Container::Data if frame.grid => match self.interface().grid_twin(frame.mode) {
++                    Some(twin) => self.transmitter.data_burst_following(
++                        &frame.payload,
++                        twin,
++                        frame.rv,
++                        frame.follows,
++                    ),
++                    None => return Err(format!("rung {} has no grid twin", frame.mode)),
++                },
+                 Container::Data => self.transmitter.rung_burst_following(
+                     &frame.payload,
+                     frame.mode,
+@@ -271,7 +283,7 @@ impl Air for HfAir {
+                 ),
+                 Container::Control => {
+                     self.transmitter
+-                        .control_burst_of(&frame.payload, frame.rv, frame.floor)
++                        .control_burst_kind(&frame.payload, frame.rv, frame.floor, frame.r1)
+                 }
+             };
+             match burst {
+@@ -501,6 +513,21 @@ pub fn phy_timing(params: WaveformParams) -> PhyTiming {
+         },
+         // the dense rungs go only between two stations that offer them (ADR-0165)
+         common_modes: (air.common_rungs() < air.n_rungs()).then(|| air.common_rungs()),
++        // study 2c: each rung's grid twin's payload, 0 where it has none; empty with the switch off
++        grid_capacity: if air.grid_twins().is_empty() {
++            Vec::new()
++        } else {
++            (0..air.n_rungs())
++                .map(|r| {
++                    air.grid_twin(r)
++                        .map_or(0, |twin| twin.payload_bytes(&aether_phy::modes::GRID12))
++                })
++                .collect()
++        },
++        // the combined bench build: study 3's reply frame on the 2300 Hz air with the switch on
++        reply_control_s: (matches!(air.middle_tones, aether_phy::modes::MiddleTones::Fast)
++            && aether_phy::bench::reply_switch())
++        .then(|| aether_phy::bench::R1.duration_s()),
+     }
+ }
+ 
+@@ -522,6 +549,8 @@ mod tests {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         let audio = sender
+             .render(std::slice::from_ref(&frame), 0.0)
+diff --git a/core/aetherd/src/air/mod.rs b/core/aetherd/src/air/mod.rs
+index a9a05269..0545a957 100644
+--- a/core/aetherd/src/air/mod.rs
++++ b/core/aetherd/src/air/mod.rs
+@@ -108,6 +108,10 @@ pub struct HeardFrame {
+     pub payload: Option<Vec<u8>>,
+     /// The air's own frame, which decodes through the air that heard it ([`Air::decoder`]).
+     pub soft: Box<dyn Any>,
++    /// Study 2c: an OFDM data frame in a grid twin's layout.
++    pub grid: bool,
++    /// Study 2c: the Doppler pick on an ordinary OFDM data frame, with the bench switch on.
++    pub doppler_hz: Option<f64>,
+ }
+ 
+ impl HeardFrame {
+diff --git a/core/aetherd/src/station.rs b/core/aetherd/src/station.rs
+index d0f68061..3f942ae6 100644
+--- a/core/aetherd/src/station.rs
++++ b/core/aetherd/src/station.rs
+@@ -258,6 +258,9 @@ pub struct PhyFrame {
+     /// decode: the rule `reported_cfo` keeps a noise trigger's offset off the panel by
+     /// (ADR-0020).
+     trusted: bool,
++    /// Study 2c: sent in a grid twin's layout, and the Doppler pick on an ordinary data frame.
++    grid: bool,
++    doppler_hz: Option<f64>,
+ }
+ 
+ impl std::fmt::Debug for PhyFrame {
+@@ -309,6 +312,14 @@ impl SoftFrame for PhyFrame {
+         self.relay
+     }
+ 
++    fn grid(&self) -> bool {
++        self.grid
++    }
++
++    fn doppler_hz(&self) -> Option<f64> {
++        self.doppler_hz
++    }
++
+     fn t_start(&self) -> f64 {
+         self.t_start
+     }
+@@ -1524,6 +1535,8 @@ impl<P: Ptt> Station<P> {
+                 .max_burst_s
+                 .or_else(|| Some(burst_limit_s(&config))),
+             turnaround_s: config.turnaround_s,
++            // study 2c's bench switch (AETHER_LAYOUT=d12); off, nothing of it is said or sent
++            layout: config.link.layout || aether_phy::modes::layout_switch(),
+             ..config.link.clone()
+         };
+         let engine = GrantedEngine::new(&config.callsign, timing, link, seed);
+@@ -3452,6 +3465,8 @@ impl<P: Ptt> Station<P> {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         for n in 0..bursts {
+             if n > 0 {
+@@ -3929,6 +3944,9 @@ impl<P: Ptt> Station<P> {
+         self.refresh_ceiling(false);
+         self.engine.set_answer_gap(self.answer_gap_s());
+         self.engine.tick(now);
++        if aether_phy::modes::layout_switch() {
++            aether_phy::modes::set_grid_search(self.engine.expects_grid());
++        }
+         if self.ptt.poll(now)? == WatchdogState::Tripped {
+             // the key was stuck: drop whatever was still queued rather than resume mid-burst
+             self.stats.watchdog_trips += 1;
+@@ -4726,6 +4744,8 @@ impl<P: Ptt> Station<P> {
+                 follows: decoded.follows,
+                 echo: decoded.echo,
+                 relay: decoded.relay,
++                grid: decoded.grid,
++                doppler_hz: decoded.doppler_hz,
+                 soft: decoded.soft,
+                 decoder: self.air.decoder(),
+                 trusted,
+@@ -5860,6 +5880,8 @@ impl<P: Ptt> Station<P> {
+                 follows: 0,
+                 level_qdb: 0,
+                 relay: false,
++                grid: false,
++                r1: false,
+             })
+             .collect()
+     }
+@@ -5962,13 +5984,18 @@ impl<P: Ptt> Station<P> {
+                 Container::Data => {
+                     let kind = decode_data(&frame.payload)
+                         .map_or_else(|_| "?".to_owned(), |(h, _)| format!("{:?}", h.kind));
+-                    serde_json::json!({
++                    let mut tag = serde_json::json!({
+                         "c": "data",
+                         "kind": kind,
+                         "mode": frame.mode,
+                         "rv": frame.rv,
+                         "follows": frame.follows,
+-                    })
++                    });
++                    // study 2c: named only when set, so a build with the switch off tags as before
++                    if frame.grid {
++                        tag["grid"] = serde_json::Value::Bool(true);
++                    }
++                    tag
+                 }
+             })
+             .collect();
+@@ -11298,6 +11325,8 @@ mod tests {
+                     follows: 0,
+                     level_qdb: 0,
+                     relay: false,
++                    grid: false,
++                    r1: false,
+                 })
+                 .collect();
+             station
+@@ -11784,6 +11813,8 @@ mod tests {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         };
+         let identifier_s = station.identifier_length_for("W4ODA");
+         let rate = station.config.params.audio_rate as f64;
+@@ -12919,7 +12950,7 @@ mod tests {
+     fn a_call_in_another_link_protocol_says_who_needs_to_update() {
+         // a station of an older version calls: the engine ignores it, as it always has, and the
+         // panel now says why and which side needs updating — not only a log line (ADR-0041)
+-        use aether_link::frames::{ConnectBody, DataHeader, PROTOCOL_VERSION, encode_data};
++        use aether_link::frames::{ConnectBody, DataHeader, PROTOCOL_VERSION, encode_data };
+         let mut air = Air::new(1.0, 0.0005);
+         let body = ConnectBody {
+             src: "W4ODA".into(),
+@@ -12929,6 +12960,8 @@ mod tests {
+             snr_db: None,
+             turnaround_s: 0.0,
+             identifier_s: 0.0,
++            layout: false,
++                reply: false,
+         }
+         .encode()
+         .expect("body");
+@@ -12951,6 +12984,8 @@ mod tests {
+                 follows: 0,
+                 level_qdb: 0,
+                 relay: false,
++                grid: false,
++                r1: false,
+             }],
+             Origin::station("test"),
+         ));
+@@ -15721,6 +15756,7 @@ mod tests {
+                         mode_confidence: 1.0,
+                         follows: 0,
+                         motion_weight: None,
++                        doppler_hz: None,
+                     }),
+                 },
+                 0,
+@@ -15808,6 +15844,8 @@ mod tests {
+                 snr_db: None,
+                 turnaround_s: 0.0,
+                 identifier_s: 0.0,
++                layout: false,
++                reply: false,
+             }
+             .encode()
+             .expect("a body");
+@@ -16529,6 +16567,8 @@ mod tests {
+                 follows: 0,
+                 level_qdb: 0,
+                 relay: false,
++                grid: false,
++                r1: false,
+             }],
+             origin: Origin::station("test"),
+             window: KeyWindow {
+diff --git a/core/aetherd/src/station/beacons.rs b/core/aetherd/src/station/beacons.rs
+index 59341741..7a106894 100644
+--- a/core/aetherd/src/station/beacons.rs
++++ b/core/aetherd/src/station/beacons.rs
+@@ -386,6 +386,8 @@ impl<P: Ptt> Station<P> {
+             follows: 0,
+             level_qdb: 0,
+             relay: false,
++            grid: false,
++            r1: false,
+         })
+     }
+ 
+diff --git a/core/aetherd/src/station/datagrams.rs b/core/aetherd/src/station/datagrams.rs
+index 6eb3005b..eaf32575 100644
+--- a/core/aetherd/src/station/datagrams.rs
++++ b/core/aetherd/src/station/datagrams.rs
+@@ -413,6 +413,8 @@ impl<P: Ptt> Station<P> {
+                 follows: 0,
+                 level_qdb: 0,
+                 relay: false,
++                grid: false,
++                r1: false,
+             })
+             .collect();
+         let count = frames.len();
+diff --git a/core/aetherd/tests/second_air.rs b/core/aetherd/tests/second_air.rs
+index d2c01245..8fece924 100644
+--- a/core/aetherd/tests/second_air.rs
++++ b/core/aetherd/tests/second_air.rs
+@@ -132,6 +132,8 @@ fn timing() -> PhyTiming {
+         call_lead_s: 0.0,
+         echo_limit: Vec::new(),
+         common_modes: None,
++        grid_capacity: Vec::new(),
++        reply_control_s: None,
+     }
+ }
+ 
+@@ -465,6 +467,8 @@ impl BpskAir {
+                 symbols: Vec::new(),
+                 payload,
+                 soft: Box::new(frame),
++                grid: false,
++                doppler_hz: None,
+             });
+         }
+     }
+diff --git a/tools/channel_server.py b/tools/channel_server.py
+index f101bba8..828a44ef 100644
+--- a/tools/channel_server.py
++++ b/tools/channel_server.py
+@@ -95,6 +95,8 @@ from dataclasses import dataclass, field, replace
+ from pathlib import Path
+ 
+ import numpy as np
++sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench" / "open"))
++from txstats import TxStats  # noqa: E402  the open benchmark's transmit statistics (§2.3-§2.5)
+ from scipy.signal import butter, sosfilt
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parent))
+@@ -330,11 +332,13 @@ class IonosPath:
+         self.signal_n = 0
+         self.noise_sum = 0.0
+         self.noise_n = 0
++        self.stats = TxStats()
+ 
+     def process(self, audio: np.ndarray, keyed: bool = True) -> np.ndarray:
+         x = np.ascontiguousarray(audio, dtype="<f4")
+         if len(x) != TICK:
+             raise ValueError(f"IONOS paths run on {TICK}-sample blocks")
++        self.stats.feed(x)
+         assert self.proc.stdin is not None and self.proc.stdout is not None
+         self.proc.stdin.write(x.tobytes())
+         self.proc.stdin.flush()
+@@ -367,6 +371,7 @@ class IonosPath:
+             "noise_dbfs": noise,
+             "snr_db": None if signal is None or noise is None else round(signal - noise, 2),
+             "signal_s": round(self.signal_n / AUDIO_RATE, 1),
++            "open_benchmark": self.stats.summary(),
+         }
+ 
+ 
+diff --git a/tools/session_matrix.py b/tools/session_matrix.py
+index b954df67..2b35f9b5 100644
+--- a/tools/session_matrix.py
++++ b/tools/session_matrix.py
+@@ -1533,6 +1533,11 @@ def step(run: Run, text: str) -> bool:
+         return True
+     if word == "connect":
+         began = run.air_s()
++        run.call_at = began
++        # `connect from=b`: b calls a (the open benchmark's even seeds, §4.4)
++        caller = "b" if "from=b" in arg.split() else "a"
++        if caller == "b":
++            a, b = b, a
+         params: dict = {"remote": b.callsign}
+         # `connect call_s=54`, or `connect call_s=scan`: as long as the station scanned says;
+         # `connect via=WD5EMA-5`: through that digipeater (ADR-0152)
+@@ -1548,8 +1553,27 @@ def step(run: Run, text: str) -> bool:
+             lambda: a.status()["state"] == "connected" and b.status()["state"] == "connected",
+             float(run.scenario.get("connect_within_s", 180)),
+         )
+-        run.note_call("a", began)
++        run.note_call(caller, began)
+         return run.connected
++    if word == "window":
++        # `window a 600 800000`: the open benchmark's trial (docs/spec/modem-benchmark.md §4):
++        # station a queues more bytes than it can send, and what the other station has been
++        # handed in order by 600 s of air after the call is the trial's bytes (`window N B`)
++        who, seconds, size = arg.split()
++        sender = run.stations[who]
++        receiver = next(st for name, st in run.stations.items() if name != who)
++        before = receiver.counter("bytes_delivered")
++        data = incompressible(int(size), salt=len(run.notes) + int(size))
++        # the control API reads a request body of 1 MiB at most: queue it in pieces
++        for at in range(0, len(data), 50_000):
++            said = call(sender.control, "send", {"data": base64.b64encode(data[at : at + 50_000]).decode()})
++            if said.get("ok") is False:
++                raise RuntimeError(f"window: send refused at {at} B: {said}")
++        start = getattr(run, "call_at", 0.0)
++        run.wait("window", lambda: run.air_s() - start >= float(seconds), float(seconds) + 60, note=False)
++        got = receiver.counter("bytes_delivered") - before
++        run.transfers.append(f"window {got} B {run.air_s() - start:.2f} s")
++        return True
+     if word in ("message", "reply"):
+         sender, receiver = (a, b) if word == "message" else (b, a)
+         n = int(arg)

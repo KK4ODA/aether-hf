@@ -835,3 +835,80 @@ there.
 
 Lines 6–8 are checked before the grid. A failing line stops the arm; it is explained with a trace
 before anything changes. Nothing is merged or released.
+
+### 15.1 Result (2026-12-31): every line passes
+
+The combined build passes all eight lines of §15. The reply frame, the 15-frame rooms and the
+layout together deliver ×1.57 of beta.40 at MPG 0 dB and ×1.41 at MPP 0 dB on the lockstep
+harness, and no judged point falls under ×0.966.
+
+**What ran.** Arm C is v0.3.0-beta.40 with `bench/combined-beta40.patch` (in
+`docs/research/weak-overhead/bench/`) and `AETHER_LAYOUT=d12,reply`; arm B is v0.3.0-beta.40. The
+daemons' SHA-256 are 2a675e31… (C) and c9a54644… (B). The trial is the method's (§4): the call at
+time 0 from A on odd seeds and from B on even ones, 900 kB queued, bytes the receiver was handed by
+600 s of air. Scenario seed 100k gives the method's forward and return seeds (1000k + 1, + 2).
+Noise was set once per build and path from the clean-path mean in 300–3300 Hz and held fixed:
+both builds measured −14.93 dBFS on every 2300 Hz path (−14.94 on MPM). 2300 Hz: 36 points × 5
+seeds an arm, and WGN +20/+25/+30 for two more callsign pairs (N0BNA/N0BNB, fixed before the runs,
+and N4ABC/KD9QRS). Half the remaining points ran in a second cloud container with byte-identical
+daemons (same SHA-256). Driver `bench/lockstep.py`, judge `bench/judge15.py`; rows in
+`/mnt/project-files/weak-signal/combined/rows/`.
+
+**Two faults found and fixed before the counted runs.**
+
+* With the switch on at both ends, no call connected. The acceptance's new bit sat in byte 1, whose
+  high bits must be zero for a frame to read as an acceptance, so the caller took it for an answer.
+  The bit moved to byte 0 bit 2, which no build reads; a unit test holds the round trip.
+* After the 600 s window, when the called station (the slave) aborted, the new build keyed over
+  the master in 3 of the first 15 runs (MPG 0, MPP 0, MPG −5). The slave had reset its session and
+  read the master's floor headers with the old format, 12-frame rooms and the 3.2 s floor control
+  length, so its DISC answer overran the 1.5 s slot the master still granted. A station that left
+  a session with the reply frame now keeps reading and answering in that session's terms until its
+  leave is over (`left_long`). Those 15 runs were rerun on the fixed build: 0 overlaps. Window
+  bytes were unchanged in the two draws checked by hand; seeds 1 and 3 of MPG 0 moved by run-to-run
+  harness variation (26,356 → 28,834 and 35,283 → 26,847 B). The rerun rows replace the first ones.
+
+**Line by line.**
+
+1. Weak gain: MPG 0 dB 2,883 against 1,836 B/min, ×1.570; MPP 0 dB 2,060 against 1,460, ×1.411.
+   Pass.
+2. No loss, receiver view, where beta.40 is 1,000 B/min or more: lowest MPP +20 ×0.975, MPG +20
+   ×0.985, MPM +20 ×0.986, MPM +30 ×0.988. Pass. Under 1,000 B/min (reported only): MPM −5 ×0.949
+   (916 against 965), MPP −10 ×1.004, MPG −10 ×1.114, MPM −10 ×1.114, WGN −10 and −5 ×1.032.
+3. Same-radio view, C's curve read at beta.40's `x_same`: lowest MPM +20 ×0.966, MPP +20 ×0.975,
+   MPG +20 ×0.986. At +30 dB beta.40's `x_same` lies 0.04–0.14 dB past C's last point; the last
+   segment extended gives MPG ×1.014, MPP ×1.020, WGN ×1.029. Pass.
+4. WGN pooled over three callsign pairs (15 trials an arm): +20 ×1.028, +25 ×1.028, +30 ×1.029.
+   Pass. By pair the ratios lie between ×1.021 and ×1.032.
+5. Flutter `15m-equatorial-flutter-2300`, 3 draws: 3 of 3 complete; air 56.5, 76.3 and 55.5 s
+   against beta.40's 56.4, 76.3 and 55.5 s (×1.00). Pass.
+6. Older stations: C calling beta.40 and beta.40 calling C, `40m-winlink-exchange-2300` and
+   `40m-good-throughput-2300`, two draws each: 8 of 8 connect and deliver, 0 overlaps. Pass.
+7. Switch off: `air_identity` byte for byte against beta.40 (rechecked after each fix). 500 Hz pilot
+   points with the switch on, one seed: WGN +30 53,868 B, MPG +10 28,072, MPP 0 8,190, MPP −10
+   4,032, each equal to the byte. One 500 Hz clean-path level run (MPG) gave 53,466 B on C against
+   53,734 on B; repeated, both builds gave 53,734 (two runs of B, one of C): run-to-run variation.
+   Pass.
+8. No radiated overlap: 0 in every arm C run on the final build (180 grid runs, 30 callsign-pair
+   runs, the checks). Pass.
+
+| Path | −10 | −5 | 0 | +5 | +10 | +15 | +20 | +25 | +30 |
+|---|---|---|---|---|---|---|---|---|---|
+| WGN | 1.03 | 1.03 | 1.33 | 1.33 | 1.53 | 1.03 | 1.03 | 1.03 | 1.03 |
+| MPG | 1.11 | 1.33 | 1.57 | 1.31 | 1.30 | 1.23 | 0.985 | 1.03 | 1.01 |
+| MPM | 1.11 | 0.95 | 1.40 | 1.34 | 1.26 | 1.04 | 0.986 | 1.02 | 0.988 |
+| MPP | 1.00 | 1.06 | 1.41 | 1.33 | 1.28 | 1.17 | 0.975 | 0.993 | 1.02 |
+
+The ratios of medians, arm C over beta.40, receiver view, at each nominal point; the measured mean
+S:N of the two arms agrees within 0.2 dB at every point but MPG −5 (0.64 against 0.10) and MPP 0
+(0.41 against 1.36), where the mix of tone and OFDM frames differs. Medians in B/min are in
+`judge.txt` beside the rows.
+
+**Found in beta.40.** In about a third of beta.40's runs a leaving slave keyed its DISC 0.45 s
+into the master's next transmission (16 points, 1–2 a run, always after the 600 s window). The
+slave reads the master's header after its session's reset with the plain format and misreads the
+count. The new build's `left_long` reads it correctly, but only in a reply session; with the
+switch off the fault remains. It is a separate fix for the release.
+
+Not measured: the real-time bench (paused by the author), the air, and the 500 Hz part, which is
+next.

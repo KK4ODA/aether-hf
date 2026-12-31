@@ -1,0 +1,85 @@
+path point  C_med  B_med  ratio  C_snr B_snr  C_xs  B_xs  ovC ovB  n
+MPG   -10     514     461  1.114 -4.08 -4.10 -1.02 -0.99   0   0 
+MPG    -5     885     665  1.331  0.64  0.10  3.98  3.94   0   0 
+MPG    +0    2883    1836  1.570  0.94  0.84  8.89  8.70   0   0 
+MPG    +5    6830    5198  1.314  5.54  5.48 13.78 13.59   0   1 
+MPG   +10   12917    9966  1.296 10.49 10.48 18.86 18.63   0   1 
+MPG   +15   19566   15850  1.234 15.50 15.53 23.91 23.83   0   1 
+MPG   +20   29085   29542  0.985 20.49 20.54 28.89 28.91   0   0 
+MPG   +25   38050   36855  1.032 25.49 25.55 33.95 33.92   0   0 
+MPG   +30   45184   44774  1.009 30.46 30.54 38.93 39.07   0   0 
+MPM   -10     473     424  1.114 -4.67 -4.67 -1.56 -1.64   0   0 
+MPM    -5     916     965  0.949 -0.12 -0.01  3.35  3.37   0   0 
+MPM    +0    2462    1759  1.399  0.45  0.63  8.43  8.32   0   0 
+MPM    +5    6948    5190  1.339  5.01  5.01 13.17 13.16   0   0 
+MPM   +10   12284    9715  1.264 10.03 10.02 18.17 18.39   0   0 
+MPM   +15   18746   17966  1.043 15.01 15.00 23.41 23.35   0   0 
+MPM   +20   28881   29303  0.986 20.01 20.03 28.41 28.18   0   0 
+MPM   +25   37512   36970  1.015 25.00 25.04 33.47 33.44   0   1 
+MPM   +30   44046   44563  0.988 30.03 29.97 38.51 38.40   0   0 
+MPP   -10     503     501  1.004 -4.69 -4.65 -1.62 -1.58   0   0 
+MPP    -5     964     907  1.064  0.13  0.16  3.39  3.44   0   0 
+MPP    +0    2060    1460  1.411  0.41  1.36  8.38  8.36   0   0 
+MPP    +5    6795    5095  1.334  5.01  5.02 13.35 13.32   0   0 
+MPP   +10   12013    9379  1.281 10.03 10.00 18.41 18.32   0   1 
+MPP   +15   18310   15715  1.165 15.02 15.03 23.34 23.41   0   0 
+MPP   +20   27704   28420  0.975 20.02 20.01 28.37 28.37   0   1 
+MPP   +25   33896   34129  0.993 24.98 24.99 33.42 33.41   0   1 
+MPP   +30   40048   39306  1.019 30.00 30.07 38.50 38.54   0   0 
+WGN   -10    1119    1084  1.032 -4.82 -4.80 -1.61 -1.61   0   0 
+WGN    -5    1119    1084  1.032  0.17  0.20  3.39  3.39   0   0 
+WGN    +0    5673    4262  1.331  0.04  0.01  8.38  8.39   0   0 
+WGN    +5   13016    9769  1.332  4.99  5.00 13.39 13.39   0   2 
+WGN   +10   23572   15423  1.528  9.97 10.01 18.38 18.38   0   0 
+WGN   +15   35463   34345  1.033 14.98 15.02 23.38 23.38   0   2 
+WGN   +20   46292   45034  1.028 19.98 20.02 28.46 28.45   0   2 
+WGN   +25   58241   56520  1.030 24.98 25.02 33.39 33.38   0   1 
+WGN   +30   62075   60324  1.029 29.98 30.02 38.38 38.39   0   2 
+WGN   +20   46528   45222  1.029 19.98 20.02 28.45 28.45   0   2 N0BNA/N0BNB
+WGN   +20   46292   45034  1.028 19.98 20.02 28.44 28.45   0   2 N4ABC/KD9QRS
+WGN   +25   57893   56706  1.021 24.98 25.02 33.38 33.39   0   0 N0BNA/N0BNB
+WGN   +25   58148   56360  1.032 24.98 25.02 33.44 33.38   0   0 N4ABC/KD9QRS
+WGN   +30   62075   60745  1.022 29.98 30.02 38.38 38.39   0   2 N0BNA/N0BNB
+WGN   +30   62075   60324  1.029 29.98 30.02 38.38 38.39   0   2 N4ABC/KD9QRS
+line 1 MPG 0 dB x1.570 pass
+line 1 MPP 0 dB x1.411 pass
+line 4 WGN +20 pooled over 3 pairs (15/15 trials) x1.028 pass
+line 4 WGN +25 pooled over 3 pairs (15/15 trials) x1.028 pass
+line 4 WGN +30 pooled over 3 pairs (15/15 trials) x1.029 pass
+line 3 MPG -10 at x_same -0.99: C 516 B 461 x1.118 
+line 3 MPG -5 at x_same 3.94: C 881 B 665 x1.325 
+line 3 MPG +0 at x_same 8.70: C 2755 B 1836 x1.500 pass
+line 3 MPG +5 at x_same 13.59: C 6605 B 5198 x1.271 pass
+line 3 MPG +10 at x_same 18.63: C 12550 B 9966 x1.259 pass
+line 3 MPG +15 at x_same 23.83: C 19437 B 15850 x1.226 pass
+line 3 MPG +20 at x_same 28.91: C 29116 B 29542 x0.986 pass
+line 3 MPG +25 at x_same 33.92: C 37990 B 36855 x1.031 pass
+line 3 MPG +30 beta.40 x_same 39.07 outside C curve
+line 3 MPM -10 beta.40 x_same -1.64 outside C curve
+line 3 MPM -5 at x_same 3.37: C 920 B 965 x0.953 
+line 3 MPM +0 at x_same 8.32: C 2409 B 1759 x1.370 pass
+line 3 MPM +5 at x_same 13.16: C 6933 B 5190 x1.336 pass
+line 3 MPM +10 at x_same 18.39: C 12504 B 9715 x1.287 pass
+line 3 MPM +15 at x_same 23.35: C 18655 B 17966 x1.038 pass
+line 3 MPM +20 at x_same 28.18: C 28312 B 29303 x0.966 pass
+line 3 MPM +25 at x_same 33.44: C 37454 B 36970 x1.013 pass
+line 3 MPM +30 at x_same 38.40: C 43892 B 44563 x0.985 pass
+line 3 MPP -10 at x_same -1.58: C 505 B 501 x1.009 
+line 3 MPP -5 at x_same 3.44: C 972 B 907 x1.072 
+line 3 MPP +0 at x_same 8.36: C 2053 B 1460 x1.407 pass
+line 3 MPP +5 at x_same 13.32: C 6747 B 5095 x1.324 pass
+line 3 MPP +10 at x_same 18.32: C 11892 B 9379 x1.268 pass
+line 3 MPP +15 at x_same 23.41: C 18415 B 15715 x1.172 pass
+line 3 MPP +20 at x_same 28.37: C 27704 B 28420 x0.975 pass
+line 3 MPP +25 at x_same 33.41: C 33883 B 34129 x0.993 pass
+line 3 MPP +30 beta.40 x_same 38.54 outside C curve
+line 3 WGN -10 at x_same -1.61: C 1119 B 1084 x1.032 pass
+line 3 WGN -5 at x_same 3.39: C 1119 B 1084 x1.032 pass
+line 3 WGN +0 at x_same 8.39: C 5683 B 4262 x1.333 pass
+line 3 WGN +5 at x_same 13.39: C 13016 B 9769 x1.332 pass
+line 3 WGN +10 at x_same 18.38: C 23572 B 15423 x1.528 pass
+line 3 WGN +15 at x_same 23.38: C 35463 B 34345 x1.033 pass
+line 3 WGN +20 at x_same 28.45: C 46268 B 45034 x1.027 pass
+line 3 WGN +25 at x_same 33.38: C 58214 B 56520 x1.030 pass
+line 3 WGN +30 beta.40 x_same 38.39 outside C curve
+FAILS: ['line 8 MPG +5 W4ODA/KK4XYZ: overlaps C 0 B 1', 'line 8 MPG +10 W4ODA/KK4XYZ: overlaps C 0 B 1', 'line 8 MPG +15 W4ODA/KK4XYZ: overlaps C 0 B 1', 'line 8 MPM +25 W4ODA/KK4XYZ: overlaps C 0 B 1', 'line 8 MPP +10 W4ODA/KK4XYZ: overlaps C 0 B 1', 'line 8 MPP +20 W4ODA/KK4XYZ: overlaps C 0 B 1', 'line 8 MPP +25 W4ODA/KK4XYZ: overlaps C 0 B 1', 'line 8 WGN +5 W4ODA/KK4XYZ: overlaps C 0 B 2', 'line 8 WGN +15 W4ODA/KK4XYZ: overlaps C 0 B 2', 'line 8 WGN +20 W4ODA/KK4XYZ: overlaps C 0 B 2', 'line 8 WGN +25 W4ODA/KK4XYZ: overlaps C 0 B 1', 'line 8 WGN +30 W4ODA/KK4XYZ: overlaps C 0 B 2', 'line 8 WGN +20 N0BNA/N0BNB: overlaps C 0 B 2', 'line 8 WGN +20 N4ABC/KD9QRS: overlaps C 0 B 2', 'line 8 WGN +30 N0BNA/N0BNB: overlaps C 0 B 2', 'line 8 WGN +30 N4ABC/KD9QRS: overlaps C 0 B 2']
