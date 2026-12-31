@@ -100,6 +100,11 @@
   /* controls and panels */
   --control-h: 30px;
   --control-h-sm: 24px;
+  /* the top bar: every box in it (the port, the well, the badge, the chips, the view switch,
+     Light) is this tall, its words this size, its corners this round */
+  --head-h: 30px;
+  --head-fs: var(--fs-sm);
+  --head-r: var(--r-md);
   --card-pad-y: 12px;
   --card-pad-x: 16px;
   --card-gap: 8px;
@@ -272,12 +277,12 @@ header.bar {
 .brand .brand-port {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 6px;
+  height: var(--head-h);
+  padding: 0 10px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--head-r);
   color: var(--text);
-  font: 500 var(--fs-sm) / 1 var(--numerals);
+  font: 500 var(--head-fs) / 1 var(--numerals);
   font-variant-numeric: tabular-nums;
 }
 
@@ -298,16 +303,16 @@ header.bar {
  * and nothing in it is a control. Its parts are separated by space and a hairline, and it
  * gives up its readings, right to left, before it wraps. */
 .strip {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 0;
-  height: 36px;
-  padding: 0 4px 0 14px;
+  height: var(--head-h);
+  padding: 0 4px 0 12px;
   background: var(--well);
   border: 1px solid var(--well-edge);
-  border-radius: var(--r-md);
+  border-radius: var(--head-r);
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.03);
   overflow: hidden;
 }
@@ -389,51 +394,52 @@ body.compact .strip.saying > .strip-state {
 
 /* the dial, read like a rig's display: the largest figures on the panel */
 .dial {
-  font: 300 21px / 1 var(--display);
+  font: 300 19px / 1 var(--display);
   font-variant-numeric: tabular-nums;
   color: var(--text);
-  padding: 0 16px;
+  padding: 0 14px;
   border-left: 1px solid var(--border);
-  height: 22px;
+  height: 18px;
   display: inline-flex;
   align-items: center;
 }
 
 .strip-reading {
-  font: 400 var(--fs-sm) / 1 var(--face);
+  font: 400 var(--head-fs) / 1 var(--face);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
   padding: 0 14px;
   border-left: 1px solid var(--border);
-  height: 22px;
+  height: 18px;
   display: inline-flex;
   align-items: center;
   white-space: pre;
 }
 
 .callsign {
+  display: inline-flex;
+  align-items: center;
+  height: var(--head-h);
   font: 600 var(--fs-md) / 1 var(--mono);
   letter-spacing: 0.02em;
   color: var(--text);
-  padding: 0 2px;
+  padding: 0 2px 0 var(--s1);
   white-space: nowrap;
 }
 
-/* The right-hand group gives way before the display well, and of its parts only the chips
- * shorten. It starts from its least width (the chips at their shortest) and grows, a
- * thousand times faster than the well, up to its full width: the well takes room only once
- * the chips are whole, and is squeezed only when the group is at its least. A group that
- * shrank alongside the well, however much faster, took a fraction of a pixel from it, and
- * the state read "I…". With RadioPost's two programs named, the group had crushed the well
- * to "Idl" in a window 1100 px wide (KK4ODA, 2026-11-14). */
+/* The right-hand group gives way to the display well: the well is never narrower than what it
+ * shows, and the programs' chips shorten first, ending in an ellipsis with the whole of it in
+ * the tooltip. What the well shows is cut by the window's width instead (the rung, then the
+ * SNR, then the dial: all three are on the Status and Session tabs), so the state and the
+ * lamps always read whole. In a window 1100 px wide a session had read "N2CALL Cc" with the
+ * TX lamp cut in half, while the group kept its room (KK4ODA, 2026-12-31). */
 .head-right {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: var(--s2) var(--s3);
-  flex: 1000 1 auto;
-  width: min-content;
-  max-width: max-content;
+  gap: var(--s2);
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* The programs using this station now (a host program, a RadioPost program, KISS programs),
@@ -443,15 +449,15 @@ body.compact .strip.saying > .strip-state {
  * is `minmax(0, max-content)`), where a box of unbroken words is never narrower than they
  * are. */
 .apps-chip {
-  font: 500 var(--fs-sm) / 1 var(--face);
+  font: 500 var(--head-fs) / 1 var(--face);
   color: var(--text);
-  padding: 0 8px;
-  height: var(--control-h-sm);
+  padding: 0 10px;
+  height: var(--head-h);
   display: inline-grid;
   grid-template-columns: minmax(0, max-content);
   align-items: center;
   border: 1px solid var(--border-strong);
-  border-radius: var(--r-sm);
+  border-radius: var(--head-r);
   white-space: nowrap;
   flex: 0 1 auto;
   min-width: 4.5em;
@@ -465,6 +471,12 @@ body.compact .strip.saying > .strip-state {
    the programs' chip, the long one, gives way first */
 body:not(.compact) #bw-chip {
   flex-shrink: 0;
+}
+
+/* in the full view the programs' chip keeps at least its first name ("✓ Gateway"): a chip
+   cut to "✓ …" says nothing; the callsign after it goes first */
+body:not(.compact) #apps-chip {
+  min-width: 8em;
 }
 
 .chip-text {
@@ -484,6 +496,17 @@ body:not(.compact) #bw-chip {
   color: var(--warn);
 }
 
+/* the callsign a listening program answers: read character by character, so in the mono face */
+.apps-chip .app-call {
+  font: 500 var(--head-fs) / 1 var(--mono);
+  color: var(--text);
+}
+
+.apps-chip .app-gap {
+  display: inline-block;
+  width: 10px;
+}
+
 /* ── lamps: an LED and its legend; the legend lights with it ──────── */
 
 .indicators {
@@ -493,15 +516,15 @@ body:not(.compact) #bw-chip {
   margin-left: auto;
   padding-left: 12px;
   border-left: 1px solid var(--border);
-  height: 22px;
+  height: 18px;
 }
 
 .lamp {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  font: 600 var(--fs-sm) / 1 var(--face);
+  height: var(--control-h-sm);
+  font: 500 var(--head-fs) / 1 var(--face);
   padding: 0 8px;
   color: var(--text-3);
   transition: color var(--t-fast);
@@ -554,20 +577,17 @@ body:not(.compact) #bw-chip {
   box-shadow: none;
 }
 
-/* The modem lamp is the panel's own connection, not the radio link: settled when it is up,
- * so it says nothing, and red when it is down, which is the only time it matters. */
+/* The modem lamp is the panel's own connection, not the radio link: green when it is up and
+ * red when it is down (KK4ODA, 2026-12-31: a grey lamp read as "not connected"). The word
+ * stays quiet; the dot carries the state. */
 .modem-lamp {
+  height: var(--head-h);
   padding: 0 4px;
-  font-weight: 400;
 }
 
 #lamp-link.on {
-  --lit: var(--text-3);
-  color: var(--text-3);
-}
-
-#lamp-link.on::before {
-  box-shadow: none;
+  --lit: var(--status-rx);
+  color: var(--text-2);
 }
 
 #lamp-link:not(.on) {
@@ -628,12 +648,12 @@ body:not(.compact) #bw-chip {
 
 /* the verdict in the header: a small button that opens the reasoning */
 .reg-badge {
-  height: var(--control-h-sm);
+  height: var(--head-h);
   min-height: 0;
-  padding: 0 9px 0 7px;
+  padding: 0 10px 0 8px;
   gap: 6px;
-  border-radius: var(--r-sm);
-  font: 600 var(--fs-sm) / 1 var(--face);
+  border-radius: var(--head-r);
+  font: 500 var(--head-fs) / 1 var(--face);
   color: var(--tone);
   background: transparent;
   border: 1px solid color-mix(in srgb, var(--tone) 55%, var(--border));
@@ -4328,10 +4348,33 @@ footer.bar > span {
  * whichever the History card shows) over ten minutes, and the channel's activity over two
  * (`body.compact`); Mini is the readings alone (`body.compact.mini`). */
 
+/* the view switch is one box of three keys, the chosen one raised; Light beside it is a box of
+   the same height */
 .view-switch {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  height: var(--head-h);
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--head-r);
+}
+
+.view-switch > button.ghost {
+  min-height: 0;
+  height: calc(var(--head-h) - 6px);
+  padding: 0 9px;
+  font-size: var(--head-fs);
+  border-radius: var(--r-sm);
+}
+
+header.bar #btn-theme {
+  min-height: 0;
+  height: var(--head-h);
+  padding: 0 10px;
+  font-size: var(--head-fs);
+  border-color: var(--border-strong);
+  border-radius: var(--head-r);
 }
 
 body.compact {
@@ -4382,6 +4425,13 @@ body.compact .well-row > .strip {
   height: 34px;
 }
 
+/* Tune and the signal window's button, at the well's height */
+body.compact #btn-compact-tune,
+body.compact #btn-compact-undock {
+  height: 34px;
+  border-radius: var(--head-r);
+}
+
 body.compact #btn-compact-tune {
   display: inline-flex;
   flex: none;
@@ -4426,13 +4476,14 @@ body.compact .apps-chip {
 }
 
 body.compact .modem-lamp.on {
-  display: none;
+  font-size: 0;
+  gap: 0;
 }
 
 /* the mark sits on the first row, at the chips' height, whatever is under it */
 body.compact .brand {
   align-self: flex-start;
-  height: var(--control-h-sm);
+  height: var(--head-h);
 }
 
 /* Mini is the readings alone: the port stays in Full and Compact */
@@ -4657,34 +4708,56 @@ body.compact.fitting:not(.mini) #history-card canvas {
   }
 }
 
-/* the display well gives up its readings before it wraps: the rung first, then the SNR and
-   the dial (both are on the Status and Session tabs), and on a phone it takes a row */
-@media (max-width: 1180px) {
-  #strip-rung {
-    display: none;
+/* The bar keeps to one row in Full, and what gives way is chosen by the window's width, so the
+   state, the lamps and the boxes on the right always read whole: first the Modem lamp's word
+   (its green or red dot stays) and the name Aether (the air and the port stay; the title bar
+   says Aether), then the rung, then the SNR, then the state's word while the other station's
+   callsign shows (the callsign takes the state's colour), then the dial (all three readings are
+   on the Status and Session tabs). Narrower still, the well takes a row of its own. */
+@media (max-width: 1520px) {
+  header.bar .modem-lamp.on {
+    font-size: 0;
+    gap: 0;
   }
 
-  /* the name gives way to the well too: the air and the port stay, and the title bar says
-     Aether */
   .brand .brand-word {
     display: none;
   }
 }
 
-@media (max-width: 960px) {
-  #strip-snr,
-  header.bar .dial {
-    display: none;
-  }
-
-  /* the Modem lamp says nothing while the panel is connected: in a narrow window the well
-     has the room, and the lamp comes back red when the connection drops */
-  header.bar .modem-lamp.on {
+@media (max-width: 1400px) {
+  #strip-rung {
     display: none;
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 1280px) {
+  #strip-snr {
+    display: none;
+  }
+}
+
+/* a modem down keeps its red word while there is room; the well says "Not connected" too */
+@media (max-width: 1180px) {
+  header.bar .modem-lamp {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+@media (max-width: 1180px) {
+  .strip-who:not([hidden]) + .strip-state {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  header.bar .dial {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
   header.bar {
     flex-wrap: wrap;
   }

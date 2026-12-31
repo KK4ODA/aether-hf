@@ -5804,7 +5804,7 @@ function applyKiss(kiss, host, datagrams) {
     if (claim.listening) listenedAt.set(claim.id, now);
     const listening = now - (listenedAt.get(claim.id) ?? -Infinity) < LISTEN_HOLD_MS;
     const name = programName(claim);
-    const shown = chipName(name);
+    const shown = shortName(name);
     using.set(shown, (using.get(shown) ?? false) || listening);
     if (listening && claim.callsigns?.length) {
       // the callsign it answers to, on the chip itself: with two callsigns on one station (the
@@ -5823,12 +5823,12 @@ function applyKiss(kiss, host, datagrams) {
   }
   for (const program of named) {
     if (claims.some((c) => c.id === program.id)) continue;
-    const shown = chipName(program.app);
+    const shown = shortName(program.app);
     if (!using.has(shown)) using.set(shown, false);
     said.push(`${program.app} is using the station and answers for no callsign of its own now`);
   }
   // an external program from before its claim reaches the status
-  if (host?.connected && !claims.some((c) => c.kind === "host")) using.set("external program", false);
+  if (host?.connected && !claims.some((c) => c.kind === "host")) using.set(shortName("external program"), false);
   if (count > 0) using.set(`${count} KISS`, false);
   // the station's own callsign unanswered while no program holds it: under automatic control
   // only a program answers calls (ADR-0107), and while a program holds another callsign it
@@ -5845,22 +5845,30 @@ function applyKiss(kiss, host, datagrams) {
   }
 
   const chip = $("apps-chip");
+  // Each program in a few words, so the chip reads whole at most window sizes: a green check,
+  // the program's short name and, while it listens, the callsign it answers ("✓ Gateway
+  // KK4ODA-1"). The tooltip says it all in sentences (KK4ODA, 2026-12-31: "radiopost-gatew…").
   const parts = [...using].map(([name, listening]) => {
     const part = document.createElement("span");
     part.className = "app-on";
     const calls = answersAs.get(name) ?? [];
-    const answers = calls.length ? `answers ${calls[0]}${calls.length > 1 ? " …" : ""}` : "listening";
-    part.textContent = `✓ ${listening ? `${name} · ${answers}` : name}`;
+    part.append(`✓ ${name}`);
+    if (listening && calls.length) {
+      const call = document.createElement("span");
+      call.className = "app-call";
+      call.textContent = `${calls[0]}${calls.length > 1 ? "+" : ""}`;
+      part.append(" ", call);
+    }
     return part;
   });
   if (unanswered) {
     const part = document.createElement("span");
     part.className = "app-unanswered";
-    part.textContent = parts.length === 0 ? `calls to ${first} not answered` : `${first} not answered`;
+    part.textContent = `${first} unanswered`;
     parts.push(part);
   }
   chip.hidden = parts.length === 0;
-  const separator = () => Object.assign(document.createElement("span"), { textContent: " · " });
+  const separator = () => Object.assign(document.createElement("span"), { className: "app-gap", textContent: " " });
   chip.replaceChildren(chipText(...parts.flatMap((part, i) => (i ? [separator(), part] : [part]))));
   const who = clients.map((c) => `${c.app} (${c.peer})`);
   chip.title = [
@@ -5892,6 +5900,18 @@ function chipName(name) {
   return name.replace(/\s+v?\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.-]+)?$/, "") || name;
 }
 
+/// A program's name as the header's chip shows it: a word or two, so the chip reads whole in a
+/// narrow window. RadioPost's programs and an external program have names of their own; any
+/// other program is its name without the version. The tooltip keeps the whole name.
+function shortName(name) {
+  const plain = chipName(name);
+  const key = plain.toLowerCase().replace(/[-_]+/g, " ").trim();
+  if (key === "radiopost gateway") return "Gateway";
+  if (key === "radiopost client" || key === "radiopost") return "RadioPost";
+  if (key === "external program" || key === "the host program") return "External";
+  return plain;
+}
+
 /// Who moved the bandwidth, as the header and Setup say it: an external program is "external
 /// program" (the daemon names it "the host program"), anything else its name without a version.
 function movedBy(bandwidth) {
@@ -5920,7 +5940,7 @@ function renderBandwidth(bandwidth) {
     chip.replaceChildren(chipText(`${hz} Hz · ${bandwidth.caller ?? "a call"}`));
     chip.title = `${bandwidth.caller ?? "A station"} called in ${hz} Hz, and the station answered in it; it goes back to its own ${bandwidth.home_hz} Hz after the session`;
   } else if (bandwidth.why === "calling") {
-    chip.replaceChildren(chipText(`${hz} Hz · calling ${bandwidth.callee ?? "a station"}`));
+    chip.replaceChildren(chipText(`${hz} Hz · ${bandwidth.callee ?? "calling"}`));
     chip.title = `${bandwidth.callee ?? "The station called"} was last heard running ${hz} Hz, so the call went out in it; the station goes back to its own ${bandwidth.home_hz} Hz after the session`;
   } else if (bandwidth.why === "listening") {
     const by = bandwidth.by ? chipName(bandwidth.by) : "A program";
@@ -5929,7 +5949,7 @@ function renderBandwidth(bandwidth) {
   } else {
     // short enough to fit the header beside the apps chip, which says "external program"
     const by = movedBy(bandwidth);
-    chip.replaceChildren(chipText(`${hz} Hz · ${by === "external program" ? "external" : by}`));
+    chip.replaceChildren(chipText(`${hz} Hz · ${shortName(by)}`));
     chip.title = `${by[0].toUpperCase()}${by.slice(1)} asked for ${hz} Hz; the station goes back to its own ${bandwidth.home_hz} Hz when the program goes`;
   }
   applyBandwidthInUse(bandwidth);

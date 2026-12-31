@@ -316,9 +316,10 @@ def fig_header() -> Plate:
         width=1.5,
     )
     head_text(f, 116, 218, "Legal", color=HEAD_GREEN, weight=600)
-    f.rect(186, 194, 174, 36, "#0f1f14", HEAD_GREEN, rx=5, sw=1.3)
-    head_text(f, 200, 218, "✓ RadioPost client", color=HEAD_GREEN, weight=600)
-    f.circle(388, 213, 4.5, "#4b5563")
+    f.rect(186, 194, 174, 36, GRAPHITE, "#4a5058", rx=5, sw=1.3)
+    head_text(f, 200, 218, "✓ Gateway", color=HEAD_GREEN, weight=600)
+    head_text(f, 278, 218, "KK4ODA-1", mono=True)
+    f.circle(388, 213, 4.5, HEAD_GREEN)
     head_text(f, 398, 218, "Modem", color=HEAD_MUTED)
     f.rect(478, 194, 54, 36, "#2a2e33", "#2a2e33", rx=5, sw=1)
     head_text(f, 489, 218, "Full", weight=600)

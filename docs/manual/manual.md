@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.113.0 |
+| **Version** | 1.114.0 |
 | **Updated** | 2026-12-31 |
 | **Describes** | Aether 0.3.0-beta.42 |
 | **Licence** | CC BY 4.0 |
@@ -342,33 +342,41 @@ attention, and seven **tabs**: Status, Session, Stations, Diagnostics, Setup, Lo
    the channel carries a signal.
 6. **The rules badge**: *Legal*, *Warning* or *TX blocked*, for your widest signal where the dial
    is now. Click it to see why.
-7. **Programs**: a chip shows each program using the station, with a green check and its name: an
-   external program such as Winlink Express, a RadioPost program, a KISS program.
-   - *answers* and a callsign after a name, such as *RadioPost Gateway · answers KK4ODA-1*, means
-     the program answers calls to that callsign. *…* after it means it holds more; the tooltip
-     lists them.
+7. **Programs**: a chip shows each program using the station, with a green check and a short
+   name: *Gateway* for RadioPost Gateway, *RadioPost* for the RadioPost client, *External* for an
+   external program such as Winlink Express, or the name a KISS program gives. The tooltip gives
+   the whole name and version.
+   - A callsign after a name, such as *✓ Gateway KK4ODA-1*, means the program answers calls to
+     that callsign. *+* after it means it holds more; the tooltip lists them.
    - A name alone means the program can call out, but calls to its callsign go unanswered until
      it listens. That is normal for a program that only calls, such as the RadioPost client.
    - A program that scans, as RMS Trimode does, keeps its *answers* through its short gaps.
    - A program on more than one connection, such as the RadioPost client open twice, is named
      once. Its tooltip says how many: *(2 connections)*.
-   - *KK4ODA-1 not answered*, in amber, means calls to your own callsign (Setup step 1) go
+   - *KK4ODA-1 unanswered*, in amber, means calls to your own callsign (Setup step 1) go
      unanswered, and its tooltip says why: under automatic control only a program answers calls,
-     and while a program holds callsigns your own rests. With no program there, it reads *calls
-     to KK4ODA-1 not answered*.
+     and while a program holds callsigns your own rests. With no program there, the tooltip says
+     so.
    - A second chip shows the **bandwidth** when the station is running one that is not its own
-     setting, and why: the program that asked for it (*500 Hz · VarAC*), *listening* when
+     setting, and why: the program that asked for it (*500 Hz · VarAC*, *2300 Hz · External*), *listening* when
      RadioPost listens in 2300 Hz, or the station that called.
-   - When the header is short of room, the chips shorten and end in *…*; the tooltip says all of
-     it. Widen the window to see them whole.
-8. **Modem**: quiet when the window is talking to the modem, red when it is not. In Compact and
-   Mini, and in a narrow Full window, it shows only when it is red.
+   - When the header is short of room, the chips shorten and end in *…*, keeping at least the
+     first name; the tooltip says all of it. Widen the window to see them whole.
+8. **Modem**: a green light while the window is talking to the modem, a red one when it is not.
+   In a narrow window the word *Modem* goes and the light stays: under 1520 pixels while it is
+   green, under 1180 while it is red.
 9. **Full**, **Compact** and **Mini**: how much of the window to show (below).
 10. **Light**: black on white, for a screen in daylight (below).
 11. **Your callsign**: the one the station is using now. During a session it is the session's.
     While a program answers for the station, it is the program's
     ([Several programs on one station](#25-several-programs-on-one-station)). Otherwise it is
     Setup's.
+
+Every box in the header is one height, and its words one size. As the window narrows, the
+header gives up the least needed things first: the word *Aether* and the green Modem light's
+word under 1520 pixels, the rung under 1400, the SNR under 1280, the state's word while the other
+station's callsign shows under 1180, the dial under 1100, and under 980 the display moves to a
+row of its own.
 
 ### Full, Compact and Mini
 
@@ -747,7 +755,7 @@ quiet leaves the signal inside the sound card's own noise.
   stations and VarAC. Both stations of a session use the same. A change takes effect once the
   station is idle, with no restart. An external program can move the station to another
   bandwidth while it is connected (its `BW500` or `BW2300`): the header then says *2300 Hz ·
-  external*, the box is greyed, the note beside it says *In use: 2300 Hz · external program*, and
+  External*, the box is greyed, the note beside it says *In use: 2300 Hz · external program*, and
   your setting comes back when the program leaves. A call in the other bandwidth moves the station
   the same way for its session (*In use: 500 Hz · answering N2CALL*, or *· calling N2CALL*). While RadioPost listens it runs the station
   at 2300 Hz, because a 2300 Hz station answers 500 Hz calls too: with this set to 500 the header
@@ -2073,8 +2081,8 @@ Aether is the modem. Each is set up in its own window, and each has its own manu
 - **Callsigns.** RadioPost calls and answers as the callsign it was enrolled with. Do not copy it into
   Aether. While a RadioPost program holds a callsign, Setup step 1 shows it greyed, such as
   *N1CALL-10 · RadioPost Gateway*, and your own comes back when it stops.
-- **The header** shows *✓ RadioPost client* between calls, and *✓ RadioPost client · answers
-  N1CALL* while it listens. RadioPost Gateway shows there too, *answers N1CALL-10* while it answers.
+- **The header** shows *✓ RadioPost* between calls, and *✓ RadioPost N1CALL* while it listens.
+  RadioPost Gateway shows there too, as *✓ Gateway N1CALL-10* while it answers.
 - **A gateway** runs RadioPost Gateway beside Aether, set to *Automatic* control. It can share the
   radio with RMS Trimode ([Several programs on one station](#25-several-programs-on-one-station)).
 - **RadioPost's logs** travel in the zips Aether sends ([Sending files](#sending-files)).
@@ -2733,3 +2741,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.111.0 | 2026-12-30 | [Radios](#radios): the control port shows in a box, **Port 8515**, in the full view and in Compact. |
 | 1.112.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program holds port 8515, Aether offers a free port and keeps it; the window follows `[control] bind` in the settings. |
 | 1.113.0 | 2026-12-31 | [Step 4](#step-4-modem-settings)'s **Answer gap**: a learned gap comes down a quarter second a clean session, until one step above the longest gap the station's answer was lost at. KK4ODA-1 had kept 1950 ms for a station that needed none for three weeks. |
+| 1.114.0 | 2026-12-31 | [The header](#the-header): every box one height and its words one size; the Modem light is green while connected; the programs' chip uses short names (*✓ Gateway KK4ODA-1*, *✓ RadioPost*, *External*) and keeps at least the first name in a narrow window; what the header gives up as the window narrows. |
