@@ -1,7 +1,6 @@
 # Faster calls: plan and criteria
 
-*Drafted 2026-12-31 from the author's answers, before any run. Not registered until the author
-agrees it. The author's view: Aether's client does not call often enough, against VARA HF, which
+*Registered 2026-12-31 20:57Z: the author agreed it as written, before any run. The author's view: Aether's client does not call often enough, against VARA HF, which
 he sees call every few seconds. The case that raised it: ND1J's calls to the scanning gateway
 KK4ODA-1 on 2026-12-31, two both-ways tries 28–30 s apart, both made while the gateway was on
 another dial.*
