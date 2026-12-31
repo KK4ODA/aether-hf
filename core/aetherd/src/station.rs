@@ -4771,9 +4771,10 @@ impl<P: Ptt> Station<P> {
         self.config.answer_gap_s.max(learned)
     }
 
-    /// A gap the stations-heard list kept from an earlier run (ADR-0054).
-    pub fn remember_gap(&mut self, callsign: &str, gap_s: f64) {
-        self.gaps.remember(callsign, gap_s);
+    /// A gap the stations-heard list kept from an earlier run (ADR-0054), and the largest gap
+    /// the station's answer was lost at, when the list kept one (§6).
+    pub fn remember_gap(&mut self, callsign: &str, gap_s: f64, lost_s: Option<f64>) {
+        self.gaps.remember(callsign, gap_s, lost_s);
     }
 
     /// The learned gaps that changed since the last call, for the stations-heard list.
@@ -14979,7 +14980,7 @@ mod tests {
         run_alone(&mut station, 0.2, |_| false);
         assert!((station.engine().config().turnaround_s - 0.8).abs() < 1e-9);
         assert!((station.engine().config().answer_gap_s - 0.6).abs() < 1e-9);
-        station.remember_gap("W4ODA", 1.0);
+        station.remember_gap("W4ODA", 1.0, None);
         station.connect("W4ODA").expect("idle");
         run_alone(&mut station, 0.2, |_| false);
         assert!(
