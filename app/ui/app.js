@@ -1370,6 +1370,64 @@ function watchPlotSizes() {
   }
 }
 
+// The header keeps to one row in Full by giving up its least needed words, measured rather than
+// guessed from the window's width (KK4ODA, 2026-12-31: a chip cut to "✓ Ra…", a dial dropped
+// with room to spare). Each step adds one class; the first step at which nothing runs past the
+// bar's edge and no box is cut to "…" is kept. Past the last, the well takes a row of its own.
+const HEADER_DROPS = ["drop-modem-word", "drop-brand", "drop-rung", "drop-snr", "drop-state", "drop-dial"];
+let headerFitting = null;
+
+function headerFits(bar) {
+  const edge = bar.getBoundingClientRect().right + 0.5;
+  for (const el of bar.querySelectorAll(".chip-text, .strip-state, .strip-who, #dial")) {
+    if (el.offsetParent && el.scrollWidth > el.clientWidth + 1) return false;
+  }
+  for (const el of bar.children) {
+    if (el.offsetParent && el.getBoundingClientRect().right > edge) return false;
+  }
+  return true;
+}
+
+function fitHeader() {
+  const bar = document.querySelector("header.bar");
+  if (!bar) return;
+  bar.classList.remove(...HEADER_DROPS, "two-rows");
+  if (document.body.classList.contains("compact") || headerFits(bar)) return;
+  for (const drop of HEADER_DROPS) {
+    bar.classList.add(drop);
+    if (headerFits(bar)) return;
+  }
+  // two rows: the well has the whole width, so it shows all it can again
+  bar.classList.remove(...HEADER_DROPS);
+  bar.classList.add("two-rows", "drop-modem-word");
+  if (headerFits(bar)) return;
+  for (const drop of HEADER_DROPS.slice(1)) {
+    bar.classList.add(drop);
+    if (headerFits(bar)) return;
+  }
+}
+
+function watchHeader() {
+  const bar = document.querySelector("header.bar");
+  if (!bar) return;
+  const soon = () => {
+    cancelAnimationFrame(headerFitting);
+    headerFitting = requestAnimationFrame(fitHeader);
+  };
+  // what is shown changes its words, its hidden parts or the view; the bar's own classes are
+  // not watched, so fitting cannot feed itself
+  const theirs = (records) => records.some((r) => !(r.target === bar && r.attributeName === "class"));
+  new MutationObserver((records) => theirs(records) && soon()).observe(bar, {
+    subtree: true, childList: true, characterData: true, attributes: true,
+    attributeFilter: ["hidden", "class", "data-state"],
+  });
+  new MutationObserver(soon).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  if (typeof ResizeObserver === "function") new ResizeObserver(soon).observe(document.documentElement);
+  window.addEventListener("resize", soon);
+  document.fonts?.ready.then(soon);
+  soon();
+}
+
 /// The frame both charts draw in: the surface, the tokens, and the y scale. `right` is the
 /// margin the plot leaves on its right: the channel chart's holds its scale sliders.
 function chartFrame(id, fallbackWidth, height, low, high, legend = null, right = CHART_RIGHT) {
@@ -10183,6 +10241,7 @@ function splash() {
 
 splash();
 wire();
+watchHeader();
 setLink(false);
 connect();
 // under the splash, once the first status has laid the tab out

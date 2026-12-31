@@ -360,11 +360,10 @@ attention, and seven **tabs**: Status, Session, Stations, Diagnostics, Setup, Lo
    - A second chip shows the **bandwidth** when the station is running one that is not its own
      setting, and why: the program that asked for it (*500 Hz · VarAC*, *2300 Hz · External*), *listening* when
      RadioPost listens in 2300 Hz, or the station that called.
-   - When the header is short of room, the chips shorten and end in *…*, keeping at least the
-     first name; the tooltip says all of it. Widen the window to see them whole.
+   - In Compact and Mini, short of room, the chips shorten and end in *…*; the tooltip says all
+     of it. Widen the window to see them whole.
 8. **Modem**: a green light while the window is talking to the modem, a red one when it is not.
-   In a narrow window the word *Modem* goes and the light stays: under 1520 pixels while it is
-   green, under 1180 while it is red.
+   In a narrow window the word *Modem* goes first and the light stays.
 9. **Full**, **Compact** and **Mini**: how much of the window to show (below).
 10. **Light**: black on white, for a screen in daylight (below).
 11. **Your callsign**: the one the station is using now. During a session it is the session's.
@@ -372,11 +371,12 @@ attention, and seven **tabs**: Status, Session, Stations, Diagnostics, Setup, Lo
     ([Several programs on one station](#25-several-programs-on-one-station)). Otherwise it is
     Setup's.
 
-Every box in the header is one height, and its words one size. As the window narrows, the
-header gives up the least needed things first: the word *Aether* and the green Modem light's
-word under 1520 pixels, the rung under 1400, the SNR under 1280, the state's word while the other
-station's callsign shows under 1180, the dial under 1100, and under 980 the display moves to a
-row of its own.
+Every box in the header is one height, and its words one size. When the window is too narrow
+for all of it, the header gives up the least needed things first, one at a time, only as far
+as it must: the word *Modem* beside the light, the word *Aether*, the rung, the SNR, the state's
+word while the other station's callsign shows, and last the dial. The programs' chip is never
+cut short to make room. If that is still not enough, the display moves to a row of its own and
+shows all of its readings again.
 
 ### Full, Compact and Mini
 
@@ -2741,4 +2741,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.111.0 | 2026-12-30 | [Radios](#radios): the control port shows in a box, **Port 8515**, in the full view and in Compact. |
 | 1.112.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program holds port 8515, Aether offers a free port and keeps it; the window follows `[control] bind` in the settings. |
 | 1.113.0 | 2026-12-31 | [Step 4](#step-4-modem-settings)'s **Answer gap**: a learned gap comes down a quarter second a clean session, until one step above the longest gap the station's answer was lost at. KK4ODA-1 had kept 1950 ms for a station that needed none for three weeks. |
-| 1.114.0 | 2026-12-31 | [The header](#the-header): every box one height and its words one size; the Modem light is green while connected; the programs' chip uses short names (*✓ Gateway KK4ODA-1*, *✓ RadioPost*, *External*) and keeps at least the first name in a narrow window; what the header gives up as the window narrows. |
+| 1.114.0 | 2026-12-31 | [The header](#the-header): every box one height and its words one size; the Modem light is green while connected; the programs' chip uses short names (*✓ Gateway KK4ODA-1*, *✓ RadioPost*, *External*) and is never cut short; the header gives up its least needed words first, measured, as the window narrows. |

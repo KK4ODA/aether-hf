@@ -531,10 +531,31 @@ const CHECKS = [
         .map((id) => document.getElementById(id)).filter((e) => e && e.offsetParent)
         .map((e) => Math.round(e.getBoundingClientRect().height));
       if (new Set(heights).size !== 1) out.push("the boxes' heights are " + heights.join(", "));
+      const cut = [...document.querySelectorAll("header.bar .chip-text")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1);
+      if (cut.length) out.push("a chip is cut short: '" + cut.map((e) => e.textContent).join("', '") + "'");
       const lamp = document.getElementById("lamp-link"), root = getComputedStyle(document.documentElement);
       if (!lamp.classList.contains("on")) out.push("the Modem lamp is not lit");
       else if (getComputedStyle(lamp).getPropertyValue("--lit").trim() !== root.getPropertyValue("--status-rx").trim())
         out.push("the Modem lamp is lit " + getComputedStyle(lamp).getPropertyValue("--lit"));
+      return out;
+    })()`,
+  },
+  {
+    // idle at about the width of KK4ODA's own window: the dial stays while there is room
+    scene: "the header idle at 1114 px",
+    define: {
+      width: 1114, timeline: "idle", programs: [],
+      claims: [{id: 5, app: "radiopost-gateway 0.1.0-beta.98", kind: "control",
+                callsigns: ["KK4ODA-1"], listening: true, since_ms: Date.now() - 600_000}],
+    },
+    what: "idle at 1114 px with the gateway listening: one row, the dial shown, the chip whole",
+    page: `(async () => {
+      const out = [], bar = document.querySelector("header.bar");
+      await new Promise((r) => setTimeout(r, 1500));
+      if (bar.classList.contains("two-rows")) out.push("the header took two rows");
+      if (!document.getElementById("dial").offsetParent) out.push("the dial is hidden: " + bar.className);
+      const chip = document.querySelector("#apps-chip .chip-text");
+      if (chip.scrollWidth > chip.clientWidth + 1) out.push("the chip is cut short: '" + chip.textContent + "'");
       return out;
     })()`,
   },

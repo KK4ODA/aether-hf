@@ -4708,64 +4708,33 @@ body.compact.fitting:not(.mini) #history-card canvas {
   }
 }
 
-/* The bar keeps to one row in Full, and what gives way is chosen by the window's width, so the
-   state, the lamps and the boxes on the right always read whole: first the Modem lamp's word
-   (its green or red dot stays) and the name Aether (the air and the port stay; the title bar
-   says Aether), then the rung, then the SNR, then the state's word while the other station's
-   callsign shows (the callsign takes the state's colour), then the dial (all three readings are
-   on the Status and Session tabs). Narrower still, the well takes a row of its own. */
-@media (max-width: 1520px) {
-  header.bar .modem-lamp.on {
-    font-size: 0;
-    gap: 0;
-  }
-
-  .brand .brand-word {
-    display: none;
-  }
+/* The bar keeps to one row in Full, and what gives way is chosen by measuring it (`fitHeader`
+   in app.js), so the state, the lamps and the boxes on the right always read whole, the
+   programs' chip included: first the Modem lamp's word (its green or red dot stays), then the
+   name Aether (the air and the port stay; the title bar says Aether), then the rung, the SNR,
+   the state's word while the other station's callsign shows (the callsign takes the state's
+   colour), and last the dial (all of them are on the Status and Session tabs). When even that
+   does not fit, the well takes a row of its own. */
+header.bar.drop-modem-word .modem-lamp {
+  font-size: 0;
+  gap: 0;
 }
 
-@media (max-width: 1400px) {
-  #strip-rung {
-    display: none;
-  }
+header.bar.drop-brand .brand-word,
+header.bar.drop-rung #strip-rung,
+header.bar.drop-snr #strip-snr,
+header.bar.drop-state .strip-who:not([hidden]) + .strip-state,
+header.bar.drop-dial .dial {
+  display: none;
 }
 
-@media (max-width: 1280px) {
-  #strip-snr {
-    display: none;
-  }
+header.bar.two-rows {
+  flex-wrap: wrap;
 }
 
-/* a modem down keeps its red word while there is room; the well says "Not connected" too */
-@media (max-width: 1180px) {
-  header.bar .modem-lamp {
-    font-size: 0;
-    gap: 0;
-  }
-}
-
-@media (max-width: 1180px) {
-  .strip-who:not([hidden]) + .strip-state {
-    display: none;
-  }
-}
-
-@media (max-width: 1100px) {
-  header.bar .dial {
-    display: none;
-  }
-}
-
-@media (max-width: 980px) {
-  header.bar {
-    flex-wrap: wrap;
-  }
-
-  header.bar .strip {
-    order: 3;
-    flex: 1 0 100%;
-  }
+header.bar.two-rows .strip {
+  order: 3;
+  flex: 1 0 100%;
 }
 
 @media (max-width: 1000px) {
