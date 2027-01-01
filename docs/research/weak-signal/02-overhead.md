@@ -1052,3 +1052,20 @@ that offer `narrow`; once on an OFDM rung the 12-frame room prices it as before.
 `room12` turns the fix off, for the comparison. Judged on the lines already written: P2 whole
 (MPP −10 and the nine scenarios, 3 draws), P1's three points, P3 whole; P4 stands (no wire
 change); P7 and P8 as before. Arm D2 is `d12,reply,narrow,jump` on the fixed build.
+
+### 16.3 Result of the weak-end fix (2027-01-01)
+
+With the fix the 500 Hz part passes P2's completion test and keeps its gains; two air-time
+readings stay over P2's ×1.03.
+
+* **P2.** Every draw of the nine weak scenarios passes (3 of 3 each; the VarAC file was 1 of 3,
+  its 3,000 B message now 252–283 s of its 300 s). MPP −10: 404 B/min (beta.40 405). Median air D2
+  / beta.40: VarAC file 511/448 (×1.14, the reply of 1,500 B slower), floor-top start 328/304
+  (×1.08, message rate equal at 84.6 bit/s), capture skips ×1.03, the other six ×0.89–1.01.
+  Message rates where measured equal or higher. No overlap.
+* **P1.** WGN +30 10,408 B/min (×1.93, passes 10,074), MPG +10 3,365 (×1.33; 3,574 without the
+  fix), MPP 0 889 (×1.11, unchanged).
+* **P3.** Flutter 245/277 s, NVIS disturbed 264/264, NVIS evening 299/370, all 3 of 3. Trimode
+  client 1 of 3 on both builds. `80m-agc-carrier-outside-500` over ten draws: 9 of 10 on each
+  build.
+* **P4–P8** as §16.1 (no wire change since); P5's 99 % width accepted by Facundo.
