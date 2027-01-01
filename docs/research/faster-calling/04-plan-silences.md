@@ -92,7 +92,7 @@ candidate against beta.46 on the same scenarios and seeds, paired by draw:
   22.7 to 26.5 s).
 * **S2, scanning gateways no slower.** Agreed by the author 2027-01-01 19:16Z. On G, median T at most beta.46's + 1 s, and the upper end of
   the paired mean difference's 95 % bootstrap interval at most +1 s.
-* **S3, good one-channel paths no slower.** On P-good, median T at most beta.46's + 1 s, every
+* **S3, good one-channel paths no slower.** Agreed by the author 2027-01-01 19:16Z. On P-good, median T at most beta.46's + 1 s, every
   call connected.
 * **S4, weak paths.** Agreed by the author 2027-01-01 17:30Z: in each P-weak cell and in G-weak,
   connected at least beta.46's count less 2 (of 20).
