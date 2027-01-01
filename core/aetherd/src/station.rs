@@ -2280,9 +2280,17 @@ impl<P: Ptt> Station<P> {
         // others getting tries whose tone part both bandwidths read
         let now = self.now();
         let mut heard_db = self.heard_lately(remote, now);
-        if self.engine.quick_tries_for(heard_db) && !self.quick_tries_heard(remote, now) {
+        let quick_heard = self.quick_tries_heard(remote, now);
+        if self.engine.quick_tries_for(heard_db) && !quick_heard {
             heard_db = None;
         }
+        // and the quick tries before the both-ways ones to a station not heard lately
+        // (ADR-0169) likewise
+        self.engine.set_quick_first_tries(if quick_heard {
+            self.config.link.quick_first_tries
+        } else {
+            0
+        });
         // through a digipeater, the station called is heard through it: how well it was read
         // directly says nothing of the relayed path, so the call's tries go as to one unheard
         if via.is_some() {
@@ -8762,7 +8770,14 @@ mod tests {
         // decodes the tone part after deciding and before keying. That is the same try, not a
         // second call; read as one, it raised the caller's learned gap 250 ms at every such
         // call (WD5EMA at KK4ODA-1: 75 → 325 → 575 ms over two sessions).
-        let mut air = Air::new(1.0, 0.0005);
+        // the both-ways try alone: quick tries before it would be answered first (ADR-0169)
+        let mut air = Air::with(1.0, 0.0005, |config| StationConfig {
+            link: GrantConfig {
+                quick_first_tries: 0,
+                ..config.link
+            },
+            ..config
+        });
         air.a.connect("KK4XYZ").expect("idle");
         let mut heard = 0;
         air.run(40.0, |a, b| a.connected() && b.connected());
@@ -9203,14 +9218,19 @@ mod tests {
 
     #[test]
     fn the_burst_has_the_rms_the_tx_level_documents() {
-        // a call's first try to a station not heard is both ways (ADR-0126): an OFDM frame,
-        // whose RMS is what `tx_level` documents, then a tone frame, which goes out at the OFDM
-        // frames' peak — `tone::gain_db()` above their average
+        // a call's both-ways try to a station not heard (ADR-0126), here its first with no quick
+        // tries before it (ADR-0169): an OFDM frame, whose RMS is what `tx_level` documents,
+        // then a tone frame, which goes out at the OFDM frames' peak — `tone::gain_db()` above
+        // their average
         let mut station = Station::new(
             StationConfig {
                 callsign: "W4ODA".to_owned(),
                 wait_for_clear: false,
                 tx_level: 0.25,
+                link: GrantConfig {
+                    quick_first_tries: 0,
+                    ..GrantConfig::default()
+                },
                 ..StationConfig::default()
             },
             NullPtt::default(),

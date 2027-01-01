@@ -18,7 +18,7 @@ from aether_model.link.frames import (
     caller_code,
     is_acceptance,
 )
-from aether_model.link.granted import LEVELS_S, GrantConfig, GrantedEngine, State
+from aether_model.link.granted import QUICK_FIRST_TRIES, GrantConfig, GrantedEngine, State
 from aether_model.link.harness import bandwidth_capabilities, phy_timing
 from aether_model.link.phy import Container, TxFrame
 from aether_model.link.sim import TwoStationSim, control_thresholds_for
@@ -32,12 +32,14 @@ def _pair(
     *,
     seed: int = 17,
     pause_s: float = PAUSE_S,
+    quick: int = QUICK_FIRST_TRIES,
 ) -> tuple[GrantedEngine, GrantedEngine, TwoStationSim]:
     timing = phy_timing(air.params)
 
     def config() -> GrantConfig:
         cfg = GrantConfig(max_mode=air.n_rungs - 1, capabilities=bandwidth_capabilities(air.params))
         cfg.call_pause_s = pause_s
+        cfg.quick_first_tries = quick
         return cfg
 
     a = GrantedEngine("W4ODA", timing, config(), seed=seed)
@@ -84,7 +86,7 @@ def test_an_acceptance_is_told_from_every_session_control_frame() -> None:
 @pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
 @pytest.mark.parametrize(
     ("heard", "plan"),
-    [(None, "HH"), (15.0, "CCCS"), (-14.0, "SS")],
+    [(None, "CCCHH"), (15.0, "CCCS"), (-14.0, "SS")],
     ids=["unheard", "strong", "weak"],
 )
 def test_a_call_connects_and_the_called_station_knows_who_called(
@@ -104,12 +106,13 @@ def test_a_call_connects_and_the_called_station_knows_who_called(
 
 @pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
 @pytest.mark.parametrize("heard", [None, 15.0, -14.0], ids=["unheard", "strong", "weak"])
-def test_a_call_nobody_hears_holds_the_channel_22_5_s_at_most(
+def test_a_call_nobody_hears_holds_the_channel_30_s_at_most(
     air: AirInterface, heard: float | None
 ) -> None:
     """ADR-0126 §7.2, R1′: the pause before the last try is silence, not channel time; §9: it
     has a random part of up to that try's length on top of its 15 s; §10: the last try grants
-    the top gap level, so its listening is that level (2 s) longer."""
+    the top gap level, so its listening is that level (2 s) longer. ADR-0169: a call to a station
+    not heard lately starts with quick tries, and holds the channel 30 s at most."""
     a, b, sim = _pair(air, -60.0)
     a.connect("KK4XYZ", heard_db=heard)
     t, pause = 0.0, 0.0
@@ -120,8 +123,8 @@ def test_a_call_nobody_hears_holds_the_channel_22_5_s_at_most(
             pause = a._call_jitter
     last_try = a._try_s(a._call_plan[-1])
     assert PAUSE_S <= pause <= PAUSE_S + last_try
-    assert t <= 40.0 + last_try
-    assert t - pause <= 22.5 + LEVELS_S[-1]
+    assert t <= 30.0 + PAUSE_S + last_try
+    assert t - pause <= (34.0 if heard is None else 24.5)
     assert b.state is State.IDLE
     assert sim.radiated(1) == []
     tries = sim.radiated(0)
@@ -136,8 +139,8 @@ def test_a_both_ways_try_is_accepted_in_ofdm_only_when_read_well(
 ) -> None:
     """ADR-0126 §7: at −2 dB the OFDM part decodes (its threshold is −5.1 dB on the AWGN
     table) but is read under 6 dB over the OFDM control threshold, so the acceptance goes on the
-    floor."""
-    a, b, sim = _pair(WIDE, snr_db)
+    floor. (Both-ways tries alone: a quick try's acceptance is always OFDM.)"""
+    a, b, sim = _pair(WIDE, snr_db, quick=0)
     a.connect("KK4XYZ")
     assert _until_connected(sim, a, b) is not None
     first = sim.radiated(1)[0]
@@ -158,8 +161,9 @@ def test_data_follows_a_call_intact() -> None:
 
 @pytest.mark.parametrize("tries", [2, 6, 8, 10, 15])
 def test_the_number_of_tries_is_the_setting(tries: int) -> None:
-    """ADR-0126 §7.4: N both-ways tries, N floor tries, or three quick tries and N−1 floor
-    tries; a call nobody hears goes every one, with the pause before the last."""
+    """ADR-0126 §7.4: N floor tries, or three quick tries and N−1 floor tries; ADR-0169: three
+    quick tries and N both-ways tries; a call nobody hears goes every one, with the pause before
+    the last."""
     a, b, sim = _pair(WIDE, -60.0)
     a.cfg.call_tries = tries
     a.connect("KK4XYZ", heard_db=-14.0)
@@ -173,12 +177,12 @@ def test_the_number_of_tries_is_the_setting(tries: int) -> None:
     sim.run(until=t + 1.0)
     first = len(sim.radiated(0))
     a.connect("KK4XYZ")
-    assert a._call_plan == "H" * tries
+    assert a._call_plan == "C" * QUICK_FIRST_TRIES + "H" * tries
     t = sim.t
     while a.state is not State.IDLE and t < 600.0:
         t += 0.5
         sim.run(until=t)
-    assert len(sim.radiated(0)) - first == tries
+    assert len(sim.radiated(0)) - first == QUICK_FIRST_TRIES + tries
     assert b.state is State.IDLE
 
 
@@ -192,7 +196,7 @@ def _ofdm_control_lost(frame: TxFrame) -> float:
 def test_a_both_ways_try_heard_again_is_answered_on_the_floor() -> None:
     """ADR-0126 §9: a called station that hears the same both-ways try again knows its OFDM
     acceptance was lost, and answers on the floor."""
-    a, b, sim = _pair(WIDE, 15.0)
+    a, b, sim = _pair(WIDE, 15.0, quick=0)
     sim.frame_snr_offset = _ofdm_control_lost
     a.connect("KK4XYZ")
     assert a._call_plan == "HH"
@@ -242,7 +246,7 @@ def test_two_callers_draw_their_pauses_apart() -> None:
         a, _, sim = _pair(WIDE, -60.0, seed=seed)
         a.connect("KK4XYZ")
         t = 0.0
-        while a._connect_tries < 1 or "connect" not in a._deadlines:
+        while a._connect_tries < len(a._call_plan) - 1 or "connect" not in a._deadlines:
             t += 0.1
             sim.run(until=t)
         pauses.add(round(a._call_jitter, 3))

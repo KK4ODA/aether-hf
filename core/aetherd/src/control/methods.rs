@@ -3249,12 +3249,14 @@ mod tests {
             json!({"remote": "KK4XYZ", "tries": 4}),
         );
         assert!(response.ok, "{response:?}");
-        assert_eq!(response.result.expect("result")["tries"], 4);
+        // the answer counts every try the call radiates: ADR-0169's quick tries and the four asked
+        let quick = aether_link::QUICK_FIRST_TRIES;
+        assert_eq!(response.result.expect("result")["tries"], quick + 4);
         assert!(call(&mut station, "abort", json!({})).ok);
         let response = call(&mut station, "connect", json!({"remote": "KK4XYZ"}));
         assert_eq!(
             response.result.expect("result")["tries"],
-            StationConfig::default().link.call_tries,
+            quick + StationConfig::default().link.call_tries,
             "without it, Setup's"
         );
     }

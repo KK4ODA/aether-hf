@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from aether_model.frame.modes import WIDE
-from aether_model.link.granted import GrantConfig, GrantedEngine, State
+from aether_model.link.granted import QUICK_FIRST_TRIES, GrantConfig, GrantedEngine, State
 from aether_model.link.harness import (
     PhyBridge,
     bandwidth_capabilities,
@@ -82,9 +82,9 @@ def test_the_bridge_leaves_room_for_a_control_burst_read_as_data() -> None:
 @pytest.mark.parametrize("params", [WIDE_2300, NARROW_500], ids=["2300", "500"])
 def test_real_phy_session_on_the_tone_floor(params: object) -> None:
     """At −14 dB (3 kHz, the OFDM frames' reference) nothing but the tone floor (ADR-0013)
-    carries a frame on either air: the call's first try is both ways, its OFDM part then tone-24
-    (ADR-0126), the tone part is answered, and the session runs data and acknowledgements on tone
-    frames through the real modem."""
+    carries a frame on either air: the call's three quick tries go unread (ADR-0169), then its
+    first both-ways try, its OFDM part then tone-24 (ADR-0126), is answered on its tone part, and
+    the session runs data and acknowledgements on tone frames through the real modem."""
     timing = phy_timing(params)  # type: ignore[arg-type]
     a = GrantedEngine("W4ODA", timing, seed=1)
     b = GrantedEngine("KK4XYZ", timing, seed=2)
@@ -99,8 +99,10 @@ def test_real_phy_session_on_the_tone_floor(params: object) -> None:
     # the call both ways, answered at once on its floor part; everything after it on the floor
     air = sim.bridge.modem.air
     sent = sim.bridge.modes_sent
-    assert sent[:2] == [a.robust_mode(False), 0] and a.stats.frames_sent > 0, sent
-    assert set(sent[2:]) <= set(range(air.floor_modes)), sent
+    quick = [a.robust_mode(False)] * QUICK_FIRST_TRIES  # ADR-0169's quick tries, unread
+    both = len(quick) + 2
+    assert sent[:both] == [*quick, a.robust_mode(False), 0] and a.stats.frames_sent > 0, sent
+    assert set(sent[both:]) <= set(range(air.floor_modes)), sent
 
 
 def test_real_phy_probe_reports_both_directions(timing: object) -> None:

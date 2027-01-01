@@ -28,7 +28,7 @@ pub use frames::{
 };
 pub use granted::{
     Action, CALLER_IDENTIFIED, DataHeard, GrantConfig, GrantStats, GrantedEngine, IdentifyBy,
-    LadderRung, MAX_CALL_TRIES, ProbeResult, State, rate_controller_for,
+    LadderRung, MAX_CALL_TRIES, ProbeResult, QUICK_FIRST_TRIES, State, rate_controller_for,
 };
 pub use phy::{Container, HarqBuffer, PhyTiming, SoftFrame, TxFrame};
 pub use rate::{AWGN_THRESHOLD_DB, FrameOutcome, RateController, usable_modes};

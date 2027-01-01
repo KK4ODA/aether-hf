@@ -229,6 +229,10 @@ pub const SAME_TRY_S: f64 = 0.5;
 /// to last (`call_s`, ADR-0129) is given.
 pub const MAX_CALL_TRIES: usize = 15;
 
+/// Quick tries (the OFDM call alone) before the both-ways tries of a call to a station not heard
+/// lately (ADR-0169): a scanning gateway's visit or a good path takes one within ten seconds.
+pub const QUICK_FIRST_TRIES: usize = 3;
+
 /// A call's own try count is 1 to [`MAX_CALL_TRIES`] (ADR-0126 §12): the daemon brings a host
 /// program's `RETRIES` into that range before it calls.
 fn check_tries(tries: Option<usize>) -> Result<(), &'static str> {
@@ -372,6 +376,9 @@ pub struct GrantConfig {
     /// ([`GrantedEngine::connect_heard`]), with no random wait; the acceptance is a control frame
     /// ([`AcceptFrame`]).
     pub call_tries: usize,
+    /// The quick tries before the both-ways ones of a call to a station not heard lately
+    /// (ADR-0169), [`QUICK_FIRST_TRIES`]. Tests of the both-ways try set it to 0.
+    pub quick_first_tries: usize,
     /// A call's silent pause before its plan's last try, so that two tries do not fall
     /// in one slow fade (ADR-0126 §7), and a random part of up to that try's length on top, so
     /// that two callers who met on one try seldom meet on the next (§9). The caller neither keys
@@ -540,6 +547,7 @@ impl Default for GrantConfig {
             max_burst_s: None,
             max_retries: 8,
             call_tries: 2,
+            quick_first_tries: QUICK_FIRST_TRIES,
             call_pause_s: 15.0,
             call_answer_margin_db: 6.0,
             disc_retries: 3,
@@ -1918,6 +1926,17 @@ impl GrantedEngine {
         self.call_plan.len()
     }
 
+    /// The quick tries a call to a station not heard lately starts with (ADR-0169): the plan's
+    /// leading `C` tries when both-ways tries follow them, 0 otherwise.
+    #[must_use]
+    pub fn call_quick_tries(&self) -> usize {
+        if self.call_plan.contains(&b'H') {
+            self.call_plan.iter().take_while(|&&k| k == b'C').count()
+        } else {
+            0
+        }
+    }
+
     /// The tries of the call under way, or of the last one: `C`, `S` and `H` (ADR-0126 §2.2).
     #[must_use]
     pub fn call_plan(&self) -> &[u8] {
@@ -2697,6 +2716,13 @@ impl GrantedEngine {
     /// call or acceptance declares.
     pub const fn set_turnaround_s(&mut self, seconds: f64) {
         self.config.turnaround_s = seconds;
+    }
+
+    /// The quick tries of the next call to a station not heard lately (ADR-0169): the
+    /// station sets 0 for a 500 Hz call to a station not heard running 500 Hz lately, whose
+    /// quick tries a 2 300 Hz listener could not read (ADR-0126 §11).
+    pub fn set_quick_first_tries(&mut self, tries: usize) {
+        self.config.quick_first_tries = tries;
     }
 
     /// The tries of the next call (ADR-0126 §7.4): the operator's setting, live.
@@ -3714,10 +3740,12 @@ impl GrantedEngine {
         self.send_connect();
     }
 
-    /// A call's tries (ADR-0126 §2.3, §7.4), `call_tries` of them unless `tries` says:
-    /// both-ways tries when the station called was not heard lately; three quick tries and one
-    /// fewer floor try when it was heard strong; floor tries when it was heard weak. With two:
-    /// H H, C C C S, S S.
+    /// A call's tries (ADR-0126 §2.3, §7.4), `call_tries` of them unless `tries` says: when
+    /// the station called was not heard lately, `quick_first_tries` quick tries and then that
+    /// many both-ways tries (ADR-0169: a scanning gateway or a good path answers a quick try
+    /// within seconds, a weak one the tone parts after); three quick tries and one fewer floor
+    /// try when it was heard strong; floor tries when it was heard weak. With two: C C C H H,
+    /// C C C S, S S.
     fn plan_for(&self, heard_db: Option<f64>, tries: Option<usize>) -> Vec<u8> {
         let n = tries.unwrap_or(self.config.call_tries).max(1);
         if self.timing.floor_modes == 0 {
@@ -3727,7 +3755,9 @@ impl GrantedEngine {
             return vec![b'S'; n];
         }
         let Some(heard) = heard_db else {
-            return vec![b'H'; n];
+            let mut plan = vec![b'C'; self.config.quick_first_tries];
+            plan.extend(std::iter::repeat_n(b'H', n));
+            return plan;
         };
         if heard >= self.ctl_threshold() + self.config.call_answer_margin_db {
             let mut plan = vec![b'C'; 3];
@@ -6922,12 +6952,12 @@ mod tests {
         engine
             .connect_lasting("KK4XYZ", None, None, None, Some(4))
             .expect("idle");
-        assert_eq!(engine.call_tries_planned(), 4);
+        assert_eq!(engine.call_tries_planned(), QUICK_FIRST_TRIES + 4);
         engine.abort();
         engine
             .connect_lasting("KK4XYZ", None, None, None, Some(1))
             .expect("idle");
-        assert_eq!(engine.call_tries_planned(), 1);
+        assert_eq!(engine.call_tries_planned(), QUICK_FIRST_TRIES + 1);
         assert_eq!(engine.tries_lasting(Some(1.0), None, Some(4)), 4);
         assert_eq!(
             engine.tries_lasting(None, None, None),

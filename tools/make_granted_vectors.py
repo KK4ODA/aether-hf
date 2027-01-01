@@ -125,6 +125,7 @@ def config_doc(c: GrantConfig) -> dict[str, Any]:
         "max_burst_s": bits(c.max_burst_s),
         "max_retries": c.max_retries,
         "call_tries": c.call_tries,
+        "quick_first_tries": c.quick_first_tries,
         "call_pause_s": bits(c.call_pause_s),
         "call_answer_margin_db": bits(c.call_answer_margin_db),
         "disc_retries": c.disc_retries,

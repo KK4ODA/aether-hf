@@ -55,6 +55,7 @@ from aether_model.link.frames import (
 from aether_model.link.granted import (
     DECODE_BUDGET_S,
     KEY_S,
+    QUICK_FIRST_TRIES,
     READABLE_ALONE_RVS,
     SLACK_S,
     Event,
@@ -477,8 +478,9 @@ def test_a_call_reaches_a_station_that_decodes_late(air: str) -> None:
     """A called station whose receiver reports 1.35 s after a frame ends, keying as late as
     the protocol allows, misses a floor try's acceptance slot at level 0; the call's last try
     grants the top level and reaches it (ADR-0126 §10). A both-ways try reaches it at once: its
-    OFDM part is decoded while its floor part is still on the air."""
-    for heard, tries in ((-14.0, 2), (None, 1)):
+    OFDM part is decoded while its floor part is still on the air. The quick tries before it
+    (ADR-0169) miss the slot as a floor try does."""
+    for heard, tries in ((-14.0, 2), (None, QUICK_FIRST_TRIES + 1)):
         a, b = _pair(AIRS[air], latency=KEY_S)
 
         def latency(rx: int, frame: TxFrame, _end: float) -> float:
@@ -674,7 +676,8 @@ def test_answers_go_on_the_floor_while_recent_slots_went_silent(air: str) -> Non
     size = 6000 if air == "2300" else 3000
 
     def run(memory: int) -> tuple[int, float]:
-        a, b = _pair(AIRS[air], floor_answer_memory=memory, hold_unknown=False)
+        # measured with the call's first try both ways (before ADR-0169): the plan moves the draws
+        a, b = _pair(AIRS[air], floor_answer_memory=memory, hold_unknown=False, quick_first_tries=0)
         rng = random.Random(7)
 
         def bursts(frame: TxFrame) -> float:
@@ -2520,7 +2523,7 @@ def test_a_measurement_silent_twice_is_recorded_as_nothing_decoded() -> None:
 def test_a_disconnect_that_drains_nothing_leaves_at_the_next_opportunity() -> None:
     """The Test's last queued bytes are its ladder's filler, which nobody reads: it closes with
     no drain, and the master says what it left (ADR-0076)."""
-    a, b = _pair(NARROW)
+    a, b = _pair(NARROW, quick_first_tries=0)  # the times below, before ADR-0169
     sim = TwoStationSim(a, b, snr_db=-2.0, seed=33)
     message = _message(random.Random(33), 2000)
     a.connect("KK4XYZ")

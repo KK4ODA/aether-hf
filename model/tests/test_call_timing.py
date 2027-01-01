@@ -10,7 +10,13 @@ import itertools
 import pytest
 
 from aether_model.frame.modes import NARROW, WIDE, AirInterface
-from aether_model.link.granted import MAX_CALL_TRIES, GrantConfig, GrantedEngine, State
+from aether_model.link.granted import (
+    MAX_CALL_TRIES,
+    QUICK_FIRST_TRIES,
+    GrantConfig,
+    GrantedEngine,
+    State,
+)
 from aether_model.link.harness import bandwidth_capabilities, phy_timing
 from aether_model.link.sim import TwoStationSim, control_thresholds_for
 
@@ -98,7 +104,7 @@ def test_a_call_asked_to_last_makes_the_fewest_tries_that_do(call_s: float) -> N
     fewer = a.call_offsets(a._plan_for(None, n - 1))
     assert n == a.cfg.call_tries or fewer[-2] - fewer[0] < call_s
     tried, _ = _call_nobody_answers(a, sim, None, call_s=call_s)
-    assert len(tried) == n
+    assert len(tried) == QUICK_FIRST_TRIES + n  # ADR-0169: the quick tries come first
     assert tried[-2] - tried[0] >= call_s - 1e-6
 
 
@@ -143,21 +149,22 @@ def test_a_call_given_its_own_tries_makes_them_whatever_the_setting(
     air: AirInterface, tries: int
 ) -> None:
     """ADR-0126 §12: a host program's ``RETRIES`` is the call's own count, in place of
-    ``call_tries``, fewer as well as more."""
+    ``call_tries``, fewer as well as more; ADR-0169: the count is of both-ways tries, after the
+    quick ones."""
     a, _, sim = _pair(air, call_tries=6)
     first = len(sim.radiated(0))
     a.connect("KK4XYZ", tries=tries)
-    assert len(a._call_plan) == tries
+    assert len(a._call_plan) == QUICK_FIRST_TRIES + tries
     t = sim.t
     while a.state is not State.IDLE and t < sim.t + 400.0:
         t += 0.05
         sim.run(until=t)
     assert a.state is State.IDLE
     tried = sim.radiated(0)[first:]
-    assert len(tried) == tries
+    assert len(tried) == QUICK_FIRST_TRIES + tries
     # the next call is the setting's again
     a.connect("KK4XYZ")
-    assert len(a._call_plan) == 6
+    assert len(a._call_plan) == QUICK_FIRST_TRIES + 6
 
 
 def test_a_call_asked_to_last_counts_up_from_its_own_tries() -> None:

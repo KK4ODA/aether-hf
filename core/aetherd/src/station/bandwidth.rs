@@ -976,9 +976,11 @@ impl<P: Ptt> Station<P> {
     /// Not for a call asked to last (ADR-0129): its station scans its channels, and an unanswered
     /// try says it was elsewhere, not that it runs 500 Hz. A scanning gateway's caller fell back
     /// after four tries and lost the rest of its call to the gateway's visits.
+    /// The quick tries a call to a station not heard lately starts with (ADR-0169) count for
+    /// nothing here: four both-ways tries still go first.
     fn narrow_after_tries(&self) -> Option<usize> {
-        (!self.call_lasting && self.engine.call_tries_planned() > NARROW_AFTER_TRIES)
-            .then_some(NARROW_AFTER_TRIES)
+        let after = NARROW_AFTER_TRIES + self.engine.call_quick_tries();
+        (!self.call_lasting && self.engine.call_tries_planned() > after).then_some(after)
     }
 
     /// Whether the station could move to another bandwidth now.
