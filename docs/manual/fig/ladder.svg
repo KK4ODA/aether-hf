@@ -106,7 +106,7 @@
 <circle cx="924.2" cy="45.5" r="5.5" fill="#0f766e" stroke="#ffffff" stroke-width="1.5"/>
 <text xml:space="preserve" x="923.2" y="35.5" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="650" fill="#0f766e" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">25</text>
 <text xml:space="preserve" x="934.2" y="49.5" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f766e" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">2300 Hz</text>
-<path d="M 130.9 404 L 163.1 375.9 L 219.9 352.5 L 244.5 327.3 L 280.5 313.4 L 392.2 299.8 L 422.5 278.5 L 450.9 269.2 L 488.8 248.7 L 528.5 229.6 L 556.9 221 L 621.3 201.9 L 657.3 194.2 L 687.6 187.3" fill="none" stroke="#b45309" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 130.9 404 L 163.1 375.9 L 219.9 352.5 L 244.5 327.3 L 280.5 313.4 L 392.2 299.8 L 422.5 278.5 L 450.9 269.2 L 488.8 248.7 L 528.5 229.6 L 556.9 221 L 621.3 201.9 L 657.3 194.2 L 687.6 187.3 L 769 163.6 L 825.8 153.7" fill="none" stroke="#b45309" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="130.9" cy="404" r="5.5" fill="#b45309" stroke="#ffffff" stroke-width="1.5"/>
 <text xml:space="preserve" x="130.9" y="421" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="650" fill="#b45309" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">0</text>
 <circle cx="163.1" cy="375.9" r="5.5" fill="#b45309" stroke="#ffffff" stroke-width="1.5"/>
@@ -137,7 +137,11 @@
 <text xml:space="preserve" x="657.3" y="211.2" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="650" fill="#b45309" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">13</text>
 <circle cx="687.6" cy="187.3" r="5.5" fill="#b45309" stroke="#ffffff" stroke-width="1.5"/>
 <text xml:space="preserve" x="687.6" y="204.3" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="650" fill="#b45309" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">14</text>
-<text xml:space="preserve" x="697.6" y="191.3" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#b45309" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">500 Hz</text>
+<circle cx="769" cy="163.6" r="5.5" fill="#b45309" stroke="#ffffff" stroke-width="1.5"/>
+<text xml:space="preserve" x="769" y="180.6" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="650" fill="#b45309" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">15</text>
+<circle cx="825.8" cy="153.7" r="5.5" fill="#b45309" stroke="#ffffff" stroke-width="1.5"/>
+<text xml:space="preserve" x="825.8" y="170.7" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="650" fill="#b45309" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">16</text>
+<text xml:space="preserve" x="835.8" y="157.7" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#b45309" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">500 Hz</text>
 <circle cx="130" cy="500" r="5.5" fill="#1e293b" stroke="#ffffff" stroke-width="1.5"/>
 <text xml:space="preserve" x="142" y="504" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="start">a rung the link uses (its number beside it)</text>
 <circle cx="470" cy="500" r="5" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>

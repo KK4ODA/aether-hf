@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.115.0 |
+| **Version** | 1.116.0 |
 | **Updated** | 2027-01-01 |
 | **Describes** | Aether 0.3.0-beta.44 |
 | **Licence** | CC BY 4.0 |
@@ -1586,9 +1586,12 @@ the fast ones need a clean path.
   answers, turnarounds and repeated frames take their share.
 - A rung marked **Never** is never asked for: another rung carries as much data from less signal.
   The Test session's ladder skips it too.
-- Rungs 20 to 25, marked *dense*, need both stations to have Aether 0.3.0-beta.24 or later at
-  2300 Hz. The call and its answer settle it. With an older station the link ends at rung 19,
-  and rungs 17 to 19, marked **Older stations**, are the ones it climbs through.
+- Rungs 20 to 25 at 2300 Hz, and 15 and 16 at 500 Hz, are marked *dense*. At 500 Hz those two
+  go only on a steady path, in the layout below.
+- On a steady path the OFDM rungs below them change their layout: fewer pilot tones, each frame
+  carrying 29 to 31 % more data at 2300 Hz and 20 to 24 % more at 500 Hz, in the same time. Each station asks for it when the other
+  station's signal moves slowly (a Doppler spread of 3 Hz or less), and goes back when it moves
+  faster. The rung numbers stay the same.
 - The top four use 256-QAM, which packs eight bits into each tone. They need a clean chain as
   well as a strong signal: no ALC, no clipping, and a receive level that is not too high.
 
@@ -1617,9 +1620,9 @@ The tables below are made from the modem's own figures every time the manual is 
 | 14 | `QAM16-1/2` | OFDM | 2,186 bit/s | +6 dB | Yes |
 | 15 | `QAM16-2/3` | OFDM | 2,930 bit/s | +9 dB | Yes |
 | 16 | `QAM16-3/4` | OFDM | 3,302 bit/s | +10 dB | Yes |
-| 17 | `QAM64-2/3` | OFDM | 4,417 bit/s | +14 dB | Older stations |
-| 18 | `QAM64-3/4` | OFDM | 4,972 bit/s | +16 dB | Older stations |
-| 19 | `QAM64-5/6` | OFDM | 5,533 bit/s | +17 dB | Older stations |
+| 17 | `QAM64-2/3` | OFDM | 4,417 bit/s | +14 dB | Never |
+| 18 | `QAM64-3/4` | OFDM | 4,972 bit/s | +16 dB | Never |
+| 19 | `QAM64-5/6` | OFDM | 5,533 bit/s | +17 dB | Never |
 | 20 | `QAM64-2/3 dense` | OFDM | 5,655 bit/s | +14 dB | Yes |
 | 21 | `QAM64-3/4 dense` | OFDM | 6,368 bit/s | +15 dB | Yes |
 | 22 | `QAM256-2/3 dense` | OFDM | 7,560 bit/s | +18 dB | Yes |
@@ -1650,6 +1653,8 @@ The tables below are made from the modem's own figures every time the manual is 
 | 12 | `QAM64-2/3` | OFDM | 805 bit/s | +7 dB | Yes |
 | 13 | `QAM64-3/4` | OFDM | 911 bit/s | +9 dB | Yes |
 | 14 | `QAM64-5/6` | OFDM | 1,017 bit/s | +10 dB | Yes |
+| 15 | `QAM256-3/4 dense` | OFDM | 1,488 bit/s | +15 dB | Yes |
+| 16 | `QAM256-7/8 dense` | OFDM | 1,746 bit/s | +18 dB | Yes |
 
 <!-- /generated -->
 
@@ -2748,3 +2753,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.113.0 | 2026-12-31 | [Step 4](#step-4-modem-settings)'s **Answer gap**: a learned gap comes down a quarter second a clean session, until one step above the longest gap the station's answer was lost at. KK4ODA-1 had kept 1950 ms for a station that needed none for three weeks. |
 | 1.114.0 | 2026-12-31 | [The header](#the-header): every box one height and its words one size; the Modem light is green while connected; the programs' chip uses short names (*✓ Gateway KK4ODA-1*, *✓ RadioPost*, *External*) and is never cut short; the header gives up its least needed words first, measured, as the window narrows. |
 | 1.115.0 | 2027-01-01 | [Call](#call)'s **Connect** and [Step 4](#step-4-modem-settings)'s **Call tries**: a call to a station not heard lately makes three quick tries first (ADR-0169), which reach a gateway that scans its channels in about 6 s where the full tries took 11. **Call tries** counts the full tries. |
+| 1.116.0 | 2027-01-01 | [The rungs](#16-speeds-the-rungs) for link protocol 14 (ADR-0170): two rungs at the top of the 500 Hz ladder, the layout with fewer pilots on a steady path, and rungs 17 to 19 at 2300 Hz never asked for, since every station that connects has the dense rungs. |
