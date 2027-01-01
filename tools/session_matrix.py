@@ -992,7 +992,7 @@ def start(run: Run, daemon_a: Path, daemon_b: Path) -> None:
                 answer_gap_ms=int(cfg.get("answer_gap_ms", 0)),
                 max_mode=int(
                     cfg.get(
-                        "max_mode", 14 if cfg.get("bandwidth", sc.get("bandwidth")) == 500 else 19
+                        "max_mode", 16 if cfg.get("bandwidth", sc.get("bandwidth")) == 500 else 19
                     )
                 ),
                 control=control,
