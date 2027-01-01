@@ -963,3 +963,81 @@ Facundo with its trace.
 - **P8, no radiated overlap** in any arm D run.
 
 Nothing is merged or released.
+
+### 16.1 Result (2027-01-01): P1 at WGN +30, P4, P7 and P8 pass; P2, P3 and P5 miss by their letter
+
+The 500 Hz part nearly doubles beta.40 on a clean strong path and gains a third to two fifths on
+fading paths, but on the harness it costs on the weak end. WGN +30 passes P1; MPG +10 is 7 %
+short of it and MPP 0 35 % short. One weak VarAC scenario fails P2. The longer transmissions
+make OFDM rung 5 look better than the tone floor to the rate controller, and on that path rung 5
+decodes about a third of its frames.
+
+**What ran.** Arm D is beta.40 with `combined-beta40.patch` (this change in it) and
+`AETHER_LAYOUT=d12,reply,narrow,jump`; arm B is beta.40. As built:
+
+* `narrow` offers `CAP_FAST` on the 500 Hz air (12-frame transmissions, the fast control-frame
+  format) and keeps a left session's fast format until the leave is over (`left_fast`);
+* `jump`: from a floor rung the rate controller tries the usable OFDM rung above valued highest
+  by its estimate (`RateController::with_floor_jump`). The first build valued it by its loss-free
+  figure and tried 64-QAM ⅚ first; 24 frames, none decoded;
+* with `d12` too, 500 Hz rungs 5–14 get grid twins on `NARROW_GRID` (ADR-0164's pattern on the
+  12 carriers, full pilot symbols 0 and 16; 3 pilots a symbol against LONG's 4; ×1.20 bytes a
+  frame, 137 to 165 B at rung 14), named by their own 16-chip sequences (correlation bound 0.5:
+  forty such sequences cannot meet 0.45) that a receiver looks for only once its station asked
+  for the grid; and two rungs above the ladder that only the grid has, 15 and 16 (256-QAM ¾
+  and ⅞, 199 and 233 B), empty until the grid is asked for, their AWGN points estimated (the
+  2 300 Hz dense ones less 5.2 dB). The rules check reads rungs 15 and 16 as rung 14's spectrum
+  until they are measured (P5 below). The §13 Doppler switch decides the grid at 500 Hz as at
+  2 300 Hz.
+
+Found and fixed on the way: a slave aborting a 500 Hz fast session keyed its DISC over the
+master (beta.40's fault, fixed on master as beta.42 by its own thread); the capabilities answer
+indexed the 500 Hz threshold table past its 15 entries and crashed both daemons as a host
+program attached; and the harness writes `max_mode = 14` for a 500 Hz station, which kept rungs
+15 and 16 off until the driver set 16 (`bench/lockstep.py --max-mode`).
+
+**P1, provisional** (lockstep trial, 5 seeds, cap 16; beta.40's rows the same trial):
+
+| Point | Arm D | beta.40 | Ratio | Line | S:N measured D / B |
+|---|---|---|---|---|---|
+| WGN +30 | 10,408 | 5,387 | ×1.93 | 10,074: pass | 29.95 / 30.0 |
+| MPG +10 | 3,574 | 2,526 | ×1.41 | 3,838: 7 % short | 10.5 / 10.7 |
+| MPP 0 | 889 | 801 | ×1.11 | 1,375: 35 % short | 1.3 / 5.2 |
+
+The steps one at a time, same points: 12-frame transmissions alone MPP 0 746 (×0.93); with the
+floor step 771 (×0.96), MPG +10 2,950 (×1.17), WGN +30 6,271 (×1.16); with the twins 837, 3,365,
+7,548; with rungs 15 and 16 as above.
+
+**P2, weak end.** MPP −10: 404 against 405 B/min (×1.00). Scenarios, 3 draws an arm (median air
+D / B, s): `40m-drifting-rig` 387/385, `40m-wle-p2p` 154/178, `80m-asymmetric` 258/268,
+`80m-capture-skips` 325/314 (×1.04), `80m-floor-top-start` 331/304 (×1.09),
+`80m-local-rfi-ladder` 319/338, `80m-weak` 160/159, `80m-weak-both-ways-ladder` 342/348; message
+rates where measured equal or higher. `80m-varac-keyed-weak-file-500`: 1 of 3 draws pass (beta.40
+3 of 3). Taken apart on that scenario: 12-frame transmissions alone 3 of 3 but 287–295 s of its
+300 s for the 3,000 B message (beta.40 247–258 s); adding `d12` (with or without `jump`, with or
+without twins on rungs 5 and 6) 1 of 3. In every variant the sender puts 18–32 frames at OFDM
+rung 5, of which about a third decode, where beta.40 stays on the tone floor. The longer
+transmissions raise an OFDM rung's value per exchange in C1's prior; the harness's weak paths do
+not bear it out. Fails: one scenario short, two air times over ×1.03.
+
+**P3, survival.** Air D / B: flutter 241/277, NVIS disturbed 264/264, NVIS evening 334/370, AGC
+carrier outside 384/333 (×1.15), Trimode client vanishes 791/568 (D completed 3 of 3, beta.40
+1 of 3). No overlap. `80m-agc-carrier-outside-500` misses its 300 s budget in 1 of 3 draws on
+both builds (its known edge); by its letter the line fails there.
+
+**P4.** Every non-real-time 500 Hz scenario (37), arm D calling beta.40 and beta.40 calling arm
+D: 37 of 37 pass each way.
+
+**P5.** Measured as `tools/make_occupancy.py` does, 8 frames a rung: the 26 dB width of every grid
+rung is 697 Hz (limit 709, today's rungs the same 697): pass. The 99 % width is 498–510 Hz on the
+grid against 486–492 Hz on the long layout: the line asks for no wider, and it misses by up to
+18 Hz.
+
+**P6** was met by the brief's screen. **P7.** Every 2 300 Hz session of `air_identity` is byte for
+byte the same with and without `narrow,jump`; the three 500 Hz sessions differ, as they should.
+**P8.** 160 arm D runs, 0 radiated overlaps.
+
+Not measured: the real-time bench (P1's final reading), the air, and a fix for P2. The candidate
+is the rate controller's: a try of an OFDM rung from the floor sized by today's room, or a prior
+for OFDM at the weak end that the harness's paths bear out. That is the rate controller rule's
+territory and Facundo's call.

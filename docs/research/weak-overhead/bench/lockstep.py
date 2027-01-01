@@ -44,16 +44,17 @@ def gain_db(path: str) -> float:
     return float(cal["gain"][path]["gain_db"])
 
 
-def scenario(path: str, k: int, calls: tuple[str, str], noise: float | None, bw: int) -> str:
+def scenario(path: str, k: int, calls: tuple[str, str], noise: float | None, bw: int, max_mode: int | None = None) -> str:
     sender = "a" if k % 2 else "b"
     connect = "connect" if sender == "a" else "connect from=b"
     noise_line = "" if noise is None else f"noise_power = {noise!r}\n"
+    mm = "" if max_mode is None else f"max_mode = {max_mode}\n"
     return (
         f'name = "open-{bw}-{path}"\nseed = {100 * k}\nbandwidth = {bw}\n'
         f"seconds = {WINDOW_S + 400}\n"
         f'\n[path]\nionos = "{path}"\n{noise_line}'
-        f'\n[stations.a]\ncallsign = "{calls[0]}"\ntx_level = {TX_LEVEL}\n'
-        f'\n[stations.b]\ncallsign = "{calls[1]}"\ntx_level = {TX_LEVEL}\n'
+        f'\n[stations.a]\ncallsign = "{calls[0]}"\ntx_level = {TX_LEVEL}\n{mm}'
+        f'\n[stations.b]\ncallsign = "{calls[1]}"\ntx_level = {TX_LEVEL}\n{mm}'
         f'\n[script]\nsteps = ["{connect}", "window {sender} {WINDOW_S} {QUEUED}", "abort"]\n'
         "\n[expect]\nconnected = true\n"
     )
@@ -131,6 +132,7 @@ def main() -> int:
     ap.add_argument("--calls", default="W4ODA/KK4XYZ")
     ap.add_argument("--bw", type=int, default=2300)
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--max-mode", type=int, default=None)
     args = ap.parse_args()
     calls = tuple(args.calls.split("/"))
     lo, _, hi = args.seeds.partition("-")
@@ -172,7 +174,7 @@ def main() -> int:
             for k in seeds:
                 tag = f"{args.calls.replace('/', '-')}"
                 f = scen / f"open-{args.bw}-{path}-{snr:+g}-k{k}-{tag}.toml"
-                text = scenario(path, k, calls, noise, args.bw).replace(
+                text = scenario(path, k, calls, noise, args.bw, args.max_mode).replace(
                     f'name = "open-{args.bw}-{path}"',
                     f'name = "open-{args.bw}-{path}-{snr:+g}-k{k}-{tag}"',
                 )
