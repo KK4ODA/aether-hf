@@ -1024,6 +1024,9 @@ pub struct RegulatoryQuery {
     pub direction: Option<Direction>,
     /// The fastest rung, in place of the station's `max_mode`.
     pub rung: Option<usize>,
+    /// Another bandwidth than the one the station runs, hertz: the waveform judged is that
+    /// air's, up to the station's fastest rung there (a scan's channels, ADR-0129 §22).
+    pub bandwidth_hz: Option<usize>,
 }
 
 /// The dial frequency, asked of the radio now and then rather than on every frame.
@@ -7523,14 +7526,27 @@ impl<P: Ptt> Station<P> {
             s.sideband = q.sideband;
         }
         let direction = q.direction.unwrap_or_else(|| self.standing_direction());
-        let Some(air) = self.occupancy else {
+        let other = q.bandwidth_hz.filter(|&hz| hz != self.bandwidth_hz());
+        let occupancy = match other {
+            Some(hz) => crate::regulatory::occupancy::air(hz).ok(),
+            None => self.occupancy,
+        };
+        let Some(air) = occupancy else {
             return serde_json::json!({ "error": "nothing is measured for this air" });
         };
-        let top = q
-            .rung
-            .unwrap_or(self.config.link.max_mode)
-            .min(air.rungs.len() - 1);
-        let timing = self.engine.timing().clone();
+        let timing = match other.and_then(crate::station::bandwidth::params_for) {
+            Some(params) => crate::air::hf::phy_timing(params),
+            None => self.engine.timing().clone(),
+        };
+        // the station's fastest rung there, as the move to that air sets it (`top_rung`)
+        let max_mode = if other.is_some() {
+            self.config
+                .max_mode_setting
+                .unwrap_or(self.config.link.max_mode)
+        } else {
+            self.config.link.max_mode
+        };
+        let top = q.rung.unwrap_or(max_mode).min(air.rungs.len() - 1);
         let audio = envelope(air, &timing, top);
         let tx = Transmission {
             what: format!(

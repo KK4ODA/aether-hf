@@ -152,6 +152,8 @@ pub enum Why {
     /// This station's wider call went unanswered, and goes on in it (ADR-0058); the callsign
     /// called.
     Unanswered(String),
+    /// A scan's program named it for the channel the radio is on (ADR-0129 §22).
+    Scan,
 }
 
 impl Why {
@@ -162,6 +164,7 @@ impl Why {
             Self::Listening => "listening",
             Self::Call(_) => "call",
             Self::Calling(_) | Self::Unanswered(_) => "calling",
+            Self::Scan => "scan",
         }
     }
 }
@@ -192,6 +195,9 @@ pub(super) struct Bandwidth {
     /// heard and the SNR it was read at, the most recently heard last: what a call nobody
     /// answered is checked against (ADR-0057), and what chooses a capped call's tries (ADR-0126).
     heard_at: VecDeque<(String, f64, f64)>,
+    /// The bandwidth of the scan's channel the radio is on, when its program named one
+    /// (ADR-0129 §22): the station runs it there, and nothing takes it wider.
+    pub(super) scan_hz: Option<usize>,
 }
 
 impl Bandwidth {
@@ -205,12 +211,21 @@ impl Bandwidth {
             known: VecDeque::new(),
             mismatch: None,
             heard_at: VecDeque::new(),
+            scan_hz: None,
         }
     }
 
     /// The bandwidth the station should run when nothing holds it where it is.
     fn target_hz(&self) -> usize {
-        self.host_hz().unwrap_or(self.home_hz)
+        match self.scan_hz {
+            // a scan's channel holds its bandwidth; a program's own request narrower than it
+            // (a call to a 500 Hz station on a 2 300 Hz channel) is inside it, and holds
+            Some(scan) => match self.in_force() {
+                Some(request) if !request.listening && request.hz < scan => request.hz,
+                _ => scan,
+            },
+            None => self.host_hz().unwrap_or(self.home_hz),
+        }
     }
 
     /// The bandwidth of the request in force, if one is.
@@ -231,6 +246,9 @@ impl Bandwidth {
 
     /// Why a station that runs its target runs it: the request in force, or its own.
     fn why_for_target(&self) -> Why {
+        if self.scan_hz.is_some_and(|scan| scan == self.target_hz()) {
+            return Why::Scan;
+        }
         match self.in_force() {
             Some(request) if request.listening => Why::Listening,
             Some(_) => Why::Host,
@@ -307,6 +325,14 @@ impl<P: Ptt> Station<P> {
         let hz = if hz == 2750 { 2300 } else { hz };
         if params_for(hz).is_none() {
             return Err(format!("this modem runs 2300 or 500 Hz, not {hz}"));
+        }
+        if !listening
+            && let Some(scan) = self.bandwidth.scan_hz
+            && hz > scan
+        {
+            return Err(format!(
+                "the scan's channel here runs {scan} Hz: nothing wider is sent on it"
+            ));
         }
         if !listening && let Some(connection) = connection {
             self.note_bandwidth_asked(connection, hz);
@@ -1021,7 +1047,7 @@ impl<P: Ptt> Station<P> {
             // a request withdrawn may leave another in force at the same bandwidth: say whose
             if matches!(
                 self.bandwidth.why,
-                Why::Configured | Why::Host | Why::Listening
+                Why::Configured | Why::Host | Why::Listening | Why::Scan
             ) {
                 self.bandwidth.why = self.bandwidth.why_for_target();
             }
@@ -1120,6 +1146,7 @@ impl<P: Ptt> Station<P> {
             Why::Calling(call) => {
                 format!("calling {call}, which runs it; back to {from} Hz after the session")
             }
+            Why::Scan => "the scan's channel here runs it".to_owned(),
         };
         self.bandwidth.why = why;
         self.note("bandwidth", &format!("{from} Hz → {hz} Hz: {reason}"));
