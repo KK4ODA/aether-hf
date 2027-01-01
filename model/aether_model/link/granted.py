@@ -51,6 +51,7 @@ allow asks for a gap level in its answers.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import itertools
 import math
 import random
@@ -67,6 +68,7 @@ from aether_model.link.frames import (
     CAP_VIA,
     CONNECT_BODY_8_BYTES,
     FAST_MAX_DATA,
+    LONG_MAX_DATA,
     FAST_ROOMS,
     FM_PROTOCOL_BASE,
     FRAGMENT_HEADER,
@@ -265,6 +267,10 @@ RATE_KNOWN_AFTER_S = 30.0
 """How long this station's data must have been acknowledged before a disconnect trusts the
 session's rate to say what is queued cannot go within the drain (ADR-0135): sooner, the drain
 runs as ADR-0072 has it."""
+
+LAYOUT_DOPPLER_HZ = 3.0
+"""The Doppler pick at or under which a station asks for the grid (ADR-0170 §2): the grid's
+pilots see each carrier every third symbol, which follows a path turning at about 5 Hz."""
 
 SAME_TRY_S = 0.5
 """How close two ends of a call's try must be to be one try (ADR-0126 §13): a both-ways try's
@@ -821,6 +827,9 @@ class GrantedEngine:
         self._hold_until = 0.0
         """Nothing this station starts on its own — a call, a probe, a leaving DISC — or answers
         while idle keys before this: the last slot it granted may still be in use."""
+        self._tx_done_at = 0.0
+        """Where this station's last transmission's frames ended: a timed-out slave counts the
+        master's remaining tries from it (ADR-0170 §8)."""
         self._left: tuple[int, float, bool, bool] | None = None
         """A session this station has left: its number, until when its frames are answered,
         whether the other station's DISC ended it (then only a DISC is answered, with its
@@ -932,6 +941,18 @@ class GrantedEngine:
         """The readings of the last :attr:`GrantConfig.family_readings` frames of the other's
         decoded: the family this station asks for its control frames in goes by the weakest."""
         self.peer_capabilities = 0
+        self._layout_pick: float | None = None
+        """The highest Doppler pick on the other station's OFDM data frames read so far, until
+        this station decides its wish (ADR-0170 §2)."""
+        self._my_wish: bool | None = None
+        """This station's wish, decided once a session at its first transmission after a pick
+        (:meth:`_decide_wish`)."""
+        self._peer_wish = False
+        """The other station asked for the grid: this station's rungs with a twin go in it for
+        the rest of the session."""
+        if getattr(self, "_long_timing", None) is not None:
+            self.timing = self._long_timing  # the capacities before the grid's replaced them
+        self._long_timing: PhyTiming | None = None
         self._peer_turnaround_s = 0.0
         self._peer_identifier_s = 0.0
         self._peer_left = False
@@ -1346,7 +1367,8 @@ class GrantedEngine:
         known at the call, and the floor's frames are the longer, so the other station's
         reckoning covers either. 0 for a callsign that sends nothing."""
         n = len(identification_frames(call))
-        return math.ceil(n * self._ctl_s(True) * 2 - 1e-9) / 2
+        # the identification frames keep the floor's control frame in every session
+        return math.ceil(n * self.timing.control_frame_s_for(True) * 2 - 1e-9) / 2
 
     def _ident_for(self, call: str) -> float:
         length = self.cfg.identifiers.get(call.upper(), self.cfg.identifier_s)
@@ -1517,9 +1539,69 @@ class GrantedEngine:
         return bool(self.cfg.capabilities & self.peer_capabilities & CAP_FAST)
 
     @property
+    def _reply(self) -> bool:
+        """Whether this session's floor control frames go as the air's reply frame R1 and its
+        largest room is :data:`LONG_MAX_DATA` frames (ADR-0170 §1): a fast session on an air
+        that has R1 (the 2 300 Hz air). Idle, the session this station left, as :attr:`_fast`."""
+        return self._fast and self.timing.reply_control_s is not None
+
+    @property
+    def layout(self) -> bool:
+        """Whether this session's stations ask each other for the grid (ADR-0170 §2): a fast
+        session on an air with grid twins."""
+        return self._fast and bool(self.timing.grid_capacity)
+
+    @property
+    def grid_tx(self) -> bool:
+        """Whether this station's rungs with a twin go in the grid."""
+        return self._long_timing is not None
+
+    @property
+    def expects_grid(self) -> bool:
+        """Whether this station has asked the other for the grid, so grid twins may arrive: the
+        receiver looks for their chips only then."""
+        return self._wish_bit
+
+    @property
+    def _wish_bit(self) -> bool:
+        return self.layout and self._my_wish is True
+
+    def _decide_wish(self) -> None:
+        """ADR-0170's rule: the grid when the highest Doppler pick on the other station's OFDM
+        data frames read before this station's first transmission after one is
+        :data:`LAYOUT_DOPPLER_HZ` or less. Decided once a session."""
+        if self._my_wish is not None or not self.layout or self._layout_pick is None:
+            return
+        pick = self._layout_pick
+        self._my_wish = pick <= LAYOUT_DOPPLER_HZ
+        what = "grid" if self._my_wish else "long layout"
+        self.actions.append(Event("layout", f"asks for the {what} (Doppler pick {pick:g} Hz)"))
+
+    def _take_wish(self, wish: bool) -> None:
+        """The other station's wish, read from a control frame of this session: the grid's
+        capacities replace the long layout's for every rung with a twin, in the table and the
+        rate controller, once a session."""
+        if not wish or self._peer_wish or not self.layout:
+            return
+        self._peer_wish = True
+        table = dict(self.timing.data_capacity)
+        for m, cap in self.timing.grid_capacity.items():
+            if cap > 0 and m in table:
+                table[m] = cap
+        self._long_timing = self.timing
+        self.timing = dataclasses.replace(self.timing, data_capacity=table)
+        self.rate.set_capacities(
+            {m: table.get(m, 0) for m in self.rate.thresholds},
+            {m: data_capacity(c) for m, c in table.items()},
+        )
+        self.actions.append(Event("layout", "sends the grid on rungs with a twin"))
+
+    @property
     def _max_data(self) -> int:
         if self._wide:
             return WIDE_MAX_DATA
+        if self._reply:
+            return LONG_MAX_DATA
         return FAST_MAX_DATA if self._fast else MAX_DATA
 
     @property
@@ -1528,6 +1610,8 @@ class GrantedEngine:
 
     @property
     def _want_max(self) -> int:
+        if self._reply:
+            return 2 * LONG_MAX_DATA
         if self._fast:
             return 2 * FAST_MAX_DATA  # an answer's own frames, and the largest room beyond them
         return WIDE_FIELD_MAX if self._wide else WANT_MAX
@@ -1625,6 +1709,7 @@ class GrantedEngine:
         if not self._in_flight:
             return
         granted, _, _ = self._in_flight.pop(0)
+        self._tx_done_at = now if frames_end is None else frames_end
         self._note_echo(now if frames_end is None else frames_end)
         if granted is not None and granted is self._slot and not granted.final:
             self._slot.final = True
@@ -1726,6 +1811,9 @@ class GrantedEngine:
             return
         if payload is None and not frame.trusted:
             return  # untrusted and unread: nothing at all
+        pick = getattr(frame, "doppler_hz", None)
+        if payload is not None and self._my_wish is None and pick is not None:
+            self._layout_pick = pick if self._layout_pick is None else max(self._layout_pick, pick)
         if frame.floor != self.timing.is_floor(frame.mode):
             self.stats.frames_failed += 1  # the chips are noise
         elif self.role is Role.MASTER:
@@ -1743,8 +1831,10 @@ class GrantedEngine:
         else:
             ctl = None
             with contextlib.suppress(ValueError):
-                ctl = GrantFrame.decode(payload, fast=self._fast)
+                ctl = GrantFrame.decode(payload, fast=self._fast, long=self._reply)
             if ctl is not None:
+                if ctl.session == self.session & 0x7F:
+                    self._take_wish(ctl.wish)
                 self._on_control(ctl, frame)
 
     def _outside(self, payload: bytes, frame: SoftFrame) -> bool:
@@ -1878,6 +1968,9 @@ class GrantedEngine:
         return len(self.cfg.levels_s) - 1
 
     def _ctl_s(self, floor: bool) -> float:
+        r1 = self.timing.reply_control_s
+        if floor and r1 is not None and self._reply:
+            return r1
         return self.timing.control_frame_s_for(floor)
 
     def _frame_s(self, floor: bool) -> float:
@@ -1917,6 +2010,16 @@ class GrantedEngine:
         )
         # a relayed exchange is each transmission and its relay (ADR-0152 §2.7)
         return max(busy, idle) * (2 if self._relayed else 1)
+
+    def _floor_try_s(self) -> float:
+        """The longest a master's try can last once it has stepped down to the floor: a full
+        floor transmission, the slot it grants for an answer and the gaps at the highest level."""
+        gap = (
+            self._slot_start(0.0, True, len(self.cfg.levels_s) - 1, self._peer_turnaround_s)
+            + self.cfg.slack_s
+        )
+        frame = self._frame_s(True)
+        return 2 * (self._ctl_s(True) + gap) + self.burst_capacity(frame) * frame
 
     def _link_timeout(self) -> float:
         exchanges = (
@@ -2110,8 +2213,18 @@ class GrantedEngine:
             capacity={m: data_capacity(c) for m, c in capacity.items()},
             frame_air_s=frame_s,
             penalties=dict(CLASS_PENALTY_DB.get(len(table), {})),
-            **{**floor, **priced, **self._air_guess(), **self.cfg.rate},  # type: ignore[arg-type]
+            **{**floor, **priced, **self._narrow_fast(), **self._air_guess(), **self.cfg.rate},  # type: ignore[arg-type]
         )
+
+    def _narrow_fast(self) -> dict[str, object]:
+        """The 500 Hz air's settings in a fast session (ADR-0170 §3): from a floor rung the try
+        goes to the best OFDM rung above, and OFDM is priced at :data:`MAX_DATA` frames a
+        transmission while the choice is on the floor."""
+        if self.cfg.protocol >= FM_PROTOCOL_BASE or bandwidth_hz_of(self.cfg.capabilities) != 500:
+            return {}
+        if not self._fast:
+            return {}
+        return {"floor_jump": True, "floor_room": MAX_DATA}
 
     def _air_guess(self) -> dict[str, float]:
         """The guess's settings for this air (ADR-0111): on the 2 300 Hz air the prior is read
@@ -2152,6 +2265,7 @@ class GrantedEngine:
             frames = [*frames, *idents]
             ident_frames = len(idents)
             identifier_s = 0.0
+        frames = [self._air_form(f) for f in frames]
         if frames:
             self._sent_floor = self._is_floor_tx(frames[-1])
         dur = lead_s + identifier_s + sum(self.timing.frame_s(f) for f in frames)
@@ -2179,7 +2293,33 @@ class GrantedEngine:
         return on_air + dur
 
     def _control(self, ctl: GrantFrame, floor: bool) -> TxFrame:
+        if ctl.fast:
+            ctl = dataclasses.replace(ctl, wish=self._wish_bit)
         return TxFrame(Container.CONTROL, ctl.encode(), floor=floor)
+
+    def _air_form(self, frame: TxFrame) -> TxFrame:
+        """ADR-0170's forms on the air: a data frame cut at the grid's capacity at a rung with a
+        twin goes in the twin once the other station asked for the grid; a session's floor
+        control frames go as R1, but the identification frames and the acceptance, which every
+        station reads."""
+        if (
+            self.grid_tx
+            and frame.container is Container.DATA
+            and not frame.relay
+            and self.timing.grid_capacity.get(frame.mode, 0) > 0
+            and len(frame.payload) == self.timing.capacity(frame.mode)
+        ):
+            return dataclasses.replace(frame, grid=True)
+        if (
+            self._reply
+            and frame.container is Container.CONTROL
+            and frame.floor
+            and not frame.relay
+            and not is_identification(frame.payload)
+            and not is_acceptance(frame.payload)
+        ):
+            return dataclasses.replace(frame, r1=True)
+        return frame
 
     @property
     def _two_families(self) -> bool:
@@ -3074,7 +3214,11 @@ class GrantedEngine:
         if self.cfg.max_burst_s is not None:
             room = self.cfg.max_burst_s - self._ctl_s(True) - self._peer_identifier_s
             fit = min(fit, max(0, int(room / frame + 1e-9)))
-        rooms = [r for r in FAST_ROOMS if r <= fit]
+        rooms = [
+            LONG_MAX_DATA if self._reply and i == len(FAST_ROOMS) - 1 else r
+            for i, r in enumerate(FAST_ROOMS)
+        ]
+        rooms = [r for r in rooms if r <= fit]
         return next((r for r in rooms if r >= n), rooms[-1])
 
     def _elide(self, n: int, open_window: bool, wanted: bool) -> bool:
@@ -3097,6 +3241,7 @@ class GrantedEngine:
         )
 
     def _send_header(self) -> None:
+        self._decide_wish()
         # the slave's slot is sized in the family it says its data goes in (``data_floor``), and
         # the header says which: the slave reckons its room as ``n`` frames of it. Sized in one
         # family and stated in another, five OFDM frames' slot was read as five tone frames,
@@ -3207,6 +3352,7 @@ class GrantedEngine:
         """DISC grants the DISC_ACK's slot with the slave's identifier time: its closing
         identifier goes right behind the DISC_ACK. The master's goes on its own once that slot
         is over (ADR-0075), the last thing either station sends for the session."""
+        self._decide_wish()
         self._disc_tries += 1
         wanted = self._wants_floor() or self._on_floor(self._silent >= 1)
         floor = self._hdr_floor or self._on_floor(self._silent >= 1) or self._floor_only()
@@ -3487,6 +3633,7 @@ class GrantedEngine:
         window_end: float | None = None,
         not_before: float | None = None,
     ) -> None:
+        self._decide_wish()
         snr = self._observe(self._rx)
         self._restart_rx()
         if snr is not None:
@@ -3564,6 +3711,7 @@ class GrantedEngine:
         DISC_ACK's slot always includes the identifier the slave declared). A DISC heard again
         is answered again, identifier and all, so the identifier stays last (ADR-0075). Or a
         DISC, to a left session's header, after which the other station closes."""
+        self._decide_wish()
         kind = GrantKind.DISC_ACK if answer.what == "disc_ack" else GrantKind.DISC
         ctl = GrantFrame(kind, answer.session & 0x7F, snr_db=answer.snr_db, wide=self._wide)
         ident_s = 0.0
@@ -4054,7 +4202,8 @@ class GrantedEngine:
         if guess is None or not in_window(guess, self._rx_base, self._seq_window):
             self.stats.frames_failed += 1
             return rec
-        if guess in self._harq and self._harq[guess][2] != frame.mode:
+        harq_mode = frame.mode + (1000 if getattr(frame, "grid", False) else 0)
+        if guess in self._harq and self._harq[guess][2] != harq_mode:
             del self._harq[guess]  # re-encoded at another mode: start over
         if guess in self._harq:
             prev, combines, _ = self._harq[guess]
@@ -4066,12 +4215,12 @@ class GrantedEngine:
                     self._rx.remove(rec)
                 return rec
             self._harq[guess] = (
-                (buffer, 0, frame.mode)
+                (buffer, 0, harq_mode)
                 if combines + 1 >= self.cfg.max_combines
-                else (merged, combines + 1, frame.mode)
+                else (merged, combines + 1, harq_mode)
             )
         else:
-            self._harq[guess] = (buffer, 0, frame.mode)
+            self._harq[guess] = (buffer, 0, harq_mode)
         self.stats.frames_failed += 1
         return rec
 
@@ -4561,6 +4710,15 @@ class GrantedEngine:
             # can have read — this station's last slot, inside the exchange after the frame that
             # last armed this station's timer — and identifies then (I1; the band-closes
             # scenario's two identifiers met 0.6 s apart)
-            self._arm_at("ident", self.now + self._exchange_s() + self._peer_identifier_s)
+            # ADR-0170 §8: a silent master steps down to the floor and gives up only after
+            # ``max_retries`` + 1 silent slots, each its longest floor transmission and the
+            # answer it granted; counted from this station's last transmission, which it may
+            # have read, so the two identifiers stay apart by construction, not by margin
+            tries = (self.cfg.max_retries + 1) * self._floor_try_s()
+            self._arm_at(
+                "ident",
+                max(self.now + self._exchange_s(), self._tx_done_at + tries)
+                + self._peer_identifier_s,
+            )
         elif not was_master:
             self._arm_at("ident", self.now if left is None else self.now + self._exchange_s())

@@ -477,6 +477,14 @@ class RateController:
     alone (:meth:`_clean_climb`)."""
     _ofdm_failed: bool = False
     """The last OFDM frames observed delivered nothing (:meth:`_judge_family`)."""
+    floor_jump: bool = False
+    """From a floor rung, the try goes to the OFDM rung above valued highest, not only the next
+    (ADR-0170 §3): on the 500 Hz air of a fast session, whose OFDM rungs carry twelve frames a
+    transmission, the first OFDM rung above the floor's top is seldom the one the path wants."""
+    floor_room: int | None = None
+    """While the choice is a floor rung, an OFDM rung is priced with at most this many frames a
+    transmission (ADR-0170 §3): the longer transmissions of a fast session alone drew the
+    500 Hz controller off the floor on weak paths the floor carried better."""
 
     def __post_init__(self) -> None:
         self._index = min(self._index, len(self.modes) - 1)
@@ -593,6 +601,13 @@ class RateController:
 
     def _priced(self, mode: int, per_air: float) -> float:
         n = self.burst_frames.get(mode)
+        if (
+            n
+            and self.floor_room is not None
+            and mode >= self.floor_modes
+            and self.modes[self._index] < self.floor_modes
+        ):
+            n = min(n, self.floor_room)
         if not n or not self.control_s:
             return per_air
         floor = mode < self.floor_modes
@@ -689,7 +704,7 @@ class RateController:
             self._cancel_try()
             return
         self._index = max(here, key=lambda i: (self.value(self.modes[i]), -i))
-        up = self._index + 1
+        up = self._try_index()
         if self._probing is not None:
             if not self._usable(up) or self.modes[up] != self._probing:
                 self._cancel_try()  # the choice moved from under the try
@@ -703,6 +718,30 @@ class RateController:
         if waited or self._clean_climb(mode):
             self._probing = mode
             self._since_probe[mode] = 0.0
+
+    def _try_index(self) -> int:
+        """The rung a try from the current one goes to: the next, or with :attr:`floor_jump`
+        and a floor rung chosen, the usable OFDM rung above valued highest by its estimate (the
+        prior until its own frames outweigh it)."""
+        up = self._index + 1
+        if (
+            not self.floor_jump
+            or self.modes[self._index] >= self.floor_modes
+            or not self._usable(up)
+            or self.modes[up] < self.floor_modes
+        ):
+            return up
+        best, value = up, self.value(self.modes[up])
+        for i in range(up + 1, len(self.modes)):
+            if self._usable(i) and (v := self.value(self.modes[i])) > value:
+                best, value = i, v
+        return best
+
+    def set_capacities(self, payload: Mapping[int, float], capacity: Mapping[int, int]) -> None:
+        """New payloads and capacities, as a grid's twins have (ADR-0170): what has been
+        measured is kept, each frame having been counted at its own capacity."""
+        self.modes = usable_modes(self.thresholds, payload, self.frame_air_s)
+        self.capacity = dict(capacity)
 
     def _clean_climb(self, mode: int) -> bool:
         """Whether the rung above, ``mode``, is tried without its wait: of the current rung's

@@ -30,6 +30,7 @@ from aether_model.link.frames import (
     CONNECT_BODY_8_BYTES,
     CONNECT_BODY_BYTES,
     FAST_MAX_DATA,
+    LONG_MAX_DATA,
     FAST_ROOMS,
     PROTOCOL_VERSION,
     REPORT,
@@ -1692,8 +1693,9 @@ def test_a_bulk_transfer_leaves_out_headers_that_change_nothing() -> None:
     a, b = _pair(WIDE, reply_wait_s=0.0)
     a.pin_mode(16)
     sim = TwoStationSim(a, b, snr_db=14.0, seed=10)
-    # five transmissions of twelve frames (ADR-0165) and a last one of three
-    done = _exchange(sim, a, b, b"e" * 27000, b"")
+    # 56 frames' worth: transmissions of up to fifteen frames (ADR-0170), the sequence window
+    # cutting some short, and a last one short enough to go without its header
+    done = _exchange(sim, a, b, b"e" * (56 * 435), b"")
     assert done is not None
     assert a.stats.headers_elided > 0
     assert sim.overlaps() == []
@@ -1949,7 +1951,9 @@ def test_a_frame_goes_in_pieces_only_after_the_copy_its_receiver_combines_last()
     frame split after four leaves that behind, and on 80m-agc-carrier-outside-500 a rung-4
     frame whose fifth copy would have decoded never got it (ADR-0086). Here no report says the
     rungs refused are out of combining's reach (``reencode_hopeless_db`` off), so every block
-    goes whole at its last rung one copy past ``max_combines`` before it goes in pieces."""
+    goes whole at its last rung one copy past ``max_combines`` before it goes in pieces. Three
+    kilobytes: since ADR-0170 a 500 Hz session's first transmission carries twelve OFDM frames,
+    and a kilobyte went whole in it, cut at OFDM, with no block left for the floor's rungs."""
     a, b = _pair(NARROW, reencode_hopeless_db=100.0)
 
     def refused(frame: SimFrame) -> float:
@@ -1957,7 +1961,7 @@ def test_a_frame_goes_in_pieces_only_after_the_copy_its_receiver_combines_last()
 
     sim = TwoStationSim(a, b, snr_db=10.0, seed=30, frame_snr_offset=refused)
     sent = _spy_data(sim, 0)
-    message = bytes(random.Random(1).randrange(256) for _ in range(1000))
+    message = bytes(random.Random(1).randrange(256) for _ in range(3000))
     a.connect("KK4XYZ")
     a.send(message)
     while sim.delivered(1) != message and sim.t < 900.0:
@@ -2708,9 +2712,10 @@ def test_a_called_station_that_reads_none_of_its_callers_first_transmission_stay
 ) -> None:
     """A caller that read the acceptance keys its first transmission at once; when the called
     station reads none of it, the caller's next comes after the slot it granted, 40 s after the
-    acceptance on a weak floor path with a full transmission to send. The shorter silence is one
-    exchange, so the session goes on (ADR-0146 §2); 45 s from the try had cut it 41 s after the
-    acceptance."""
+    acceptance on a weak floor path with a full transmission to send (37 s on the 2 300 Hz air,
+    whose header is R1 since ADR-0170). The shorter silence is one exchange, so the session goes
+    on (ADR-0146 §2); 45 s from the try had cut it 41 s after the acceptance, and 30 s cuts it on
+    either air."""
 
     def first_lost(**cfg: object) -> bool:
         a, b = _pair(air, **cfg)
@@ -2733,7 +2738,9 @@ def test_a_called_station_that_reads_none_of_its_callers_first_transmission_stay
         return b.stats.bytes_delivered > 0
 
     assert first_lost(), "the caller's data arrived in the session"
-    assert not first_lost(unheard_caller_exchanges=0.0), "45 s alone cuts it (the check can fail)"
+    assert not first_lost(unheard_caller_exchanges=0.0, unheard_caller_s=30.0), (
+        "a fixed silence under the gap cuts it (the check can fail)"
+    )
 
 
 @pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
@@ -2840,10 +2847,10 @@ def _bulk(snr_db: float, old: tuple[bool, bool], to_a: bytes = b"") -> tuple[int
     return max(f.mode for data in loads for f in data), max(map(len, loads)), done
 
 
-def test_two_stations_that_offer_it_use_the_dense_rungs_and_twelve_frames() -> None:
+def test_two_stations_that_offer_it_use_the_dense_rungs_and_fifteen_frames() -> None:
     top, most, fast = _bulk(30.0, (False, False))
     assert top > WIDE.common_rungs
-    assert most == FAST_MAX_DATA
+    assert most == LONG_MAX_DATA  # the 2 300 Hz air's largest room since ADR-0170
     _, _, slow = _bulk(30.0, (True, True))
     assert fast < 0.65 * slow
 

@@ -75,9 +75,9 @@ class RealSoftFrame:
 def bandwidth_capabilities(params: WaveformParams = WIDE_2300, caps: int = 0) -> int:
     """``caps`` with the bandwidth bits of ``params`` set — what a station puts in its
     :attr:`~aether_model.link.granted.GrantConfig.capabilities` for the waveform it runs: on the
-    2 300 Hz air, that it has the dense rungs and the longer transmissions too (ADR-0165)."""
-    fast = CAP_FAST if params.bandwidth is Bandwidth.WIDE_2300 else 0
-    return with_bandwidth(caps, params.bandwidth.hz) | fast
+    2 300 Hz air, that it has the dense rungs and the longer transmissions too (ADR-0165); on
+    either air since protocol 14, the longer transmissions (ADR-0170)."""
+    return with_bandwidth(caps, params.bandwidth.hz) | CAP_FAST
 
 
 def phy_timing(params: WaveformParams = WIDE_2300, start_of_frame: bool = True) -> PhyTiming:
@@ -123,6 +123,7 @@ def phy_timing(params: WaveformParams = WIDE_2300, start_of_frame: bool = True) 
         floor_modes=air.floor_modes,
         floor_preamble_detect_s=tone.announce_delay_s() if start_of_frame else None,
         echo_limit=dict(ECHO_LIMIT if wide else NARROW_ECHO_LIMIT),
+        reply_control_s=None if air.tone_reply is None else air.tone_reply.duration_s,
     )
 
 

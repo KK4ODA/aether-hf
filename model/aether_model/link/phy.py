@@ -45,6 +45,12 @@ class TxFrame:
     FM air's level calibration (ADR-0117 §2.3) sets it for a block when it is cut, and every
     copy, re-encode and piece of the block keeps it. Never on the air; HF's air sends every
     frame at the drive level and ignores it."""
+    grid: bool = False
+    """A DATA frame at a rung with a grid twin, to go in the twin's layout (ADR-0170): set once
+    the other station has asked for the grid, on frames cut at the twin's capacity."""
+    r1: bool = False
+    """A floor CONTROL frame to go as the air's reply frame R1 (ADR-0170,
+    :attr:`PhyTiming.reply_control_s`)."""
 
 
 class SoftFrame(Protocol):
@@ -72,6 +78,13 @@ class SoftFrame(Protocol):
     :func:`~aether_model.phy.tone.echo_share`): read on the tone floor's own kinds, ``None``
     on every other frame."""
     """Air time of the frame in the receiver's clock (seconds)."""
+    grid: bool
+    """An OFDM DATA frame in a grid twin's layout (ADR-0170); a PHY without twins need not set
+    it, and the engine reads ``False``."""
+    doppler_hz: float | None
+    """The Doppler spread picked on an ordinary OFDM DATA frame (ADR-0170,
+    :func:`~aether_model.phy.rx.doppler_pick`); ``None`` elsewhere, and from a PHY that does not
+    read it. The engine reads a missing attribute as ``None``."""
 
     def decode(self, buffer: object | None = None) -> tuple[bytes | None, object]:
         """Payload (or ``None`` on CRC failure) and the HARQ buffer to keep for this
@@ -138,6 +151,9 @@ class PhyTiming:
     the frame decodes, and which is also the radio's key-up lead. The engine counts it in the
     try's and the acceptance's length and in the slot a try grants; nothing else changes. 0 on
     HF."""
+    reply_control_s: float | None = None
+    """Air time of the reply frame R1 (ADR-0170), the floor control frame a fast session's
+    stations send on the 2 300 Hz air; ``None`` on an air without one."""
 
     def capacity(self, mode: int) -> int:
         if self.data_capacity is None:
@@ -169,4 +185,6 @@ class PhyTiming:
         """Air time of a frame the engine is about to send."""
         if frame.container is Container.DATA:
             return self.data_frame_s_for(frame.mode)
+        if frame.floor and frame.r1 and self.reply_control_s is not None:
+            return self.reply_control_s
         return self.control_frame_s_for(frame.floor)

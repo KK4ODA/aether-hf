@@ -269,7 +269,7 @@ FM_PROTOCOL_BASE = 32
 """Version fields from here up name FM's link protocols (ADR-0119 §2.4): FM's protocol ``n`` is
 carried as ``FM_PROTOCOL_BASE + n``, HF's stay under it."""
 
-PROTOCOL_VERSION = 13
+PROTOCOL_VERSION = 14
 """The link protocol a station speaks, in the connect body's version byte; what a release
 states (``link_protocol``); a station ignores a call of another, and says so. The same number
 names different frames in different versions, so a session between two versions cannot run.
@@ -291,7 +291,11 @@ does not read. 12 since one rate controller, at the sender (ADR-0099): the contr
 bits that recommended a rung say the family a header's slot is sized in and how many frames of
 the transmission answered the receiver never detected (:class:`GrantFrame`). 13 since the capped
 call (ADR-0126): a call is at most a set number of tries chosen by what was heard, and its
-acceptance is the control frame :class:`AcceptFrame`, not a CONNECT_ACK data frame."""
+acceptance is the control frame :class:`AcceptFrame`, not a CONNECT_ACK data frame. 14 since
+shorter answers, longer transmissions and the grid (ADR-0170): on the 2 300 Hz air a session's
+floor control frames are the reply frame R1 and its rooms hold 15 data frames; both airs' sessions
+are fast (:data:`CAP_FAST`), their control frames carry the grid ``wish`` and a two-bit ``missed``,
+and a rung may go as its grid twin."""
 
 MISSED_UNKNOWN = 7
 """A control frame's ``missed`` when its sender read no count for the transmission it answers,
@@ -334,16 +338,27 @@ CAP_FAST = 0x80
 (20-25, ADR-0164) and reads :data:`FAST_MAX_DATA` data frames a transmission. The called station
 states the same in its acceptance (:attr:`AcceptFrame.fast`), and only to a caller that said it;
 when both do, the session may use both. A station of an earlier version leaves the bit clear and
-ignores it."""
+ignores it. Since protocol 14 (ADR-0170) a 500 Hz station sets it too: its sessions have 12-frame
+rooms and the fast control frame, the 500 Hz air having no dense rungs."""
 
 FAST_MAX_DATA = 12
 """The most data frames of a transmission in a session whose two stations offer
 :data:`CAP_FAST` (ADR-0165): twice :data:`~aether_model.link.granted.MAX_DATA`, so that an
 exchange's fixed 2.6 s weigh on 12.6 s of data where they weighed on 6.3."""
 
+LONG_MAX_DATA = 15
+"""The most data frames of a transmission in a fast session on the 2 300 Hz air (ADR-0170): the
+largest a header's four-bit ``count`` says. The 500 Hz air keeps :data:`FAST_MAX_DATA`."""
+
 FAST_ROOMS = (0, 1, 2, 3, 4, 5, 8, FAST_MAX_DATA)
 """What a control frame's three-bit ``n`` means in such a session: the floor's rooms exactly
-(five of its frames fill the 30 s a key may last), the ordinary family's in three larger steps."""
+(five of its frames fill the 30 s a key may last), the ordinary family's in three larger steps.
+In a session of :data:`LONG_MAX_DATA` rooms the last index means 15 (:meth:`GrantFrame.decode`'s
+``long``)."""
+
+FAST_MISSED_UNKNOWN = 3
+"""A fast session's ``missed`` on the air (ADR-0170): two bits, 3 for "three or more, or no
+count read", which a receiver reads as :data:`MISSED_UNKNOWN`."""
 
 CAP_CHAT = 0x40
 """Capability bit 6, in a call (ADR-0155): the caller speaks Aether Chat's records (ADR-0154). The
@@ -574,7 +589,12 @@ class GrantFrame:
     """Encode as a session of two :data:`CAP_FAST` stations does (ADR-0165): byte 6's spare bit
     is ``count``'s fourth, and ``n`` is an index into :data:`FAST_ROOMS` — of the frames granted
     in a header; in an answer, of the frames queued beyond the ``count`` it carries. An open
-    window's ``n`` is its size step, as ever."""
+    window's ``n`` is its size step, as ever. Since protocol 14 (ADR-0170) byte 6's bit 6 is
+    :attr:`wish` and ``missed`` keeps two bits (:data:`FAST_MISSED_UNKNOWN`)."""
+
+    wish: bool = False
+    """In a fast session (ADR-0170): the sender asks for the grid twins of the rungs that have
+    one, from the Doppler spread of the first OFDM data it read."""
 
     def encode(self) -> bytes:
         snr = (
@@ -584,10 +604,9 @@ class GrantFrame:
         )
         if self.fast:
             n = self.n if self._window_step else room_index(self.n - self._rooms_after)
-            seven = bytearray(
-                self._seven(self.count & 0x07, n, min(self.missed, MISSED_UNKNOWN), snr)
-            )
-            seven[6] |= self.count & 0x08
+            missed = min(self.missed, FAST_MISSED_UNKNOWN)
+            seven = bytearray(self._seven(self.count & 0x07, n, missed, snr))
+            seven[6] |= (self.count & 0x08) | (int(self.wish) << 6)
             return bytes(seven)
         if self.wide:
             count = min(self.count, WIDE_FIELD_MAX)
@@ -628,16 +647,27 @@ class GrantFrame:
         )
 
     @classmethod
-    def decode(cls, payload: bytes, *, fast: bool = False) -> GrantFrame:
-        """``fast``: read it as a frame of a session of two :data:`CAP_FAST` stations."""
+    def decode(cls, payload: bytes, *, fast: bool = False, long: bool = False) -> GrantFrame:
+        """``fast``: read it as a frame of a session of two :data:`CAP_FAST` stations; ``long``:
+        of one whose largest room is :data:`LONG_MAX_DATA` (ADR-0170)."""
         if len(payload) < CONTROL_BYTES:
             raise ValueError("short CONTROL payload")
         if fast:
             ctl = cls.decode(payload[:CONTROL_BYTES])
-            ctl = replace(ctl, count=ctl.count | (payload[6] & 0x08), fast=True)
+            missed = (payload[6] >> 4) & 0x03
+            ctl = replace(
+                ctl,
+                count=ctl.count | (payload[6] & 0x08),
+                wish=bool(payload[6] & 0x40),
+                missed=MISSED_UNKNOWN if missed == FAST_MISSED_UNKNOWN else missed,
+                fast=True,
+            )
             if ctl._window_step:
                 return ctl
-            return replace(ctl, n=FAST_ROOMS[ctl.n] + ctl._rooms_after)
+            room = FAST_ROOMS[ctl.n]
+            if long and ctl.n == len(FAST_ROOMS) - 1:
+                room = LONG_MAX_DATA
+            return replace(ctl, n=room + ctl._rooms_after)
         raw = payload[2] & 0x3F
         snr = None if raw == GRANT_SNR_UNKNOWN else float(raw - 64 if raw >= 32 else raw)
         kind = GrantKind(payload[0] >> 6)
