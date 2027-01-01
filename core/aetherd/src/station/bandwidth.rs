@@ -979,6 +979,11 @@ impl<P: Ptt> Station<P> {
     /// The quick tries a call to a station not heard lately starts with (ADR-0169) count for
     /// nothing here: four both-ways tries still go first.
     fn narrow_after_tries(&self) -> Option<usize> {
+        // a bench scheme (faster-calling 04) keeps every try at the call's bandwidth, as
+        // today's default call, which never reaches the move, does
+        if self.engine.config().call_scheme != 0 {
+            return None;
+        }
         let after = NARROW_AFTER_TRIES + self.engine.call_quick_tries();
         (!self.call_lasting && self.engine.call_tries_planned() > after).then_some(after)
     }
