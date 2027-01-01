@@ -7358,6 +7358,35 @@ impl<P: Ptt> Station<P> {
         Some(envelope(air, self.engine.timing(), top).range(crate::regulatory::Reading::Wider))
     }
 
+    /// what keeps the station from transmitting now, for the panel's red state: a program's
+    /// scan the rules refused (until a scan starts or the program leaves), else the gate's
+    /// last decision when it was a refusal made within `REFUSAL_SHOWN_S` (a permitted
+    /// transmission replaces it). Display only: the gate decides as before.
+    fn refusal_shown(&self) -> Option<serde_json::Value> {
+        if let Some(r) = &self.scanner.refused {
+            Some(serde_json::json!({
+                "what": "scan",
+                "app": r.app,
+                "dial_hz": r.dial_hz,
+                "summary": r.why,
+                "age_s": (self.now() - r.at_s).max(0.0),
+            }))
+        } else {
+            self.last_gate.as_ref().and_then(|(t, d)| {
+                let age = (self.now() - t).max(0.0);
+                (d.verdict == crate::regulatory::Verdict::Blocked && age <= REFUSAL_SHOWN_S).then(
+                    || {
+                        serde_json::json!({
+                            "what": d.what,
+                            "summary": d.summary,
+                            "age_s": age,
+                        })
+                    },
+                )
+            })
+        }
+    }
+
     /// Where the station stands with the rules: the situation, what its widest transmission
     /// would be, the ceiling on the link's rungs, the gate's last decision and the dials
     /// where its waveforms fit — for the panel's indicator and diagnostics.
@@ -7434,32 +7463,7 @@ impl<P: Ptt> Station<P> {
         let last = self.last_gate.as_ref().map(|(t, d)| {
             serde_json::json!({ "t_s": t, "age_s": (self.now() - t).max(0.0), "decision": d })
         });
-        // what keeps the station from transmitting now, for the panel's red state: a program's
-        // scan the rules refused (until a scan starts or the program leaves), else the gate's
-        // last decision when it was a refusal made within REFUSAL_SHOWN_S (a permitted
-        // transmission replaces it). Display only: the gate decides as before.
-        let refusal = if let Some(r) = &self.scanner.refused {
-            Some(serde_json::json!({
-                "what": "scan",
-                "app": r.app,
-                "dial_hz": r.dial_hz,
-                "summary": r.why,
-                "age_s": (self.now() - r.at_s).max(0.0),
-            }))
-        } else {
-            self.last_gate.as_ref().and_then(|(t, d)| {
-                let age = (self.now() - t).max(0.0);
-                (d.verdict == crate::regulatory::Verdict::Blocked && age <= REFUSAL_SHOWN_S).then(
-                    || {
-                        serde_json::json!({
-                            "what": d.what,
-                            "summary": d.summary,
-                            "age_s": age,
-                        })
-                    },
-                )
-            })
-        };
+        let refusal = self.refusal_shown();
         serde_json::json!({
             "policy": policy_state,
             "profile": profile,
@@ -7474,10 +7478,7 @@ impl<P: Ptt> Station<P> {
                 "limit": c.limit,
             })),
             "last": last,
-            "limited": limited_to.map(|k| serde_json::json!({
-                "rung": k,
-                "name": air.rungs[k].name,
-            })),
+            "limited": limited_to.map(|k| serde_json::json!({ "rung": k, "name": air.rungs[k].name })),
             "refusal": refusal,
             "occupied": {
                 "widest": { "audio": widest.audio, "rung": top },

@@ -494,6 +494,35 @@ pub(super) struct RulesRefusal {
 }
 
 impl<P: Ptt> Station<P> {
+    /// The rules check of each dial a scan would answer on: the first it refuses refuses the
+    /// scan, and is kept for the panel as the scan's refusal.
+    fn scan_rules(&mut self, owner: ConnectionId, dials: &[u64]) -> Result<(), ScanRefusal> {
+        for &dial_hz in dials {
+            let check = self.regulatory_check(&RegulatoryQuery {
+                dial_hz: Some(dial_hz as f64),
+                direction: Some(Direction::Respond),
+                ..RegulatoryQuery::default()
+            });
+            if check["decision"]["verdict"] == "blocked" {
+                let why = check["decision"]["summary"]
+                    .as_str()
+                    .unwrap_or("the rules refuse an answer there")
+                    .to_owned();
+                self.scanner.refused = Some(RulesRefusal {
+                    owner,
+                    app: self
+                        .program_name(owner)
+                        .unwrap_or_else(|| "a program".to_owned()),
+                    dial_hz,
+                    why: why.clone(),
+                    at_s: self.now(),
+                });
+                return Err(ScanRefusal::Rules { dial_hz, why });
+            }
+        }
+        Ok(())
+    }
+
     /// Start a scan of `dials` for `owner`, or replace its own (ADR-0129). The answer is
     /// [`Self::scan_status`].
     ///
@@ -523,29 +552,7 @@ impl<P: Ptt> Station<P> {
         {
             return Err(ScanRefusal::Claimed(scan.app.clone()));
         }
-        for &dial_hz in dials {
-            let check = self.regulatory_check(&RegulatoryQuery {
-                dial_hz: Some(dial_hz as f64),
-                direction: Some(Direction::Respond),
-                ..RegulatoryQuery::default()
-            });
-            if check["decision"]["verdict"] == "blocked" {
-                let why = check["decision"]["summary"]
-                    .as_str()
-                    .unwrap_or("the rules refuse an answer there")
-                    .to_owned();
-                self.scanner.refused = Some(RulesRefusal {
-                    owner,
-                    app: self
-                        .program_name(owner)
-                        .unwrap_or_else(|| "a program".to_owned()),
-                    dial_hz,
-                    why: why.clone(),
-                    at_s: self.now(),
-                });
-                return Err(ScanRefusal::Rules { dial_hz, why });
-            }
-        }
+        self.scan_rules(owner, dials)?;
         // a quiet dial is left after a listen; a try under way keeps the radio until the
         // caller's next one has begun: the gap its engine leaves before it, a try moved past a
         // frame heard arriving (a tone arrival on noise is heeded), and the move

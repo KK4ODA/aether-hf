@@ -309,16 +309,23 @@ station times out. The link's ceiling is recomputed at once.
 The rules settings take effect when Setup is saved: a change made on the Setup tab and not saved
 is not in force, and the panel says so on every tab until it is saved or discarded.
 
-## Legal, Warning, TX blocked
+## Legal, Warning, TX limited, TX disabled
 
 The badge in the header (and beside the dial on the Session tab) is the verdict for your
 station's **widest** transmission at the dial it is on now:
 
-* **Legal** — allowed, and nothing to add.
-* **Warning** — allowed, with something you should know: outside the band plan's digital areas,
-  on a beacon frequency, a power limit, or the link held to its narrower rungs near an edge.
-* **TX blocked** — not allowed; nothing will be transmitted. The reason says what to change.
-* **No rules** — you chose no profile, or a host program keys the radio; Aether checks nothing but
+* **Legal**: allowed, and nothing to add.
+* **Warning**: allowed, with something you should know: outside the band plan's digital areas,
+  on a beacon frequency, or a power limit.
+* **TX limited** (amber): only the slower rungs may go out here, near a segment's edge; the
+  tooltip names the fastest.
+* **TX disabled** (solid red): not allowed; nothing will be transmitted. The reason says what to
+  change, and a red banner says it on every tab.
+* **Scan refused** or **TX refused** (outlined in red): a request was refused, such as RadioPost
+  Gateway's scan of a channel outside the §97.221(b) segments, while the dial the radio is on
+  stays legal. Aether still transmits there. It shows for ten minutes, or until a scan starts,
+  with a red banner naming the program, the channel and the rule.
+* **No rules**: you chose no profile, or a host program keys the radio; Aether checks nothing but
   that an identifier carries only your station's callsigns.
 
 Click it for the reasoning: the RF range, the segment and its rule (linked to the e-CFR), your
