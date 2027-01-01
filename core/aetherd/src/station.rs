@@ -482,6 +482,10 @@ impl Origin {
 /// last frame as surely as one that ends seconds past it.
 const KEY_TIME_MARGIN_S: f64 = 1.0;
 
+/// How long a transmission the rules refused keeps the panel's red "TX disabled" state, unless a
+/// permitted one comes first.
+const REFUSAL_SHOWN_S: f64 = 600.0;
+
 /// The moment of silence between the Morse identifier and the frames it goes with.
 const CW_ID_GAP_S: f64 = 0.1;
 
@@ -7402,8 +7406,10 @@ impl<P: Ptt> Station<P> {
         };
         let full = self.policy.evaluate(&s, &widest);
         let ceiling = self.ceiling.clone();
+        let mut limited_to = None;
         let indicator = match ceiling.as_ref().and_then(|c| c.rung) {
             Some(k) if !full.allowed() && k < top => {
+                limited_to = Some(k);
                 let mut limited = self.policy.evaluate(
                     &s,
                     &Transmission {
@@ -7428,6 +7434,32 @@ impl<P: Ptt> Station<P> {
         let last = self.last_gate.as_ref().map(|(t, d)| {
             serde_json::json!({ "t_s": t, "age_s": (self.now() - t).max(0.0), "decision": d })
         });
+        // what keeps the station from transmitting now, for the panel's red state: a program's
+        // scan the rules refused (until a scan starts or the program leaves), else the gate's
+        // last decision when it was a refusal made within REFUSAL_SHOWN_S (a permitted
+        // transmission replaces it). Display only: the gate decides as before.
+        let refusal = if let Some(r) = &self.scanner.refused {
+            Some(serde_json::json!({
+                "what": "scan",
+                "app": r.app,
+                "dial_hz": r.dial_hz,
+                "summary": r.why,
+                "age_s": (self.now() - r.at_s).max(0.0),
+            }))
+        } else {
+            self.last_gate.as_ref().and_then(|(t, d)| {
+                let age = (self.now() - t).max(0.0);
+                (d.verdict == crate::regulatory::Verdict::Blocked && age <= REFUSAL_SHOWN_S).then(
+                    || {
+                        serde_json::json!({
+                            "what": d.what,
+                            "summary": d.summary,
+                            "age_s": age,
+                        })
+                    },
+                )
+            })
+        };
         serde_json::json!({
             "policy": policy_state,
             "profile": profile,
@@ -7442,6 +7474,11 @@ impl<P: Ptt> Station<P> {
                 "limit": c.limit,
             })),
             "last": last,
+            "limited": limited_to.map(|k| serde_json::json!({
+                "rung": k,
+                "name": air.rungs[k].name,
+            })),
+            "refusal": refusal,
             "occupied": {
                 "widest": { "audio": widest.audio, "rung": top },
                 "floor": { "audio": floor.audio, "rung": 0 },

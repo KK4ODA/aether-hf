@@ -1382,7 +1382,9 @@ function headerFits(bar) {
   for (const el of bar.querySelectorAll(".chip-text, .strip-state, .strip-who, #dial")) {
     if (el.offsetParent && el.scrollWidth > el.clientWidth + 1) return false;
   }
-  for (const el of bar.children) {
+  // every box, not only the bar's own children: a group that shrinks keeps its own edge
+  // inside while what it holds runs past it (the view switch, at 1100 px with no program)
+  for (const el of bar.querySelectorAll("*")) {
     if (el.offsetParent && el.getBoundingClientRect().right > edge) return false;
   }
   return true;
@@ -7338,10 +7340,40 @@ let regRefreshTimer = null;
 const VERDICT_WORD = {
   legal: "Legal",
   warning: "Warning",
-  blocked: "TX blocked",
+  limited: "TX limited",
+  blocked: "TX disabled",
   none: "No rules",
   unknown: "—",
 };
+
+/// Whether the rules let this station transmit now, as the header and the red banner say it
+/// (2027-01-01: a gateway's new channel refused by the rules went unseen for six minutes):
+/// "blocked" when it transmits nothing here, or a program's request was just refused;
+/// "limited" when only the slower rungs fit; otherwise the indicator's own verdict. Display
+/// only: the gate decides as before.
+function txStateOf(reg) {
+  const verdict = verdictOf(reg);
+  if (!reg || verdict === "none" || verdict === "unknown") return verdict;
+  if (verdict === "blocked" || reg.refusal) return "blocked";
+  if (reg.limited) return "limited";
+  return verdict;
+}
+
+/// Why the station transmits nothing now, in a sentence, or nothing.
+function txOffReason(reg) {
+  const plain = (text) => (text ?? "").replace(/^(TX BLOCKED: |FCC: )/, "");
+  const r = reg?.refusal;
+  if (r?.what === "scan") {
+    const mhzText = typeof r.dial_hz === "number" ? `${(r.dial_hz / 1e6).toFixed(4)} MHz` : "a channel";
+    return `${r.app ?? "A program"} asked to scan ${mhzText}: ${plain(r.summary)}`;
+  }
+  if (r) {
+    const ago = r.age_s < 60 ? "just now" : `${Math.round(r.age_s / 60)} min ago`;
+    return `Refused ${r.what}, ${ago}: ${plain(r.summary)}`;
+  }
+  if (verdictOf(reg) === "blocked") return plain(regSummary(reg));
+  return "";
+}
 
 // ── what this station may do (ADR-0167): Setup step 1's box, read from the rules file ──
 //
@@ -7523,22 +7555,34 @@ function applyRegulatory(reg) {
   const summary = regSummary(regulatory);
   const tone = verdict === "unknown" || verdict === "none" ? "" : verdict;
 
+  const txState = txStateOf(regulatory);
+  const offReason = txState === "blocked" ? txOffReason(regulatory) : "";
   const badge = $("reg-badge");
   badge.hidden = regulatory === null;
-  badge.dataset.verdict = verdict;
-  $("reg-badge-text").textContent = VERDICT_WORD[verdict];
-  const hint = summary ? `${summary} — click for the reasoning` : "Whether this station may transmit here; click for the reasoning";
+  badge.dataset.verdict = txState;
+  $("reg-badge-text").textContent = VERDICT_WORD[txState];
+  const said = offReason ? `Transmitting is disabled: ${offReason}` : summary;
+  const hint = said ? `${said} — click for the reasoning` : "Whether this station may transmit here; click for the reasoning";
   if (badge.title !== hint) badge.title = hint;
-  $("reg-badge").setAttribute("aria-label", `Rules: ${VERDICT_WORD[verdict]}. ${summary}`);
+  $("reg-badge").setAttribute("aria-label", `Rules: ${VERDICT_WORD[txState]}. ${said}`);
 
   const chip = $("dial-hero-reg");
   chip.hidden = regulatory === null;
-  chip.dataset.verdict = verdict;
-  $("dial-hero-reg-badge").dataset.verdict = verdict;
-  $("dial-hero-reg-badge").textContent = VERDICT_WORD[verdict];
+  const dialVerdict = txState === "limited" ? "limited" : verdict;
+  chip.dataset.verdict = dialVerdict;
+  $("dial-hero-reg-badge").dataset.verdict = dialVerdict;
+  $("dial-hero-reg-badge").textContent = VERDICT_WORD[dialVerdict];
   $("dial-hero-reg-text").textContent = summary.replace(/^(FCC: |TX BLOCKED: |FCC warning: )/, "");
 
   const needs = regNeeds(regulatory);
+  // the red banner on every tab, Compact and Mini included: nothing goes on the air
+  const off = txState === "blocked" && !needs;
+  $("txoff-banner").hidden = !off;
+  if (off) {
+    const text = `Modem TX disabled by the rules check: ${offReason}`;
+    $("txoff-banner-text").textContent = text;
+    $("txoff-banner-text").title = text;
+  }
   $("reg-banner").hidden = !needs;
   $("reg-banner-text").textContent = needs;
   $("reg-banner-text").title = needs || "What is missing";
@@ -7597,10 +7641,12 @@ function describeDial(d) {
 function renderRegDetail() {
   const reg = regulatory;
   const d = reg?.indicator ?? null;
-  const verdict = verdictOf(reg);
+  const verdict = txStateOf(reg);
+  const off = verdict === "blocked" ? txOffReason(reg) : "";
   $("reg-detail-verdict").dataset.verdict = verdict;
   $("reg-detail-verdict").textContent = VERDICT_WORD[verdict];
-  $("reg-detail-summary").textContent = regSummary(reg) || "The modem has not said yet.";
+  $("reg-detail-summary").textContent =
+    (reg?.refusal ? `${off}. Here, at the radio's dial: ${regSummary(reg)}` : regSummary(reg)) || "The modem has not said yet.";
   $("reg-detail-text").textContent =
     reg?.policy === "none" || reg?.policy === "safe"
       ? (d?.detail || "The operator has chosen no regulatory profile: Aether makes no regulatory checks but one — an identifier carries only this station's callsigns (§97.119(a)) — and the control operator is responsible for every transmission.")
@@ -7834,6 +7880,7 @@ function checkRulesStep() {
 
 function wireRules() {
   $("reg-badge").addEventListener("click", toggleRegDetail);
+  $("btn-txoff-why").addEventListener("click", openRegDetail);
   $("dial-hero-reg").addEventListener("click", toggleRegDetail);
   $("btn-reg-close").addEventListener("click", closeRegDetail);
   $("btn-reg-setup").addEventListener("click", showRulesInSetup);

@@ -666,13 +666,18 @@ body:not(.compact) #apps-chip {
 }
 
 .reg-badge[data-verdict="blocked"] {
-  color: var(--status-error);
-  background: color-mix(in srgb, var(--status-error) 12%, transparent);
+  color: #fff;
+  font-weight: 600;
+  background: var(--status-error);
   border-color: var(--status-error);
 }
 
 .reg-badge[data-verdict="blocked"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--status-error) 20%, transparent);
+  background: color-mix(in srgb, var(--status-error) 85%, #000);
+}
+
+[data-verdict="limited"] {
+  --tone: var(--status-warning);
 }
 
 /* the chip beside the dial on the Session tab: the verdict and its sentence */
@@ -985,6 +990,16 @@ h3 {
   border-left: 3px solid var(--status-warning);
   padding-left: 10px;
   margin-top: var(--s2);
+}
+
+/* nothing goes on the air: said in red on every tab */
+.note.bad {
+  color: var(--text);
+  background: color-mix(in srgb, var(--status-error) 14%, transparent);
+  border-left: 4px solid var(--status-error);
+  padding: 6px 10px;
+  margin-top: var(--s2);
+  font-weight: 500;
 }
 
 .sub {

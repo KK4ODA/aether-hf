@@ -878,7 +878,8 @@ function world(scene) {
                  reason: configured ? "Required for US callsigns (§97.119)" : null,
                  sent_as: callsign, wpm: 20, sent_wpm: 20, max_wpm: configured ? 20 : null,
                  pending: false, setup: scene.setupIdentifier ?? null},
-    regulatory: regulatory({configured, bandwidth}),
+    // a scene may change what the rules check says (`rules`: the status's value to a new one)
+    regulatory: (scene.rules ?? ((r) => r))(regulatory({configured, bandwidth})),
     datagrams: {queued: 0, limit: 16, sent: 0, heard: 0, incomplete_dropped: 0},
     sent: {pending, recent: SENT.filter((m) => m.state === "delivered")
       .map((m) => ({ref: m.ref, bytes: m.text.length + 1, delivered: true, reason: null}))},
