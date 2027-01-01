@@ -773,6 +773,15 @@ fn station_config(
         link: GrantConfig {
             max_mode: config.radio.fastest_mode(),
             call_tries: config.radio.call_tries as usize,
+            // bench only: docs/research/faster-calling/04-plan-silences.md (R, or Q with its tries)
+            call_scheme: std::env::var("AETHER_CALL_SCHEME")
+                .ok()
+                .and_then(|v| v.bytes().next())
+                .unwrap_or(0),
+            call_scheme_tries: std::env::var("AETHER_CALL_SCHEME")
+                .ok()
+                .and_then(|v| v.get(1..).and_then(|n| n.parse().ok()))
+                .unwrap_or(10),
             ..GrantConfig::default()
         },
         // as set: it indexes the ladder of whichever bandwidth runs (ADR-0026)
