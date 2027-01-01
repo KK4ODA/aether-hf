@@ -86,7 +86,7 @@ candidate against beta.46 on the same scenarios and seeds, paired by draw:
 * **N**, nobody answers: each plan of §1, both airs, five draws each: 40 calls.
 * **H**, the five hidden-callers scenarios, two seeds: reported.
 
-## 5. Pass lines (proposed; each agreed with the author before any run)
+## 5. Pass lines (agreed with the author 2027-01-01, one at a time, before any run)
 
 * **S1, no long silence.** Agreed by the author 2027-01-01 19:17Z. In N, Smax at most 7 s for every plan, both airs, every draw (today
   22.7 to 26.5 s).
@@ -96,7 +96,8 @@ candidate against beta.46 on the same scenarios and seeds, paired by draw:
   call connected.
 * **S4, weak paths.** Agreed by the author 2027-01-01 17:30Z: in each P-weak cell and in G-weak,
   connected at least beta.46's count less 2 (of 20).
-* **S5, nothing breaks.** Every harness invariant holds in every run.
+* **S5, invariants.** The author chose 2027-01-01 19:17Z to report the harness's invariants
+  (faults, radiated overlaps, collisions) beside the results, not to judge by them.
 
 A narrow miss goes to the author with its trace. If both candidates pass, Q is proposed (it is
 the author's scheme); R is there to show what the extra tries buy.
