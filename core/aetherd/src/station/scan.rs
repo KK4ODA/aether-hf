@@ -477,6 +477,20 @@ pub(super) struct Scanner {
     /// rigctld at every change of band to 80 m (about 4 800 warnings on 2026-12-10), and is the
     /// radio's time, not the modem falling behind.
     moved: bool,
+    /// A program's scan the rules refused, until a scan starts or that program leaves: the
+    /// station then transmits nowhere for it, and the panel says so in red (2027-01-01: a
+    /// gateway's new channel refused for six minutes went unseen).
+    pub(super) refused: Option<RulesRefusal>,
+}
+
+/// A scan the rules refused: whose, where and why, and when.
+#[derive(Debug, Clone)]
+pub(super) struct RulesRefusal {
+    pub(super) owner: ConnectionId,
+    pub(super) app: String,
+    pub(super) dial_hz: u64,
+    pub(super) why: String,
+    pub(super) at_s: f64,
 }
 
 impl<P: Ptt> Station<P> {
@@ -520,6 +534,15 @@ impl<P: Ptt> Station<P> {
                     .as_str()
                     .unwrap_or("the rules refuse an answer there")
                     .to_owned();
+                self.scanner.refused = Some(RulesRefusal {
+                    owner,
+                    app: self
+                        .program_name(owner)
+                        .unwrap_or_else(|| "a program".to_owned()),
+                    dial_hz,
+                    why: why.clone(),
+                    at_s: self.now(),
+                });
                 return Err(ScanRefusal::Rules { dial_hz, why });
             }
         }
@@ -545,6 +568,7 @@ impl<P: Ptt> Station<P> {
                 .iter()
                 .position(|&d| d.abs_diff(hz) <= KNOB_TOLERANCE_HZ)
         });
+        self.scanner.refused = None;
         self.scanner.scan = Some(Scan {
             owner,
             app: app.clone(),
@@ -687,6 +711,14 @@ impl<P: Ptt> Station<P> {
 
     /// A connection has closed: its scan ends (rule 10).
     pub(super) fn scan_connection_closed(&mut self, connection: ConnectionId) {
+        if self
+            .scanner
+            .refused
+            .as_ref()
+            .is_some_and(|r| r.owner == connection)
+        {
+            self.scanner.refused = None;
+        }
         if self
             .scanner
             .scan

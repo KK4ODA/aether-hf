@@ -107,6 +107,11 @@
         <button class="small" id="btn-audio-keep" title="Save the device in use in Setup step 2, so the modem opens it by this name from now on (the modem restarts)">Keep</button>
         <button type="button" class="banner-x" id="btn-audio-moved-dismiss" aria-label="Dismiss" title="Dismiss: hide this notice; the modem goes on using the device, and says so again if the sound card changes">×</button>
       </div>
+      <!-- the rules keep this station from transmitting: on every tab, Compact and Mini included -->
+      <div class="note bad reg-banner" id="txoff-banner" title="The rules check keeps this station from transmitting: nothing goes on the air until the dial, the channel or the settings change. Aether judges every transmission before the radio is keyed" role="alert" hidden>
+        <span id="txoff-banner-text" title="Why nothing is transmitted"></span>
+        <button class="small" id="btn-txoff-why" title="The reasoning: where the signal lands on the air, and the rule that decides">Why</button>
+      </div>
       <!-- what the rules still need before this station may transmit -->
       <div class="note warn reg-banner" id="reg-banner" title="What Aether needs to know before this station transmits: the rules it operates under, how it is controlled, and the license class" role="alert" hidden>
         <span id="reg-banner-text" title="What is missing"></span>
