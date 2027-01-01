@@ -1,4 +1,4 @@
-# ADR-0169: Shorter answers, longer transmissions and the grid at both bandwidths (link protocol 14)
+# ADR-0170: Shorter answers, longer transmissions and the grid at both bandwidths (link protocol 14)
 
 - Status: proposed (2027-01-01); the build and its gates below are in progress
 - Deciders: KK4ODA
