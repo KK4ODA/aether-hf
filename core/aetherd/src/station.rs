@@ -236,6 +236,7 @@ impl Default for StationConfig {
 /// a modem to decode through. The modem is shared and only ever borrowed for the length of a
 /// decode, which is why this is a `RefCell` and not a lock: everything in a station runs on
 /// one thread, and the audio callback talks to it through a queue.
+#[allow(clippy::struct_excessive_bools)]
 pub struct PhyFrame {
     /// The air's own soft frame: on HF, an OFDM frame or the tone floor's (ADR-0013).
     soft: Box<dyn std::any::Any>,
@@ -258,6 +259,9 @@ pub struct PhyFrame {
     /// decode: the rule `reported_cfo` keeps a noise trigger's offset off the panel by
     /// (ADR-0020).
     trusted: bool,
+    /// Sent in a grid twin's layout, and the Doppler pick on an ordinary data frame (ADR-0170).
+    grid: bool,
+    doppler_hz: Option<f64>,
 }
 
 impl std::fmt::Debug for PhyFrame {
@@ -307,6 +311,14 @@ impl SoftFrame for PhyFrame {
 
     fn relay(&self) -> bool {
         self.relay
+    }
+
+    fn grid(&self) -> bool {
+        self.grid
+    }
+
+    fn doppler_hz(&self) -> Option<f64> {
+        self.doppler_hz
     }
 
     fn t_start(&self) -> f64 {
@@ -3452,6 +3464,8 @@ impl<P: Ptt> Station<P> {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         };
         for n in 0..bursts {
             if n > 0 {
@@ -3929,6 +3943,9 @@ impl<P: Ptt> Station<P> {
         self.refresh_ceiling(false);
         self.engine.set_answer_gap(self.answer_gap_s());
         self.engine.tick(now);
+        // the receiver names grid twins only while this station's session asked for the grid
+        // (ADR-0170)
+        self.air.set_grid_search(self.engine.expects_grid());
         if self.ptt.poll(now)? == WatchdogState::Tripped {
             // the key was stuck: drop whatever was still queued rather than resume mid-burst
             self.stats.watchdog_trips += 1;
@@ -4726,6 +4743,8 @@ impl<P: Ptt> Station<P> {
                 follows: decoded.follows,
                 echo: decoded.echo,
                 relay: decoded.relay,
+                grid: decoded.grid,
+                doppler_hz: decoded.doppler_hz,
                 soft: decoded.soft,
                 decoder: self.air.decoder(),
                 trusted,
@@ -4891,7 +4910,8 @@ impl<P: Ptt> Station<P> {
     /// its session and the caller's code (protocol 13, ADR-0126); a session's control frame
     /// carries the session's low seven bits (protocol 8).
     fn report_control(&mut self, report: &mut FrameReport, payload: &[u8], span: (f64, f64)) {
-        report.control = crate::record::describe_control(payload, self.engine.fast());
+        report.control =
+            crate::record::describe_control(payload, self.engine.fast(), self.engine.reply());
         if is_identification(payload) {
             // another station's identifier in its data signal (ADR-0127): who sent it, once its
             // last frame is in — a two-frame callsign joined, back to back
@@ -5865,6 +5885,8 @@ impl<P: Ptt> Station<P> {
                 follows: 0,
                 level_qdb: 0,
                 relay: false,
+                grid: false,
+                r1: false,
             })
             .collect()
     }
@@ -5953,7 +5975,11 @@ impl<P: Ptt> Station<P> {
                     "floor": frame.floor,
                 }),
                 Container::Control => {
-                    match crate::record::decode_control(&frame.payload, self.engine.fast()) {
+                    match crate::record::decode_control(
+                        &frame.payload,
+                        self.engine.fast(),
+                        self.engine.reply(),
+                    ) {
                         Ok(control) => serde_json::json!({
                             "c": "control",
                             "kind": format!("{:?}", control.kind),
@@ -5967,13 +5993,18 @@ impl<P: Ptt> Station<P> {
                 Container::Data => {
                     let kind = decode_data(&frame.payload)
                         .map_or_else(|_| "?".to_owned(), |(h, _)| format!("{:?}", h.kind));
-                    serde_json::json!({
+                    let mut tag = serde_json::json!({
                         "c": "data",
                         "kind": kind,
                         "mode": frame.mode,
                         "rv": frame.rv,
                         "follows": frame.follows,
-                    })
+                    });
+                    // study 2c: named only when set, so a build with the switch off tags as before
+                    if frame.grid {
+                        tag["grid"] = serde_json::Value::Bool(true);
+                    }
+                    tag
                 }
             })
             .collect();
@@ -6038,7 +6069,11 @@ impl<P: Ptt> Station<P> {
             bytes: decoded.payload.as_ref().map_or(0, Vec::len),
             control: if control {
                 decoded.payload.as_deref().and_then(|payload| {
-                    crate::record::describe_control(payload, self.engine.fast())
+                    crate::record::describe_control(
+                        payload,
+                        self.engine.fast(),
+                        self.engine.reply(),
+                    )
                 })
             } else {
                 None
@@ -7555,7 +7590,7 @@ impl<P: Ptt> Station<P> {
         }
         let (count, floor) = if control {
             // read as a fast session's (ADR-0165): the bit it adds to the count is 0 in any other
-            match GrantFrame::decode_fast(payload) {
+            match GrantFrame::decode_fast(payload, self.engine.reply()) {
                 Ok(header) => (header.count, header.data_floor),
                 Err(_) => return,
             }
@@ -11303,6 +11338,8 @@ mod tests {
                     follows: 0,
                     level_qdb: 0,
                     relay: false,
+                    grid: false,
+                    r1: false,
                 })
                 .collect();
             station
@@ -11789,6 +11826,8 @@ mod tests {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         };
         let identifier_s = station.identifier_length_for("W4ODA");
         let rate = station.config.params.audio_rate as f64;
@@ -12956,6 +12995,8 @@ mod tests {
                 follows: 0,
                 level_qdb: 0,
                 relay: false,
+                grid: false,
+                r1: false,
             }],
             Origin::station("test"),
         ));
@@ -15726,6 +15767,7 @@ mod tests {
                         mode_confidence: 1.0,
                         follows: 0,
                         motion_weight: None,
+                        doppler_hz: None,
                     }),
                 },
                 0,
@@ -16534,6 +16576,8 @@ mod tests {
                 follows: 0,
                 level_qdb: 0,
                 relay: false,
+                grid: false,
+                r1: false,
             }],
             origin: Origin::station("test"),
             window: KeyWindow {

@@ -3141,7 +3141,8 @@ pub fn capabilities(params: aether_phy::waveform::WaveformParams) -> Value {
                 // carriers'
                 "width_hz": rung.span_hz().round(),
                 "floor": rung.is_floor(),
-                "threshold_db": thresholds[index],
+                // the 500 Hz part's grid-only rungs (02-overhead.md §16) have no measured point
+                "threshold_db": thresholds.get(index),
             })
         })
         .collect();

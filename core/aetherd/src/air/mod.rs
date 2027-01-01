@@ -70,6 +70,7 @@ pub enum Listening {
 
 /// A frame the receiver finished with, decoded or not, read out for the station. Every time is
 /// on the station's clock, in seconds.
+#[allow(clippy::struct_excessive_bools)]
 pub struct HeardFrame {
     /// A control frame (an acknowledgement, a header, a disconnect), not a DATA frame.
     pub control: bool,
@@ -108,6 +109,11 @@ pub struct HeardFrame {
     pub payload: Option<Vec<u8>>,
     /// The air's own frame, which decodes through the air that heard it ([`Air::decoder`]).
     pub soft: Box<dyn Any>,
+    /// An OFDM data frame in a grid twin's layout (ADR-0170).
+    pub grid: bool,
+    /// The Doppler the receiver picked for an ordinary OFDM data frame (ADR-0170), which the
+    /// engine's wish for the grid reads.
+    pub doppler_hz: Option<f64>,
 }
 
 impl HeardFrame {
@@ -257,7 +263,8 @@ pub trait Air {
     /// the 2 300 Hz air, the dense rungs and the longer transmissions (ADR-0165).
     fn capabilities(&self, offered: u8) -> u8 {
         let bandwidth = self.info().bandwidth_hz;
-        let fast = if bandwidth == 2300 {
+        // every HF session is fast from protocol 14 (ADR-0170), the 500 Hz air's too
+        let fast = if bandwidth == 2300 || bandwidth == 500 {
             aether_link::frames::CAP_FAST
         } else {
             0
@@ -375,6 +382,9 @@ pub trait Air {
     }
     /// Centre the receive mixer `hz` from the dial, on an air that can.
     fn set_receive_offset_hz(&mut self, _hz: f64) {}
+    /// Whether the receiver names grid twins (ADR-0170): only while the session asked for the
+    /// grid, so a frame of the long layout is never named a twin; nothing on an air without it.
+    fn set_grid_search(&mut self, _on: bool) {}
 }
 
 /// The level an air sends at under the drive, in dB of the drive (0 is the slider).

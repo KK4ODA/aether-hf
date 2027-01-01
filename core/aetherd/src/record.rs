@@ -153,25 +153,27 @@ impl FrameRecord {
 }
 
 /// A session's control frame, read as its session counts: a session of two stations with the
-/// dense rungs counts to twelve in the same bits (ADR-0165).
+/// dense rungs counts to twelve in the same bits (ADR-0165), and `long` one of R1's rooms reads
+/// its last room index as fifteen frames (ADR-0170).
 ///
 /// # Errors
 /// If the payload is short.
 pub fn decode_control(
     payload: &[u8],
     fast: bool,
+    long: bool,
 ) -> Result<aether_link::GrantFrame, aether_link::frames::FrameError> {
     if fast {
-        aether_link::GrantFrame::decode_fast(payload)
+        aether_link::GrantFrame::decode_fast(payload, long)
     } else {
         aether_link::GrantFrame::decode(payload)
     }
 }
 
 /// A decoded control frame in a few words, for the sidecar and the replay listing. `fast` says
-/// how its session counts ([`decode_control`]).
+/// how its session counts and `long` its rooms ([`decode_control`]).
 #[must_use]
-pub fn describe_control(payload: &[u8], fast: bool) -> Option<String> {
+pub fn describe_control(payload: &[u8], fast: bool, long: bool) -> Option<String> {
     if let Ok(ident) = aether_link::frames::IdentFrame::decode(payload) {
         // a station's identifier in the data signal (ADR-0127)
         return Some(format!(
@@ -197,7 +199,7 @@ pub fn describe_control(payload: &[u8], fast: bool) -> Option<String> {
             },
         ));
     }
-    let frame = decode_control(payload, fast).ok()?;
+    let frame = decode_control(payload, fast, long).ok()?;
     Some(format!(
         "{:?} session {} count {}{} level {} base {} bitmap {:#06x} missed {} n {}{} snr {}{}{}{}{}",
         frame.kind,

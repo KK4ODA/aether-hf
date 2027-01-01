@@ -51,6 +51,8 @@ pub struct HfAir {
     /// The block of baseband taken last, and the pieces of it the receiver has still to be fed.
     block: Vec<Complex>,
     pieces: VecDeque<Piece>,
+    /// Whether the receivers name grid twins (ADR-0170), kept for a receiver built afresh.
+    grid_search: bool,
 }
 
 impl HfAir {
@@ -75,6 +77,7 @@ impl HfAir {
             }),
             block: Vec::new(),
             pieces: VecDeque::new(),
+            grid_search: true,
         }
     }
 
@@ -120,6 +123,8 @@ impl HfAir {
             symbols: frame
                 .ofdm()
                 .map_or_else(Vec::new, |ofdm| ofdm.symbols.clone()),
+            grid: frame.grid(&air),
+            doppler_hz: frame.doppler_hz(),
             payload: decoded.payload,
             soft: Box::new(decoded.frame),
         }
@@ -263,16 +268,28 @@ impl Air for HfAir {
             let burst = match frame.container {
                 // a rung of the ladder: the tone floor's, at its peak, or an OFDM mode; an OFDM
                 // frame says how many of the burst follow it (ADR-0041)
+                // a frame the engine marked goes in its rung's grid twin (ADR-0170)
+                Container::Data if frame.grid => match self.interface().grid_twin(frame.mode) {
+                    Some(twin) => self.transmitter.data_burst_following(
+                        &frame.payload,
+                        twin,
+                        frame.rv,
+                        frame.follows,
+                    ),
+                    None => return Err(format!("rung {} has no grid twin", frame.mode)),
+                },
                 Container::Data => self.transmitter.rung_burst_following(
                     &frame.payload,
                     frame.mode,
                     frame.rv,
                     frame.follows,
                 ),
-                Container::Control => {
-                    self.transmitter
-                        .control_burst_of(&frame.payload, frame.rv, frame.floor)
-                }
+                Container::Control => self.transmitter.control_burst_kind(
+                    &frame.payload,
+                    frame.rv,
+                    frame.floor,
+                    frame.r1,
+                ),
             };
             match burst {
                 Ok(samples) => {
@@ -320,6 +337,7 @@ impl Air for HfAir {
         let rate = self.params.audio_rate as f64;
         self.baseband_seen += (samples as f64 * self.params.fs_baseband / rate).round() as usize;
         self.receiver = StreamingReceiver::new(self.params, 6.0, true);
+        self.receiver.modem_mut().set_grid_search(self.grid_search);
         self.rx_origin = self.baseband_seen;
     }
 
@@ -331,6 +349,7 @@ impl Air for HfAir {
         let lead = ((silence_s.max(0.0) * self.params.fs_baseband).round() as usize)
             .min(self.baseband_seen);
         self.receiver = StreamingReceiver::new(self.params, 6.0, true);
+        self.receiver.modem_mut().set_grid_search(self.grid_search);
         self.rx_origin = self.baseband_seen - lead;
         // silence finds nothing; whatever it would say is not this dial's
         let _ = self.receiver.feed(&vec![(0.0, 0.0); lead]);
@@ -344,6 +363,14 @@ impl Air for HfAir {
     /// pieces.
     fn moves_bandwidth(&self) -> bool {
         true
+    }
+
+    fn set_grid_search(&mut self, on: bool) {
+        if on != self.grid_search {
+            self.grid_search = on;
+            self.receiver.modem_mut().set_grid_search(on);
+            self.decoder.borrow_mut().set_grid_search(on);
+        }
     }
 
     fn moved_to(&mut self, bandwidth_hz: usize, busy: BusyConfig) -> Option<Box<dyn Air>> {
@@ -458,6 +485,7 @@ pub fn phy_timing(params: WaveformParams) -> PhyTiming {
     } else {
         (Vec::new(), aether_link::rate::CONTROL_THRESHOLD_DB)
     };
+    let top = air.common_rungs() + air.dense_modes.len();
     let floor_s = air.tone_data()[0].duration_s();
     assert!(
         air.tone_data()
@@ -478,10 +506,12 @@ pub fn phy_timing(params: WaveformParams) -> PhyTiming {
         preamble_detect_s: Some(
             (aether_phy::PREAMBLE_SYMBOLS + 2) as f64 * params.symbol_period_s(),
         ),
+        // a rung only the grid has carries nothing until the session asks for the grid
         data_capacity: air
             .ladder()
             .iter()
-            .map(aether_phy::Rung::payload_bytes)
+            .enumerate()
+            .map(|(r, rung)| if r >= top { 0 } else { rung.payload_bytes() })
             .collect(),
         mode_threshold_db: thresholds,
         // the tone floor (ADR-0013): its frames' air times and how many rungs are its
@@ -501,6 +531,19 @@ pub fn phy_timing(params: WaveformParams) -> PhyTiming {
         },
         // the dense rungs go only between two stations that offer them (ADR-0165)
         common_modes: (air.common_rungs() < air.n_rungs()).then(|| air.common_rungs()),
+        // each rung's grid twin's payload, 0 where it has none (ADR-0170)
+        grid_capacity: if air.grid_twins().is_empty() {
+            Vec::new()
+        } else {
+            (0..air.n_rungs())
+                .map(|r| {
+                    air.grid_twin(r)
+                        .map_or(0, |twin| twin.payload_bytes(&air.grid_layout()))
+                })
+                .collect()
+        },
+        // the reply frame R1 on the air that has it, the 2 300 Hz one (ADR-0170)
+        reply_control_s: air.tone_reply().map(aether_phy::ToneKind::duration_s),
     }
 }
 
@@ -522,6 +565,8 @@ mod tests {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         };
         let audio = sender
             .render(std::slice::from_ref(&frame), 0.0)

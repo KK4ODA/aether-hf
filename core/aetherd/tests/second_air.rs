@@ -132,6 +132,8 @@ fn timing() -> PhyTiming {
         call_lead_s: 0.0,
         echo_limit: Vec::new(),
         common_modes: None,
+        grid_capacity: Vec::new(),
+        reply_control_s: None,
     }
 }
 
@@ -465,6 +467,8 @@ impl BpskAir {
                 symbols: Vec::new(),
                 payload,
                 soft: Box::new(frame),
+                grid: false,
+                doppler_hz: None,
             });
         }
     }

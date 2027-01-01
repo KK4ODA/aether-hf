@@ -554,7 +554,7 @@ fn absorb(
                     .payload
                     .as_deref()
                     // a replay follows no session, so a fast one's counts read as they are sent (ADR-0165)
-                    .and_then(|payload| crate::record::describe_control(payload, false))
+                    .and_then(|payload| crate::record::describe_control(payload, false, false))
             } else {
                 None
             },

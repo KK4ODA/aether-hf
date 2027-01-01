@@ -162,6 +162,8 @@ pub fn phy_timing() -> PhyTiming {
         call_lead_s: level::LADDER_S,
         echo_limit: Vec::new(),
         common_modes: None,
+        grid_capacity: Vec::new(),
+        reply_control_s: None,
     }
 }
 
@@ -889,6 +891,8 @@ impl FmAir {
             symbols: soft.symbols.iter().map(|c| (c.re, c.im)).collect(),
             payload,
             soft: Box::new(soft),
+            grid: false,
+            doppler_hz: None,
         })
     }
 
@@ -1533,6 +1537,8 @@ mod tests {
             follows: 1,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         };
         let data = TxFrame {
             container: Container::Data,
@@ -1543,6 +1549,8 @@ mod tests {
             follows: 0,
             level_qdb: -40,
             relay: false,
+            grid: false,
+            r1: false,
         };
         let audio = tx
             .render(&[control.clone(), data.clone()], 0.0)
@@ -1589,6 +1597,8 @@ mod tests {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         };
         let audio = a
             .render(&[call], level::LADDER_S)
@@ -1623,6 +1633,8 @@ mod tests {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         };
         let audio = b
             .render(&[accept], level::LADDER_S)
@@ -1717,6 +1729,8 @@ mod tests {
                     follows: (21 - seq).min(3),
                     level_qdb: 0,
                     relay: false,
+                    grid: false,
+                    r1: false,
                 }
             })
             .collect();
@@ -1779,6 +1793,8 @@ mod tests {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         };
         let audio = a
             .render(&[call], level::LADDER_S)
@@ -1812,6 +1828,8 @@ mod tests {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         };
         // the acceptance with its report is lost on the air
         let _lost = b.render(&[control()], level::LADDER_S).expect("renders");
