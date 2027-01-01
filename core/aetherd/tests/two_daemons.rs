@@ -525,7 +525,7 @@ fn two_daemons_complete_a_session_at_500_hz() {
     let dir = std::env::temp_dir().join(format!("aether-narrow-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
-    let radio = "bandwidth = 500\nmax_mode = 14\n";
+    let radio = "bandwidth = 500\nmax_mode = 16\n";
     let mut a = Daemon::start_with(&dir, "a", "W4ODA", "listen = \"127.0.0.1:0\"", radio);
     let channel = a.sim_address();
     let b = Daemon::start_with(
@@ -537,7 +537,8 @@ fn two_daemons_complete_a_session_at_500_hz() {
     );
     let caps = a.call("capabilities", &json!({}))["result"].clone();
     assert_eq!(caps["bandwidth_hz"], 500, "{caps}");
-    assert_eq!(caps["modes"].as_array().map(Vec::len), Some(15));
+    // fifteen rungs and the grid's two at the top (ADR-0170)
+    assert_eq!(caps["modes"].as_array().map(Vec::len), Some(17));
     // the tone floor (ADR-0013) and its four-tone middle kinds (ADR-0015, ADR-0081) lead the
     // ladder; the control mode, QPSK 1/2, is rung 5
     assert_eq!(caps["modes"][0]["name"], "tone-24");
@@ -916,7 +917,7 @@ fn a_narrow_and_a_wide_daemon_probe_each_other_and_connect() {
     let dir = std::env::temp_dir().join(format!("aether-trap-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
-    let narrow = "bandwidth = 500\nmax_mode = 14\n";
+    let narrow = "bandwidth = 500\nmax_mode = 16\n";
     let mut a = Daemon::start_with(&dir, "a", "W4ODA", "listen = \"127.0.0.1:0\"", narrow);
     let channel = a.sim_address();
     let b = Daemon::start(&dir, "b", "KK4XYZ", &format!("connect = \"{channel}\""));

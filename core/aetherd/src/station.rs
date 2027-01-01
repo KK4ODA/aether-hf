@@ -12722,10 +12722,10 @@ mod tests {
             ..config
         };
         let mut air = Air::with(1.0, 0.0005, narrow);
-        // fifteen rungs: the tone floor's two, its three four-tone middle kinds (ADR-0015,
-        // ADR-0081), and the OFDM modes from QPSK 1/2
-        assert_eq!(air.a.engine().timing().data_capacity.len(), 15);
-        assert_eq!(air.a.engine().timing().mode_threshold_db.len(), 15);
+        // seventeen rungs: the tone floor's two, its three four-tone middle kinds (ADR-0015,
+        // ADR-0081), the OFDM modes from QPSK 1/2, and the grid's two at the top (ADR-0170)
+        assert_eq!(air.a.engine().timing().data_capacity.len(), 17);
+        assert_eq!(air.a.engine().timing().mode_threshold_db.len(), 17);
         assert_eq!(air.a.engine().timing().floor_modes, 5);
         air.a.connect("KK4XYZ").expect("idle");
         air.run(40.0, |a, b| a.connected() && b.connected());
@@ -15071,7 +15071,7 @@ mod tests {
         station.apply_live(&config);
         assert_eq!(station.engine().config().max_mode, 19);
         station.host_bandwidth(Some(500)).expect("idle");
-        assert_eq!(station.engine().config().max_mode, 14);
+        assert_eq!(station.engine().config().max_mode, 16);
         station.host_bandwidth(Some(2300)).expect("idle");
         assert_eq!(station.engine().config().max_mode, 19);
     }

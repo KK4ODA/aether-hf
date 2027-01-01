@@ -1142,7 +1142,7 @@ pub struct Config {
 /// step that changes nothing) so that version starts from the copy kept before the file was
 /// brought forward, and the shell's restore puts that copy back (beta.57), rather than the
 /// station refusing to start.
-pub const SCHEMA_VERSION: u32 = 23;
+pub const SCHEMA_VERSION: u32 = 24;
 
 /// The version a file is when it does not say: the first one shipped.
 pub(crate) const fn first_schema() -> u32 {
@@ -1177,6 +1177,7 @@ pub const MIGRATIONS: &[Migration] = &[
     dense_rungs,
     agw_port,
     serial_invert,
+    narrow_grid_rungs,
 ];
 
 /// Schema 1 → 2, the tone floor (ADR-0013): `radio.max_mode` numbers the rungs of the air's
@@ -1384,6 +1385,19 @@ fn agw_port(_table: &mut toml::Table) {}
 /// Schema 22 → 23, an inverted keying line (issue #70): nothing moves; `[ptt] invert` is a new
 /// key, off by default, and the step is for going back (`<name>.bak-v22`).
 fn serial_invert(_table: &mut toml::Table) {}
+
+/// Schema 23 → 24, the 500 Hz grid's top rungs (ADR-0170): the 500 Hz ladder has two rungs above
+/// its old last one, 14, which a 500 Hz file names when it meant "every rung"; it goes on meaning
+/// that. A lower number, somebody's choice, keeps its rung, and a 2 300 Hz file is not touched.
+fn narrow_grid_rungs(table: &mut toml::Table) {
+    if let Some(toml::Value::Table(radio)) = table.get_mut("radio")
+        && matches!(radio.get("bandwidth"), Some(toml::Value::Integer(500)))
+        && let Some(toml::Value::Integer(mode)) = radio.get_mut("max_mode")
+        && *mode == 14
+    {
+        *mode = 16;
+    }
+}
 
 /// Whether a callsign is one the FCC assigns: a prefix of one or two letters (K, N, W, or
 /// AA–AL), a digit, and one to three letters; an SSID or a `/` indicator after it is ignored.
@@ -2119,7 +2133,7 @@ pub const EXAMPLE: &str = r#"# Aether HF station configuration.
 # station on the default sound card, which is a good way to listen before transmitting.
 
 # The shape of this file. Leave it: a newer aetherd uses it to bring the file forward.
-schema_version = 23
+schema_version = 24
 
 # Up to nine characters of letters, digits, - and /: an SSID (KK4ODA-1) or a suffix
 # (KK4ODA/P) is part of it. A host program that names its own callsign is answered to too.
@@ -2770,7 +2784,7 @@ mod tests {
         // while idle now, for a host program's BW commands as for its own (ADR-0026)
         assert!(Config::is_live("radio.bandwidth"));
         // a station switched to 500 Hz with nothing else touched runs every narrow rung:
-        // the wide default of 19 clamps to the narrow ladder's last, 14 (ADR-0015)
+        // the wide default clamps to the narrow ladder's last, 16 (ADR-0015, ADR-0170)
         let narrow = Config::parse("callsign = \"W4ODA\"\n[radio]\nbandwidth = 500\n")
             .expect("a narrow station");
         assert_eq!(
@@ -2778,7 +2792,7 @@ mod tests {
             Some(aether_phy::waveform::NARROW_500)
         );
         assert_eq!(narrow.radio.max_mode, 25);
-        assert_eq!(narrow.radio.fastest_mode(), 14);
+        assert_eq!(narrow.radio.fastest_mode(), 16);
         let wide =
             Config::parse("schema_version = 3\ncallsign = \"W4ODA\"\n[radio]\nmax_mode = 8\n")
                 .expect("a wide station");
@@ -2828,6 +2842,23 @@ mod tests {
             "the temporary file was left behind"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_500_hz_file_that_named_every_rung_still_does() {
+        // schema 23 → 24 (ADR-0170): 14 was the 500 Hz ladder's last rung, now 16
+        let read = |text: &str| {
+            Config::parse_migrating(text)
+                .expect("parse")
+                .0
+                .radio
+                .max_mode
+        };
+        let head = "schema_version = 23\ncallsign = \"W4ODA\"\n[radio]\n";
+        assert_eq!(read(&format!("{head}bandwidth = 500\nmax_mode = 14\n")), 16);
+        // a choice below the top keeps its rung, and a 2 300 Hz file's 14 is a choice
+        assert_eq!(read(&format!("{head}bandwidth = 500\nmax_mode = 9\n")), 9);
+        assert_eq!(read(&format!("{head}max_mode = 14\n")), 14);
     }
 
     #[test]
@@ -2887,13 +2918,15 @@ mod tests {
                 Some(toml::Value::Integer(to))
             );
         }
+        // 12 was the 500 Hz ladder's last rung then, and stays "every rung" through schema 24's
+        // step (ADR-0170)
         assert_eq!(
             migrated("[radio]\nbandwidth = 500\nmax_mode = 12\n", 2),
-            Some(toml::Value::Integer(14))
+            Some(toml::Value::Integer(16))
         );
         // from schema 3: at 500 Hz the floor's two rungs keep their numbers, the rest move
         // two; at 2300 Hz nothing moves
-        for (from, to) in [(0, 0), (1, 1), (2, 4), (12, 14)] {
+        for (from, to) in [(0, 0), (1, 1), (2, 4), (12, 16)] {
             assert_eq!(
                 migrated(&format!("[radio]\nbandwidth = 500\nmax_mode = {from}\n"), 3),
                 Some(toml::Value::Integer(to))

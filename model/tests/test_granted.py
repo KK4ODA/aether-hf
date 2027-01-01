@@ -2598,7 +2598,9 @@ def test_a_called_station_whose_caller_stopped_leaves_after_unheard_caller_s(
     one exchange after the last try it heard, 55.4 s here (ADR-0146)."""
 
     def stopped(**cfg: object) -> float:
-        a, b = _pair(air, **cfg)
+        # the call's tries both ways from the first (before ADR-0169's quick tries), so the try
+        # heard has a tone part after the OFDM part it was accepted on
+        a, b = _pair(air, quick_first_tries=0, **cfg)
         # the caller never hears the acceptance: one that does tells the called station the
         # call is over (the next test)
         sim = TwoStationSim(a, b, snr_db=-4.0, seed=3, hears=lambda rx, _tx: rx != 0)
