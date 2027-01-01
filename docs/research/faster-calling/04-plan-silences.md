@@ -94,7 +94,7 @@ candidate against beta.46 on the same scenarios and seeds, paired by draw:
   the paired mean difference's 95 % bootstrap interval at most +1 s.
 * **S3, good one-channel paths no slower.** On P-good, median T at most beta.46's + 1 s, every
   call connected.
-* **S4, weak paths.** *To settle with the author.* Proposed: in each P-weak cell and in G-weak,
+* **S4, weak paths.** Agreed by the author 2027-01-01 17:30Z: in each P-weak cell and in G-weak,
   connected at least beta.46's count less 2 (of 20).
 * **S5, nothing breaks.** Every harness invariant holds in every run.
 
@@ -105,6 +105,6 @@ the author's scheme); R is there to show what the extra tries buy.
 
 1. The author agrees §5, one line at a time, and the meaning of **Call tries** under Q (what it
    counts, and its default and choices in Setup).
-2. The bench switch, built on beta.46's code.
+2. The bench switch, built on beta.46's code (done: `AETHER_CALL_SCHEME`, cc59c137).
 3. beta.46 and both candidates through every set, two arms at a time.
 4. The results to the author, who decides what is built.
