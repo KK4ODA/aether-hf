@@ -272,6 +272,10 @@ tone part ends a few milliseconds from where its OFDM part said it would, and tw
 seconds apart."""
 
 MAX_CALL_TRIES = 15
+
+QUICK_FIRST_TRIES = 3
+"""Quick tries (the OFDM call alone) before the both-ways tries of a call to a station not heard
+lately (ADR-0169): a scanning gateway's visit or a good path takes one within ten seconds."""
 """The most tries a call makes: Setup's largest choice (ADR-0126 §7.4), and the most a call asked
 to last (``call_s``, ADR-0129) is given."""
 
@@ -2300,16 +2304,18 @@ class GrantedEngine:
 
     def _plan_for(self, heard_db: float | None, tries: int | None = None) -> str:
         """A call's tries (ADR-0126 §2.3, §7.4), ``call_tries`` of them unless ``tries`` says:
-        both-ways tries when the station called was not heard lately; three quick tries and one
+        when the station called was not heard lately, :data:`QUICK_FIRST_TRIES` quick tries and
+        then that many both-ways tries (ADR-0169: a scanning gateway or a good path answers a
+        quick try within seconds, a weak one the tone parts after); three quick tries and one
         fewer floor try when it was heard strong; floor tries when it was heard weak. With two:
-        H H, C C C S, S S."""
+        C C C H H, C C C S, S S."""
         n = max(1, self.cfg.call_tries if tries is None else tries)
         if self.timing.floor_modes <= 0:
             return "C" * n
         if self._floor_only():
             return "S" * n
         if heard_db is None:
-            return "H" * n
+            return "C" * QUICK_FIRST_TRIES + "H" * n
         if heard_db >= self._ctl_threshold() + self.cfg.call_answer_margin_db:
             return "CCC" + "S" * max(1, n - 1)
         return "S" * n
