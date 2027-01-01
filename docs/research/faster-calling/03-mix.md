@@ -56,3 +56,22 @@ M gives T4's speed on scanning gateways and good paths and keeps weak calls conn
 cost of a weak one-channel call coming up about 9 s later in some draws. T4 is a little shorter
 on the air but loses weak calls. Today's call is the slowest everywhere but first to read a weak
 caller's tone part.
+
+## Correction (2027-01-01): M's channel time is 33.7 s, over L3
+
+Building M in the model found the L3 figure wrong. `scratch/channel_time.py` takes the pause as
+the gap before the last try beyond the largest gap before it. For M that largest gap is a quick
+try's (3.4 s), so it also took away the 5 s that the first both-ways try listens for its answer.
+Measured in the model as ADR-0126 R1′ counts it (the time from the first try to the end of the
+last try's listening, less the pause alone; `test_a_call_nobody_hears_holds_the_channel_*`), on
+both airs:
+
+| plan | channel time | first tone part starts |
+|---|---|---|
+| today, H H | 24.1 s | 0 s |
+| T4, C C C H C | 25.7 s | 9.2 s |
+| M, C C C H H | 33.7 s | 9.2 s |
+| C C H H (not run on the harness) | 30.3 s | 5.8 s |
+| C H H (not run on the harness) | 27.0 s | 2.9 s |
+
+So M misses L3 (30 s) by 3.7 s. The harness's other results for M stand; only this line changes.
