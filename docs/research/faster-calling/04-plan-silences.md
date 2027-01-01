@@ -103,8 +103,9 @@ the author's scheme); R is there to show what the extra tries buy.
 
 ## 6. Order
 
-1. The author agrees §5, one line at a time, and the meaning of **Call tries** under Q (what it
-   counts, and its default and choices in Setup).
+1. The author agrees §5, one line at a time, and the meaning of **Call tries** under Q (agreed
+   2027-01-01 19:17Z: it counts every try, default 10, about 50 s; the Setup choices follow the
+   build).
 2. The bench switch, built on beta.46's code (done: `AETHER_CALL_SCHEME`, cc59c137).
 3. beta.46 and both candidates through every set, two arms at a time.
 4. The results to the author, who decides what is built.
