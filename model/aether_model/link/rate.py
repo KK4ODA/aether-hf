@@ -117,9 +117,14 @@ NARROW_AWGN_THRESHOLD_DB: dict[int, float] = {
     12: 6.9,
     13: 8.8,
     14: 10.4,
+    15: 14.7,
+    16: 17.7,
 }
 """The 500 Hz waveform's table (P7-0), 3 kHz-referenced like the wide one, so the two read
-as an operator would compare them: the same transmitter power into the same noise. Every
+as an operator would compare them: the same transmitter power into the same noise. Rungs 15 and
+16, the grid's 256-QAM ¾ and ⅞ (ADR-0170), are estimates until measured: the 2 300 Hz dense
+layout's points for those modes less the 5.2 dB the 500 Hz air's 64-QAM ⅚ reads under the 2 300 Hz
+one's. Every other
 entry is measured: the tone floor's five (rungs 0–4: its own two, ADR-0013, the same frames
 and thresholds as on the wide ladder, and the four-tone middle kinds, ADR-0015 and ADR-0081)
 by ``tools/bench_tone.py`` (``bench/baselines/tone_floor.csv``); the OFDM modes (rungs 5–14,
@@ -177,12 +182,14 @@ NARROW_PAYLOAD_BYTES: dict[int, float] = {
     12: 109,
     13: 123,
     14: 137,
+    15: 199,
+    16: 233,
 }
 """Payload bytes per frame of each rung of the 500 Hz ladder: the tone floor's frames are
 five times as long as the ordinary ones, which is why :func:`usable_modes` needs
 :data:`NARROW_FRAME_S` to compare them."""
 
-NARROW_FRAME_S: dict[int, float] = {m: (5.36 if m < 5 else 1.054) for m in range(15)}
+NARROW_FRAME_S: dict[int, float] = {m: (5.36 if m < 5 else 1.054) for m in range(17)}
 """Air time of each narrow rung's DATA frame: 134 slots of 40 ms on the tone floor, its
 middle kinds included, 34 symbols of 31 ms on the ordinary layout (the link layer's copy of
 the frames; tested against them)."""

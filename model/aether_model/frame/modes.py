@@ -69,16 +69,28 @@ class FrameLayout:
     """The dense layout (ADR-0164): one full pilot symbol, the first, and on the others a pilot
     every :attr:`comb`-th carrier, moved by half of that from one symbol to the next, both band
     edges always pilots. Over two symbols the pilots sit where the ordinary comb's do."""
+    every: int = 0
+    """A dense layout's comb, when not twice the waveform's (ADR-0170's grid: 12 on the 2 300 Hz
+    air); 0 is :attr:`comb`'s default."""
+    step: int = 0
+    """How far a dense layout's pilots move a symbol; 0 is half the comb (ADR-0164)."""
+    plain: int | None = None
+    """A second full pilot symbol of a dense layout, for the grid twins' chips (ADR-0170)."""
 
     @property
     def comb(self) -> int:
         """Carriers between two pilots of one symbol."""
+        if self.dense and self.every:
+            return self.every
         return self.waveform.pilot_carrier_spacing * (2 if self.dense else 1)
 
     def pilot_carriers(self, symbol: int) -> tuple[int, ...]:
         """The pilot carriers of data symbol ``symbol`` when it is not a full pilot symbol."""
         n = self.waveform.n_carriers
-        first = self.comb // 2 if self.dense and symbol % 2 else 0
+        if self.dense and self.plain == symbol:
+            return tuple(range(n))
+        step = self.step or self.comb // 2
+        first = (step * symbol) % self.comb if self.dense else 0
         return tuple(sorted({0, n - 1, *range(first, n, self.comb)}))
 
     def data_carriers(self, symbol: int) -> tuple[int, ...]:
@@ -89,7 +101,7 @@ class FrameLayout:
     @property
     def pilot_symbol_indices(self) -> tuple[int, ...]:
         if self.dense:
-            return (0,)
+            return (0,) if self.plain is None else (0, self.plain)
         p = self.waveform.pilot_symbol_period
         return tuple(range(0, self.data_symbols, p)) if p else ()
 
@@ -105,7 +117,11 @@ class FrameLayout:
     def qam_symbols(self) -> int:
         """Data-carrier slots available for coded bits in one frame."""
         if self.dense:
-            return sum(len(self.data_carriers(i)) for i in range(1, self.data_symbols))
+            return sum(
+                len(self.data_carriers(i))
+                for i in range(1, self.data_symbols)
+                if i != self.plain
+            )
         return self.n_payload_symbols * self.waveform.n_data_carriers
 
     @property
@@ -128,6 +144,9 @@ SHORT = FrameLayout("short", data_symbols=12)
 7 payload bytes at the control mode (BPSK 1/5)."""
 DENSE = FrameLayout("dense", data_symbols=32, dense=True)
 """The fast rungs' data frames (ADR-0164): as long as :data:`LONG`, with 1 503 QAM symbols."""
+GRID12 = FrameLayout("grid12", data_symbols=32, dense=True, every=12, step=4, plain=16)
+"""The 2 300 Hz grid (ADR-0170): a pilot every 12th carrier moved by 4 a symbol, both edges, and
+full pilot symbols 0 and 16 for the twins' chips; 1 520 QAM symbols where LONG has 1 176."""
 
 MAX_BLOCK_BITS = 8448
 """The largest LDPC information block, CRC included (TS 38.212 §5.2.2, base graph 1)."""
@@ -225,6 +244,11 @@ the tone floor (ADR-0016)."""
 
 
 NARROW_LONG = FrameLayout("long", data_symbols=32, waveform=NARROW_500)
+NARROW_GRID = FrameLayout(
+    "narrow-grid", data_symbols=32, waveform=NARROW_500, dense=True, every=8, step=4, plain=16
+)
+"""The 500 Hz grid (ADR-0170): ADR-0164's pattern on the twelve carriers, three pilots a symbol
+where LONG has four, full pilot symbols 0 and 16; 270 QAM symbols where LONG has 224."""
 """500 Hz data frames: the same 34 symbols ≈ 1.05 s; 28 payload symbols × 8 carriers =
 224 QAM symbols."""
 NARROW_SHORT = FrameLayout("short", data_symbols=12, waveform=NARROW_500)
@@ -260,6 +284,26 @@ the 32-chip sequence set holds at |ρ| ≤ 0.25."""
 
 NARROW_CONTROL_MODE_INDEX = 3
 NARROW_CONTROL_MODE = NARROW_MODES[NARROW_CONTROL_MODE_INDEX]
+
+GRID_MODES = range(1, 11)
+"""The 2 300 Hz OFDM modes with a twin on :data:`GRID12`: rungs 7 to 16 (ADR-0170)."""
+GRID_TWINS: tuple[Mode, ...] = tuple(
+    Mode(20 + j, MODES[m].modulation, MODES[m].code_rate) for j, m in enumerate(GRID_MODES)
+)
+"""The 2 300 Hz twins, named by chip sequences of their own after the dense ones."""
+NARROW_GRID_MODES = range(3, 13)
+"""The 500 Hz OFDM modes with a twin on :data:`NARROW_GRID`: rungs 5 to 14."""
+NARROW_TWINS: tuple[Mode, ...] = (
+    *(
+        Mode(13 + j, NARROW_MODES[m].modulation, NARROW_MODES[m].code_rate)
+        for j, m in enumerate(NARROW_GRID_MODES)
+    ),
+    Mode(23, Modulation.QAM256, _f(3, 4)),
+    Mode(24, Modulation.QAM256, _f(7, 8)),
+)
+"""The 500 Hz twins, then the two rungs above rung 14 that only the grid has (15 and 16)."""
+NARROW_TOP = 2
+"""How many of :data:`NARROW_TWINS` are rungs of their own above the ladder."""
 
 
 # ── the tone floor (ADR-0013) ─────────────────────────────────────────
@@ -706,13 +750,48 @@ class AirInterface:
     """The dense layout, where the air has one (ADR-0164)."""
     dense_modes: tuple[Mode, ...] = ()
     """The dense layout's modes: the ladder's last rungs."""
+    grid: FrameLayout | None = None
+    """The grid layout a session that asked for it sends its twins on (ADR-0170)."""
+    grid_modes: range = range(0)
+    """The ordinary modes that have a twin on :attr:`grid`."""
+    grid_twins: tuple[Mode, ...] = ()
+    """The twins, one for each of :attr:`grid_modes`, then :attr:`top_rungs` rungs of their own."""
+    top_rungs: int = 0
+    """Rungs above the ladder's others that only the grid has (the 500 Hz air's 15 and 16)."""
+
+    @property
+    def grid_base(self) -> int:
+        """The first twin's mode index: after the ordinary and the dense modes."""
+        return len(self.modes) + len(self.dense_modes)
+
+    def is_grid(self, index: int) -> bool:
+        """Whether an OFDM mode index is a twin's."""
+        return 0 <= index - self.grid_base < len(self.grid_twins)
+
+    def grid_twin(self, rung: int) -> Mode | None:
+        """The twin of a rung, if it has one; a top rung's is itself."""
+        if not self.grid_twins or rung < self.floor_modes:
+            return None
+        above = self.common_rungs + len(self.dense_modes)
+        if rung >= above:
+            k = rung - above
+            return self.grid_twins[len(self.grid_twins) - self.top_rungs + k] if k < self.top_rungs else None
+        if rung >= self.common_rungs:
+            return None
+        ordinary = self.ofdm_ladder[rung - self.floor_modes]
+        if ordinary not in self.grid_modes:
+            return None
+        return self.grid_twins[ordinary - self.grid_modes.start]
 
     def mode(self, index: int) -> Mode:
         """The OFDM mode a frame's chips name."""
-        return (*self.modes, *self.dense_modes)[index]
+        return (*self.modes, *self.dense_modes, *self.grid_twins)[index]
 
     def mode_layout(self, mode: Mode) -> FrameLayout:
         """The layout a DATA frame at ``mode`` goes out on."""
+        if self.is_grid(mode.index):
+            assert self.grid is not None
+            return self.grid
         if mode.index < len(self.modes):
             return self.long
         assert self.dense is not None
@@ -743,7 +822,12 @@ class AirInterface:
             Rung(base + len(ofdm) + j, mode=m, layout=self.dense)
             for j, m in enumerate(self.dense_modes)
         ]
-        return (*tones, *ofdm, *dense)
+        first_top = len(self.grid_twins) - self.top_rungs
+        top = [
+            Rung(base + len(ofdm) + len(dense) + j, mode=m, layout=self.grid)
+            for j, m in enumerate(self.grid_twins[first_top:])
+        ]
+        return (*tones, *ofdm, *dense, *top)
 
     @property
     def floor_modes(self) -> int:
@@ -775,6 +859,12 @@ class AirInterface:
 
     def rung_of(self, ofdm_mode: int) -> int:
         """The rung an OFDM mode sits on (``ValueError`` if it is on none)."""
+        if self.is_grid(ofdm_mode):
+            j = ofdm_mode - self.grid_base
+            twins = len(self.grid_twins) - self.top_rungs
+            if j >= twins:
+                return self.common_rungs + len(self.dense_modes) + j - twins
+            return self.rung_of(self.grid_modes.start + j)
         if ofdm_mode >= len(self.modes):
             if ofdm_mode - len(self.modes) >= len(self.dense_modes):
                 raise ValueError(f"no OFDM mode {ofdm_mode}")
@@ -794,7 +884,12 @@ class AirInterface:
     @property
     def layouts(self) -> tuple[FrameLayout, ...]:
         """Every OFDM layout of this air."""
-        return (self.long, self.short, *(() if self.dense is None else (self.dense,)))
+        return (
+            self.long,
+            self.short,
+            *(() if self.dense is None else (self.dense,)),
+            *(() if self.grid is None else (self.grid,)),
+        )
 
 
 WIDE = AirInterface(
@@ -808,6 +903,9 @@ WIDE = AirInterface(
     tone_data=(*TONE_DATA, *TONE_FAST),
     dense=DENSE,
     dense_modes=DENSE_MODES,
+    grid=GRID12,
+    grid_modes=GRID_MODES,
+    grid_twins=GRID_TWINS,
 )
 NARROW = AirInterface(
     NARROW_500,
@@ -819,6 +917,10 @@ NARROW = AirInterface(
     ofdm_ladder=tuple(range(3, len(NARROW_MODES))),
     control_mode_index=NARROW_CONTROL_MODE_INDEX,
     tone_data=(*TONE_DATA, *TONE_NARROW),
+    grid=NARROW_GRID,
+    grid_modes=NARROW_GRID_MODES,
+    grid_twins=NARROW_TWINS,
+    top_rungs=NARROW_TOP,
 )
 
 AIR_INTERFACES: dict[Bandwidth, AirInterface] = {
