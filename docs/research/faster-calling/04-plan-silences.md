@@ -90,7 +90,7 @@ candidate against beta.46 on the same scenarios and seeds, paired by draw:
 
 * **S1, no long silence.** In N, Smax at most 7 s for every plan, both airs, every draw (today
   22.7 to 26.5 s).
-* **S2, scanning gateways no slower.** On G, median T at most beta.46's + 1 s, and the upper end of
+* **S2, scanning gateways no slower.** Agreed by the author 2027-01-01 19:16Z. On G, median T at most beta.46's + 1 s, and the upper end of
   the paired mean difference's 95 % bootstrap interval at most +1 s.
 * **S3, good one-channel paths no slower.** On P-good, median T at most beta.46's + 1 s, every
   call connected.
