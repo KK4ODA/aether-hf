@@ -384,13 +384,6 @@ pub struct GrantConfig {
     /// that two callers who met on one try seldom meet on the next (§9). The caller neither keys
     /// nor holds a slot in it.
     pub call_pause_s: f64,
-    /// Bench only (docs/research/faster-calling/04-plan-silences.md): `0` is today's call;
-    /// `b'R'` is today's plans with no pause and no random part; `b'Q'` is quick tries filling
-    /// the call (`C C C C H` or `C C C C S` repeated, `S` or `H` alone where no quick try goes),
-    /// no pause, [`call_scheme_tries`](Self::call_scheme_tries) tries counting every try.
-    pub call_scheme: u8,
-    /// Bench only: scheme Q's tries when the call names none.
-    pub call_scheme_tries: usize,
     /// A both-ways try is accepted in OFDM only when its OFDM part was read
     /// this much over the OFDM control frame's threshold, on the floor otherwise; a station last
     /// heard this much over it is called with quick tries first (ADR-0126 §2.2, §2.3).
@@ -556,8 +549,6 @@ impl Default for GrantConfig {
             call_tries: 2,
             quick_first_tries: QUICK_FIRST_TRIES,
             call_pause_s: 15.0,
-            call_scheme: 0,
-            call_scheme_tries: 10,
             call_answer_margin_db: 6.0,
             disc_retries: 3,
             disc_patience_exchanges: 2.0,
@@ -3756,33 +3747,6 @@ impl GrantedEngine {
     /// try when it was heard strong; floor tries when it was heard weak. With two: C C C H H,
     /// C C C S, S S.
     fn plan_for(&self, heard_db: Option<f64>, tries: Option<usize>) -> Vec<u8> {
-        if self.config.call_scheme == b'Q' {
-            return self.plan_filled(heard_db, tries);
-        }
-        self.plan_today(heard_db, tries)
-    }
-
-    /// Bench only: scheme Q's plan (docs/research/faster-calling/04-plan-silences.md).
-    fn plan_filled(&self, heard_db: Option<f64>, tries: Option<usize>) -> Vec<u8> {
-        let n = tries.unwrap_or(self.config.call_scheme_tries).max(1);
-        let cycle = |pattern: &[u8]| pattern.iter().copied().cycle().take(n).collect::<Vec<u8>>();
-        if self.timing.floor_modes == 0 {
-            return vec![b'C'; n];
-        }
-        if self.floor_only() {
-            return vec![b'S'; n];
-        }
-        match heard_db {
-            None if self.config.quick_first_tries == 0 => vec![b'H'; n],
-            None => cycle(b"CCCCH"),
-            Some(heard) if heard >= self.ctl_threshold() + self.config.call_answer_margin_db => {
-                cycle(b"CCCCS")
-            }
-            Some(_) => vec![b'S'; n],
-        }
-    }
-
-    fn plan_today(&self, heard_db: Option<f64>, tries: Option<usize>) -> Vec<u8> {
         let n = tries.unwrap_or(self.config.call_tries).max(1);
         if self.timing.floor_modes == 0 {
             return vec![b'C'; n];
@@ -3808,9 +3772,6 @@ impl GrantedEngine {
     /// the same way on the next.
     fn pause_before_next(&mut self) -> f64 {
         let tries = self.call_plan.len();
-        if self.config.call_scheme != 0 {
-            return 0.0;
-        }
         if tries > 1 && self.connect_tries == tries - 1 {
             let last = self.try_s(self.call_plan[tries - 1]);
             self.config.call_pause_s + self.rng.uniform(0.0, last)
@@ -3832,12 +3793,7 @@ impl GrantedEngine {
         heard_db: Option<f64>,
         tries: Option<usize>,
     ) -> usize {
-        let own = if self.config.call_scheme == b'Q' {
-            self.config.call_scheme_tries
-        } else {
-            self.config.call_tries
-        };
-        let least = tries.unwrap_or(own).max(1);
+        let least = tries.unwrap_or(self.config.call_tries).max(1);
         let Some(call_s) = call_s.filter(|&s| s > 0.0) else {
             return least;
         };
@@ -3859,14 +3815,6 @@ impl GrantedEngine {
     /// [`tries_lasting`](Self::tries_lasting).
     #[must_use]
     pub fn call_offsets(&self, plan: &[u8]) -> Vec<f64> {
-        self.offsets_of(plan, self.config.call_scheme == 0)
-    }
-
-    fn call_offsets_today(&self, plan: &[u8]) -> Vec<f64> {
-        self.offsets_of(plan, true)
-    }
-
-    fn offsets_of(&self, plan: &[u8], paused: bool) -> Vec<f64> {
         let cfg = &self.config;
         let top = cfg.levels_s.len() - 1;
         let turnaround = self.declared_turnaround();
@@ -3888,7 +3836,7 @@ impl GrantedEngine {
             let grant = floors.iter().map(|&f| self.ctl_s(f)).fold(0.0, f64::max);
             let end_max = slot + grant + cfg.slack_s;
             let mut due = self.after(end_max, floors.contains(&true), wait);
-            if i + 2 == plan.len() && paused {
+            if i + 2 == plan.len() {
                 due += cfg.call_pause_s + self.try_s(plan[before_last]);
             }
             starts.push(due);
@@ -3905,8 +3853,7 @@ impl GrantedEngine {
         let (mut before, mut longest) = (0.0_f64, 0.0_f64);
         for n in 2..=MAX_CALL_TRIES {
             for heard in [None, Some(f64::INFINITY), Some(f64::NEG_INFINITY)] {
-                // today's plans whatever the bench scheme: a gateway's dwell stays beta.46's
-                let starts = self.call_offsets_today(&self.plan_today(heard, Some(n)));
+                let starts = self.call_offsets(&self.plan_for(heard, Some(n)));
                 let gaps: Vec<f64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
                 if let Some((_, first)) = gaps.split_last() {
                     before = first.iter().copied().fold(before, f64::max);
@@ -6915,60 +6862,6 @@ mod tests {
             grid_capacity: Vec::new(),
             reply_control_s: None,
         }
-    }
-
-    #[test]
-    fn the_bench_call_schemes_leave_no_long_silence() {
-        // faster-calling 04: scheme Q cycles four quick tries and a both-ways one with no pause,
-        // and counts every try; scheme R is today's plan with the pause taken out. Today's call
-        // keeps its pause, and a gateway's dwell stays today's whatever the scheme.
-        let today = GrantedEngine::new("W4ODA", wide(), GrantConfig::default(), 1);
-        let q = GrantedEngine::new(
-            "W4ODA",
-            wide(),
-            GrantConfig {
-                call_scheme: b'Q',
-                call_scheme_tries: 10,
-                ..GrantConfig::default()
-            },
-            1,
-        );
-        let r = GrantedEngine::new(
-            "W4ODA",
-            wide(),
-            GrantConfig {
-                call_scheme: b'R',
-                ..GrantConfig::default()
-            },
-            1,
-        );
-        let plan = q.plan_for(None, None);
-        assert_eq!(plan, b"CCCCHCCCCH".to_vec());
-        let longest = |e: &GrantedEngine, plan: &[u8]| {
-            let offsets = e.call_offsets(plan);
-            offsets
-                .windows(2)
-                .zip(plan)
-                .map(|(w, &k)| w[1] - w[0] - e.try_s(k))
-                .fold(0.0_f64, f64::max)
-        };
-        assert!(
-            longest(&q, &plan) <= 7.0,
-            "Q leaves {} s",
-            longest(&q, &plan)
-        );
-        let r_plan = r.plan_for(None, None);
-        assert_eq!(r_plan, today.plan_for(None, None));
-        assert!(
-            longest(&r, &r_plan) <= 7.0,
-            "R leaves {} s",
-            longest(&r, &r_plan)
-        );
-        assert!(
-            longest(&today, &r_plan) > 15.0,
-            "today's call keeps its pause"
-        );
-        assert_eq!(q.call_gaps(), today.call_gaps());
     }
 
     #[test]

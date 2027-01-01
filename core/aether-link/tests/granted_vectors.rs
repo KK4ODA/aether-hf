@@ -123,9 +123,6 @@ fn config(doc: &Value) -> GrantConfig {
         max_retries: int(&doc["max_retries"]),
         call_tries: int(&doc["call_tries"]),
         quick_first_tries: int(&doc["quick_first_tries"]),
-        // a bench switch only (faster-calling 04): the vectors are today's call
-        call_scheme: 0,
-        call_scheme_tries: 10,
         call_pause_s: num(&doc["call_pause_s"]),
         call_answer_margin_db: num(&doc["call_answer_margin_db"]),
         disc_retries: int(&doc["disc_retries"]),
