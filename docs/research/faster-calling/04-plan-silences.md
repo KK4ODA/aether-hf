@@ -88,7 +88,7 @@ candidate against beta.46 on the same scenarios and seeds, paired by draw:
 
 ## 5. Pass lines (proposed; each agreed with the author before any run)
 
-* **S1, no long silence.** In N, Smax at most 7 s for every plan, both airs, every draw (today
+* **S1, no long silence.** Agreed by the author 2027-01-01 19:17Z. In N, Smax at most 7 s for every plan, both airs, every draw (today
   22.7 to 26.5 s).
 * **S2, scanning gateways no slower.** Agreed by the author 2027-01-01 19:16Z. On G, median T at most beta.46's + 1 s, and the upper end of
   the paired mean difference's 95 % bootstrap interval at most +1 s.
