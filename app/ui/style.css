@@ -676,6 +676,17 @@ body:not(.compact) #apps-chip {
   background: color-mix(in srgb, var(--status-error) 85%, #000);
 }
 
+/* a program's request refused while the station still transmits at the dial: red, not filled */
+[data-verdict="refused"] {
+  --tone: var(--status-error);
+}
+
+.reg-badge[data-verdict="refused"] {
+  font-weight: 600;
+  border-color: var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 14%, transparent);
+}
+
 [data-verdict="limited"] {
   --tone: var(--status-warning);
 }
@@ -4499,6 +4510,27 @@ body.compact .modem-lamp.on {
 body.compact .brand {
   align-self: flex-start;
   height: var(--head-h);
+}
+
+/* what the small views leave out to keep the chips whole on one row (fitHeader's SMALL_DROPS) */
+body.compact header.bar.fit-whole .apps-chip {
+  flex: none;
+  max-width: none;
+}
+
+body.compact header.bar.sm-drop-port .brand-port,
+body.compact header.bar.sm-drop-call .callsign,
+body.compact header.bar.sm-drop-theme #btn-theme {
+  display: none;
+}
+
+body.compact header.bar.sm-short-badge #reg-badge-text {
+  font-size: 0;
+}
+
+body.compact header.bar.sm-short-badge #reg-badge-text::after {
+  content: attr(data-short);
+  font-size: var(--head-fs);
 }
 
 /* Mini is the readings alone: the port stays in Full and Compact */
