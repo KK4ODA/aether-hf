@@ -401,8 +401,12 @@ fn a_kiss_frame_crosses_from_one_daemons_kiss_port_to_the_others() {
 }
 
 /// A host program on a daemon's VARA-compatible port: lines out, lines in.
+/// One socket, read through the buffer and written through `get_ref`: never a `try_clone`.
+/// On Windows a cloned socket is inheritable (Rust's `try_clone` duplicates it with
+/// `WSADuplicateSocketW`, and the copy comes back with `HANDLE_FLAG_INHERIT` set), so every
+/// daemon another test spawned while it was open kept the connection alive after this test
+/// closed it, and the host port never heard the program leave (CI, 2027-01-01).
 struct Host {
-    stream: TcpStream,
     reader: std::io::BufReader<TcpStream>,
 }
 
@@ -416,12 +420,14 @@ impl Host {
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .expect("timeout");
-        let reader = std::io::BufReader::new(stream.try_clone().expect("clone"));
-        Self { stream, reader }
+        Self {
+            reader: std::io::BufReader::new(stream),
+        }
     }
 
     fn send(&mut self, line: &str) {
-        self.stream
+        let mut stream: &TcpStream = self.reader.get_ref();
+        stream
             .write_all(format!("{line}\r").as_bytes())
             .expect("write");
     }
