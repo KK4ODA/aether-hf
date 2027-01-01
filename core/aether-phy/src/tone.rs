@@ -50,6 +50,14 @@ pub fn control_kind() -> &'static ToneKind {
     &TONE.control
 }
 
+/// The reply frame R1 (ADR-0170): the control frame with its data at 100 Bd, 1.52 s, which a fast
+/// session's stations send on the 2 300 Hz air in place of [`control_kind`] but for the
+/// identification frames and the acceptance.
+#[must_use]
+pub fn reply_kind() -> &'static ToneKind {
+    &TONE.reply
+}
+
 /// The floor's own data kinds, slowest first: both ladders' first rungs.
 #[must_use]
 pub fn data_kinds() -> &'static [ToneKind] {
@@ -70,11 +78,12 @@ pub fn narrow_kinds() -> &'static [ToneKind] {
     TONE.narrow
 }
 
-/// The kinds the 2 300 Hz air's detector looks for: the control frame, the floor's data
+/// The kinds the 2 300 Hz air's detector looks for: the control frame, R1, the floor's data
 /// kinds, the fast kinds — what [`ToneDetector::new`] is built for.
 #[must_use]
 pub fn kinds() -> Vec<&'static ToneKind> {
-    std::iter::once(control_kind())
+    [control_kind(), reply_kind()]
+        .into_iter()
         .chain(data_kinds().iter())
         .chain(fast_kinds().iter())
         .collect()
@@ -2711,7 +2720,9 @@ mod tests {
             let span = kind.data_tone_hz(3) - kind.data_tone_hz(0);
             assert!((kind.data_tone_hz(0) + 150.0).abs() < 1e-12 && (span - 300.0).abs() < 1e-12);
         }
-        assert_eq!(all_kinds().len(), 10);
+        // ADR-0170: the reply frame R1 with the others
+        assert_eq!(all_kinds().len(), 11);
+        assert_eq!(reply_kind().name, "tone100-control");
     }
 
     #[test]

@@ -19,7 +19,10 @@ use aether_phy::{
     blanker::{NoiseBlanker, StreamingBlanker},
     codec::{FrameCodec, coprime_stride},
     constellation::{Constellation, NoiseVar},
-    modes::{CONTROL_MODE, DENSE, DENSE_MODES, LONG, MODES, NARROW, SHORT, WIDE},
+    modes::{
+        CONTROL_MODE, DENSE, DENSE_MODES, GRID_TWINS, GRID12, LONG, MODES, NARROW, NARROW_GRID,
+        NARROW_TWINS, SHORT, WIDE,
+    },
     ofdm::OfdmDemodulator,
     passband::{AudioToBaseband, BasebandToAudio, band_limit_taps, resample_taps},
     preamble::{FrameHeader, FrameType},
@@ -122,6 +125,8 @@ fn frame_layouts_match_the_model() {
             "long" => LONG,
             "short" => SHORT,
             "dense" => DENSE,
+            "grid12" => GRID12,
+            "narrow-grid" => NARROW_GRID,
             other => panic!("unknown layout {other}"),
         };
         assert_eq!(layout.data_symbols, int(case, "data_symbols"), "{name}");
@@ -151,10 +156,14 @@ fn frame_layouts_match_the_model() {
 fn the_mode_table_matches_the_model() {
     let doc = vectors();
     let cases = doc["modes"].as_array().expect("modes");
-    assert_eq!(cases.len(), MODES.len() + DENSE_MODES.len());
     let modes = MODES.iter().map(|mode| (mode, LONG));
     let dense = DENSE_MODES.iter().map(|mode| (mode, DENSE));
-    for (case, (mode, layout)) in cases.iter().zip(modes.chain(dense)) {
+    // ADR-0170: each air's grid twins
+    let grid = GRID_TWINS.iter().map(|mode| (mode, GRID12));
+    let narrow = NARROW_TWINS.iter().map(|mode| (mode, NARROW_GRID));
+    let all: Vec<_> = modes.chain(dense).chain(grid).chain(narrow).collect();
+    assert_eq!(cases.len(), all.len());
+    for (case, (mode, layout)) in cases.iter().zip(all) {
         let name = case["name"].as_str().expect("name");
         assert_eq!(mode.index, int(case, "index"), "{name}");
         assert_eq!(mode.name(), name);
@@ -287,10 +296,11 @@ fn coded_bits_match_the_model_for_every_mode_and_redundancy_version() {
     // versions.
     let doc = vectors();
     let cases = doc["codec"].as_array().expect("codec cases");
+    // ADR-0170: three of the 2 300 Hz grid twins and four of the 500 Hz ones
     assert_eq!(
         cases.len(),
-        (MODES.len() + DENSE_MODES.len()) * 4 + 1,
-        "expected every mode at every RV, plus control"
+        (MODES.len() + DENSE_MODES.len() + 3 + 4) * 4 + 1,
+        "expected every mode at every RV, plus control and some grid twins"
     );
 
     for case in cases {
@@ -304,6 +314,8 @@ fn coded_bits_match_the_model_for_every_mode_and_redundancy_version() {
             "long" => (MODES[int(case, "mode")], LONG),
             "short" => (CONTROL_MODE, SHORT),
             "dense" => (DENSE_MODES[int(case, "mode") - MODES.len()], DENSE),
+            "grid12" => (twin(&GRID_TWINS, int(case, "mode")), GRID12),
+            "narrow-grid" => (twin(&NARROW_TWINS, int(case, "mode")), NARROW_GRID),
             other => panic!("unknown layout {other}"),
         };
         let codec = FrameCodec::new(mode, layout).expect("codec");
@@ -365,6 +377,14 @@ fn a_frame_survives_the_full_round_trip_for_every_mode() {
     }
 }
 
+/// The grid twin (ADR-0170) with this mode index.
+fn twin(twins: &[aether_phy::modes::Mode], index: usize) -> aether_phy::modes::Mode {
+    *twins
+        .iter()
+        .find(|m| m.index == index)
+        .unwrap_or_else(|| panic!("no grid twin {index}"))
+}
+
 /// The mode and layout a waveform case was generated with, by the layout's name.
 fn mode_and_layout(
     air: &aether_phy::modes::AirInterface,
@@ -373,6 +393,7 @@ fn mode_and_layout(
     match case["layout"].as_str().expect("layout") {
         "long" => (air.modes[int(case, "mode")], air.long),
         "dense" => (air.mode(int(case, "mode")), DENSE),
+        "grid12" | "narrow-grid" => (air.mode(int(case, "mode")), air.grid_layout()),
         "short" => (air.control_mode(), air.short),
         other => panic!("unknown layout {other}"),
     }
@@ -1102,6 +1123,12 @@ fn ofdm_frames_are_received_as_the_model_receives_them() {
             usize::from(frame.follows),
             int(case, "received_follows"),
             "{label}: follows"
+        );
+        // ADR-0170: the Doppler pick is one of a few fixed spreads, so exact
+        assert_eq!(
+            frame.doppler_hz,
+            case["doppler_hz"].as_f64(),
+            "{label}: Doppler pick"
         );
         match case["motion_weight"].as_f64() {
             None => assert!(frame.motion_weight.is_none(), "{label}: taken as moving"),

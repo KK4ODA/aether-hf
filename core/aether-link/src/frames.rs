@@ -502,8 +502,12 @@ pub const GRANTED_VERSION: u8 = 8;
 /// header's slot is sized in and how many frames of the transmission answered the receiver never
 /// detected ([`GrantFrame`]). 13 since the capped call (ADR-0126): a call is at most a set number
 /// of tries chosen by what was heard, and its acceptance is the control frame [`AcceptFrame`], not
-/// a `CONNECT_ACK` data frame.
-pub const PROTOCOL_VERSION: u8 = 13;
+/// a `CONNECT_ACK` data frame. 14 since shorter answers, longer transmissions and the grid
+/// (ADR-0170): on the 2 300 Hz air a session's floor control frames are the reply frame R1 and
+/// its rooms hold [`LONG_MAX_DATA`] data frames; both airs' sessions are fast ([`CAP_FAST`]),
+/// their control frames carry the grid `wish` and a two-bit `missed`, and a rung may go as its
+/// grid twin.
+pub const PROTOCOL_VERSION: u8 = 14;
 
 /// Version fields from here up name FM's link protocols (ADR-0119 §2.4): FM's protocol `n` is
 /// carried as `FM_PROTOCOL_BASE + n`, HF's stay under it.
@@ -557,7 +561,8 @@ pub const CAP_CHAT: u8 = 0x40;
 /// (20-25, ADR-0164) and reads [`FAST_MAX_DATA`] data frames a transmission. The called station
 /// states the same in its acceptance ([`AcceptFrame::fast`]), and only to a caller that said it;
 /// when both do, the session may use both. A station of an earlier version leaves the bit clear
-/// and ignores it.
+/// and ignores it. Since protocol 14 (ADR-0170) a 500 Hz station sets it too: its sessions have
+/// 12-frame rooms and the fast control frame, the 500 Hz air having no dense rungs.
 pub const CAP_FAST: u8 = 0x80;
 
 /// The most data frames of a transmission in a session whose two stations offer [`CAP_FAST`]
@@ -565,8 +570,18 @@ pub const CAP_FAST: u8 = 0x80;
 /// weigh on 12.6 s of data where they weighed on 6.3.
 pub const FAST_MAX_DATA: usize = 12;
 
+/// The most data frames of a transmission in a fast session on the 2 300 Hz air (ADR-0170): the
+/// largest a header's four-bit `count` says. The 500 Hz air keeps [`FAST_MAX_DATA`].
+pub const LONG_MAX_DATA: usize = 15;
+
+/// A fast session's `missed` on the air (ADR-0170): two bits, 3 for "three or more, or no count
+/// read", which a receiver reads as [`MISSED_UNKNOWN`].
+pub const FAST_MISSED_UNKNOWN: u8 = 3;
+
 /// What a control frame's three-bit `n` means in such a session: the floor's rooms exactly (five
-/// of its frames fill the 30 s a key may last), the ordinary family's in three larger steps.
+/// of its frames fill the 30 s a key may last), the ordinary family's in three larger steps. In
+/// a session of [`LONG_MAX_DATA`] rooms the last index means 15 ([`GrantFrame::decode_fast`]'s
+/// `long`).
 pub const FAST_ROOMS: [u8; 8] = [0, 1, 2, 3, 4, 5, 8, FAST_MAX_DATA as u8];
 
 /// The index in [`FAST_ROOMS`] of the smallest room that holds `frames`, the largest room when
@@ -879,8 +894,12 @@ pub struct GrantFrame {
     /// A frame of a session of two [`CAP_FAST`] stations (ADR-0165): byte 6's spare bit is
     /// `count`'s fourth, and `n` is an index into [`FAST_ROOMS`]: of the frames granted in a
     /// header; in an answer, of the frames queued beyond the `count` it carries. An open window's
-    /// `n` is its size step, as ever.
+    /// `n` is its size step, as ever. Since protocol 14 (ADR-0170) byte 6's bit 6 is [`Self::wish`]
+    /// and `missed` keeps two bits ([`FAST_MISSED_UNKNOWN`]).
     pub fast: bool,
+    /// In a fast session (ADR-0170): the sender asks for the grid twins of the rungs that have
+    /// one, from the Doppler spread of the first OFDM data it read.
+    pub wish: bool,
 }
 
 impl GrantFrame {
@@ -905,6 +924,7 @@ impl GrantFrame {
             n: 0,
             wide: false,
             fast: false,
+            wish: false,
         }
     }
 
@@ -922,8 +942,13 @@ impl GrantFrame {
             } else {
                 room_index(self.n.saturating_sub(self.rooms_after()))
             };
-            let mut out = self.seven(self.count & 0x07, n, self.missed.min(MISSED_UNKNOWN), snr);
-            out[6] |= self.count & 0x08;
+            let mut out = self.seven(
+                self.count & 0x07,
+                n,
+                self.missed.min(FAST_MISSED_UNKNOWN),
+                snr,
+            );
+            out[6] |= (self.count & 0x08) | (u8::from(self.wish) << 6);
             return out.to_vec();
         }
         if self.wide {
@@ -1020,20 +1045,35 @@ impl GrantFrame {
             n: (payload[6] & 0x07) | (((high >> 4) & 0x03) << 3),
             wide: false,
             fast: false,
+            wish: false,
         })
     }
 
-    /// Parse one of a session of two [`CAP_FAST`] stations (ADR-0165).
+    /// Parse one of a session of two [`CAP_FAST`] stations (ADR-0165); `long`: of one whose
+    /// largest room is [`LONG_MAX_DATA`] (ADR-0170).
     ///
     /// # Errors
     /// If the payload is short.
-    pub fn decode_fast(payload: &[u8]) -> Result<Self, FrameError> {
+    pub fn decode_fast(payload: &[u8], long: bool) -> Result<Self, FrameError> {
         let seven = payload.get(..CONTROL_BYTES).ok_or(FrameError::TooShort)?;
         let mut ctl = Self::decode(seven)?;
         ctl.count |= seven[6] & 0x08;
+        ctl.wish = seven[6] & 0x40 != 0;
+        let missed = (seven[6] >> 4) & 0x03;
+        ctl.missed = if missed == FAST_MISSED_UNKNOWN {
+            MISSED_UNKNOWN
+        } else {
+            missed
+        };
         ctl.fast = true;
         if !ctl.window_step() {
-            ctl.n = FAST_ROOMS[usize::from(ctl.n)] + ctl.rooms_after();
+            let index = usize::from(ctl.n);
+            let room = if long && index == FAST_ROOMS.len() - 1 {
+                LONG_MAX_DATA as u8
+            } else {
+                FAST_ROOMS[index]
+            };
+            ctl.n = room + ctl.rooms_after();
         }
         Ok(ctl)
     }

@@ -146,6 +146,123 @@ pub struct ReceivedFrame {
     /// channel moved within the frame (ADR-0082) — under a third, and the less the faster it
     /// moved; `None` for a channel steady over the frame, estimated as always.
     pub motion_weight: Option<f64>,
+    /// The Doppler pick (ADR-0170): on an ordinary LONG data frame of an air with grid twins,
+    /// the spread among [`DOPPLERS_HZ`] whose time filter predicts each comb pilot best from
+    /// the others, which the link reads to ask for the grid. `None` otherwise.
+    pub doppler_hz: Option<f64>,
+}
+
+/// The Doppler spreads (2 sigma) the pick chooses among (ADR-0170).
+pub const DOPPLERS_HZ: [f64; 5] = [1.0, 3.0, 6.0, 10.0, 20.0];
+
+/// The inverse of a small symmetric positive-definite matrix, by Gauss-Jordan.
+fn inverse(mut a: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
+    let n = a.len();
+    let mut inv: Vec<Vec<f64>> = (0..n)
+        .map(|i| (0..n).map(|j| f64::from(u8::from(i == j))).collect())
+        .collect();
+    for col in 0..n {
+        let pivot = (col..n)
+            .max_by(|&x, &y| a[x][col].abs().total_cmp(&a[y][col].abs()))
+            .unwrap_or(col);
+        a.swap(col, pivot);
+        inv.swap(col, pivot);
+        let d = a[col][col];
+        for j in 0..n {
+            a[col][j] /= d;
+            inv[col][j] /= d;
+        }
+        for row in 0..n {
+            if row != col {
+                let f = a[row][col];
+                if f != 0.0 {
+                    for j in 0..n {
+                        a[row][j] -= f * a[col][j];
+                        inv[row][j] -= f * inv[col][j];
+                    }
+                }
+            }
+        }
+    }
+    inv
+}
+
+/// Study 2c's Doppler pick, as the model's c4m arm reads it (`arms.py`, `_moving_in_time`):
+/// `flat` is each data symbol's carriers over their known values, `comb` the carriers that hold
+/// a pilot in every symbol, `full` the full pilot symbols.
+fn doppler_pick(flat: &[Vec<Complex>], comb: &[usize], full: &[usize], period_s: f64) -> f64 {
+    let n = flat.len();
+    let n_carriers = flat[0].len();
+    let mut fourth = 0.0;
+    let mut count = 0usize;
+    for &k in comb {
+        for i in 0..n.saturating_sub(4) {
+            let d = (0..5).fold((0.0, 0.0), |acc, j| {
+                let w = [1.0, -4.0, 6.0, -4.0, 1.0][j];
+                c::add(acc, c::scale(flat[i + j][k], w))
+            });
+            fourth += c::norm_sq(d);
+            count += 1;
+        }
+    }
+    let mut noise = fourth / count.max(1) as f64 / 70.0;
+    let mut across = 0.0;
+    let mut pairs = 0usize;
+    for &s in full {
+        for k in 0..n_carriers.saturating_sub(2) {
+            let d = c::add(
+                c::sub(flat[s][k + 2], c::scale(flat[s][k + 1], 2.0)),
+                flat[s][k],
+            );
+            across += c::norm_sq(d);
+            pairs += 1;
+        }
+    }
+    if pairs > 0 {
+        noise = noise.min(across / pairs as f64 / 6.0);
+    }
+    let mut energy = 0.0;
+    let mut cells = 0usize;
+    for (i, row) in flat.iter().enumerate() {
+        for (k, &v) in row.iter().enumerate() {
+            if full.contains(&i) || comb.contains(&k) {
+                energy += c::norm_sq(v);
+                cells += 1;
+            }
+        }
+    }
+    let power = (energy / cells.max(1) as f64 - noise).max(1e-12);
+    let ratio = (noise / power).max(1e-5);
+    let mut best: Option<(f64, f64)> = None;
+    for doppler in DOPPLERS_HZ {
+        let kernel: Vec<Vec<f64>> = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| {
+                        let phase = core::f64::consts::PI * doppler / 2.0
+                            * (i as f64 - j as f64)
+                            * period_s;
+                        (-2.0 * phase * phase).exp() + if i == j { ratio } else { 0.0 }
+                    })
+                    .collect()
+            })
+            .collect();
+        let inv = inverse(kernel);
+        let mut err = 0.0;
+        for &k in comb {
+            for (i, inv_row) in inv.iter().enumerate() {
+                let mut e = (0.0, 0.0);
+                for (row, &w) in flat.iter().zip(inv_row) {
+                    e = c::add(e, c::scale(row[k], w));
+                }
+                err += c::norm_sq(e) / (inv_row[i] * inv_row[i]);
+            }
+        }
+        if best.is_none_or(|(b, _)| err < b) {
+            best = Some((err, doppler));
+        }
+    }
+    best.map_or(DOPPLERS_HZ[0], |(_, d)| d)
 }
 
 /// How much the channel must move for the receiver to follow it (ADR-0082): the comb pilots'
@@ -280,6 +397,12 @@ pub struct FrameReceiver {
     preamble: Preamble,
     /// Reads the frames on the dense layout (ADR-0164), where the air has one.
     dense: Option<DenseReceiver>,
+    /// Reads the grid twins (ADR-0170).
+    grid: Option<DenseReceiver>,
+    /// Whether grid twins are named at all: a station's receiver looks for them only while its
+    /// session has asked for the grid (the link's `expects_grid`), so a LONG frame is never
+    /// taken for a twin in a session that sends none. On for tools and tests.
+    pub grid_search: bool,
     /// How far each per-symbol noise estimate is pulled back toward the frame-wide one.
     /// Zero trusts fifteen pilots completely, one ignores them; a half flags a damaged symbol
     /// without letting pilot noise alone condemn a clean one.
@@ -336,6 +459,8 @@ impl FrameReceiver {
             dense: air
                 .dense
                 .map(|layout| DenseReceiver::new(params, layout, &demodulator)),
+            grid: (!air.grid_twins().is_empty())
+                .then(|| DenseReceiver::new(params, air.grid_layout(), &demodulator)),
             demodulator,
             preamble: Preamble::new(params),
             noise_shrinkage: 0.5,
@@ -345,6 +470,7 @@ impl FrameReceiver {
             track_motion: true,
             noise_shape: true,
             derotate: true,
+            grid_search: true,
         }
     }
 
@@ -444,6 +570,70 @@ impl FrameReceiver {
         (sync.start, sync.start + layout.samples())
     }
 
+    /// The grid twins' naming (ADR-0170): the chips of symbols 0 and 16, read from each
+    /// symbol's own pilots, against every grid twin's sequence and against every ordinary
+    /// sequence's parts on those symbols (0 and 2). A grid twin is named only when its best match
+    /// beats the best ordinary one; otherwise the frame is named as before, from all four full
+    /// pilot symbols. `hypothesis`, the runner-up's try, names a grid sequence by its index among
+    /// all chip hypotheses.
+    fn name_grid(
+        &self,
+        grid: &DenseReceiver,
+        data: &[Vec<Complex>],
+        hypothesis: Option<usize>,
+    ) -> Option<crate::dense::Named> {
+        let base = self.preamble.grid_sequence_base();
+        let n_grid = self.preamble.n_grid_sequences();
+        if let Some(h) = hypothesis
+            && !(base..base + n_grid).contains(&h)
+        {
+            return None;
+        }
+        let z: Vec<Vec<Complex>> = [0, 16].iter().map(|&i| grid.chips(&data[i])).collect();
+        let width = z[0].len();
+        let against = |sequence: &[f64], parts: [usize; 2]| -> Complex {
+            let mut sum = (0.0, 0.0);
+            for (slot, &part) in parts.iter().enumerate() {
+                for (&chip, &v) in sequence[part * width..(part + 1) * width]
+                    .iter()
+                    .zip(&z[slot])
+                {
+                    sum = c::add(sum, c::scale(v, chip));
+                }
+            }
+            sum
+        };
+        let found: Vec<Complex> = (0..n_grid)
+            .map(|g| against(self.preamble.grid_sequence(g), [0, 1]))
+            .collect();
+        let metric: Vec<f64> = found.iter().map(|&v| c::norm_sq(v)).collect();
+        let mut order: Vec<usize> = (0..n_grid).collect();
+        order.sort_by(|&a, &b| metric[b].total_cmp(&metric[a]));
+        if let Some(h) = hypothesis {
+            let chosen = h - base;
+            let runner_up = if order[0] == chosen {
+                order[1]
+            } else {
+                order[0]
+            };
+            return Some(crate::dense::Named {
+                index: chosen,
+                runner_up,
+                confidence: 1.0,
+                follows: follows_of(found[chosen]),
+            });
+        }
+        let ordinary = (0..self.preamble.n_sequences())
+            .map(|i| c::norm_sq(against(self.preamble.chip_sequence(i), [0, 2])))
+            .fold(0.0f64, f64::max);
+        (metric[order[0]] > ordinary).then(|| crate::dense::Named {
+            index: order[0],
+            runner_up: order[1],
+            confidence: (metric[order[0]] / metric[order[1]].max(1e-30)).sqrt(),
+            follows: follows_of(found[order[0]]),
+        })
+    }
+
     /// Demodulate and equalise one frame.
     ///
     /// `hypothesis` overrides the chip decision with a specific `(mode, rv)` index — used for
@@ -511,11 +701,19 @@ impl FrameReceiver {
                 None => dense.named(&self.preamble, first),
                 Some(index) => index
                     .checked_sub(self.preamble.n_sequences())
+                    .filter(|&i| i < self.preamble.n_dense_sequences())
                     .map(|i| dense.hypothesis(&self.preamble, first, i)),
             };
             if let Some(named) = named {
                 return dense.receive(&self.preamble, sync, named, &demodulate);
             }
+        }
+        if let Some(grid) = &self.grid
+            && self.grid_search
+            && sync.frame_type == FrameType::Data
+            && let Some(named) = self.name_grid(grid, &raw[pre..], hypothesis)
+        {
+            return grid.receive(&self.preamble, sync, named, &demodulate);
         }
         let pilot_reference: Vec<Complex> = pilot_carriers
             .iter()
@@ -701,6 +899,20 @@ impl FrameReceiver {
                 None => interpolate(row),
             }
         };
+        let doppler_hz = (self.grid.is_some() && sync.frame_type == FrameType::Data).then(|| {
+            let flat: Vec<Vec<Complex>> = (pre..n_sym)
+                .map(|symbol| {
+                    (0..n_carriers)
+                        .map(|carrier| {
+                            let v = c::div(raw[symbol][carrier], known[symbol][carrier]);
+                            turn.as_ref().map_or(v, |t| c::mul(v, c::conj(t[carrier])))
+                        })
+                        .collect()
+                })
+                .collect();
+            let full: Vec<usize> = pilot_symbols.iter().map(|s| s - pre).collect();
+            doppler_pick(&flat, &pilot_carriers, &full, self.params.symbol_period_s())
+        });
         let moving = if self.track_motion {
             motion(&comb, &raw, &known, &is_pilot_symbol, pre)
         } else {
@@ -836,6 +1048,7 @@ impl FrameReceiver {
             mode_confidence: confidence,
             follows,
             motion_weight: moving.map(|(weight, _)| weight),
+            doppler_hz,
         })
     }
 }

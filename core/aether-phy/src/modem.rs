@@ -219,6 +219,22 @@ impl Received {
         }
     }
 
+    /// Whether an OFDM DATA frame went in a grid twin's layout (ADR-0170).
+    #[must_use]
+    pub fn grid(&self, air: &AirInterface) -> bool {
+        match self {
+            Self::Ofdm(frame) => !self.is_control() && air.is_grid(frame.mode),
+            Self::Tone(..) => false,
+        }
+    }
+
+    /// The Doppler pick on an ordinary LONG DATA frame of an air with grid twins
+    /// ([`crate::rx::DOPPLERS_HZ`], ADR-0170); `None` for every other frame.
+    #[must_use]
+    pub fn doppler_hz(&self) -> Option<f64> {
+        self.ofdm().and_then(|frame| frame.doppler_hz)
+    }
+
     /// The frame's length in samples.
     #[must_use]
     pub fn samples(&self, air: &AirInterface) -> usize {
@@ -476,8 +492,26 @@ impl Modem {
         rv: u8,
         floor: bool,
     ) -> Result<Vec<Complex>, ModemError> {
+        self.control_burst_kind(payload, rv, floor, false)
+    }
+
+    /// [`Self::control_burst_of`], with the reply frame R1 in place of the floor's control frame
+    /// when `r1` (ADR-0170: a fast session's floor control frames on the 2 300 Hz air).
+    ///
+    /// # Errors
+    /// If the payload is too long for the control frame.
+    pub fn control_burst_kind(
+        &mut self,
+        payload: &[u8],
+        rv: u8,
+        floor: bool,
+        r1: bool,
+    ) -> Result<Vec<Complex>, ModemError> {
         if floor {
-            let kind = self.air.tone_control();
+            let kind = match (r1, self.air.tone_reply()) {
+                (true, Some(reply)) => reply,
+                _ => self.air.tone_control(),
+            };
             let mut padded = payload.to_vec();
             padded.resize(padded.len().max(kind.payload_bytes), 0);
             // one redundancy version: the tone control frame names only one
@@ -617,10 +651,31 @@ impl Modem {
                 });
             }
         }
+        if payload.is_none() && self.air.is_grid(frame.mode) {
+            // a twin's name that did not decode may be a LONG frame the grid's sequences matched
+            // by chance at a low SNR (ADR-0170): read it again as an ordinary frame
+            let searching = std::mem::replace(&mut self.rx.grid_search, false);
+            let alternative = self.rx.receive(samples, sync, None);
+            self.rx.grid_search = searching;
+            let alternative = alternative?;
+            let (retry, _) = self.decode_frame(&alternative, buffer)?;
+            if retry.is_some() {
+                return Ok(DecodedFrame {
+                    payload: retry,
+                    frame: Received::Ofdm(alternative),
+                });
+            }
+        }
         Ok(DecodedFrame {
             payload,
             frame: Received::Ofdm(frame),
         })
+    }
+
+    /// Whether this modem's receiver names grid twins (ADR-0170): a station sets it from its
+    /// session's `expects_grid`; on by default, for tools and tests.
+    pub const fn set_grid_search(&mut self, on: bool) {
+        self.rx.grid_search = on;
     }
 
     /// Demodulate and decode a tone-floor frame found at `sync`.

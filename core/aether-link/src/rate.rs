@@ -63,12 +63,14 @@ pub const ECHO_LIMIT: [Option<f64>; 26] = [
 /// The 500 Hz ladder's [`ECHO_LIMIT`]: the four-tone kinds' 10 ms symbols at their two higher
 /// code rates, refused by two rays 5 ms apart and carried 4 ms apart. Rung 2 and the OFDM rungs
 /// have none; the climb stops under rung 3 all the same. Mirrors the model.
-pub const NARROW_ECHO_LIMIT: [Option<f64>; 15] = [
+pub const NARROW_ECHO_LIMIT: [Option<f64>; 17] = [
     None,
     None,
     None,
     Some(0.0038),
     Some(0.0038),
+    None,
+    None,
     None,
     None,
     None,
@@ -129,24 +131,27 @@ pub const WIDE_COMMON_RUNGS: usize = 20;
 /// measured by `tools/bench_tone.py` (`bench/baselines/tone_floor.csv`), then the OFDM modes
 /// from QPSK ½, measured by `tools/bench_phy.py --bandwidth 500` into
 /// `bench/baselines/phy_fer_500.csv`, written by `tools/update_rate_table.py --bandwidth 500
-/// --apply` into the model, and mirrored here (the vector test pins it).
-pub const NARROW_AWGN_THRESHOLD_DB: [f64; 15] = [
-    -19.0, -17.3, -14.3, -13.0, -11.1, -5.2, -3.6, -2.1, 0.5, -0.1, 2.0, 3.5, 6.9, 8.8, 10.4,
+/// --apply` into the model, and mirrored here (the vector test pins it). Rungs 15 and 16, the
+/// grid's 256-QAM ¾ and ⅞ (ADR-0170), are estimates until measured: the 2 300 Hz dense layout's
+/// points for those modes less the 5.2 dB the 500 Hz air's 64-QAM ⅚ reads under the 2 300 Hz one's.
+pub const NARROW_AWGN_THRESHOLD_DB: [f64; 17] = [
+    -19.0, -17.3, -14.3, -13.0, -11.1, -5.2, -3.6, -2.1, 0.5, -0.1, 2.0, 3.5, 6.9, 8.8, 10.4, 14.7,
+    17.7,
 ];
 
 /// Payload bytes per frame of each rung of the 500 Hz ladder: the tone floor's frames are
 /// five times as long as the ordinary ones, which is why [`usable_modes_by_rate`] needs
 /// [`NARROW_FRAME_S`] to compare them.
-pub const NARROW_PAYLOAD_BYTES: [usize; 15] = [
-    24, 36, 51, 75, 93, 25, 34, 39, 53, 53, 71, 81, 109, 123, 137,
+pub const NARROW_PAYLOAD_BYTES: [usize; 17] = [
+    24, 36, 51, 75, 93, 25, 34, 39, 53, 53, 71, 81, 109, 123, 137, 199, 233,
 ];
 
 /// Air time of each narrow rung's DATA frame: 134 slots of 40 ms on the tone floor, its
 /// middle kinds included, 34 symbols of 31 ms on the ordinary layout (the link layer's copy
 /// of the frames; the vector test pins it).
-pub const NARROW_FRAME_S: [f64; 15] = [
+pub const NARROW_FRAME_S: [f64; 17] = [
     5.36, 5.36, 5.36, 5.36, 5.36, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054, 1.054,
-    1.054,
+    1.054, 1.054, 1.054,
 ];
 
 /// Rungs on the throughput/threshold Pareto front, ascending, for the wide ladder.
@@ -388,9 +393,30 @@ pub struct RateController {
     /// By rung, its fading channels' 10 % points over its AWGN one ([`class_penalty_db`]); empty
     /// for a table that has none.
     penalties: Vec<[f64; 3]>,
+    /// From a floor rung, the try goes to the OFDM rung above valued highest, not only the next
+    /// (ADR-0170 §3): on the 500 Hz air of a fast session, whose OFDM rungs carry twelve frames a
+    /// transmission, the first OFDM rung above the floor's top is seldom the one the path wants.
+    floor_jump: bool,
+    /// While the choice is a floor rung, an OFDM rung is priced with at most this many frames a
+    /// transmission (ADR-0170 §3): the longer transmissions of a fast session alone drew the
+    /// 500 Hz controller off the floor on weak paths the floor carried better.
+    floor_room: Option<usize>,
 }
 
 impl RateController {
+    /// How many modes the table has.
+    #[must_use]
+    pub fn mode_count(&self) -> usize {
+        self.thresholds.len()
+    }
+
+    /// New payloads and capacities, as a grid's twins have (ADR-0170): what has been measured is
+    /// kept, each frame having been counted at its own capacity.
+    pub fn set_capacities(&mut self, payload: &[usize], capacity: &[usize]) {
+        self.modes = usable_modes_by_rate(&self.thresholds, payload, &self.frame_s);
+        self.capacity = capacity.to_vec();
+    }
+
     /// One for an air's table.
     ///
     /// # Panics
@@ -446,7 +472,53 @@ impl RateController {
             families: None,
             ofdm_failed: false,
             penalties: class_penalty_db(n).to_vec(),
+            floor_jump: false,
+            floor_room: None,
         }
+    }
+
+    /// Set [`floor_jump`](Self::floor_jump) and [`floor_room`](Self::floor_room) (ADR-0170 §3).
+    pub const fn set_floor_rules(&mut self, jump: bool, room: Option<usize>) {
+        self.floor_jump = jump;
+        self.floor_room = room;
+    }
+
+    /// Whether a try from a floor rung goes to the best OFDM rung above (ADR-0170 §3).
+    #[must_use]
+    pub const fn floor_jump(&self) -> bool {
+        self.floor_jump
+    }
+
+    /// The most frames a transmission an OFDM rung is priced with while a floor rung is chosen
+    /// (ADR-0170 §3); `None`: no cap.
+    #[must_use]
+    pub const fn floor_room(&self) -> Option<usize> {
+        self.floor_room
+    }
+
+    /// The rung a try from the current one goes to: the next one, or with
+    /// [`floor_jump`](Self::floor_jump) and a floor rung chosen, the usable OFDM rung
+    /// above valued highest by its estimate (the prior until its own frames outweigh it).
+    fn try_index(&self) -> usize {
+        let up = self.index + 1;
+        if !self.floor_jump
+            || self.modes[self.index] >= self.floor_modes
+            || !self.usable(up)
+            || self.modes[up] < self.floor_modes
+        {
+            return up;
+        }
+        let mut best = (up, self.value(self.modes[up]));
+        for i in up + 1..self.modes.len() {
+            if !self.usable(i) {
+                continue;
+            }
+            let v = self.value(self.modes[i]);
+            if v > best.1 {
+                best = (i, v);
+            }
+        }
+        best.0
     }
 
     /// The same controller with the guess's settings for its air (ADR-0111): on the 2 300 Hz air
@@ -528,7 +600,14 @@ impl RateController {
 
     #[allow(clippy::cast_precision_loss)]
     fn priced(&self, mode: usize, per_air: f64) -> f64 {
-        let n = self.burst_frames.get(mode).copied().unwrap_or(0);
+        let mut n = self.burst_frames.get(mode).copied().unwrap_or(0);
+        if let Some(room) = self.floor_room
+            && n > 0
+            && mode >= self.floor_modes
+            && self.modes[self.index] < self.floor_modes
+        {
+            n = n.min(room);
+        }
         let Some(control) = self.control_s else {
             return per_air;
         };
@@ -890,7 +969,11 @@ impl RateController {
             return;
         };
         self.index = index;
-        let up = self.index + 1;
+        let up = if self.index + 1 < self.modes.len() {
+            self.try_index()
+        } else {
+            self.index + 1
+        };
         if let Some(probe) = self.probing {
             if !(self.usable(up) && self.modes[up] == probe) {
                 self.cancel_try(); // the choice moved from under the try

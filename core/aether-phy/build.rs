@@ -70,6 +70,31 @@ fn dense_chips(
     (dense_modes, dense_len)
 }
 
+/// The grid twins' chips (ADR-0170), two pilot symbols long each, by `rv * twins + twin`; how
+/// many twins they name and how long each is. None on an air without twins.
+fn grid_chips(
+    out: &mut String,
+    prefix: &str,
+    doc: &serde_json::Value,
+    n_rv: usize,
+) -> (usize, usize) {
+    let grid = doc["grid_chips"].as_array().expect("grid_chips");
+    let twins = doc["grid_twins"].as_array().expect("grid_twins").len();
+    let len = 2 * doc["chips_per_symbol"].as_u64().expect("chips_per_symbol") as usize;
+    assert_eq!(grid.len(), n_rv * twins, "a grid sequence a twin and RV");
+    let _ = writeln!(
+        out,
+        "static {prefix}_GRID_CHIPS: [f64; {}] = [",
+        grid.len() * len
+    );
+    for hex in grid {
+        let hex = hex.as_str().expect("grid chip sequence");
+        let _ = writeln!(out, "    {}", literal(&unpack_signs(hex, len)));
+    }
+    out.push_str("];\n");
+    (twins, len)
+}
+
 /// One waveform's block of the JSON as Rust statics under `prefix`, plus its `Tables`.
 fn waveform(out: &mut String, prefix: &str, doc: &serde_json::Value, n_rv: usize) {
     let sc_len = doc["sc_length"].as_u64().expect("sc_length") as usize;
@@ -128,6 +153,7 @@ fn waveform(out: &mut String, prefix: &str, doc: &serde_json::Value, n_rv: usize
     }
     out.push_str("];\n");
     let (dense_modes, dense_len) = dense_chips(out, prefix, doc, n_rv);
+    let (grid_twins, grid_len) = grid_chips(out, prefix, doc, n_rv);
     let pilots = doc["pilot_sequence"].as_array().expect("pilot_sequence");
     let _ = writeln!(
         out,
@@ -151,6 +177,8 @@ fn waveform(out: &mut String, prefix: &str, doc: &serde_json::Value, n_rv: usize
          sc_control: &{prefix}_SC_CONTROL,\n    mode_chips: &{prefix}_MODE_CHIPS,\n    \
          dense_modes: {dense_modes},\n    dense_length: {dense_len},\n    \
          dense_chips: &{prefix}_DENSE_CHIPS,\n    \
+         grid_twins: {grid_twins},\n    grid_length: {grid_len},\n    \
+         grid_chips: &{prefix}_GRID_CHIPS,\n    \
          pilot_sequence: &{prefix}_PILOT_SEQUENCE,\n    \
          control_mode_index: {control_mode_index},\n    \
          ofdm_ladder: &{prefix}_OFDM_LADDER,\n    \
@@ -234,7 +262,7 @@ fn tone(out: &mut String, doc: &serde_json::Value) {
         "pub(crate) static TONE: ToneTables = ToneTables {{\n    fs: {:?},\n    \
          symbol_samples: {},\n    tones: {},\n    ramp_samples: {},\n    edge_samples: {},\n    \
          gain_db: {:?},\n    sync_symbols: {sync},\n    sync_patterns: &TONE_SYNC_PATTERNS,\n    \
-         control: {},\n    data: &TONE_DATA_KINDS,\n    fast: &TONE_FAST_KINDS,\n    \
+         control: {},\n    reply: {},\n    data: &TONE_DATA_KINDS,\n    fast: &TONE_FAST_KINDS,\n    \
          narrow: &TONE_NARROW_KINDS,\n    \
          hop_div: {},\n    bin_div: {},\n    \
          clip: {:?},\n    max_cfo_hz: {:?},\n    threshold: {:?},\n    min_hits: {},\n    \
@@ -250,6 +278,7 @@ fn tone(out: &mut String, doc: &serde_json::Value) {
         u("edge_samples"),
         f("gain_db"),
         tone_kind(&doc["control"]),
+        tone_kind(&doc["reply"]),
         du("hop_div"),
         du("bin_div"),
         df("clip"),
@@ -313,6 +342,11 @@ fn main() {
              pub dense_length: usize,\n    \
              /// Row-major, as `mode_chips`: `dense_length` chips each.\n    \
              pub dense_chips: &'static [f64],\n    \
+             /// Grid twins (ADR-0170), after the dense modes: their chip sequences' count,\n    \
+             /// length (two pilot symbols' data carriers) and chips, by `rv * twins + twin`.\n    \
+             pub grid_twins: usize,\n    \
+             pub grid_length: usize,\n    \
+             pub grid_chips: &'static [f64],\n    \
              pub pilot_sequence: &'static [(f64, f64)],\n    \
              pub control_mode_index: usize,\n    \
              /// The OFDM modes on the ladder, ascending, above the tone floor's rungs.\n    \
@@ -356,6 +390,9 @@ fn main() {
              pub sync_symbols: usize,\n    \
              pub sync_patterns: &'static [[usize; 8]],\n    \
              pub control: ToneKind,\n    \
+             /// The reply frame R1 (ADR-0170): the 2 300 Hz air's floor control frame in a\n    \
+             /// fast session.\n    \
+             pub reply: ToneKind,\n    \
              pub data: &'static [ToneKind],\n    \
              pub fast: &'static [ToneKind],\n    \
              pub narrow: &'static [ToneKind],\n    \

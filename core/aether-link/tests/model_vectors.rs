@@ -346,6 +346,7 @@ fn grant_frame(case: &Value) -> GrantFrame {
         n: int(case, "n") as u8,
         wide: case["wide"].as_bool().unwrap_or(false),
         fast: case["fast"].as_bool().expect("fast"),
+        wish: case["wish"].as_bool().unwrap_or(false),
     }
 }
 
@@ -360,7 +361,8 @@ fn grant_frames_match_the_model() {
             "{frame:?}: bytes differ from the model"
         );
         let decoded = if frame.fast {
-            GrantFrame::decode_fast(&expected)
+            // a session of R1's rooms reads the last index as LONG_MAX_DATA (ADR-0170)
+            GrantFrame::decode_fast(&expected, case["long"].as_bool().unwrap_or(false))
         } else {
             GrantFrame::decode(&expected)
         }

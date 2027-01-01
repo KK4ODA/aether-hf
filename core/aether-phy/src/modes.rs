@@ -59,6 +59,13 @@ pub struct FrameLayout {
     /// the next, both band edges always pilots. Over two symbols the pilots sit where the
     /// ordinary comb's do.
     pub dense: bool,
+    /// A dense-family layout's comb: a pilot every `every`-th carrier (ADR-0164's 8, the
+    /// 2 300 Hz grid's 12).
+    pub every: usize,
+    /// How far the comb moves from one symbol to the next.
+    pub step: usize,
+    /// A second full pilot symbol of a dense-family layout, carrying the mode's chips too.
+    pub plain: Option<usize>,
 }
 
 /// Data frames: 34 symbols, about 1.05 s.
@@ -69,6 +76,9 @@ pub const LONG: FrameLayout = FrameLayout {
     preamble_symbols: PREAMBLE_SYMBOLS,
     pilot_smoothing: 1,
     dense: false,
+    every: 0,
+    step: 0,
+    plain: None,
 };
 /// Control frames (ACK, connect, ping): 14 symbols, about 0.43 s.
 pub const SHORT: FrameLayout = FrameLayout {
@@ -78,6 +88,9 @@ pub const SHORT: FrameLayout = FrameLayout {
     preamble_symbols: PREAMBLE_SYMBOLS,
     pilot_smoothing: 1,
     dense: false,
+    every: 0,
+    step: 0,
+    plain: None,
 };
 
 /// The fast rungs' data frames (ADR-0164): as long as [`LONG`], with 1 503 QAM symbols.
@@ -88,7 +101,92 @@ pub const DENSE: FrameLayout = FrameLayout {
     preamble_symbols: PREAMBLE_SYMBOLS,
     pilot_smoothing: 1,
     dense: true,
+    every: 8,
+    step: 4,
+    plain: None,
 };
+
+/// The 2 300 Hz grid (ADR-0170): a pilot every 12th carrier moved by 4 a symbol, both edges, and
+/// full pilot symbols 0 and 16 for the twins' chips; 1 520 QAM symbols where LONG has 1 176.
+/// Only for the grid twins of rungs 7 to 16, in a session whose other station asked for it.
+pub const GRID12: FrameLayout = FrameLayout {
+    name: "grid12",
+    data_symbols: 32,
+    waveform: WIDE_2300,
+    preamble_symbols: PREAMBLE_SYMBOLS,
+    pilot_smoothing: 1,
+    dense: true,
+    every: 12,
+    step: 4,
+    plain: Some(16),
+};
+
+/// The 500 Hz grid (ADR-0170): ADR-0164's pattern on the twelve carriers, a pilot every 8th
+/// carrier moved by 4 a symbol plus both edges (three a symbol where LONG has four), full pilot
+/// symbols 0 and 16 for the twins' chips; 270 QAM symbols where LONG has 224.
+pub const NARROW_GRID: FrameLayout = FrameLayout {
+    name: "narrow-grid",
+    data_symbols: 32,
+    waveform: NARROW_500,
+    preamble_symbols: PREAMBLE_SYMBOLS,
+    pilot_smoothing: 1,
+    dense: true,
+    every: 8,
+    step: 4,
+    plain: Some(16),
+};
+
+/// The 500 Hz OFDM modes that have a grid twin: rungs 5 to 14.
+pub const NARROW_GRID_MODES: core::ops::RangeInclusive<usize> = 3..=12;
+
+const fn narrow_twin(j: usize) -> Mode {
+    let m = NARROW_MODES[3 + j];
+    Mode { index: 13 + j, ..m }
+}
+
+/// The 500 Hz grid twins: modes 3 to 12 on [`NARROW_GRID`], named by chip sequences of their
+/// own, then the two rungs above rung 14 that only the grid has, 256-QAM ¾ and ⅞ (rungs 15 and
+/// 16 of a session that asked for the grid).
+pub const NARROW_TWINS: [Mode; 12] = [
+    narrow_twin(0),
+    narrow_twin(1),
+    narrow_twin(2),
+    narrow_twin(3),
+    narrow_twin(4),
+    narrow_twin(5),
+    narrow_twin(6),
+    narrow_twin(7),
+    narrow_twin(8),
+    narrow_twin(9),
+    mode(23, Modulation::Qam256, 3, 4),
+    mode(24, Modulation::Qam256, 7, 8),
+];
+
+/// How many of [`NARROW_TWINS`] are rungs of their own above the ladder, not twins of one.
+pub const NARROW_TOP: usize = 2;
+
+/// The ordinary OFDM modes that have a grid twin: rungs 7 to 16 of the 2 300 Hz air.
+pub const GRID_MODES: core::ops::RangeInclusive<usize> = 1..=10;
+
+const fn twin(j: usize) -> Mode {
+    let m = MODES[1 + j];
+    Mode { index: 20 + j, ..m }
+}
+
+/// The 2 300 Hz grid twins (ADR-0170): mode, rate and modulation of ordinary modes 1 to 10 on
+/// [`GRID12`], named by chip sequences of their own after the dense ones.
+pub const GRID_TWINS: [Mode; 10] = [
+    twin(0),
+    twin(1),
+    twin(2),
+    twin(3),
+    twin(4),
+    twin(5),
+    twin(6),
+    twin(7),
+    twin(8),
+    twin(9),
+];
 
 /// The largest LDPC information block, CRC included (TS 38.212 §5.2.2, base graph 1).
 pub const MAX_BLOCK_BITS: usize = 8448;
@@ -97,15 +195,22 @@ impl FrameLayout {
     /// Carriers between two pilots of one symbol.
     #[must_use]
     pub const fn comb(&self) -> usize {
-        self.waveform.pilot_carrier_spacing * if self.dense { 2 } else { 1 }
+        if self.dense {
+            self.every
+        } else {
+            self.waveform.pilot_carrier_spacing
+        }
     }
 
     /// The pilot carriers of data symbol `symbol` when it is not a full pilot symbol.
     #[must_use]
     pub fn pilot_carriers(&self, symbol: usize) -> Vec<usize> {
         let n = self.waveform.n_carriers();
-        let first = if self.dense && symbol % 2 == 1 {
-            self.comb() / 2
+        if self.dense && self.plain == Some(symbol) {
+            return (0..n).collect();
+        }
+        let first = if self.dense {
+            (self.step * symbol) % self.every
         } else {
             0
         };
@@ -127,7 +232,7 @@ impl FrameLayout {
     #[must_use]
     pub fn pilot_symbol_indices(&self) -> Vec<usize> {
         if self.dense {
-            return vec![0];
+            return core::iter::once(0).chain(self.plain).collect();
         }
         let period = self.waveform.pilot_symbol_period;
         if period == 0 {
@@ -153,10 +258,21 @@ impl FrameLayout {
     pub fn qam_symbols(&self) -> usize {
         if self.dense {
             return (1..self.data_symbols)
+                .filter(|&i| self.plain != Some(i))
                 .map(|i| self.data_carriers(i).len())
                 .sum();
         }
         self.n_payload_symbols() * self.waveform.n_data_carriers()
+    }
+
+    /// Symbols after which a dense-family comb is back on the same carriers.
+    #[must_use]
+    pub const fn period(&self) -> usize {
+        if self.dense {
+            self.every / self.step
+        } else {
+            1
+        }
     }
 
     /// Preamble plus data symbols.
@@ -318,6 +434,9 @@ pub const NARROW_LONG: FrameLayout = FrameLayout {
     preamble_symbols: PREAMBLE_SYMBOLS,
     pilot_smoothing: 1,
     dense: false,
+    every: 0,
+    step: 0,
+    plain: None,
 };
 /// 500 Hz control frames: the same 14 symbols; 10 × 8 = 80 slots → 7 payload bytes at QPSK ½.
 pub const NARROW_SHORT: FrameLayout = FrameLayout {
@@ -327,6 +446,9 @@ pub const NARROW_SHORT: FrameLayout = FrameLayout {
     preamble_symbols: PREAMBLE_SYMBOLS,
     pilot_smoothing: 1,
     dense: false,
+    every: 0,
+    step: 0,
+    plain: None,
 };
 
 /// The 500 Hz OFDM mode table, most robust first. Modes 0 and 1 were the OFDM floor family's
@@ -514,11 +636,12 @@ impl AirInterface {
             .collect()
     }
 
-    /// Every tone kind a receiver on this air looks for: the control frame and the data
-    /// kinds of [`tone_data`](Self::tone_data).
+    /// Every tone kind a receiver on this air looks for: the control frame, the reply frame
+    /// where the air has one, and the data kinds of [`tone_data`](Self::tone_data).
     #[must_use]
     pub fn tone_kinds(&self) -> Vec<&'static ToneKind> {
         std::iter::once(self.tone_control())
+            .chain(self.tone_reply())
             .chain(self.tone_data())
             .collect()
     }
@@ -527,6 +650,13 @@ impl AirInterface {
     #[must_use]
     pub fn tone_control(&self) -> &'static ToneKind {
         tone::control_kind()
+    }
+
+    /// The reply frame R1 (ADR-0170), a fast session's floor control frame, where the air has
+    /// one: the 2 300 Hz air.
+    #[must_use]
+    pub fn tone_reply(&self) -> Option<&'static ToneKind> {
+        matches!(self.middle_tones, MiddleTones::Fast).then(tone::reply_kind)
     }
 
     /// How many of the ladder's leading rungs are the floor's: rung `floor_modes()` is the
@@ -546,12 +676,80 @@ impl AirInterface {
             .modes
             .get(index)
             .or_else(|| self.dense_modes.get(index.wrapping_sub(self.modes.len())))
+            .or_else(|| self.grid_twins().get(index.wrapping_sub(self.grid_base())))
             .unwrap_or_else(|| panic!("no OFDM mode {index}"))
+    }
+
+    /// The grid twins this air has (ADR-0170): [`GRID_TWINS`] on the 2 300 Hz air,
+    /// [`NARROW_TWINS`] on the 500 Hz one.
+    #[must_use]
+    pub const fn grid_twins(&self) -> &'static [Mode] {
+        if self.dense.is_some() {
+            &GRID_TWINS
+        } else {
+            &NARROW_TWINS
+        }
+    }
+
+    /// The layout this air's grid twins go on.
+    #[must_use]
+    pub fn grid_layout(&self) -> FrameLayout {
+        if self.dense.is_some() {
+            GRID12
+        } else {
+            NARROW_GRID
+        }
+    }
+
+    /// The ordinary modes this air's grid twins double.
+    #[must_use]
+    pub fn grid_modes(&self) -> core::ops::RangeInclusive<usize> {
+        if self.dense.is_some() {
+            GRID_MODES
+        } else {
+            NARROW_GRID_MODES
+        }
+    }
+
+    /// The first grid twin's mode index: after the ordinary and dense modes.
+    #[must_use]
+    pub const fn grid_base(&self) -> usize {
+        self.modes.len() + self.dense_modes.len()
+    }
+
+    /// Whether an OFDM mode index is a grid twin's.
+    #[must_use]
+    pub fn is_grid(&self, mode: usize) -> bool {
+        mode >= self.grid_base() && mode - self.grid_base() < self.grid_twins().len()
+    }
+
+    /// The grid twin of a rung, if the rung has one on this air.
+    #[must_use]
+    pub fn grid_twin(&self, rung: usize) -> Option<Mode> {
+        if self.grid_twins().is_empty() || rung < self.floor_modes() {
+            return None;
+        }
+        let above = self.common_rungs() + self.dense_modes.len();
+        if rung >= above {
+            let k = rung - above;
+            return (k < self.top_rungs())
+                .then(|| self.grid_twins()[self.grid_twins().len() - self.top_rungs() + k]);
+        }
+        if rung >= self.common_rungs() {
+            return None;
+        }
+        let ordinary = self.ofdm_ladder[rung - self.floor_modes()];
+        self.grid_modes()
+            .contains(&ordinary)
+            .then(|| self.grid_twins()[ordinary - self.grid_modes().start()])
     }
 
     /// The layout a DATA frame at `mode` goes out on.
     #[must_use]
     pub fn mode_layout(&self, mode: usize) -> FrameLayout {
+        if self.is_grid(mode) {
+            return self.grid_layout();
+        }
         match self.dense {
             Some(dense) if mode >= self.modes.len() => dense,
             _ => self.long,
@@ -585,11 +783,13 @@ impl AirInterface {
         if index < floor {
             return Rung::Tone(self.tone_data()[index]);
         }
+        let top = self.grid_twins().len().saturating_sub(self.top_rungs());
         let mode = self
             .ofdm_ladder
             .iter()
             .map(|&m| self.modes[m])
             .chain(self.dense_modes.iter().copied())
+            .chain(self.grid_twins()[top..].iter().copied())
             .nth(index - floor)
             .unwrap_or_else(|| panic!("the ladder has no rung {index}"));
         Rung::Ofdm(mode, self.mode_layout(mode.index))
@@ -598,7 +798,14 @@ impl AirInterface {
     /// Rungs on the ladder — the link layer's mode count.
     #[must_use]
     pub fn n_rungs(&self) -> usize {
-        self.common_rungs() + self.dense_modes.len()
+        self.common_rungs() + self.dense_modes.len() + self.top_rungs()
+    }
+
+    /// Rungs above the ladder's others that only the grid has (ADR-0170): the 500 Hz air's 15
+    /// and 16, none on the 2 300 Hz air.
+    #[must_use]
+    pub const fn top_rungs(&self) -> usize {
+        if self.dense.is_none() { NARROW_TOP } else { 0 }
     }
 
     /// OFDM modes of the ordinary layouts — what their chip sequences are indexed by.
@@ -616,6 +823,14 @@ impl AirInterface {
     /// The rung an OFDM mode sits on, if it sits on one.
     #[must_use]
     pub fn rung_of(&self, ofdm_mode: usize) -> Option<usize> {
+        if self.is_grid(ofdm_mode) {
+            let j = ofdm_mode - self.grid_base();
+            let twins = self.grid_twins().len() - self.top_rungs();
+            if j >= twins {
+                return Some(self.common_rungs() + self.dense_modes.len() + j - twins);
+            }
+            return self.rung_of(j + self.grid_modes().start());
+        }
         if let Some(dense) = ofdm_mode.checked_sub(self.modes.len()) {
             return (dense < self.dense_modes.len()).then(|| self.common_rungs() + dense);
         }
@@ -842,7 +1057,8 @@ mod tests {
             .collect();
         assert_eq!(wide.len(), 26);
         assert_eq!((WIDE.common_rungs(), WIDE.n_rungs()), (20, 26));
-        assert_eq!(NARROW.common_rungs(), NARROW.n_rungs());
+        // ADR-0170: the 500 Hz air's two rungs only its grid has
+        assert_eq!((NARROW.common_rungs(), NARROW.n_rungs()), (15, 17));
         assert_eq!(wide[0], ("tone-24".to_string(), 24));
         assert_eq!(wide[1], ("tone-36".to_string(), 36));
         assert_eq!(wide[2], ("tone50-51".to_string(), 51));
@@ -854,7 +1070,14 @@ mod tests {
         assert_eq!(dense, vec![748, 842, 999, 1120, 1246, 1308]);
         assert_eq!(wide[25].0, "QAM256-7/8 dense");
         assert_eq!((WIDE.rung_of(14), WIDE.rung_of(19)), (Some(20), Some(25)));
-        assert_eq!((WIDE.rung_of(20), NARROW.rung_of(13)), (None, None));
+        // ADR-0170: a grid twin sits on its ordinary mode's rung; the 500 Hz air's last two
+        // twins are the rungs only its grid has
+        assert_eq!((WIDE.rung_of(20), NARROW.rung_of(13)), (Some(7), Some(5)));
+        assert_eq!(
+            (NARROW.rung_of(23), NARROW.rung_of(24)),
+            (Some(15), Some(16))
+        );
+        assert_eq!(WIDE.rung_of(30), None);
         assert_eq!(
             NARROW
                 .ladder()
@@ -862,10 +1085,11 @@ mod tests {
                 .map(Rung::payload_bytes)
                 .collect::<Vec<_>>(),
             vec![
-                24, 36, 51, 75, 93, 25, 34, 39, 53, 53, 71, 81, 109, 123, 137
+                24, 36, 51, 75, 93, 25, 34, 39, 53, 53, 71, 81, 109, 123, 137, 199, 233
             ]
         );
-        assert_eq!(NARROW.n_rungs(), 15);
+        assert_eq!(NARROW.n_rungs(), 17);
+        assert_eq!(NARROW.rung(16).name(), "QAM256-7/8 dense");
         assert_eq!(NARROW.rung(2).name(), "tone4x100-51");
         assert_eq!(NARROW.rung(3).name(), "tone4x100-75");
         assert_eq!(NARROW.rung(4).name(), "tone4x100-93");
@@ -878,7 +1102,8 @@ mod tests {
         assert!(NARROW.is_floor(4) && !NARROW.is_floor(5));
         assert_eq!(WIDE.rung(6).ofdm_mode(), Some(MODES[0]));
         assert!(NARROW.rung(0).is_floor());
-        assert_eq!(WIDE.tone_kinds().len(), 7);
+        // ADR-0170: the 2 300 Hz air looks for the reply frame R1 too
+        assert_eq!(WIDE.tone_kinds().len(), 8);
         assert_eq!(NARROW.tone_kinds().len(), 6);
         // bytes per second climb the ladder, which is what the rate controller steps along —
         // but for the first OFDM rung of the wide air, which its fastest tone kind beats and

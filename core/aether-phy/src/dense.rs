@@ -148,7 +148,7 @@ impl DenseReceiver {
     // ── the first pilot symbol ────────────────────────────────────────
 
     /// The first pilot symbol's chip carriers against the channel its known pilots show.
-    fn chips(&self, first: &[Complex]) -> Vec<Complex> {
+    pub(crate) fn chips(&self, first: &[Complex]) -> Vec<Complex> {
         let own: Vec<Complex> = self
             .grid
             .iter()
@@ -271,17 +271,34 @@ impl DenseReceiver {
         let n = self.layout.data_symbols;
         let pre = self.layout.preamble_symbols;
         let n_carriers = self.pilots.len();
-        let ordinary = preamble.n_sequences();
+        // the grid twins have sequences of their own, after the dense ones (ADR-0170)
+        let ordinary = if self.layout.plain.is_some() {
+            preamble.grid_sequence_base()
+        } else {
+            preamble.n_sequences()
+        };
         let (mode, rv) = preamble.chip_hypothesis(ordinary + named.index);
+        let period = self.layout.period();
 
         let mut known = vec![self.pilots.clone(); n];
         let turn = follows_turn(named.follows);
         for (&k, chip) in self.chips_at.iter().zip(preamble.mode_chips(mode, 0, rv)) {
             known[0][k] = c::scale(turn, chip);
         }
+        if let Some(plain) = self.layout.plain {
+            let part = 1;
+            debug_assert_eq!(self.layout.pilot_symbol_indices(), vec![0, plain]);
+            for (&k, chip) in self
+                .chips_at
+                .iter()
+                .zip(preamble.mode_chips(mode, part, rv))
+            {
+                known[plain][k] = c::scale(turn, chip);
+            }
+        }
         let held: Vec<Vec<bool>> = (0..n)
             .map(|i| {
-                let mut row = vec![i == 0; n_carriers];
+                let mut row = vec![i == 0 || self.layout.plain == Some(i); n_carriers];
                 for k in self.layout.pilot_carriers(i) {
                     row[k] = true;
                 }
@@ -304,13 +321,13 @@ impl DenseReceiver {
         // the offset left over, from the pilots two symbols apart: the same carriers again
         let rough = least_squares(&demodulate(sync.cfo_hz)?);
         let mut turned = (0.0, 0.0);
-        for i in 2..n {
-            for k in (0..n_carriers).filter(|&k| held[i][k] && held[i - 2][k]) {
-                turned = c::add(turned, c::mul(rough[i][k], c::conj(rough[i - 2][k])));
+        for i in period..n {
+            for k in (0..n_carriers).filter(|&k| held[i][k] && held[i - period][k]) {
+                turned = c::add(turned, c::mul(rough[i][k], c::conj(rough[i - period][k])));
             }
         }
         let residual = turned.1.atan2(turned.0)
-            / (4.0 * core::f64::consts::PI * self.params.symbol_period_s());
+            / (2.0 * core::f64::consts::PI * period as f64 * self.params.symbol_period_s());
         let cfo_hz = sync.cfo_hz + residual;
         let raw = demodulate(cfo_hz)?;
         let mut flat = least_squares(&raw);
@@ -340,11 +357,11 @@ impl DenseReceiver {
         let mut count = 0usize;
         let mut own = vec![vec![None; self.grid.len()]; n];
         for (g, &k) in self.grid.iter().enumerate() {
-            let parity = at[g][at[g].len() - 1] % 2;
+            let parity = at[g][at[g].len() - 1] % period;
             let even: Vec<usize> = at[g]
                 .iter()
                 .copied()
-                .filter(|i| g == 0 || g == last || i % 2 == parity)
+                .filter(|i| g == 0 || g == last || i % period == parity)
                 .collect();
             let v: Vec<Complex> = even.iter().map(|&i| flat[i][k]).collect();
             for w in v.windows(5) {
@@ -471,6 +488,7 @@ impl DenseReceiver {
             mode_confidence: named.confidence,
             follows: named.follows,
             motion_weight: None,
+            doppler_hz: None,
         })
     }
 }

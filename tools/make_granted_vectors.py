@@ -107,6 +107,13 @@ def timing_doc(t: PhyTiming) -> dict[str, Any]:
         "echo_limit": [bits(echo.get(m)) for m in sorted(thresholds)] if echo else [],
         # how many rungs every station of the air has (ADR-0165); the 500 Hz air's is not written
         **({} if t.common_modes is None else {"common_modes": t.common_modes}),
+        # the grid twins' capacities and R1's length (ADR-0170); an air without them writes none
+        **(
+            {"grid_capacity": [t.grid_capacity.get(m, 0) for m in sorted(thresholds)]}
+            if t.grid_capacity
+            else {}
+        ),
+        **({} if t.reply_control_s is None else {"reply_control_s": bits(t.reply_control_s)}),
     }
 
 
@@ -244,6 +251,9 @@ def digest(e: GrantedEngine) -> dict[str, Any]:
         out["relayed"] = True  # a session through a digipeater (ADR-0152)
     if e.peer_capabilities & CAP_CHAT:
         out["peer_chat"] = True  # the other station speaks Aether Chat (ADR-0155)
+    if e.expects_grid or e.grid_tx:
+        # what the station asked for and what it sends in (ADR-0170)
+        out["grid"] = [e.expects_grid, e.grid_tx]
     return out
 
 

@@ -498,6 +498,8 @@ fn again(frame: &dyn SoftFrame, payload: Vec<u8>) -> TxFrame {
         follows: frame.follows().unwrap_or(0),
         level_qdb: 0,
         relay: true,
+        grid: false,
+        r1: false,
     }
 }
 
@@ -528,6 +530,8 @@ mod tests {
             call_lead_s: 0.0,
             echo_limit: Vec::new(),
             common_modes: None,
+            grid_capacity: Vec::new(),
+            reply_control_s: None,
         }
     }
 

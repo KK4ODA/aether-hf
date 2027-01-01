@@ -52,12 +52,12 @@ use crate::{
     frames::{
         AcceptFrame, CAP_CHAT, CAP_COMPRESSION, CAP_FAST, CAP_LEVEL_MASK, CAP_VIA,
         CONNECT_BODY_8_BYTES, ConnectBody, DataHeader, DataKind, FAST_MAX_DATA, FAST_ROOMS,
-        FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame, MAX_BURST, MAX_FOLLOWS, MISSED_UNKNOWN,
-        PROTOCOL_VERSION, Piece, ProbeBody, REPORT, ViaBody, WIDE_FIELD_MAX, WIDE_MISSED_UNKNOWN,
-        WIDE_WINDOW, WINDOW, bandwidth_code, bandwidth_hz_of, caller_code, data_capacity,
-        data_kind, decode_data, encode_data, ident_callsign, identification_frames, in_window,
-        is_acceptance, is_identification, level_of, pack_callsign, pieces, seq_after, seq_distance,
-        with_level,
+        FRAGMENT_HEADER, GrantFrame, GrantKind, IdentFrame, LONG_MAX_DATA, MAX_BURST, MAX_FOLLOWS,
+        MISSED_UNKNOWN, PROTOCOL_VERSION, Piece, ProbeBody, REPORT, ViaBody, WIDE_FIELD_MAX,
+        WIDE_MISSED_UNKNOWN, WIDE_WINDOW, WINDOW, bandwidth_code, bandwidth_hz_of, caller_code,
+        data_capacity, data_kind, decode_data, encode_data, ident_callsign, identification_frames,
+        in_window, is_acceptance, is_identification, level_of, pack_callsign, pieces, seq_after,
+        seq_distance, with_level,
     },
     phy::{Container, HarqBuffer, PhyTiming, SoftFrame, TxFrame},
     rate::{CONTROL_THRESHOLD_DB, FrameOutcome, RateController, TRY_FRAMES_EVERY},
@@ -217,6 +217,10 @@ pub const OPEN_WINDOW_S: [f64; 2] = [4.0, 10.0];
 /// session's rate to say what is queued cannot go within the drain (ADR-0135): sooner, the drain
 /// runs as ADR-0072 has it.
 pub const RATE_KNOWN_AFTER_S: f64 = 30.0;
+
+/// The Doppler pick at or under which a station asks for the grid (ADR-0170 §2): the grid's
+/// pilots see each carrier every third symbol, which follows a path turning at about 5 Hz.
+pub const LAYOUT_DOPPLER_HZ: f64 = 3.0;
 /// How close two ends of a call's try must be to be one try (ADR-0126 §13): a both-ways try's
 /// tone part ends a few milliseconds from where its OFDM part said it would, and two tries end
 /// seconds apart.
@@ -724,6 +728,7 @@ impl Pieces {
 }
 
 /// What the engine keeps of a frame it was handed: everything but the decoding.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy)]
 struct Heard {
     mode: usize,
@@ -733,6 +738,8 @@ struct Heard {
     follows: Option<u8>,
     echo: Option<f64>,
     relay: bool,
+    /// Sent in a grid twin's layout (ADR-0170).
+    grid: bool,
     t_start: f64,
     t_end: f64,
 }
@@ -747,9 +754,15 @@ impl Heard {
             follows: frame.follows(),
             echo: frame.echo(),
             relay: frame.relay(),
+            grid: frame.grid(),
             t_start: frame.t_start(),
             t_end: frame.t_end(),
         }
+    }
+
+    /// The mode HARQ keeps a buffer under: a grid twin's codeword is another length.
+    const fn harq_mode(&self) -> usize {
+        self.mode + if self.grid { 1000 } else { 0 }
     }
 }
 
@@ -1067,6 +1080,9 @@ pub struct GrantedEngine {
     /// Nothing this station starts on its own — a call, a probe, a leaving DISC — or answers
     /// while idle keys before this: the last slot it granted may still be in use.
     hold_until: f64,
+    /// Where this station's last transmission's frames ended: a timed-out slave counts the
+    /// master's remaining tries from it (ADR-0170 §8).
+    tx_done_at: f64,
     /// A session this station has left: its number, until when its frames are answered,
     /// whether the other station's DISC ended it (ADR-0052), and whether this station was its
     /// slave (only a master sends headers: to a station that was the master, a header with the
@@ -1164,6 +1180,17 @@ pub struct GrantedEngine {
     /// The readings of the last `family_readings` frames of the other's decoded.
     heard_recent: Vec<f64>,
     peer_capabilities: u8,
+    /// The highest Doppler pick on the other station's OFDM data frames read so far, until
+    /// this station decides its wish (ADR-0170 §2).
+    layout_pick: Option<f64>,
+    /// This station's wish, decided once a session at its first transmission after a pick
+    /// ([`Self::decide_wish`]).
+    my_wish: Option<bool>,
+    /// The other station asked for the grid: this station's rungs with a twin go in it for the
+    /// rest of the session.
+    peer_wish: bool,
+    /// The capacity table before the grid's replaced it, put back when the session is reset.
+    long_capacity: Option<Vec<usize>>,
     peer_turnaround_s: f64,
     peer_identifier_s: f64,
     /// The master read the slave's DISC: the slave has left, and the master closes the session
@@ -1410,6 +1437,7 @@ impl GrantedEngine {
             next_slot_id: 0,
             in_flight: VecDeque::new(),
             hold_until: 0.0,
+            tx_done_at: 0.0,
             left: None,
             left_fast: false,
             withdrawn: None,
@@ -1452,6 +1480,10 @@ impl GrantedEngine {
             heard_db: None,
             heard_recent: Vec::new(),
             peer_capabilities: 0,
+            layout_pick: None,
+            my_wish: None,
+            peer_wish: false,
+            long_capacity: None,
             peer_turnaround_s: 0.0,
             peer_identifier_s: 0.0,
             peer_left: false,
@@ -1525,6 +1557,12 @@ impl GrantedEngine {
     // ── per-session state ─────────────────────────────────────────────
 
     fn reset_session(&mut self) {
+        if let Some(table) = self.long_capacity.take() {
+            self.timing.data_capacity = table; // the capacities before the grid's replaced them
+        }
+        self.layout_pick = None;
+        self.my_wish = None;
+        self.peer_wish = false;
         self.call_answered = None;
         self.top_acked_mode = None;
         self.records.clear();
@@ -2388,12 +2426,102 @@ impl GrantedEngine {
 
     /// A rate controller that has measured nothing, on the rungs this session has.
     fn fresh_rate(&self) -> RateController {
-        rate_for(&self.timing, self.fast()).for_air(wide_air(&self.config))
+        let mut rate = rate_for(&self.timing, self.fast()).for_air(wide_air(&self.config));
+        if self.narrow_fast() {
+            rate.set_floor_rules(true, Some(MAX_DATA));
+        }
+        rate
+    }
+
+    /// The 500 Hz air's settings in a fast session (ADR-0170 §3; the model's `_narrow_fast`):
+    /// from a floor rung the try goes to the best OFDM rung above, and OFDM is priced at
+    /// [`MAX_DATA`] frames a transmission while the choice is on the floor.
+    const fn narrow_fast(&self) -> bool {
+        self.config.protocol < crate::frames::FM_PROTOCOL_BASE
+            && matches!(bandwidth_hz_of(self.config.capabilities), Some(500))
+            && self.fast()
+    }
+
+    /// Whether this session's floor control frames go as the air's reply frame R1 and its
+    /// largest room is [`LONG_MAX_DATA`] frames (ADR-0170 §1): a fast session on an air that
+    /// has R1 (the 2 300 Hz air). Idle, the session this station left, as [`Self::fast`].
+    #[must_use]
+    pub const fn reply(&self) -> bool {
+        self.fast() && self.timing.reply_control_s.is_some()
+    }
+
+    /// Whether this session's stations ask each other for the grid (ADR-0170 §2): a fast
+    /// session on an air with grid twins.
+    #[must_use]
+    pub fn layout(&self) -> bool {
+        self.fast() && self.timing.grid_capacity.iter().any(|&c| c > 0)
+    }
+
+    /// Whether this station's rungs with a twin go in the grid.
+    #[must_use]
+    pub const fn grid_tx(&self) -> bool {
+        self.long_capacity.is_some()
+    }
+
+    /// Whether this station has asked the other for the grid, so grid twins may arrive: the
+    /// receiver looks for their chips only then.
+    #[must_use]
+    pub fn expects_grid(&self) -> bool {
+        self.wish_bit()
+    }
+
+    fn wish_bit(&self) -> bool {
+        self.layout() && self.my_wish == Some(true)
+    }
+
+    /// ADR-0170's rule: the grid when the highest Doppler pick on the other station's OFDM data
+    /// frames read before this station's first transmission after one is
+    /// [`LAYOUT_DOPPLER_HZ`] or less. Decided once a session.
+    fn decide_wish(&mut self) {
+        if self.my_wish.is_some() || !self.layout() {
+            return;
+        }
+        let Some(pick) = self.layout_pick else {
+            return;
+        };
+        let wish = pick <= LAYOUT_DOPPLER_HZ;
+        self.my_wish = Some(wish);
+        let what = if wish { "grid" } else { "long layout" };
+        self.event(
+            "layout",
+            format!("asks for the {what} (Doppler pick {pick} Hz)"),
+        );
+    }
+
+    /// The other station's wish, read from a control frame of this session: the grid's
+    /// capacities replace the long layout's for every rung with a twin, in the table and the
+    /// rate controller, once a session.
+    fn take_wish(&mut self, wish: bool) {
+        if !wish || self.peer_wish || !self.layout() {
+            return;
+        }
+        self.peer_wish = true;
+        let mut table = self.timing.data_capacity.clone();
+        for (m, &cap) in self.timing.grid_capacity.iter().enumerate() {
+            if cap > 0 && m < table.len() {
+                table[m] = cap;
+            }
+        }
+        self.long_capacity = Some(std::mem::replace(&mut self.timing.data_capacity, table));
+        let n = self.rate.mode_count();
+        let payload: Vec<usize> = (0..n)
+            .map(|m| self.timing.data_capacity.get(m).copied().unwrap_or(0))
+            .collect();
+        let capacity: Vec<usize> = payload.iter().map(|&c| data_capacity(c)).collect();
+        self.rate.set_capacities(&payload, &capacity);
+        self.event("layout", "sends the grid on rungs with a twin".to_owned());
     }
 
     const fn max_data(&self) -> usize {
         if self.wide() {
             WIDE_MAX_DATA
+        } else if self.reply() {
+            LONG_MAX_DATA
         } else if self.fast() {
             FAST_MAX_DATA
         } else {
@@ -2406,7 +2534,9 @@ impl GrantedEngine {
     }
 
     const fn want_max(&self) -> usize {
-        if self.fast() {
+        if self.reply() {
+            2 * LONG_MAX_DATA
+        } else if self.fast() {
             // an answer's own frames, and the largest room beyond them
             2 * FAST_MAX_DATA
         } else if self.wide() {
@@ -2524,7 +2654,8 @@ impl GrantedEngine {
     #[must_use]
     pub fn data_identifier_s(&self, call: &str) -> f64 {
         let n = identification_frames(call).len() as f64;
-        (n * self.ctl_s(true) * 2.0 - 1e-9).ceil() / 2.0
+        // the identification frames keep the floor's control frame in every session
+        (n * self.timing.control_frame_s_for(true) * 2.0 - 1e-9).ceil() / 2.0
     }
 
     fn ident_for(&self, call: &str) -> f64 {
@@ -2628,6 +2759,7 @@ impl GrantedEngine {
         let Some((granted, _, _)) = self.in_flight.pop_front() else {
             return;
         };
+        self.tx_done_at = frames_end.unwrap_or(now);
         self.note_echo(frames_end.unwrap_or(now));
         let current = self.slot.as_ref().map(|s| (s.id, s.final_));
         if let (Some(id), Some((slot_id, false))) = (granted, current)
@@ -2772,11 +2904,14 @@ impl GrantedEngine {
                 return;
             }
             let ctl = if self.fast() {
-                GrantFrame::decode_fast(&payload)
+                GrantFrame::decode_fast(&payload, self.reply())
             } else {
                 GrantFrame::decode(&payload)
             };
             if let Ok(ctl) = ctl {
+                if ctl.session == self.session & 0x7F {
+                    self.take_wish(ctl.wish);
+                }
                 self.on_control(&ctl, &heard);
             }
             return;
@@ -2791,6 +2926,12 @@ impl GrantedEngine {
         }
         if payload.is_none() && !heard.trusted {
             return; // untrusted and unread: nothing at all
+        }
+        if payload.is_some()
+            && self.my_wish.is_none()
+            && let Some(pick) = frame.doppler_hz()
+        {
+            self.layout_pick = Some(self.layout_pick.map_or(pick, |p| p.max(pick)));
         }
         if heard.floor != self.timing.is_floor(heard.mode) {
             self.stats.frames_failed += 1; // the chips are noise
@@ -2949,7 +3090,10 @@ impl GrantedEngine {
     }
 
     fn ctl_s(&self, floor: bool) -> f64 {
-        self.timing.control_frame_s_for(floor)
+        match self.timing.reply_control_s {
+            Some(r1) if floor && self.reply() => r1,
+            _ => self.timing.control_frame_s_for(floor),
+        }
     }
 
     fn frame_s(&self, floor: bool) -> f64 {
@@ -3002,6 +3146,20 @@ impl GrantedEngine {
             + 2.0 * gap;
         // a relayed exchange is each transmission and its relay (ADR-0152 §2.7)
         busy.max(idle) * if self.relayed { 2.0 } else { 1.0 }
+    }
+
+    /// The longest a master's try can last once it has stepped down to the floor: a full floor
+    /// transmission, the slot it grants for an answer and the gaps at the highest level.
+    #[allow(clippy::cast_precision_loss)]
+    fn floor_try_s(&self) -> f64 {
+        let gap = self.slot_start(
+            0.0,
+            true,
+            self.config.levels_s.len() - 1,
+            self.peer_turnaround_s,
+        ) + self.config.slack_s;
+        let frame = self.frame_s(true);
+        2.0 * (self.ctl_s(true) + gap) + self.burst_capacity(frame) as f64 * frame
     }
 
     fn link_timeout(&self) -> f64 {
@@ -3290,11 +3448,16 @@ impl GrantedEngine {
                         follows: 0,
                         level_qdb: 0,
                         relay: false,
+                        grid: false,
+                        r1: false,
                     });
                     ident_frames += 1;
                 }
             }
             identifier_s = 0.0;
+        }
+        for f in &mut frames {
+            self.air_form(f);
         }
         if let Some(last) = frames.last() {
             self.sent_floor = self.is_floor_tx(last);
@@ -3337,7 +3500,38 @@ impl GrantedEngine {
         }
     }
 
-    fn control(ctl: &GrantFrame, floor: bool) -> TxFrame {
+    /// ADR-0170's forms on the air: a data frame cut at the grid's capacity at a rung with a
+    /// twin goes in the twin once the other station asked for the grid; a session's floor
+    /// control frames go as R1, but the identification frames and the acceptance, which every
+    /// station reads.
+    fn air_form(&self, frame: &mut TxFrame) {
+        if self.grid_tx()
+            && frame.container == Container::Data
+            && !frame.relay
+            && self
+                .timing
+                .grid_capacity
+                .get(frame.mode)
+                .is_some_and(|&c| c > 0)
+            && frame.payload.len() == self.timing.capacity(frame.mode)
+        {
+            frame.grid = true;
+        } else if self.reply()
+            && frame.container == Container::Control
+            && frame.floor
+            && !frame.relay
+            && !is_identification(&frame.payload)
+            && !is_acceptance(&frame.payload)
+        {
+            frame.r1 = true;
+        }
+    }
+
+    fn control(&self, ctl: &GrantFrame, floor: bool) -> TxFrame {
+        let mut ctl = *ctl;
+        if ctl.fast {
+            ctl.wish = self.wish_bit();
+        }
         TxFrame {
             container: Container::Control,
             payload: ctl.encode(),
@@ -3347,6 +3541,8 @@ impl GrantedEngine {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         }
     }
 
@@ -3502,6 +3698,8 @@ impl GrantedEngine {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         }
     }
 
@@ -3959,6 +4157,8 @@ impl GrantedEngine {
             follows: 0,
             level_qdb: 0,
             relay: false,
+            grid: false,
+            r1: false,
         };
         let keying = Keying {
             lead_s: self.timing.call_lead_s,
@@ -4572,10 +4772,12 @@ impl GrantedEngine {
             let room = limit - self.ctl_s(true) - self.peer_identifier_s;
             fit = fit.min(whole(room / frame));
         }
-        let held = FAST_ROOMS
-            .iter()
-            .map(|&r| usize::from(r))
-            .take_while(|&r| r <= fit);
+        let mut rooms = FAST_ROOMS;
+        if self.reply() {
+            // a session with R1's rooms: the last index means LONG_MAX_DATA (ADR-0170 §1)
+            rooms[rooms.len() - 1] = LONG_MAX_DATA as u8;
+        }
+        let held = rooms.into_iter().map(usize::from).take_while(|&r| r <= fit);
         held.clone()
             .find(|&r| r >= n)
             .or_else(|| held.last())
@@ -4602,6 +4804,7 @@ impl GrantedEngine {
 
     #[allow(clippy::too_many_lines)]
     fn send_header(&mut self) {
+        self.decide_wish();
         // the slave's slot is sized in the family it says its data goes in (`data_floor`), and
         // the header says which: the slave reckons its room as `n` frames of it. Sized in one
         // family and stated in another, five OFDM frames' slot was read as five tone frames,
@@ -4708,8 +4911,9 @@ impl GrantedEngine {
                 n: u8::try_from(if open_window { index } else { n }).unwrap_or(7),
                 wide: self.wide(),
                 fast: self.fast(),
+                wish: false,
             };
-            frames.insert(0, Self::control(&ctl, hdr_floor));
+            frames.insert(0, self.control(&ctl, hdr_floor));
             self.ack_owed = false;
         }
         let mut slot = Slot::new(
@@ -4730,6 +4934,7 @@ impl GrantedEngine {
     /// goes right behind the `DISC_ACK`. The master's goes on its own once that slot is over
     /// (ADR-0075), the last thing either station sends for the session.
     fn send_disc(&mut self) {
+        self.decide_wish();
         self.disc_tries += 1;
         let wanted = self.wants_floor() || self.on_floor(self.silent >= 1);
         let floor = self.hdr_floor || self.on_floor(self.silent >= 1) || self.floor_only();
@@ -4758,7 +4963,7 @@ impl GrantedEngine {
         );
         slot.level = level;
         slot.granter_turnaround_s = self.config.turnaround_s;
-        self.key_granting(slot, vec![Self::control(&ctl, floor)], 0.0);
+        self.key_granting(slot, vec![self.control(&ctl, floor)], 0.0);
     }
 
     // ── the slave ─────────────────────────────────────────────────────
@@ -5072,6 +5277,7 @@ impl GrantedEngine {
     }
 
     fn send_answer(&mut self, floor: bool, room_s: f64, keying: Keying, window_end: Option<f64>) {
+        self.decide_wish();
         let records = std::mem::take(&mut self.rx);
         let snr = self.observe(&records);
         self.restart_rx();
@@ -5109,8 +5315,9 @@ impl GrantedEngine {
             n: u8::try_from(queued).unwrap_or(7),
             wide: self.wide(),
             fast: self.fast(),
+            wish: false,
         };
-        let mut frames = vec![Self::control(&ctl, floor)];
+        let mut frames = vec![self.control(&ctl, floor)];
         frames.extend(data);
         let mut keying = keying;
         if let Some(window_end) = window_end {
@@ -5189,6 +5396,7 @@ impl GrantedEngine {
     /// answered again, identifier and all, so the identifier stays last (ADR-0075). Or a DISC, to
     /// a left session's header, after which the other station closes.
     fn send_disc_answer(&mut self, answer: &Answer) {
+        self.decide_wish();
         let kind = if answer.what == AnswerKind::DiscAck {
             GrantKind::DiscAck
         } else {
@@ -5209,7 +5417,7 @@ impl GrantedEngine {
             self.stats.left_answered += 1;
         }
         self.transmit(
-            vec![Self::control(&ctl, answer.floor)],
+            vec![self.control(&ctl, answer.floor)],
             Keying::answering(answer, ident_s),
             None,
         );
@@ -5610,6 +5818,8 @@ impl GrantedEngine {
                 follows,
                 level_qdb: rec.level_qdb,
                 relay: false,
+                grid: false,
+                r1: false,
             });
             // every copy of a block, re-encoded or not, is charged to the rung it was cut at
             let air = self.frame_s(self.timing.is_floor(rung));
@@ -5686,6 +5896,8 @@ impl GrantedEngine {
                 follows,
                 level_qdb: rec.level_qdb,
                 relay: false,
+                grid: false,
+                r1: false,
             });
         }
         self.stats.frames_sent += frames.len();
@@ -5737,6 +5949,8 @@ impl GrantedEngine {
                 follows,
                 level_qdb: 0,
                 relay: false,
+                grid: false,
+                r1: false,
             });
         }
         self.stats.frames_sent += count;
@@ -5881,7 +6095,11 @@ impl GrantedEngine {
             self.stats.frames_failed += 1;
             return Some(index);
         };
-        if self.harq.get(&guess).is_some_and(|h| h.2 != frame.mode) {
+        if self
+            .harq
+            .get(&guess)
+            .is_some_and(|h| h.2 != frame.harq_mode())
+        {
             self.harq.remove(&guess); // re-encoded at another mode: start over
         }
         if let Some((prev, combines, _)) = self.harq.get(&guess).cloned() {
@@ -5892,13 +6110,13 @@ impl GrantedEngine {
                 return self.keep(index, &combined);
             }
             let entry = if combines + 1 >= self.config.max_combines {
-                (buffer, 0, frame.mode)
+                (buffer, 0, frame.harq_mode())
             } else {
-                (merged, combines + 1, frame.mode)
+                (merged, combines + 1, frame.harq_mode())
             };
             self.harq.insert(guess, entry);
         } else {
-            self.harq.insert(guess, (buffer, 0, frame.mode));
+            self.harq.insert(guess, (buffer, 0, frame.harq_mode()));
         }
         self.stats.frames_failed += 1;
         Some(index)
@@ -6355,7 +6573,7 @@ impl GrantedEngine {
         );
         slot.level = self.silence_level;
         slot.granter_turnaround_s = self.config.turnaround_s;
-        self.key_granting(slot, vec![Self::control(&ctl, floor)], 0.0);
+        self.key_granting(slot, vec![self.control(&ctl, floor)], 0.0);
         if self.leave_repeats > 0 {
             self.deadlines.set(Timer::Leave, self.hold_until);
         } else {
@@ -6567,7 +6785,14 @@ impl GrantedEngine {
             // can have read — this station's last slot, inside the exchange after the frame that
             // last armed this station's timer — and identifies then (I1; the band-closes
             // scenario's two identifiers met 0.6 s apart)
-            let at = self.now + self.exchange_s() + self.peer_identifier_s;
+            // ADR-0170 §8: a silent master steps down to the floor and gives up only after
+            // `max_retries` + 1 silent slots, each its longest floor transmission and the answer
+            // it granted; counted from this station's last transmission, which it may have read,
+            // so the two identifiers stay apart by construction, not by margin
+            #[allow(clippy::cast_precision_loss)]
+            let tries = (self.config.max_retries + 1) as f64 * self.floor_try_s();
+            let at = (self.now + self.exchange_s()).max(self.tx_done_at + tries)
+                + self.peer_identifier_s;
             self.deadlines.set(Timer::Ident, at);
         } else if !was_master {
             let at = if left.is_none() {
@@ -6604,6 +6829,8 @@ mod tests {
             call_lead_s: 0.0,
             echo_limit: Vec::new(),
             common_modes: Some(crate::rate::WIDE_COMMON_RUNGS),
+            grid_capacity: Vec::new(),
+            reply_control_s: None,
         }
     }
 
@@ -6656,6 +6883,7 @@ mod tests {
             follows: None,
             echo: None,
             relay: false,
+            grid: false,
             t_start: 4.885,
             t_end: 10.2449,
         };

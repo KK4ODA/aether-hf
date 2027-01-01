@@ -36,10 +36,11 @@ pub const SC_SEPARATION: f64 = 0.3;
 
 /// Redundancy versions signalled per frame.
 pub const N_RV: usize = tables::N_RV;
-/// Most modes any air interface may signal: the wide table's fourteen and the dense layout's
-/// six (ADR-0164). Each air interface's chip set is indexed by its own count
+/// Most modes any air interface may signal: the wide table's fourteen, the dense layout's six
+/// (ADR-0164) and the 2 300 Hz grid twins' ten (ADR-0170); the 500 Hz air's twins and top rungs
+/// sit at 13 to 24. Each air interface's chip set is indexed by its own count
 /// ([`Preamble::chip_index`]).
-pub const MODE_INDICES: usize = 20;
+pub const MODE_INDICES: usize = 30;
 /// Chips carried across the full pilot symbols of a wide frame; a preamble knows its own
 /// ([`Preamble::n_chips`]).
 pub const CHIP_LENGTH: usize = 168;
@@ -186,6 +187,8 @@ pub struct Preamble {
     n_data_carriers: usize,
     n_modes: usize,
     tables: &'static tables::Tables,
+    /// Grid twins (ADR-0170): [`AirInterface::grid_twins`]'s length.
+    n_grid: usize,
 }
 
 impl Preamble {
@@ -248,6 +251,7 @@ impl Preamble {
             n_data_carriers: map.data_carriers().len(),
             n_modes: air.n_modes(),
             tables,
+            n_grid: tables.grid_twins,
         };
         // every pair of preamble sequences of this waveform must be well separated
         let sequences = [
@@ -308,10 +312,38 @@ impl Preamble {
         &self.tables.dense_chips[index * length..(index + 1) * length]
     }
 
+    /// (mode, RV) chip sequences of the grid twins (ADR-0170).
+    #[must_use]
+    pub const fn n_grid_sequences(&self) -> usize {
+        N_RV * self.n_grid
+    }
+
+    /// Where the grid twins' sequences start among the chip hypotheses.
+    #[must_use]
+    pub const fn grid_sequence_base(&self) -> usize {
+        self.n_sequences() + self.n_dense_sequences()
+    }
+
+    /// One grid twin's chip sequence, two pilot symbols long, by its place among them
+    /// (`rv * twins + twin`).
+    ///
+    /// # Panics
+    /// If there is no such sequence.
+    #[must_use]
+    pub fn grid_sequence(&self, index: usize) -> &'static [f64] {
+        assert!(index < self.n_grid_sequences(), "no grid sequence {index}");
+        let length = self.tables.grid_length;
+        &self.tables.grid_chips[index * length..(index + 1) * length]
+    }
+
     /// Index of the chip hypothesis `(mode, rv)` on this air interface: the ordinary sequences
-    /// first, then the dense layout's.
+    /// first, then the dense layout's, then the grid twins'.
     #[must_use]
     pub const fn chip_index(&self, mode: usize, rv: u8) -> usize {
+        let grid = self.n_modes + self.tables.dense_modes;
+        if self.n_grid > 0 && mode >= grid && mode - grid < self.n_grid {
+            return self.grid_sequence_base() + chip_index(mode - grid, rv, self.n_grid);
+        }
         if mode >= self.n_modes && mode - self.n_modes < self.tables.dense_modes {
             return self.n_sequences()
                 + chip_index(mode - self.n_modes, rv, self.tables.dense_modes);
@@ -322,6 +354,10 @@ impl Preamble {
     /// The `(mode, rv)` a chip-sequence index means on this air interface.
     #[must_use]
     pub const fn chip_hypothesis(&self, index: usize) -> (usize, u8) {
+        if self.n_grid > 0 && index >= self.grid_sequence_base() {
+            let (mode, rv) = chip_hypothesis(index - self.grid_sequence_base(), self.n_grid);
+            return (self.n_modes + self.tables.dense_modes + mode, rv);
+        }
         if index >= self.n_sequences() {
             let (mode, rv) = chip_hypothesis(index - self.n_sequences(), self.tables.dense_modes);
             return (self.n_modes + mode, rv);
@@ -379,9 +415,13 @@ impl Preamble {
     #[must_use]
     pub fn mode_chips(&self, mode: usize, pilot_symbol_index: usize, rv: u8) -> Vec<f64> {
         let index = self.chip_index(mode, rv);
-        let sequence = match index.checked_sub(self.n_sequences()) {
-            Some(dense) => self.dense_sequence(dense),
-            None => self.chip_sequence(index),
+        let sequence = if self.n_grid > 0 && index >= self.grid_sequence_base() {
+            self.grid_sequence(index - self.grid_sequence_base())
+        } else {
+            match index.checked_sub(self.n_sequences()) {
+                Some(dense) => self.dense_sequence(dense),
+                None => self.chip_sequence(index),
+            }
         };
         let start = pilot_symbol_index * self.n_data_carriers;
         assert!(

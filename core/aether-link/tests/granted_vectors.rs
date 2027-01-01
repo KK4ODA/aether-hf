@@ -101,6 +101,13 @@ fn timing(doc: &Value) -> PhyTiming {
             .map(|limits| limits.iter().map(opt).collect())
             .unwrap_or_default(),
         common_modes: doc.get("common_modes").map(int),
+        // the grid twins' capacities and R1's length (ADR-0170): written only for an air with them
+        grid_capacity: doc
+            .get("grid_capacity")
+            .and_then(Value::as_array)
+            .map(|caps| caps.iter().map(int).collect())
+            .unwrap_or_default(),
+        reply_control_s: doc.get("reply_control_s").and_then(Value::as_f64),
     }
 }
 
@@ -204,6 +211,8 @@ struct Replayed {
     t_start: f64,
     t_end: f64,
     relay: bool,
+    grid: bool,
+    doppler_hz: Option<f64>,
     decodes: RefCell<VecDeque<Decode>>,
     at: String,
 }
@@ -245,6 +254,12 @@ impl SoftFrame for Replayed {
     }
     fn relay(&self) -> bool {
         self.relay
+    }
+    fn grid(&self) -> bool {
+        self.grid
+    }
+    fn doppler_hz(&self) -> Option<f64> {
+        self.doppler_hz
     }
     fn decode(&self, buffer: Option<&HarqBuffer>) -> (Option<Vec<u8>>, HarqBuffer) {
         let (want, payload, out) = self.decodes.borrow_mut().pop_front().unwrap_or_else(|| {
@@ -301,6 +316,9 @@ impl Replay<'_> {
             t_end: num(&doc["t_end"]),
             // written only for a digipeater's relay (ADR-0152)
             relay: doc["relay"].as_bool().unwrap_or(false),
+            // written only where set (ADR-0170)
+            grid: doc["grid"].as_bool().unwrap_or(false),
+            doppler_hz: doc.get("doppler_hz").and_then(Value::as_f64),
             decodes: RefCell::new(decodes),
             at: at.to_owned(),
         }
@@ -317,6 +335,9 @@ impl Replay<'_> {
             // written only where a level was set (ADR-0117): absent is the drive level
             && i64::from(got.level_qdb) == want["level_qdb"].as_i64().unwrap_or(0)
             && got.relay == want["relay"].as_bool().unwrap_or(false)
+            // protocol 14's forms (ADR-0170), written only where set
+            && got.grid == want["grid"].as_bool().unwrap_or(false)
+            && got.r1 == want["r1"].as_bool().unwrap_or(false)
     }
 
     fn check_actions(&self, got: &[Action], want: &[Value], at: &str) {
@@ -427,6 +448,11 @@ fn check_digest(e: &GrantedEngine, want: &Value, at: &str) {
         want["relayed"].as_bool().unwrap_or(false) == e.relayed(),
         e.relayed().to_string(),
     );
+    let grid = [e.expects_grid(), e.grid_tx()];
+    let want_grid = want.get("grid").map_or([false, false], |g| {
+        [g[0].as_bool().expect("grid"), g[1].as_bool().expect("grid")]
+    });
+    check("grid", want_grid == grid, format!("{grid:?}"));
     let peer_chat = e.peer_capabilities() & aether_link::frames::CAP_CHAT != 0;
     check(
         "peer_chat",

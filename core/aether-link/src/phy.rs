@@ -21,6 +21,7 @@ pub enum Container {
 pub type HarqBuffer = Vec<f64>;
 
 /// A frame the engine wants transmitted.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TxFrame {
     /// Which container to send it in.
@@ -46,6 +47,13 @@ pub struct TxFrame {
     /// A digipeater's relay of another station's frame (ADR-0152): its bytes, rung and RV are
     /// the original's. On the air the relay header's flag says it for its transmission.
     pub relay: bool,
+    /// A data frame at a rung with a grid twin, to go in the twin's layout (ADR-0170,
+    /// [`PhyTiming::grid_capacity`]): set once the other station has asked for the grid, on
+    /// frames cut at the twin's capacity.
+    pub grid: bool,
+    /// A floor control frame to go as the air's reply frame R1 (ADR-0170,
+    /// [`PhyTiming::reply_control_s`]).
+    pub r1: bool,
 }
 
 /// A frame the physical layer detected, whether or not its payload decoded.
@@ -83,6 +91,16 @@ pub trait SoftFrame {
     /// cannot tell.
     fn relay(&self) -> bool {
         false
+    }
+    /// Whether an OFDM data frame came in a grid twin's layout (ADR-0170); `false` from a PHY
+    /// that has none.
+    fn grid(&self) -> bool {
+        false
+    }
+    /// The Doppler spread picked on an ordinary OFDM data frame (ADR-0170,
+    /// `aether_phy::rx::DOPPLERS_HZ`); `None` elsewhere, and from a PHY that does not read it.
+    fn doppler_hz(&self) -> Option<f64> {
+        None
     }
     /// When the frame started, in the receiver's clock.
     fn t_start(&self) -> f64;
@@ -154,6 +172,13 @@ pub struct PhyTiming {
     /// How many of the leading modes every station of this air has: the rest go only between two
     /// stations that offer [`CAP_FAST`](crate::frames::CAP_FAST) (ADR-0165). `None`: all.
     pub common_modes: Option<usize>,
+    /// Payload bytes of each rung's grid twin (ADR-0170), 0 where it has none; empty, the air has
+    /// no twins. A rung only the grid has (the 500 Hz air's 15 and 16) has 0 in
+    /// [`data_capacity`](Self::data_capacity) until the session asks for the grid.
+    pub grid_capacity: Vec<usize>,
+    /// Air time of the reply frame R1 (ADR-0170), the floor control frame a fast session's
+    /// stations send on the 2 300 Hz air; `None` on an air without one.
+    pub reply_control_s: Option<f64>,
 }
 
 impl PhyTiming {
@@ -204,7 +229,10 @@ impl PhyTiming {
     pub fn frame_s(&self, frame: &TxFrame) -> f64 {
         match frame.container {
             Container::Data => self.data_frame_s_for(frame.mode),
-            Container::Control => self.control_frame_s_for(frame.floor),
+            Container::Control => match self.reply_control_s {
+                Some(r1) if frame.floor && frame.r1 => r1,
+                _ => self.control_frame_s_for(frame.floor),
+            },
         }
     }
 }
