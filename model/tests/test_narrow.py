@@ -92,7 +92,7 @@ def test_narrow_chip_set_is_its_own_and_the_wide_set_is_untouched() -> None:
         for rv in range(4):
             assert pre.chip_hypothesis(pre.chip_index(mode, rv)) == (mode, rv)
     with pytest.raises(ValueError):
-        pre.chip_index(len(NARROW_MODES), 0)
+        pre.chip_index(len(NARROW_MODES) + len(NARROW.grid_twins), 0)
     # the wide waveform's 56 sequences of 168 chips are the P2-3 set, bit for bit
     wide = preamble(WIDE_2300)
     assert wide.n_chips == 168 and len(wide.sequences) == 56
@@ -119,15 +119,18 @@ def test_narrow_mode_table() -> None:
     # the ladder: the tone floor's two kinds (ADR-0013) and its three four-tone middle kinds
     # (ADR-0015, ADR-0081), then OFDM modes 3–12 on the LONG layout — modes 0 and 1, the OFDM
     # floor the tone floor replaced, and mode 2, which tone4x100-93 replaced, are on no rung
-    assert NARROW.n_rungs == 15 and NARROW.floor_modes == 5
+    # rungs 15 and 16 are the grid's alone (ADR-0170)
+    assert NARROW.n_rungs == 17 and NARROW.floor_modes == 5 and NARROW.top_rungs == 2
     assert [r.tone for r in NARROW.ladder[:5]] == list(NARROW.tone_data)
     assert NARROW.tone_data == (*M.TONE_DATA, *M.TONE_NARROW)
-    assert [r.mode.index for r in NARROW.ladder[5:] if r.mode] == list(range(3, 13))
+    assert [r.mode.index for r in NARROW.ladder[5:15] if r.mode] == list(range(3, 13))
+    assert [r.mode.index for r in NARROW.ladder[15:] if r.mode] == [23, 24]
     # the ordinary modes each carry more than the one before; the floor's kinds carry 24 to
     # 93 bytes in a frame five times as long; the fastest reaches a kilobit
     payloads = [r.payload_bytes for r in NARROW.ladder]
     assert payloads[5:] == sorted(payloads[5:])
-    assert payloads[:6] == [24, 36, 51, 75, 93, 25] and payloads[-1] == 137
+    assert payloads[:6] == [24, 36, 51, 75, 93, 25] and payloads[14] == 137
+    assert payloads[15:] == [199, 233]  # on the grid
     assert NARROW.ladder[0].duration_s == pytest.approx(5.36)
     assert {r.index: pytest.approx(r.duration_s, abs=1e-3) for r in NARROW.ladder} == (
         NARROW_FRAME_S
@@ -246,9 +249,9 @@ def test_narrow_session_over_the_real_phy() -> None:
     assert bandwidth_code(cfg.capabilities) == 1
     a = GrantedEngine("W4ODA", timing, cfg, seed=1)
     b = GrantedEngine("KK4XYZ", timing, cfg, seed=2)
-    assert a.rate.modes == usable_modes(
-        NARROW_AWGN_THRESHOLD_DB, NARROW_PAYLOAD_BYTES, NARROW_FRAME_S
-    )
+    # rungs 15 and 16 carry nothing until the session asks for the grid (ADR-0170)
+    table = {m: (v if m < 15 else 0) for m, v in NARROW_PAYLOAD_BYTES.items()}
+    assert a.rate.modes == usable_modes(NARROW_AWGN_THRESHOLD_DB, table, NARROW_FRAME_S)
     sim = two_modem_sim(a, b, params=P, channel="awgn", snr_db=8.0, seed=7)
     msg = b"Aether HF at 500 Hz: the bandwidth P2P contacts are made in. 73" * 2
     a.connect("KK4XYZ")

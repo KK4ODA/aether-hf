@@ -46,3 +46,5 @@ class ReceivedFrame:
     """The weight each neighbouring symbol's pilots had in the channel estimate when the
     channel moved within the frame (ADR-0082) — under a third, and the less the faster it
     moved; ``None`` for a channel steady over the frame, estimated as always."""
+    doppler_hz: float | None = None
+    """A LONG data frame's Doppler pick on an air with grid twins (ADR-0170); ``None`` else."""

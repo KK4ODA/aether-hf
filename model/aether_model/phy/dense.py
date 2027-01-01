@@ -64,9 +64,12 @@ class Named:
 
 
 class DenseReceiver:
-    def __init__(self, params: WaveformParams = WIDE_2300) -> None:
+    def __init__(self, params: WaveformParams = WIDE_2300, grid: bool = False) -> None:
+        """The dense layout's receiver, or with ``grid`` the grid twins' (ADR-0170)."""
         self.p = params
         self.air = air_interface(params)
+        self.is_grid = grid
+        self.layout = self.air.grid if grid else self.air.dense
         self.pre = preamble(params)
         self.dem = OfdmDemodulator(params)
         cmap = self.dem.cmap
@@ -92,7 +95,8 @@ class DenseReceiver:
 
     def _read(self, first: ComplexArray, index: int | None) -> tuple[Named, float]:
         z = self._chips(first)
-        found = np.array([np.vdot(s, z) for s in self.pre.dense_sequences])
+        n = len(z)
+        found = np.array([np.vdot(s[:n], z) for s in self._sequences])
         size = np.abs(found)
         order = np.argsort(size)[::-1]
         chosen = int(order[0]) if index is None else index
@@ -106,9 +110,49 @@ class DenseReceiver:
         named, share = self._read(first, None)
         return named if share >= NAMED_SHARE else None
 
+    def named_grid(
+        self, first: ComplexArray, second: ComplexArray, index: int | None = None
+    ) -> Named | None:
+        """A grid twin's name from its two full pilot symbols (0 and 16), or ``None`` when the
+        ordinary sequences' parts on those symbols match better (ADR-0170, the port's
+        ``name_grid``); ``index``, the runner-up's try, names one of the twins' sequences."""
+        z = [self._chips(first), self._chips(second)]
+        width = len(z[0])
+
+        def against(sequence: ComplexArray, parts: tuple[int, int]) -> complex:
+            return complex(
+                sum(
+                    np.sum(sequence[part * width : (part + 1) * width].real * z[slot])
+                    for slot, part in enumerate(parts)
+                )
+            )
+
+        found = np.array([against(g, (0, 1)) for g in self.pre.grid_sequences])
+        metric = np.abs(found) ** 2
+        order = np.argsort(-metric, kind="stable")
+        if index is not None:
+            runner = int(order[1]) if int(order[0]) == index else int(order[0])
+            return Named(index, runner, 1.0, follows_of(complex(found[index])))
+        ordinary = max(float(abs(against(s, (0, 2))) ** 2) for s in self.pre.sequences)
+        if metric[order[0]] <= ordinary:
+            return None
+        confidence = float(np.sqrt(metric[order[0]] / max(float(metric[order[1]]), 1e-30)))
+        return Named(int(order[0]), int(order[1]), confidence, follows_of(complex(found[order[0]])))
+
     def hypothesis(self, first: ComplexArray, index: int) -> Named:
         """The same with the chip sequence given: the runner-up's try."""
         return self._read(first, index)[0]
+
+    @property
+    def _sequences(self) -> tuple[ComplexArray, ...]:
+        return self.pre.grid_sequences if self.is_grid else self.pre.dense_sequences
+
+    @property
+    def _base(self) -> int:
+        """Where this receiver's sequences start among the chip hypotheses."""
+        if self.is_grid:
+            return self.pre.grid_sequence_base
+        return self.pre.chip_index(self.pre.n_modes, 0)
 
     # ── the channel ───────────────────────────────────────────────────
 
@@ -138,14 +182,13 @@ class DenseReceiver:
 
     def receive(self, samples: ComplexArray, sync: FrameSync, named: Named) -> ReceivedFrame:
         """Equalize a dense frame whose samples start at ``samples[0]``."""
-        layout = self.air.dense
+        layout = self.layout
         assert layout is not None
         n = layout.data_symbols
+        period = layout.comb // (layout.step or layout.comb // 2)
         per = self.p.symbol_samples
         t = np.arange(len(samples)) / self.p.fs_baseband
-        mode_idx, rv = self.pre.chip_hypothesis(
-            self.pre.chip_index(self.pre.n_modes, 0) + named.index
-        )
+        mode_idx, rv = self.pre.chip_hypothesis(self._base + named.index)
 
         def demod(cfo: float) -> ComplexArray:
             seg = samples * np.exp(-2j * np.pi * cfo * t)
@@ -157,14 +200,21 @@ class DenseReceiver:
         known[0, self.data_c] = self.pre.mode_chips(mode_idx, 0, rv, layout, named.follows)
         held = np.zeros((n, len(self.carriers)), dtype=bool)
         held[0] = True
+        if layout.plain is not None:
+            known[layout.plain, self.data_c] = self.pre.mode_chips(
+                mode_idx, 1, rv, layout, named.follows
+            )
+            held[layout.plain] = True
         for i in range(1, n):
             held[i, list(layout.pilot_carriers(i))] = True
 
-        # the offset left over, from the pilots two symbols apart: the same carriers again
+        # the offset left over, from the pilots a pattern apart: the same carriers again
         raw = demod(sync.cfo_hz)
-        both = held[2:] & held[:-2]
-        turned = np.sum(((raw / known)[2:] * np.conj((raw / known)[:-2]))[both])
-        cfo = sync.cfo_hz + float(np.angle(turned)) / (4.0 * np.pi * self.p.symbol_period_s)
+        both = held[period:] & held[:-period]
+        turned = np.sum(((raw / known)[period:] * np.conj((raw / known)[:-period]))[both])
+        cfo = sync.cfo_hz + float(np.angle(turned)) / (
+            2.0 * np.pi * period * self.p.symbol_period_s
+        )
         raw = demod(cfo)
 
         ls = raw / known
@@ -180,7 +230,7 @@ class DenseReceiver:
         own = np.full((n, len(self.grid)), np.nan)
         for g, k in enumerate(self.grid):
             at = np.flatnonzero(held[:, k])
-            at = at[at % 2 == at[-1] % 2] if 0 < g < len(self.grid) - 1 else at
+            at = at[at % period == at[-1] % period] if 0 < g < len(self.grid) - 1 else at
             v = flat[at, k]
             d4 = v[:-4] - 4.0 * v[1:-3] + 6.0 * v[2:-2] - 4.0 * v[3:-1] + v[4:]
             fourth += float(np.sum(np.abs(d4) ** 2))
@@ -228,11 +278,13 @@ class DenseReceiver:
 
         eq, nv = [], []
         for i in range(1, n):
+            if i == layout.plain:
+                continue
             d = list(layout.data_carriers(i))
             eq.append(raw[i, d] / h[i, d])
             nv.append((sigma[i] * shape[d] + error) / np.maximum(np.abs(h[i, d]) ** 2, 1e-9))
         snr = power / max(noise, 1e-12)
-        ordinary = self.pre.chip_index(self.pre.n_modes, 0)
+        ordinary = self._base
         return ReceivedFrame(
             sync=sync,
             layout=layout,

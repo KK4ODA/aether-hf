@@ -79,6 +79,43 @@ def layout_for(header_type: FrameType, params: WaveformParams = WIDE_2300) -> Fr
     return air_interface(params).layout_for(header_type is FrameType.DATA)
 
 
+DOPPLERS_HZ = (1.0, 3.0, 6.0, 10.0, 20.0)
+"""The Doppler spreads (2σ) the pick chooses among (ADR-0170)."""
+
+
+def doppler_pick(
+    flat: ComplexArray, comb: NDArray[np.int64], full: NDArray[np.int64], period_s: float
+) -> float:
+    """The Doppler spread whose time filter predicts each comb pilot best from the others, a
+    LONG data frame's reading of how fast its path moves (ADR-0170; study 2c's c4m arm). ``flat``
+    is each data symbol's carriers over their known values, ``comb`` the carriers that hold a
+    pilot in every symbol, ``full`` the full pilot symbols."""
+    n = len(flat)
+    w = np.array([1.0, -4.0, 6.0, -4.0, 1.0])
+    c = flat[:, comb]
+    d4 = sum(w[j] * c[j : n - 4 + j] for j in range(5))
+    noise = float(np.sum(np.abs(d4) ** 2)) / max(d4.size, 1) / 70.0
+    if len(full):
+        f = flat[full]
+        d2 = f[:, 2:] - 2.0 * f[:, 1:-1] + f[:, :-2]
+        noise = min(noise, float(np.sum(np.abs(d2) ** 2)) / d2.size / 6.0)
+    mask = np.zeros(flat.shape, dtype=bool)
+    mask[full] = True
+    mask[:, comb] = True
+    power = max(float(np.mean(np.abs(flat[mask]) ** 2)) - noise, 1e-12)
+    ratio = max(noise / power, 1e-5)
+    best = (np.inf, DOPPLERS_HZ[0])
+    apart = np.arange(n)[:, None] - np.arange(n)[None, :]
+    for doppler in DOPPLERS_HZ:
+        phase = np.pi * doppler / 2.0 * apart * period_s
+        inv = np.linalg.inv(np.exp(-2.0 * phase**2) + ratio * np.eye(n))
+        e = inv @ c
+        err = float(np.sum(np.abs(e) ** 2 / np.diag(inv)[:, None] ** 2))
+        if err < best[0]:
+            best = (err, doppler)
+    return best[1]
+
+
 class FrameReceiver:
     noise_shrinkage: float = 0.5
     """How far each per-symbol noise estimate is pulled back toward the frame-wide one.
@@ -171,6 +208,13 @@ class FrameReceiver:
         self.data_c = self.cmap.data_carriers
         self.dense = DenseReceiver(params)
         """Reads the frames on the dense layout (ADR-0164)."""
+        air = air_interface(params)
+        self.grid = DenseReceiver(params, grid=True) if air.grid_twins else None
+        """Reads the grid twins (ADR-0170)."""
+        self.grid_search = True
+        """Whether grid twins are named at all: a station's receiver looks for them only while
+        its session has asked for the grid (the link's ``expects_grid``), so a LONG frame is
+        never taken for a twin in a session that sends none. On for tools and tests."""
 
     def _carrier_factors(
         self, eq: ComplexArray, nv: FloatArray, sync: FrameSync, mode_idx: int
@@ -282,12 +326,28 @@ class FrameReceiver:
         # 1. CFO removal, then data-aided residual from comb-pilot phase progression
         raw = demod(sync.cfo_hz)
         ordinary = N_RV * self.pre.n_modes
+        grid_base = self.pre.grid_sequence_base if self.grid is not None else None
+        dense_hyp = hypothesis is not None and hypothesis >= ordinary and (
+            grid_base is None or hypothesis < grid_base
+        )
         if sync.header.frame_type is FrameType.DATA and self.pre.dense_sequences:
             named = self.dense.named(raw[pre]) if hypothesis is None else None
-            if hypothesis is not None and hypothesis >= ordinary:
+            if dense_hyp:
+                assert hypothesis is not None
                 named = self.dense.hypothesis(raw[pre], hypothesis - ordinary)
             if named is not None:
                 return self.dense.receive(raw_in, sync, named)
+        if (
+            self.grid is not None
+            and self.grid_search
+            and sync.header.frame_type is FrameType.DATA
+            and (hypothesis is None or (grid_base is not None and hypothesis >= grid_base))
+        ):
+            assert self.grid.layout is not None and self.grid.layout.plain is not None
+            rel = None if hypothesis is None else hypothesis - (grid_base or 0)
+            named = self.grid.named_grid(raw[pre], raw[pre + self.grid.layout.plain], rel)
+            if named is not None:
+                return self.grid.receive(raw_in, sync, named)
         pc = self.pilot_c
         ref = self.pilot_seq[pc]
         prod = raw[pre + 1 :, pc] * np.conj(raw[pre:-1, pc]) * ref * np.conj(ref)
@@ -384,6 +444,14 @@ class FrameReceiver:
             slope = complex(np.sum(direct_full[:, 1:] * np.conj(direct_full[:, :-1])))
             if abs(slope) > 0.0:
                 rot = np.exp(1j * np.angle(slope) * carriers)
+        doppler = None
+        if self.grid is not None and sync.header.frame_type is FrameType.DATA:
+            flat = raw[pre:] / np.where(known[pre:] == 0, 1.0, known[pre:])
+            if rot is not None:
+                flat = flat * np.conj(rot)[None, :]
+            doppler = doppler_pick(
+                flat, pc, np.flatnonzero(full[pre:]), self.p.symbol_period_s
+            )
         motion = (
             self._motion(comb, raw, known, full, pre)
             if self.track_motion and self.channel_estimator == "linear"
@@ -463,4 +531,5 @@ class FrameReceiver:
             mode_confidence=confidence,
             follows=follows,
             motion_weight=None if motion is None else motion[0],
+            doppler_hz=doppler,
         )

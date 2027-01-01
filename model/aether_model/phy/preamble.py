@@ -53,8 +53,9 @@ N_MODES = 14
 """Most modes any air interface may signal; the wide table uses all fourteen, the narrow
 one its first ten. Each air interface's chip sequences are indexed by *its* mode count
 (:meth:`Preamble.chip_index`)."""
-MODE_INDICES = 20
-"""Mode indices a header may name: the ordinary layouts' fourteen and the dense layout's six."""
+MODE_INDICES = 30
+"""Mode indices a header may name: the ordinary layouts' fourteen, the dense layout's six and the
+2 300 Hz grid twins' ten (ADR-0170); the 500 Hz air's twins and top rungs sit at 13 to 24."""
 N_RV = 4
 """Redundancy versions signalled per frame (TS 38.212 rate matching has four)."""
 MAX_FOLLOWS = 3
@@ -63,6 +64,8 @@ frame's mode chips, a quarter turn a step, so four values. What a step means is 
 layer's: two frames since link protocol 6 (ADR-0046)."""
 MAX_PILOT_SYMBOLS = 4
 DENSE_CHIP_SEED = 20261222
+GRID_CHIP_SEED = 20261230
+"""The grid twins' chip sequences (ADR-0170)."""
 DENSE_CORRELATION_BOUND = 0.45
 """Largest correlation allowed between two of the dense layout's chip sequences, and between one
 of them and the first pilot symbol of an ordinary frame's (ADR-0164): 42 chips each, at the
@@ -204,9 +207,48 @@ class Preamble:
             raise RuntimeError("could not find enough dense chip sequences")
         return tuple(chosen)
 
+    @cached_property
+    def grid_sequences(self) -> tuple[ComplexArray, ...]:
+        """The grid twins' chip sequences (ADR-0170), over the data carriers of the grid layout's
+        two full pilot symbols (0 and 16), by ``rv · twins + twin``: each correlates at most
+        :data:`DENSE_CORRELATION_BOUND` of its length (half, for the 500 Hz air's 16 chips, where
+        forty sequences cannot meet 0.45) with the parts of every ordinary sequence a LONG frame
+        sends on symbols 0 and 16, with every dense sequence on symbol 0, and with each other.
+        Empty on an air without twins."""
+        count = N_RV * len(self.air.grid_twins)
+        if not count:
+            return ()
+        n = self.n_data
+        length = 2 * n
+        share = 0.5 if length <= 16 else DENSE_CORRELATION_BOUND
+        rng = np.random.default_rng(GRID_CHIP_SEED)
+        avoid = [np.concatenate([s[:n], s[2 * n : 3 * n]]) for s in self.sequences]
+        dense = [d[:n] for d in self.dense_sequences]
+        chosen: list[ComplexArray] = []
+        for _ in range(4000 * count):
+            if len(chosen) == count:
+                break
+            cand = (1.0 - 2.0 * rng.integers(0, 2, length)).astype(np.complex128)
+            if (
+                all(abs(np.vdot(cand, c)) <= share * length for c in (*avoid, *chosen))
+                and all(abs(np.vdot(cand[:n], d)) <= share * n for d in dense)
+            ):
+                chosen.append(cand)
+        if len(chosen) != count:
+            raise RuntimeError("could not find enough grid chip sequences")
+        return tuple(chosen)
+
+    @property
+    def grid_sequence_base(self) -> int:
+        """Where the grid twins' sequences start among the chip hypotheses."""
+        return N_RV * (self.n_modes + len(self.air.dense_modes))
+
     def chip_index(self, mode: int, rv: int) -> int:
         """Where (mode, rv) is among the chip hypotheses: the ordinary sequences first, then the
-        dense layout's."""
+        dense layout's, then the grid twins'."""
+        if self.air.is_grid(mode):
+            twin = chip_index(mode - self.air.grid_base, rv, len(self.air.grid_twins))
+            return self.grid_sequence_base + twin
         if 0 <= mode - self.n_modes < len(self.air.dense_modes):
             dense = chip_index(mode - self.n_modes, rv, len(self.air.dense_modes))
             return N_RV * self.n_modes + dense
@@ -216,6 +258,9 @@ class Preamble:
 
     def chip_hypothesis(self, index: int) -> tuple[int, int]:
         ordinary = N_RV * self.n_modes
+        if self.air.grid_twins and index >= self.grid_sequence_base:
+            twin, rv = chip_hypothesis(index - self.grid_sequence_base, len(self.air.grid_twins))
+            return self.air.grid_base + twin, rv
         if index >= ordinary:
             mode, rv = chip_hypothesis(index - ordinary, len(self.air.dense_modes))
             return self.n_modes + mode, rv
@@ -250,7 +295,9 @@ class Preamble:
         not touch, and reads the turn from its phase against the comb pilots' channel
         estimate — so the countdown costs the mode and RV decision nothing."""
         index = self.chip_index(mode, rv)
-        if index >= N_RV * self.n_modes:
+        if self.air.grid_twins and index >= self.grid_sequence_base:
+            seq = self.grid_sequences[index - self.grid_sequence_base]
+        elif index >= N_RV * self.n_modes:
             seq = self.dense_sequences[index - N_RV * self.n_modes]
         else:
             seq = self.sequences_for(layout)[index]

@@ -167,6 +167,17 @@ class Modem:
             payload, _ = self.decode_frame(alt, buffer)
             if payload is not None:
                 return DecodedFrame(payload, alt, self.air.mode(alt.mode))
+        if payload is None and self.air.is_grid(frame.mode):
+            # a twin's name that did not decode may be a LONG frame the grid's sequences matched
+            # by chance at a low SNR (ADR-0170): read it again as an ordinary frame
+            searching, self.rx.grid_search = self.rx.grid_search, False
+            try:
+                alt = self.rx.receive(x, sync)
+            finally:
+                self.rx.grid_search = searching
+            payload, _ = self.decode_frame(alt, buffer)
+            if payload is not None:
+                return DecodedFrame(payload, alt, self.air.mode(alt.mode))
         return DecodedFrame(payload, frame, mode)
 
     def decode_tone(self, x: ComplexArray, sync: ToneSync) -> DecodedFrame:

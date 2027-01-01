@@ -91,7 +91,14 @@ def phy_timing(params: WaveformParams = WIDE_2300, start_of_frame: bool = True) 
     model a PHY that cannot report preambles.
     """
     air = air_interface(params)
-    caps = {r.index: r.payload_bytes for r in air.ladder}
+    # a rung only the grid has carries nothing until the session asks for the grid (ADR-0170)
+    top = air.common_rungs + len(air.dense_modes)
+    caps = {r.index: (r.payload_bytes if r.index < top else 0) for r in air.ladder}
+    grid = {
+        r: twin.payload_bytes(air.grid)
+        for r in range(air.n_rungs)
+        if air.grid is not None and (twin := air.grid_twin(r)) is not None
+    }
     wide = params.bandwidth is Bandwidth.WIDE_2300
     thresholds = AWGN_THRESHOLD_DB if wide else NARROW_AWGN_THRESHOLD_DB
     controls = CONTROL_THRESHOLD_DB if wide else NARROW_CONTROL_THRESHOLD_DB
@@ -108,6 +115,7 @@ def phy_timing(params: WaveformParams = WIDE_2300, start_of_frame: bool = True) 
         ),
         data_capacity=caps,
         common_modes=air.common_rungs if air.common_rungs < air.n_rungs else None,
+        grid_capacity=grid,
         mode_threshold_db=dict(thresholds),
         control_threshold_db=dict(controls),
         floor_data_frame_s=floor_s.pop(),

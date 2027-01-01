@@ -12,7 +12,7 @@ LLR arrays, the lossy-pipe simulator passes accumulated "energy".
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol
 
@@ -103,6 +103,10 @@ class PhyTiming:
     common_modes: int | None = None
     """How many of the leading modes every station of this air has: the rest go only between two
     stations that offer :data:`~aether_model.link.frames.CAP_FAST` (ADR-0165). ``None``: all."""
+    grid_capacity: dict[int, int] = field(default_factory=dict)
+    """Payload bytes of each rung's grid twin (ADR-0170), 0 or absent where it has none; a rung
+    only the grid has (the 500 Hz air's 15 and 16) has 0 in :attr:`data_capacity` until the
+    session asks for the grid."""
     mode_threshold_db: dict[int, float] | None = None
     """Minimum usable SNR (3 kHz, AWGN) per mode index, as the PHY's own benchmark measured
     it — what the rate controller steps along. ``None`` means the wide waveform's table
