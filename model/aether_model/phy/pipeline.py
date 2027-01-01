@@ -67,7 +67,8 @@ class Modem:
         self.tx = FrameTransmitter(params)
         self.detector = FrameDetector(params)
         self.rx = FrameReceiver(params)
-        self.tone_detector = ToneDetector((self.air.tone_control, *self.air.tone_data))
+        reply = () if self.air.tone_reply is None else (self.air.tone_reply,)
+        self.tone_detector = ToneDetector((self.air.tone_control, *reply, *self.air.tone_data))
         self.blanker = (blanker or NoiseBlanker()) if blank_impulses else None
         """Impulse blanker run ahead of band-limiting (P2-5). On by default: measured to cost
         a clean channel nothing at any mode while removing impulsive noise that otherwise
@@ -110,11 +111,16 @@ class Modem:
     def rung_payload_bytes(self, rung: int) -> int:
         return self.air.ladder[rung].payload_bytes
 
-    def control_burst(self, payload: bytes, rv: int = 0, floor: bool = False) -> ComplexArray:
+    def control_burst(
+        self, payload: bytes, rv: int = 0, floor: bool = False, reply: bool = False
+    ) -> ComplexArray:
         """A control frame: SHORT at the control mode, or — while the link runs the floor —
-        the tone floor's control frame (ADR-0013)."""
+        the tone floor's control frame (ADR-0013), or with ``reply`` the air's reply frame R1
+        (ADR-0170)."""
         if floor:
             kind = self.air.tone_control
+            if reply and self.air.tone_reply is not None:
+                kind = self.air.tone_reply
             return burst(kind, payload.ljust(kind.payload_bytes, b"\0"), 0)
         layout = self.air.short
         codec = self.codec(self.air.control_mode, layout)

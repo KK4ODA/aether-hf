@@ -638,6 +638,12 @@ class ToneKind:
 TONE_CONTROL = ToneKind("tone-control", 7, 56, (0,), control=True)
 """Acknowledgements and the other control frames on the floor: 80 symbols, 3.2 s; seven
 bytes at rate 0.36, more robust than the data it answers."""
+TONE_REPLY = ToneKind("tone100-control", 7, 56, (25,), control=True, data_num=FAST100)
+"""The reply frame R1 (ADR-0170, study 3): the floor's control frame with its data at 100 Bd,
+fourteen data slots and the three sync blocks, 1.52 s where :data:`TONE_CONTROL` is 3.2 s. Its sync
+pattern is the 500 Hz air's pattern 25, which the 2 300 Hz detector otherwise never looks for.
+A session's floor control frames on the 2 300 Hz air go as R1, but for the identification frames
+and the acceptance, which every station reads."""
 TONE_DATA: tuple[ToneKind, ...] = (
     ToneKind("tone-24", 24, 110, (1, 2, 3, 4)),
     ToneKind("tone-36", 36, 110, (5, 6, 7, 8)),
@@ -746,6 +752,8 @@ class AirInterface:
     """The tone floor's data kinds (ADR-0013): the ladder's first rungs."""
     tone_control: ToneKind = TONE_CONTROL
     """The control frame while the link runs the floor."""
+    tone_reply: ToneKind | None = None
+    """A session's floor control frame where the air has a shorter one (ADR-0170)."""
     dense: FrameLayout | None = None
     """The dense layout, where the air has one (ADR-0164)."""
     dense_modes: tuple[Mode, ...] = ()
@@ -901,6 +909,7 @@ WIDE = AirInterface(
     0.36,
     ofdm_ladder=tuple(range(len(MODES))),
     tone_data=(*TONE_DATA, *TONE_FAST),
+    tone_reply=TONE_REPLY,
     dense=DENSE,
     dense_modes=DENSE_MODES,
     grid=GRID12,
