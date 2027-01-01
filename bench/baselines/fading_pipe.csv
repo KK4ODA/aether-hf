@@ -128,6 +128,12 @@ bandwidth_hz,frame,channel,awgn_db,target_db,beta,fitted_db,clamped
 500,mode 12,good,10.4,21.0,4.2558,21.0,0
 500,mode 12,moderate,10.4,20.2,4.7276,20.2,0
 500,mode 12,poor,10.4,17.27,5.728,17.27,0
+500,mode 23,good,14.7,23.0,75.326,23.0,0
+500,mode 23,moderate,14.7,24.0,13.7154,24.0,0
+500,mode 23,poor,14.7,24.0,11.0344,24.0,0
+500,mode 24,good,17.7,28.0,25.7778,28.0,0
+500,mode 24,moderate,17.7,27.0,27.3659,27.0,0
+500,mode 24,poor,17.7,27.0,22.0165,27.0,0
 500,control short,good,-4.5,2.0,1000.0,3.9,1
 500,control short,moderate,-4.5,3.0,0.4232,3.0,0
 500,control short,poor,-4.5,2.0,0.2875,2.0,0

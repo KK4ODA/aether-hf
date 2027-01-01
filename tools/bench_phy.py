@@ -77,6 +77,8 @@ _START_AWGN_NARROW = {
     10: 4,
     11: 6,
     12: 7,
+    23: 12,
+    24: 15,
 }
 _FADING_OFFSET = {"awgn": 0.0, "good": 2.0, "moderate": 3.0, "poor": 4.0}
 
