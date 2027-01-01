@@ -1041,3 +1041,14 @@ Not measured: the real-time bench (P1's final reading), the air, and a fix for P
 is the rate controller's: a try of an OFDM rung from the floor sized by today's room, or a prior
 for OFDM at the weak end that the harness's paths bear out. That is the rate controller rule's
 territory and Facundo's call.
+
+### 16.2 The weak-end fix (written 2027-01-01 02:00Z, before its runs)
+
+Facundo chose to try a rate controller fix for P2 (01:54Z) and accepted P5's 99 % width (498–510
+Hz against 486–492; the 26 dB width is unchanged at 697 Hz). The fix: while the controller's
+choice is a floor rung, an OFDM rung is priced with at most 6 data frames a transmission
+(today's 500 Hz room, `RateController::with_floor_room`), in a 500 Hz session of two stations
+that offer `narrow`; once on an OFDM rung the 12-frame room prices it as before. The word
+`room12` turns the fix off, for the comparison. Judged on the lines already written: P2 whole
+(MPP −10 and the nine scenarios, 3 draws), P1's three points, P3 whole; P4 stands (no wire
+change); P7 and P8 as before. Arm D2 is `d12,reply,narrow,jump` on the fixed build.
