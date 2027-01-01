@@ -327,8 +327,10 @@ class FrameReceiver:
         raw = demod(sync.cfo_hz)
         ordinary = N_RV * self.pre.n_modes
         grid_base = self.pre.grid_sequence_base if self.grid is not None else None
-        dense_hyp = hypothesis is not None and hypothesis >= ordinary and (
-            grid_base is None or hypothesis < grid_base
+        dense_hyp = (
+            hypothesis is not None
+            and hypothesis >= ordinary
+            and (grid_base is None or hypothesis < grid_base)
         )
         if sync.header.frame_type is FrameType.DATA and self.pre.dense_sequences:
             named = self.dense.named(raw[pre]) if hypothesis is None else None
@@ -449,9 +451,7 @@ class FrameReceiver:
             flat = raw[pre:] / np.where(known[pre:] == 0, 1.0, known[pre:])
             if rot is not None:
                 flat = flat * np.conj(rot)[None, :]
-            doppler = doppler_pick(
-                flat, pc, np.flatnonzero(full[pre:]), self.p.symbol_period_s
-            )
+            doppler = doppler_pick(flat, pc, np.flatnonzero(full[pre:]), self.p.symbol_period_s)
         motion = (
             self._motion(comb, raw, known, full, pre)
             if self.track_motion and self.channel_estimator == "linear"

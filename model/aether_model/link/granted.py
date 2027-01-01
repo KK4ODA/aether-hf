@@ -68,10 +68,10 @@ from aether_model.link.frames import (
     CAP_VIA,
     CONNECT_BODY_8_BYTES,
     FAST_MAX_DATA,
-    LONG_MAX_DATA,
     FAST_ROOMS,
     FM_PROTOCOL_BASE,
     FRAGMENT_HEADER,
+    LONG_MAX_DATA,
     MAX_BURST,
     MAX_FOLLOWS,
     MISSED_UNKNOWN,
@@ -950,8 +950,9 @@ class GrantedEngine:
         self._peer_wish = False
         """The other station asked for the grid: this station's rungs with a twin go in it for
         the rest of the session."""
-        if getattr(self, "_long_timing", None) is not None:
-            self.timing = self._long_timing  # the capacities before the grid's replaced them
+        long_timing: PhyTiming | None = getattr(self, "_long_timing", None)
+        if long_timing is not None:
+            self.timing = long_timing  # the capacities before the grid's replaced them
         self._long_timing: PhyTiming | None = None
         self._peer_turnaround_s = 0.0
         self._peer_identifier_s = 0.0
@@ -1584,7 +1585,7 @@ class GrantedEngine:
         if not wish or self._peer_wish or not self.layout:
             return
         self._peer_wish = True
-        table = dict(self.timing.data_capacity)
+        table = dict(self.timing.data_capacity or {})
         for m, cap in self.timing.grid_capacity.items():
             if cap > 0 and m in table:
                 table[m] = cap

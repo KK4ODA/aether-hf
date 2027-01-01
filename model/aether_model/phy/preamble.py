@@ -229,9 +229,8 @@ class Preamble:
             if len(chosen) == count:
                 break
             cand = (1.0 - 2.0 * rng.integers(0, 2, length)).astype(np.complex128)
-            if (
-                all(abs(np.vdot(cand, c)) <= share * length for c in (*avoid, *chosen))
-                and all(abs(np.vdot(cand[:n], d)) <= share * n for d in dense)
+            if all(abs(np.vdot(cand, c)) <= share * length for c in (*avoid, *chosen)) and all(
+                abs(np.vdot(cand[:n], d)) <= share * n for d in dense
             ):
                 chosen.append(cand)
         if len(chosen) != count:

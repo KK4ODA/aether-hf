@@ -118,9 +118,7 @@ class FrameLayout:
         """Data-carrier slots available for coded bits in one frame."""
         if self.dense:
             return sum(
-                len(self.data_carriers(i))
-                for i in range(1, self.data_symbols)
-                if i != self.plain
+                len(self.data_carriers(i)) for i in range(1, self.data_symbols) if i != self.plain
             )
         return self.n_payload_symbols * self.waveform.n_data_carriers
 
@@ -783,7 +781,11 @@ class AirInterface:
         above = self.common_rungs + len(self.dense_modes)
         if rung >= above:
             k = rung - above
-            return self.grid_twins[len(self.grid_twins) - self.top_rungs + k] if k < self.top_rungs else None
+            return (
+                self.grid_twins[len(self.grid_twins) - self.top_rungs + k]
+                if k < self.top_rungs
+                else None
+            )
         if rung >= self.common_rungs:
             return None
         ordinary = self.ofdm_ladder[rung - self.floor_modes]

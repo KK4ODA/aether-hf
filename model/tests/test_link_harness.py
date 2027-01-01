@@ -11,8 +11,14 @@ import pytest
 
 from aether_model.frame.modes import WIDE
 from aether_model.link.granted import GrantConfig, GrantedEngine, State
-from aether_model.link.harness import PhyBridge, phy_timing, two_modem_sim
-from aether_model.waveform import NARROW_500, WIDE_2300
+from aether_model.link.harness import (
+    PhyBridge,
+    bandwidth_capabilities,
+    phy_timing,
+    two_modem_sim,
+)
+from aether_model.link.phy import Container, SoftFrame, TxFrame
+from aether_model.waveform import NARROW_500, WIDE_2300, WaveformParams
 
 
 @pytest.fixture(scope="module")
@@ -127,3 +133,39 @@ def test_real_phy_transfer_on_poor_channel(timing: object) -> None:
     a.disconnect()
     sim.run(until=2000)
     assert sim.delivered(1) == msg
+
+
+@pytest.mark.parametrize(
+    ("params", "snr_db"), [(WIDE_2300, 5.0), (NARROW_500, 15.0)], ids=["2300", "500"]
+)
+@pytest.mark.parametrize(("channel", "grid"), [("good", True), ("flutter", False)])
+def test_real_phy_sessions_take_the_grid_only_on_a_slow_path(
+    params: WaveformParams, snr_db: float, channel: str, grid: bool
+) -> None:
+    """ADR-0170: the receiver's Doppler pick on the LONG frames it reads sets its wish. On ITU
+    Good (0.5 Hz) the session moves to the grid twins and its data still crosses; on 10 Hz
+    flutter it keeps LONG, whose pilots in every symbol follow the channel."""
+    timing = phy_timing(params)
+    cfg = GrantConfig(capabilities=bandwidth_capabilities(params))
+    a = GrantedEngine("W4ODA", timing, cfg, seed=1)
+    b = GrantedEngine("KK4XYZ", timing, cfg, seed=2)
+    sim = two_modem_sim(
+        a, b, channel=channel, snr_db=snr_db, seed=7, params=params, continuous=True
+    )
+    sent: list[bool] = []
+    render = sim._factory
+
+    def spy(frame: TxFrame, *args: float) -> SoftFrame | None:
+        if frame.container is Container.DATA:
+            sent.append(frame.grid)
+        return render(frame, *args)
+
+    sim._factory = spy
+    msg = bytes((i * 37) % 251 for i in range(6000))
+    a.connect("KK4XYZ")
+    a.send(msg)
+    while sim.delivered(1) != msg and sim.t < 400.0:
+        sim.run(until=sim.t + 10.0)
+    assert sim.delivered(1) == msg
+    assert a.grid_tx is grid
+    assert any(sent) is grid

@@ -100,6 +100,11 @@ class SimFrame:
     payload: bytes
     _draw: float
     floor: bool = False
+    grid: bool = False
+    """Sent as a grid twin (ADR-0170): the pipe judges it at its rung, and the engine keeps
+    its HARQ buffer apart from a LONG copy's."""
+    doppler_hz: float | None = None
+    """The Doppler pick the real receiver makes on a LONG frame; the pipe makes none."""
     _decode_snr_db: float | None = None
     """The SNR this frame decodes at, when a fading channel has put it through its
     effective-SNR mapping (:mod:`aether_model.link.fading`): judged on the modem's steep
@@ -312,6 +317,7 @@ class TwoStationSim:
             payload=frame.payload,
             _draw=self.rng.random(),
             floor=floor,
+            grid=frame.grid,
             _decode_snr_db=decode_snr_db,
             _threshold=threshold,
             _judge_snr_db=judge_snr_db,

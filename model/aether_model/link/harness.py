@@ -66,6 +66,10 @@ class RealSoftFrame:
     echo: float | None = None
     """The tone receiver's :func:`~aether_model.phy.tone.echo_share`; ``None`` on an OFDM
     frame."""
+    grid: bool = False
+    """Whether the chips named a grid twin (ADR-0170): its HARQ buffer is not a LONG frame's."""
+    doppler_hz: float | None = None
+    """A LONG data frame's Doppler pick (ADR-0170), which sets the station's wish."""
 
     def decode(self, buffer: object | None = None) -> tuple[bytes | None, object]:
         buf = buffer if isinstance(buffer, np.ndarray) else None
@@ -162,12 +166,19 @@ class PhyBridge:
         the padding below — lost, as a receiver that ran out of audio would lose them."""
         self.modes_sent: list[int] = []
         """The mode of every DATA frame rendered, in order — what the rate controller did."""
+        self.stations: tuple[GrantedEngine, ...] = ()
+        """The engines this bridge carries between: their receivers name grid twins only once
+        one of them has asked for the grid (ADR-0170). Both directions share one modem, so a
+        station that did not ask reads a misnamed LONG frame again as ordinary."""
 
     def _burst(self, frame: TxFrame) -> ComplexArray:
         if frame.container is Container.DATA:
             self.modes_sent.append(frame.mode)
+            twin = self.modem.air.grid_twin(frame.mode) if frame.grid else None
+            if twin is not None:
+                return self.modem.data_burst(frame.payload, twin, frame.rv, frame.follows)
             return self.modem.rung_burst(frame.payload, frame.mode, frame.rv, frame.follows)
-        return self.modem.control_burst(frame.payload, frame.rv, floor=frame.floor)
+        return self.modem.control_burst(frame.payload, frame.rv, floor=frame.floor, reply=frame.r1)
 
     def padded(self, burst: ComplexArray) -> ComplexArray:
         """The burst between its lead and tail of silence.
@@ -230,6 +241,7 @@ class PhyBridge:
         syncs = self.modem.detector.detect(y, max_frames=1)
         if not syncs:
             return None
+        self.modem.rx.grid_search = any(e.expects_grid for e in self.stations)
         try:
             received = self.modem.demodulate(y, syncs[0])
         except ValueError:
@@ -243,8 +255,22 @@ class PhyBridge:
             return None  # chips naming an OFDM mode on no rung: noise
         self.detected += 1
 
+        grid = self.modem.air.is_grid(received.mode)
+        sync = syncs[0]
+
         def decode(buffer: FloatArray | None) -> tuple[bytes | None, FloatArray]:
-            return self.modem.decode_frame(received, buffer)
+            payload, merged = self.modem.decode_frame(received, buffer)
+            if payload is None and grid and buffer is None:
+                # a twin's name that did not decode may be a LONG frame (``Modem.decode_sync``)
+                searching, self.modem.rx.grid_search = self.modem.rx.grid_search, False
+                try:
+                    alt = self.modem.rx.receive(y, sync)
+                finally:
+                    self.modem.rx.grid_search = searching
+                again, _ = self.modem.decode_frame(alt, None)
+                if again is not None:
+                    return again, merged
+            return payload, merged
 
         return RealSoftFrame(
             container=Container.DATA if data else Container.CONTROL,
@@ -256,6 +282,8 @@ class PhyBridge:
             floor=False,
             _decode=decode,
             follows=received.follows if data else None,
+            grid=data and grid,
+            doppler_hz=received.doppler_hz if data else None,
         )
 
 
@@ -274,6 +302,7 @@ def two_modem_sim(
     bridge = PhyBridge(
         channel=channel, snr_db=snr_db, seed=seed, params=params, continuous=continuous
     )
+    bridge.stations = (a, b)
     sim = TwoStationSim(a, b, snr_db=snr_db, seed=seed, frame_factory=bridge.factory)
     sim.bridge = bridge  # type: ignore[attr-defined]
     return sim
