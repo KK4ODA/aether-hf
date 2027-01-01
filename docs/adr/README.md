@@ -174,3 +174,4 @@ context → decision → alternatives considered → consequences.
 | [0167](0167-country-rules-files.md) | Rules files for every country: a format both Aether and RadioPost read, drafts that work fully but say no local ham has checked them, and safe mode (no automatic control) where no file exists | proposed |
 | [0168](0168-recordings-written-off-the-loop.md) | Recordings written by a thread of their own: the run loop never waits for the disk, a minute of audio queued, what does not fit kept as silence and said | accepted |
 | [0169](0169-quick-tries-first.md) | Quick tries first when the station called was not heard lately: C C C H H by default, a scanning gateway reached in 6 s not 11 | accepted |
+| [0170](0170-faster-turns-and-the-500-hz-grid.md) | Link protocol 14: a short reply frame, longer transmissions and the grid layout at both bandwidths; 500 Hz rungs 15 and 16 | accepted, built |

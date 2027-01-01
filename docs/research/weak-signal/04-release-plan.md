@@ -38,7 +38,9 @@ with no switch, model first. Gates are ADR-0170's.
    passes but `every_release_is_known_by_the_settings_it_reads`, which waits for the package
    version to read beta.45 (the release bump).
 7. **Docs**: `tools/make_spec.py` tables, the manual (rung tables, change log), ADR-0170 accepted
-   with its gates' results. Open.
-8. **Gates 2–8** on the harness against the current release, then PR, CI, beta. Open.
+   with its gates' results. **Done.**
+8. **Gates 2–8** on the harness against the current release, then PR, CI, beta. Gates run
+   (ADR-0170 *Results*): 500 Hz MPP 0 and MPP −10 missed, the author accepted both on
+   2027-01-01. PR, CI and beta.45 under way.
 
 PR 91 (ADR-0169) merged as beta.44 and is merged into this branch.

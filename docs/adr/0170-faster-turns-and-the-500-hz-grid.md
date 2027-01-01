@@ -1,6 +1,7 @@
 # ADR-0170: Shorter answers, longer transmissions and the grid at both bandwidths (link protocol 14)
 
-- Status: proposed (2027-01-01); the build and its gates below are in progress
+- Status: accepted (2027-01-01), built; released in 0.3.0-beta.45 with two 500 Hz misses the author
+  accepted (*Results*)
 - Deciders: KK4ODA
 - Evidence: `docs/research/weak-signal/02-overhead.md` §13–§16 (branch `claude/project-thread-fsbdtw`),
   `docs/research/weak-signal/03-reply.md`, `docs/research/narrow-speed/00-brief.md`
@@ -71,6 +72,44 @@ against the current release, paired by seed on the lockstep harness unless named
 
 The speed figures of gates 2 and 3 are the lockstep harness's; the open benchmark's real-time
 reading comes when the author resumes it.
+
+## Results
+
+Measured on 2027-01-01 against 0.3.0-beta.44 (link protocol 13) on the lockstep harness, paired by
+seed, noise set from each build's clean-path level and held fixed; B/min is the median goodput in
+the 600 s window.
+
+1. **Model and port agree.** The PHY and granted vectors replay input by input; the core's tests
+   and clippy pass. CI judges the rest on the pull request.
+2. **2 300 Hz, pass.** MPG 0 ×1.656, MPP 0 ×1.249, WGN +20 ×1.035, +25 ×1.035, +30 ×1.031.
+3. **500 Hz, two misses.** Five seeds a point, and five fresh ones more where a point missed:
+
+   | Point | This build | beta.44 | Ratio | Line |
+   |---|---:|---:|---:|---:|
+   | WGN +30 | 10,408 | 5,387 | ×1.93 | ×1.10 |
+   | MPG +10 | 3,415 | 2,431 | ×1.41 | ×1.10 |
+   | MPP 0 | 775 | 780 | ×0.99 | ×1.10 |
+   | MPP −10 | 388 | 404 | ×0.96 | ×0.97 |
+
+   The bench build of 02-overhead.md §16.3 gets 784 at MPP 0 on the same ten seeds, so the port
+   lost nothing: §16.3's ×1.11 on five seeds was a draw. At MPP −10 the floor jump's tries cost
+   the air: 10 tries at rung 5, none decoded, and 153 rung-3 frames against 124 at the same decode
+   rate. On that path the station lives on the tone floor, and the OFDM rungs never carry more.
+   The author accepted both misses (2027-01-01).
+4. **Weak end and survival, pass.**
+5. **The nightly's set, pass.** Two scenarios failed one draw on this build:
+   `80m-agc-carrier-outside-500` (seed 31, a draw that fails on either build in other runs) and
+   `80m-trimode-scans-two-bands-busy-2300`; on three draws the latter passes 3 of 3 here and 1 of
+   3 on beta.44.
+6. **Two radiated overlaps,** in `40m-scanning-gateway-unread-dial-2300` (1.075 s) and
+   `40m-wle-program-callsign-2300` (0.455 s). beta.44 has the same two on the same draws; none in
+   gates 2 and 3.
+7. **Pass.** A protocol 13 and a protocol 14 station each ignore the other's call and say so.
+8. **Pass.** The 500 Hz rungs measure at most 697 Hz. The 2 300 Hz air's reply frame R1 measures
+   2,027 Hz, and a floor session's control frames are R1: near a segment edge a wide station no
+   longer runs the fast tones alone, and under the power reading of §97.3(a)(8) a wide automatic
+   station has no frame to answer with outside the §97.221(b) segments. The 500 Hz air keeps its
+   tone rungs there.
 
 ## Consequences
 
