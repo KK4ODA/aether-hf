@@ -424,6 +424,9 @@ class GrantConfig:
     weak; three quick tries and one fewer floor try when it was heard strong. Each try is the
     connect request in the robust OFDM data frame, tone-24 or both back to back, with no random
     wait; the acceptance is a control frame (:class:`AcceptFrame`)."""
+    quick_first_tries: int = QUICK_FIRST_TRIES
+    """The quick tries before the both-ways ones of a call to a station not heard lately
+    (ADR-0169). Tests of the both-ways try set it to 0."""
     call_pause_s: float = 15.0
     """A call's silent pause before its plan's last try, so that two tries do not fall
     in one slow fade (ADR-0126 §7), and a random part of up to that try's length on top, so that
@@ -2304,7 +2307,7 @@ class GrantedEngine:
 
     def _plan_for(self, heard_db: float | None, tries: int | None = None) -> str:
         """A call's tries (ADR-0126 §2.3, §7.4), ``call_tries`` of them unless ``tries`` says:
-        when the station called was not heard lately, :data:`QUICK_FIRST_TRIES` quick tries and
+        when the station called was not heard lately, ``quick_first_tries`` quick tries and
         then that many both-ways tries (ADR-0169: a scanning gateway or a good path answers a
         quick try within seconds, a weak one the tone parts after); three quick tries and one
         fewer floor try when it was heard strong; floor tries when it was heard weak. With two:
@@ -2315,7 +2318,7 @@ class GrantedEngine:
         if self._floor_only():
             return "S" * n
         if heard_db is None:
-            return "C" * QUICK_FIRST_TRIES + "H" * n
+            return "C" * self.cfg.quick_first_tries + "H" * n
         if heard_db >= self._ctl_threshold() + self.cfg.call_answer_margin_db:
             return "CCC" + "S" * max(1, n - 1)
         return "S" * n

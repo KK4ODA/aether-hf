@@ -115,6 +115,7 @@ fn config(doc: &Value) -> GrantConfig {
         max_burst_s: opt(&doc["max_burst_s"]),
         max_retries: int(&doc["max_retries"]),
         call_tries: int(&doc["call_tries"]),
+        quick_first_tries: int(&doc["quick_first_tries"]),
         call_pause_s: num(&doc["call_pause_s"]),
         call_answer_margin_db: num(&doc["call_answer_margin_db"]),
         disc_retries: int(&doc["disc_retries"]),

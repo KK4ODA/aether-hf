@@ -2163,7 +2163,10 @@ mod tests {
             .expect("idle");
         let want = station.engine().tries_lasting(Some(54.0), None, None);
         assert!(want > station.config.link.call_tries);
-        assert_eq!(station.engine().call_plan().len(), want);
+        assert_eq!(
+            station.engine().call_plan().len(),
+            station.engine().call_quick_tries() + want
+        );
     }
 
     /// A try noticed partway through (its middle or end sync block announced) keeps the radio a
@@ -2271,13 +2274,18 @@ mod tests {
         );
     }
 
-    /// A caller's first try to `to` as a station sends it to one it has not heard: the audio
-    /// from its first sample to its last, rendered by a station of its own.
+    /// A caller's both-ways try to `to` as a station sends it to one it has not heard: the
+    /// audio from its first sample to its last, rendered by a station of its own with no quick
+    /// tries before it (ADR-0169).
     fn a_callers_try(to: &str) -> Vec<f32> {
         let mut caller = Station::new(
             StationConfig {
                 callsign: "KK4XYZ".to_owned(),
                 wait_for_clear: false,
+                link: aether_link::GrantConfig {
+                    quick_first_tries: 0,
+                    ..aether_link::GrantConfig::default()
+                },
                 ..StationConfig::default()
             },
             NullPtt::default(),

@@ -4,7 +4,9 @@
 took the second round's results (§9.3) and its remaining costs, and today's call is deleted. Built
 as the revision of §7 with the three changes of §9 and what §10.2 found making it the default; the
 number of tries is the operator's setting (§7.4, §10.3). The first design (§2–§6) failed R2 and R3
-on the model bench and lives in the history at `343be84`. Owed: the air.
+on the model bench and lives in the history at `343be84`. Owed: the air. Amended by ADR-0169
+(2027-01-01): a call to a station not heard lately starts with three quick tries before its
+both-ways tries.
 
 ## 1. Context
 

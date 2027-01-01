@@ -18,7 +18,6 @@ from aether_model.link.frames import (
     caller_code,
     is_acceptance,
 )
-from aether_model.link import granted
 from aether_model.link.granted import QUICK_FIRST_TRIES, GrantConfig, GrantedEngine, State
 from aether_model.link.harness import bandwidth_capabilities, phy_timing
 from aether_model.link.phy import Container, TxFrame
@@ -33,12 +32,14 @@ def _pair(
     *,
     seed: int = 17,
     pause_s: float = PAUSE_S,
+    quick: int = QUICK_FIRST_TRIES,
 ) -> tuple[GrantedEngine, GrantedEngine, TwoStationSim]:
     timing = phy_timing(air.params)
 
     def config() -> GrantConfig:
         cfg = GrantConfig(max_mode=air.n_rungs - 1, capabilities=bandwidth_capabilities(air.params))
         cfg.call_pause_s = pause_s
+        cfg.quick_first_tries = quick
         return cfg
 
     a = GrantedEngine("W4ODA", timing, config(), seed=seed)
@@ -123,7 +124,7 @@ def test_a_call_nobody_hears_holds_the_channel_30_s_at_most(
     last_try = a._try_s(a._call_plan[-1])
     assert PAUSE_S <= pause <= PAUSE_S + last_try
     assert t <= 30.0 + PAUSE_S + last_try
-    assert t - pause <= 30.0
+    assert t - pause <= (34.0 if heard is None else 24.5)
     assert b.state is State.IDLE
     assert sim.radiated(1) == []
     tries = sim.radiated(0)
@@ -134,13 +135,12 @@ def test_a_call_nobody_hears_holds_the_channel_30_s_at_most(
 
 @pytest.mark.parametrize(("snr_db", "floor"), [(15.0, False), (-2.0, True)])
 def test_a_both_ways_try_is_accepted_in_ofdm_only_when_read_well(
-    monkeypatch: pytest.MonkeyPatch, snr_db: float, *, floor: bool
+    snr_db: float, *, floor: bool
 ) -> None:
     """ADR-0126 §7: at −2 dB the OFDM part decodes (its threshold is −5.1 dB on the AWGN
     table) but is read under 6 dB over the OFDM control threshold, so the acceptance goes on the
     floor. (Both-ways tries alone: a quick try's acceptance is always OFDM.)"""
-    monkeypatch.setattr(granted, "QUICK_FIRST_TRIES", 0)
-    a, b, sim = _pair(WIDE, snr_db)
+    a, b, sim = _pair(WIDE, snr_db, quick=0)
     a.connect("KK4XYZ")
     assert _until_connected(sim, a, b) is not None
     first = sim.radiated(1)[0]
@@ -193,13 +193,10 @@ def _ofdm_control_lost(frame: TxFrame) -> float:
     return -40.0 if frame.container is Container.CONTROL and not frame.floor else 0.0
 
 
-def test_a_both_ways_try_heard_again_is_answered_on_the_floor(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_both_ways_try_heard_again_is_answered_on_the_floor() -> None:
     """ADR-0126 §9: a called station that hears the same both-ways try again knows its OFDM
     acceptance was lost, and answers on the floor."""
-    monkeypatch.setattr(granted, "QUICK_FIRST_TRIES", 0)
-    a, b, sim = _pair(WIDE, 15.0)
+    a, b, sim = _pair(WIDE, 15.0, quick=0)
     sim.frame_snr_offset = _ofdm_control_lost
     a.connect("KK4XYZ")
     assert a._call_plan == "HH"

@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.114.0 |
-| **Updated** | 2026-12-31 |
+| **Version** | 1.115.0 |
+| **Updated** | 2027-01-01 |
 | **Describes** | Aether 0.3.0-beta.43 |
 | **Licence** | CC BY 4.0 |
 
@@ -768,9 +768,11 @@ quiet leaves the signal inside the sound card's own noise.
 - **Compress**: off by default. It compresses the whole session, so on a weak path one lost frame
   can spoil the rest. Use it only on a solid link.
 - **Call tries**: how many tries a call makes before it gives up: 2 (the default), 6, 8, 10 or
-  15. Two reach most stations and give the frequency back in about 40 s when nobody answers. More
+  15. Two reach most stations and give the frequency back in about 50 s when nobody answers. A
+  call to a station you have not heard lately makes three quick tries first, which this setting
+  does not count. More
   tries keep calling a weak or busy station longer, and hold the frequency longer: fifteen take
-  about three minutes. A call of six or more that four tries at 2300 Hz have not had answered goes
+  about three minutes. A call of six or more that four full tries at 2300 Hz have not had answered goes
   on at 500 Hz. An external program can set its own calls' tries with `RETRIES`, as linbpq does
   from its port's `RETRIES` line: up to 15, a larger count taken as 15. This setting then decides
   only the other calls.
@@ -1016,11 +1018,13 @@ frequency in the program.
 Type the other station's callsign, with its SSID if it uses one. Then:
 
 - **Connect**: call it and start a session. A call is two tries by default (**Call tries**, Setup
-  step 4), chosen by how well you last heard the station: the fast OFDM frame and the robust tone
-  frame together when you have not heard it lately, quick tries first when you heard it strong,
+  step 4), chosen by how well you last heard the station: when you have not heard it lately, three
+  quick tries of the fast OFDM frame (about 3 s apart), then the tries of the OFDM frame and the
+  robust tone frame together; quick tries first when you heard it strong,
   tone frames when you heard it weak. A 500 Hz call makes quick tries only to a station heard
   running 500 Hz in the last 15 minutes: a 2300 Hz station cannot read them. The last try comes after a 15 to 21 s pause. If nobody
-  answers, the call ends in about 40 s; press **Connect** again to call again.
+  answers, the call ends in 40 to 50 s; press **Connect** again to call again. The quick tries
+  reach a gateway that scans its channels within seconds of its visit to yours.
 - **Disconnect**: send what is still queued, then close. It waits a minute at most; past that the
   session closes anyway. While it waits, the banner and the line under the buttons say how much is
   left and the seconds left: *Disconnecting from N2CALL: sending the last 1.2 kB (45 s at most).
@@ -1662,7 +1666,8 @@ The tables below are made from the modem's own figures every time the manual is 
 - **Both stations use the same bandwidth.** A 2300 Hz station answers a 500 Hz call at 500 Hz by
   itself, and goes back after 20 s of quiet. A 2300 Hz station calling a station it knows runs
   500 Hz moves there first. A call of six or more tries (**Call tries**, Setup step 4) that four
-  tries at 2300 Hz have not had answered goes on at 500 Hz, to a station not known to run 2300 Hz.
+  full tries at 2300 Hz have not had answered goes on at 500 Hz, to a station not known to run
+  2300 Hz (the three quick tries do not count).
   With the default two tries it stays at 2300 Hz: a station running 500 Hz hears the call and
   tells its operator, and a probe tells you the bandwidth it runs.
 - **The Stations tab's Hz column** shows what your station remembers of each station. A probe's
@@ -2742,3 +2747,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.112.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program holds port 8515, Aether offers a free port and keeps it; the window follows `[control] bind` in the settings. |
 | 1.113.0 | 2026-12-31 | [Step 4](#step-4-modem-settings)'s **Answer gap**: a learned gap comes down a quarter second a clean session, until one step above the longest gap the station's answer was lost at. KK4ODA-1 had kept 1950 ms for a station that needed none for three weeks. |
 | 1.114.0 | 2026-12-31 | [The header](#the-header): every box one height and its words one size; the Modem light is green while connected; the programs' chip uses short names (*✓ Gateway KK4ODA-1*, *✓ RadioPost*, *External*) and is never cut short; the header gives up its least needed words first, measured, as the window narrows. |
+| 1.115.0 | 2027-01-01 | [Call](#call)'s **Connect** and [Step 4](#step-4-modem-settings)'s **Call tries**: a call to a station not heard lately makes three quick tries first (ADR-0169), which reach a gateway that scans its channels in about 6 s where the full tries took 11. **Call tries** counts the full tries. |
