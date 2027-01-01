@@ -6,7 +6,8 @@
    "1": 7919
   },
   "mode_chips": 20260913,
-  "dense_chips": 20261222
+  "dense_chips": 20261222,
+  "grid_chips": 20261230
  },
  "n_rv": 4,
  "pilot_root": 7,
@@ -140,6 +141,113 @@
     "c04728d2b840",
     "f6ff063cdb80"
    ],
+   "grid_twins": [
+    [
+     20,
+     "BPSK",
+     "1/3"
+    ],
+    [
+     21,
+     "BPSK",
+     "1/2"
+    ],
+    [
+     22,
+     "QPSK",
+     "1/3"
+    ],
+    [
+     23,
+     "QPSK",
+     "1/2"
+    ],
+    [
+     24,
+     "QPSK",
+     "2/3"
+    ],
+    [
+     25,
+     "PSK8",
+     "1/2"
+    ],
+    [
+     26,
+     "PSK8",
+     "2/3"
+    ],
+    [
+     27,
+     "QAM16",
+     "1/2"
+    ],
+    [
+     28,
+     "QAM16",
+     "2/3"
+    ],
+    [
+     29,
+     "QAM16",
+     "3/4"
+    ]
+   ],
+   "grid_modes": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+   ],
+   "top_rungs": 0,
+   "grid_chips": [
+    "db63f635b7d7aee0840150",
+    "98e9ca0616fd61d9cea6c0",
+    "a77bf8bd354a45cf0ca590",
+    "6258357064ef247bc884a0",
+    "9b535627c4d8733e35d920",
+    "db0ff8949c6dcfa16d7e20",
+    "89a5b329ace8ad172b9f90",
+    "56f53bf84ae115f292e260",
+    "a94c54d88b3cddc20b2bd0",
+    "06235ba93080df62c3b8c0",
+    "e4ad11b2a6b663ba899d20",
+    "4b7133dab89679e7c667d0",
+    "d07d6292fb9470b3edca50",
+    "c37ee61f21434fe40bbd90",
+    "57f6ed3000ec5ba40f9e70",
+    "312d4879e755b1eba69d30",
+    "8d31556fce21844dd73bd0",
+    "e23f40f362a38f0690fc90",
+    "5f384a388a321631d8dff0",
+    "8a3adecb9a36bc90735530",
+    "3f653afc960bb51a5488d0",
+    "686bd652b80a872fce0da0",
+    "1ca5f985faf60d24060280",
+    "82e744007a95a13fabd4f0",
+    "5dc57ffe2e72edc81b53a0",
+    "85356d2bff61e91ecd6350",
+    "006ddc3a568febe435e3e0",
+    "47f1b2d469a2521f545ed0",
+    "0f4f32e469d8ff2b73c240",
+    "9a450db1279ed9b8f90150",
+    "19ac4f516c1011c5308a90",
+    "2729b001bb8ace9bce8c10",
+    "e203126facf11711bc3990",
+    "45aa22c559942b24bd3650",
+    "e43a806d7e1f66fa0a1050",
+    "5d07d071e3d87bf50cac20",
+    "9a8f5d6b270a534ffab930",
+    "757d99230ee8fecef41510",
+    "a9dbd036c62d8d4f1e7a00",
+    "6e795062e23fdfc6c33180"
+   ],
    "control_mode_index": 0,
    "tone_data": [
     "tone-24",
@@ -171,21 +279,40 @@
      "data_symbols": 32,
      "preamble_symbols": 2,
      "pilot_smoothing": 1,
-     "dense": false
+     "dense": false,
+     "comb": 4,
+     "step": 2,
+     "plain": null
     },
     {
      "name": "short",
      "data_symbols": 12,
      "preamble_symbols": 2,
      "pilot_smoothing": 1,
-     "dense": false
+     "dense": false,
+     "comb": 4,
+     "step": 2,
+     "plain": null
     },
     {
      "name": "dense",
      "data_symbols": 32,
      "preamble_symbols": 2,
      "pilot_smoothing": 1,
-     "dense": true
+     "dense": true,
+     "comb": 8,
+     "step": 4,
+     "plain": null
+    },
+    {
+     "name": "grid12",
+     "data_symbols": 32,
+     "preamble_symbols": 2,
+     "pilot_smoothing": 1,
+     "dense": true,
+     "comb": 12,
+     "step": 4,
+     "plain": 16
     }
    ],
    "pilot_sequence": [
@@ -496,6 +623,131 @@
    },
    "dense_modes": 0,
    "dense_chips": [],
+   "grid_twins": [
+    [
+     13,
+     "QPSK",
+     "1/2"
+    ],
+    [
+     14,
+     "QPSK",
+     "2/3"
+    ],
+    [
+     15,
+     "PSK8",
+     "1/2"
+    ],
+    [
+     16,
+     "PSK8",
+     "2/3"
+    ],
+    [
+     17,
+     "QAM16",
+     "1/2"
+    ],
+    [
+     18,
+     "QAM16",
+     "2/3"
+    ],
+    [
+     19,
+     "QAM16",
+     "3/4"
+    ],
+    [
+     20,
+     "QAM64",
+     "2/3"
+    ],
+    [
+     21,
+     "QAM64",
+     "3/4"
+    ],
+    [
+     22,
+     "QAM64",
+     "5/6"
+    ],
+    [
+     23,
+     "QAM256",
+     "3/4"
+    ],
+    [
+     24,
+     "QAM256",
+     "7/8"
+    ]
+   ],
+   "grid_modes": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+   ],
+   "top_rungs": 2,
+   "grid_chips": [
+    "f635",
+    "aee0",
+    "598e",
+    "9ca0",
+    "6ca7",
+    "7bf8",
+    "5706",
+    "4ef2",
+    "9b53",
+    "29b8",
+    "c95b",
+    "f462",
+    "b0ff",
+    "ad17",
+    "2bd2",
+    "3c9a",
+    "0623",
+    "5ba9",
+    "dab8",
+    "e7c6",
+    "b947",
+    "c37e",
+    "957f",
+    "000e",
+    "eba6",
+    "d315",
+    "40f3",
+    "62a3",
+    "88a3",
+    "1d8d",
+    "0288",
+    "a853",
+    "3500",
+    "3a56",
+    "8feb",
+    "9a25",
+    "0f4f",
+    "8f90",
+    "516c",
+    "729b",
+    "b8ac",
+    "e8c1",
+    "5599",
+    "1f66",
+    "cac2",
+    "ef41",
+    "e7a0",
+    "81bd"
+   ],
    "control_mode_index": 3,
    "tone_data": [
     "tone-24",
@@ -522,14 +774,30 @@
      "data_symbols": 32,
      "preamble_symbols": 2,
      "pilot_smoothing": 1,
-     "dense": false
+     "dense": false,
+     "comb": 4,
+     "step": 2,
+     "plain": null
     },
     {
      "name": "short",
      "data_symbols": 12,
      "preamble_symbols": 2,
      "pilot_smoothing": 1,
-     "dense": false
+     "dense": false,
+     "comb": 4,
+     "step": 2,
+     "plain": null
+    },
+    {
+     "name": "narrow-grid",
+     "data_symbols": 32,
+     "preamble_symbols": 2,
+     "pilot_smoothing": 1,
+     "dense": true,
+     "comb": 8,
+     "step": 4,
+     "plain": 16
     }
    ],
    "pilot_sequence": [
@@ -974,6 +1242,18 @@
    "control": true,
    "data_symbol_samples": 320,
    "data_ramp_samples": 32,
+   "data_tones": 16
+  },
+  "reply": {
+   "name": "tone100-control",
+   "payload_bytes": 7,
+   "data_symbols": 56,
+   "patterns": [
+    25
+   ],
+   "control": true,
+   "data_symbol_samples": 80,
+   "data_ramp_samples": 8,
    "data_tones": 16
   },
   "data": [

@@ -184,6 +184,9 @@ def tx_frame_doc(f: TxFrame) -> dict[str, Any]:
         **({"level_qdb": f.level_qdb} if f.level_qdb else {}),
         # a digipeater's relay (ADR-0152) only where it is one
         **({"relay": True} if f.relay else {}),
+        # protocol 14's (ADR-0170) only where set: a grid twin, the reply frame R1
+        **({"grid": True} if f.grid else {}),
+        **({"r1": True} if f.r1 else {}),
     }
 
 
@@ -255,6 +258,8 @@ class _Proxy:
         self.follows = getattr(frame, "follows", None)
         self.echo = getattr(frame, "echo", None)
         self.relay = getattr(frame, "relay", False)
+        self.grid = getattr(frame, "grid", False)
+        self.doppler_hz = getattr(frame, "doppler_hz", None)
 
     def decode(self, buffer: object | None = None) -> tuple[bytes | None, object]:
         payload, out = self._frame.decode(buffer)
@@ -434,6 +439,12 @@ def frame_doc(frame: Any, calls: list[dict[str, Any]]) -> dict[str, Any]:
         "t_start": bits(frame.t_start),
         "t_end": bits(frame.t_end),
         **({"relay": True} if getattr(frame, "relay", False) else {}),
+        **({"grid": True} if getattr(frame, "grid", False) else {}),
+        **(
+            {}
+            if getattr(frame, "doppler_hz", None) is None
+            else {"doppler_hz": bits(frame.doppler_hz)}
+        ),
         "decodes": calls,
     }
 
@@ -615,6 +626,23 @@ def fast_session(
         rng = random.Random(seed)
         fading = None if channel is None else _fading(WIDE, channel, seed)
         sim = TwoStationSim(a, b, snr_db=snr, seed=seed, fading=fading)
+        _exchange(sim, a, b, _message(rng, to_b), _message(rng, to_a))
+        return [ra, rb]
+
+    return run
+
+
+def grid_session(
+    air: AirInterface, snr: float, doppler: float, seed: int, to_b: int, to_a: int
+) -> Callable[[], list[Recorder]]:
+    """Protocol 14's grid (ADR-0170): two fast stations whose LONG data frames read a Doppler
+    pick of ``doppler``; at 3 Hz or less each asks for the grid, and the other sends its rungs
+    with a twin there (and at 500 Hz may climb to the two rungs only the grid has)."""
+
+    def run() -> list[Recorder]:
+        a, b, ra, rb = _pair(air, latency=0.35, seeds=(seed, seed + 1), fast=(True, True))
+        rng = random.Random(seed)
+        sim = TwoStationSim(a, b, snr_db=snr, seed=seed, doppler_hz=doppler)
         _exchange(sim, a, b, _message(rng, to_b), _message(rng, to_a))
         return [ra, rb]
 
@@ -2203,6 +2231,11 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     # a leaving station reads and sends a fast session's control frames as the session did; last,
     # for the same reason
     "fast-slave-aborts": fast_slave_aborts,
+    # protocol 14 (ADR-0170), last so the sessions before keep their blobs
+    "grid-wide": grid_session(WIDE, 6.0, 1.0, 121, 12000, 4000),
+    "grid-narrow": grid_session(NARROW, 26.0, 1.0, 123, 6000, 1500),
+    "long-on-flutter": grid_session(WIDE, 6.0, 10.0, 125, 8000, 3000),
+    "grid-weak-narrow": grid_session(NARROW, 2.0, 3.0, 127, 800, 300),
 }
 
 

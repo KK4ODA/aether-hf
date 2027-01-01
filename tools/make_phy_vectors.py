@@ -33,18 +33,23 @@ from aether_model.frame.modes import (
     CONTROL_MODE,
     DENSE,
     DENSE_MODES,
+    GRID12,
+    GRID_TWINS,
     LONG,
     MODES,
     NARROW,
     NARROW_CONTROL_MODE,
+    NARROW_GRID,
     NARROW_LONG,
     NARROW_MODES,
     NARROW_SHORT,
+    NARROW_TWINS,
     SHORT,
     TONE_CONTROL,
     TONE_DATA,
     TONE_FAST,
     TONE_NARROW,
+    TONE_REPLY,
     WIDE,
     FrameLayout,
     Mode,
@@ -115,7 +120,7 @@ def layout_cases() -> list[dict]:  # type: ignore[type-arg]
             "pilot_symbol_indices": list(layout.pilot_symbol_indices),
             "n_payload_symbols": layout.n_payload_symbols,
         }
-        for layout in (LONG, SHORT, DENSE)
+        for layout in (LONG, SHORT, DENSE, GRID12, NARROW_GRID)
     ]
 
 
@@ -135,7 +140,12 @@ def mode_cases() -> list[dict]:  # type: ignore[type-arg]
             "lifting_size": m.lifting_size(layout),
             "net_bit_rate": m.net_bit_rate(layout),
         }
-        for modes, layout in ((MODES, LONG), (DENSE_MODES, DENSE))
+        for modes, layout in (
+            (MODES, LONG),
+            (DENSE_MODES, DENSE),
+            (GRID_TWINS, GRID12),
+            (NARROW_TWINS, NARROW_GRID),
+        )
         for m in modes
     ]
 
@@ -225,6 +235,9 @@ def codec_cases() -> list[dict]:  # type: ignore[type-arg]
     )
     # the dense layout's (ADR-0164), last so the cases before keep their payloads
     data_frames(DENSE_MODES, DENSE)
+    # the grid twins (ADR-0170), some of each air's, last again
+    data_frames(tuple(GRID_TWINS[i] for i in (0, 5, 9)), GRID12)
+    data_frames(tuple(NARROW_TWINS[i] for i in (0, 9, 10, 11)), NARROW_GRID)
     return out
 
 
@@ -263,6 +276,11 @@ def waveform_cases() -> list[dict]:  # type: ignore[type-arg]
         # the dense layout (ADR-0164): one code block, and two at the clipper's 256-QAM target
         (DENSE_MODES[0], DENSE, FrameType.DATA, 1, 0),
         (DENSE_MODES[5], DENSE, FrameType.DATA, 3, 2),
+        # the grid twins (ADR-0170): the chips on symbols 0 and 16
+        (GRID_TWINS[0], GRID12, FrameType.DATA, 1, 2),
+        (GRID_TWINS[9], GRID12, FrameType.DATA, 0, 0),
+        (NARROW_TWINS[4], NARROW_GRID, FrameType.DATA, 2, 1),
+        (NARROW_TWINS[11], NARROW_GRID, FrameType.DATA, 0, 3),
     ]
     transmitters_by_params: dict = {}
     for mode, layout, frame_type, rv, follows in [(*c, 0) for c in cases] + counted:
@@ -331,6 +349,8 @@ TONE_CASES = (
     (TONE_NARROW[1], 0),
     # tone4x100-93 (ADR-0081), last again
     (TONE_NARROW[2], 3),
+    # the reply frame R1 (ADR-0170), last again
+    (TONE_REPLY, 0),
 )
 
 
@@ -404,7 +424,13 @@ def tone_counted_receive_cases() -> list[dict[str, object]]:
     out = []
     rng = np.random.default_rng(6969)
     detectors = {
-        air.params.bandwidth.hz: tone.ToneDetector((air.tone_control, *air.tone_data))
+        air.params.bandwidth.hz: tone.ToneDetector(
+            (
+                air.tone_control,
+                *(() if air.tone_reply is None else (air.tone_reply,)),
+                *air.tone_data,
+            )
+        )
         for air in (WIDE, NARROW)
     }
     for i, (kind, _, follows) in enumerate(TONE_COUNT_CASES):
@@ -465,7 +491,13 @@ def tone_receive_cases() -> list[dict[str, object]]:
     out = []
     rng = np.random.default_rng(777)
     detectors = {
-        air.params.bandwidth.hz: tone.ToneDetector((air.tone_control, *air.tone_data))
+        air.params.bandwidth.hz: tone.ToneDetector(
+            (
+                air.tone_control,
+                *(() if air.tone_reply is None else (air.tone_reply,)),
+                *air.tone_data,
+            )
+        )
         for air in (WIDE, NARROW)
     }
     for i, (kind, rv) in enumerate(TONE_CASES):
@@ -800,6 +832,14 @@ OFDM_DENSE_CASES = (
 )
 """Dense frames (ADR-0164) on one ray and on two that beat slowly, their echoes short and long,
 so the receiver settles on more than one delay window. After the slope's, for the same reason."""
+OFDM_GRID_CASES = (
+    (WIDE_2300, 24, 0, 1, [[1.0, 0.0, 0.0, 0]], 0.02),
+    (WIDE_2300, 29, 2, 0, [[0.8, 0.0, 0.0, 0], [0.6, 0.4, 0.5, 9]], 0.008),
+    (NARROW_500, 17, 0, 0, [[1.0, 0.0, 0.0, 0]], 0.02),
+    (NARROW_500, 24, 0, 2, [[1.0, 0.0, 0.0, 3]], 0.003),
+)
+"""Grid twins (ADR-0170) named from their two chipped pilot symbols, on both airs. After the
+dense cases, for the same reason."""
 OFDM_FILTERED_CASES = (
     # (waveform, mode index, rv, follows, rays, noise, filter, floor)
     (
@@ -844,6 +884,7 @@ def ofdm_receive_cases() -> list[dict[str, object]]:
         + list(OFDM_FILTERED_CASES)
         + [(*case, None, 0.0) for case in OFDM_SLOPE_CASES]
         + [(*case, None, 0.0) for case in OFDM_DENSE_CASES]
+        + [(*case, None, 0.0) for case in OFDM_GRID_CASES]
     )
     for i, (params, mode_index, rv, follows, rays, noise, shaping, floor) in enumerate(cases):
         air = NARROW if params is NARROW_500 else WIDE
@@ -897,6 +938,7 @@ def ofdm_receive_cases() -> list[dict[str, object]]:
                 "received_rv": frame.rv,
                 "received_follows": frame.follows,
                 "motion_weight": frame.motion_weight,
+                "doppler_hz": frame.doppler_hz,
                 "snr_carrier_db": frame.snr_carrier_db,
                 "snr_3k_db": frame.snr_3k_db,
                 "symbols": complex_list(frame.symbols),

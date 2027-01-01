@@ -122,7 +122,9 @@
   3.5,
   6.9,
   8.8,
-  10.4
+  10.4,
+  14.7,
+  17.7
  ],
  "narrow_payload_bytes": [
   24,
@@ -139,7 +141,9 @@
   81,
   109,
   123,
-  137
+  137,
+  199,
+  233
  ],
  "narrow_frame_s": [
   5.36,
@@ -147,6 +151,8 @@
   5.36,
   5.36,
   5.36,
+  1.054,
+  1.054,
   1.054,
   1.054,
   1.054,
@@ -180,7 +186,9 @@
   11,
   12,
   13,
-  14
+  14,
+  15,
+  16
  ],
  "callsigns": [
   {
@@ -1807,7 +1815,7 @@
    "src": "KK4ODA",
    "dst": "W1AW",
    "caps": 18,
-   "version": 13,
+   "version": 14,
    "snr_db": null,
    "turnaround_s": 0.25,
    "identifier_s": 4.3,
@@ -1815,13 +1823,13 @@
    "decoded_turnaround_s": 0.3,
    "decoded_identifier_s": 4.5,
    "level": 2,
-   "encoded": "2cb7cf101000005dc05700000000120d7f0309"
+   "encoded": "2cb7cf101000005dc05700000000120e7f0309"
   },
   {
    "src": "W4ODA",
    "dst": "KK4XYZ",
    "caps": 25,
-   "version": 13,
+   "version": 14,
    "snr_db": -3.0,
    "turnaround_s": 0.2,
    "identifier_s": 0.0,
@@ -1829,13 +1837,13 @@
    "decoded_turnaround_s": 0.2,
    "decoded_identifier_s": 0.0,
    "level": 3,
-   "encoded": "5df3c4040000002cb7d865a00000190dfd0200"
+   "encoded": "5df3c4040000002cb7d865a00000190efd0200"
   },
   {
    "src": "A1",
    "dst": "9Z9ZZZ9ZZ",
    "caps": 0,
-   "version": 13,
+   "version": 14,
    "snr_db": 12.5,
    "turnaround_s": 2.0,
    "identifier_s": 200.0,
@@ -1843,13 +1851,13 @@
    "decoded_turnaround_s": 1.5,
    "decoded_identifier_s": 127.5,
    "level": 0,
-   "encoded": "05c0000000000091a91a69a91a68000d0c0fff"
+   "encoded": "05c0000000000091a91a69a91a68000e0c0fff"
   },
   {
    "src": "M0ABC",
    "dst": "VK2DEF/P",
    "caps": 2,
-   "version": 13,
+   "version": 14,
    "snr_db": 0.0,
    "turnaround_s": 0.0,
    "identifier_s": 0.5,
@@ -1857,7 +1865,7 @@
    "decoded_turnaround_s": 0.0,
    "decoded_identifier_s": 0.5,
    "level": 0,
-   "encoded": "35b0420c00000058b74414699000020d000001"
+   "encoded": "35b0420c00000058b74414699000020e000001"
   }
  ],
  "probe_bodies": [
@@ -2184,6 +2192,8 @@
    "n": 0,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "00542000000000",
    "decoded": {
     "kind": "HEADER",
@@ -2201,7 +2211,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     false,
@@ -2282,6 +2293,8 @@
    "n": 7,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "370fdffafffee7",
    "decoded": {
     "kind": "HEADER",
@@ -2299,7 +2312,8 @@
     "slot_floor": true,
     "missed": 6,
     "n": 7,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     true,
@@ -2380,6 +2394,8 @@
    "n": 0,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "51020c03000b00",
    "decoded": {
     "kind": "ANSWER",
@@ -2397,7 +2413,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     true,
@@ -2478,6 +2495,8 @@
    "n": 5,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "40fe8000000075",
    "decoded": {
     "kind": "ANSWER",
@@ -2495,7 +2514,8 @@
     "slot_floor": false,
     "missed": 7,
     "n": 5,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     false,
@@ -2576,6 +2596,8 @@
    "n": 0,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "82812100000000",
    "decoded": {
     "kind": "DISC",
@@ -2593,7 +2615,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     false,
@@ -2674,6 +2697,8 @@
    "n": 0,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "c0fe6111000000",
    "decoded": {
     "kind": "DISC_ACK",
@@ -2691,7 +2716,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     true,
@@ -2772,6 +2798,8 @@
    "n": 12,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "38120e00000077",
    "decoded": {
     "kind": "HEADER",
@@ -2789,7 +2817,8 @@
     "slot_floor": false,
     "missed": 7,
     "n": 7,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     false,
@@ -2870,6 +2899,8 @@
    "n": 0,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "00066007000600",
    "decoded": {
     "kind": "HEADER",
@@ -2887,7 +2918,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     true,
@@ -2968,6 +3000,8 @@
    "n": 0,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "800a6000000000",
    "decoded": {
     "kind": "DISC",
@@ -2985,7 +3019,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     false,
@@ -3066,6 +3101,8 @@
    "n": 0,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "401660fa001700",
    "decoded": {
     "kind": "ANSWER",
@@ -3083,7 +3120,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     false,
@@ -3164,6 +3202,8 @@
    "n": 0,
    "wide": false,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "00182004ffff00",
    "decoded": {
     "kind": "HEADER",
@@ -3181,7 +3221,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     true,
@@ -3262,6 +3303,8 @@
    "n": 31,
    "wide": true,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "704220095ac237b8a5",
    "decoded": {
     "kind": "ANSWER",
@@ -3279,7 +3322,8 @@
     "slot_floor": false,
     "missed": 19,
     "n": 31,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     true,
@@ -3360,6 +3404,8 @@
    "n": 8,
    "wide": true,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "38442000000070dc80",
    "decoded": {
     "kind": "HEADER",
@@ -3377,7 +3423,8 @@
     "slot_floor": false,
     "missed": 31,
     "n": 8,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     false,
@@ -3458,6 +3505,8 @@
    "n": 6,
    "wide": true,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "28462000010226",
    "decoded": {
     "kind": "HEADER",
@@ -3475,7 +3524,8 @@
     "slot_floor": false,
     "missed": 2,
     "n": 6,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     false,
@@ -3556,6 +3606,8 @@
    "n": 0,
    "wide": true,
    "fast": false,
+   "wish": false,
+   "long": false,
    "encoded": "404820c80001000080",
    "decoded": {
     "kind": "ANSWER",
@@ -3573,7 +3625,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": false
+    "fast": false,
+    "wish": false
    },
    "received": [
     false,
@@ -3654,6 +3707,8 @@
    "n": 0,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "004a2000000000",
    "decoded": {
     "kind": "HEADER",
@@ -3671,7 +3726,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -3752,6 +3808,8 @@
    "n": 12,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "204a200000000f",
    "decoded": {
     "kind": "HEADER",
@@ -3769,7 +3827,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 12,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -3850,6 +3909,8 @@
    "n": 6,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "084a200000000e",
    "decoded": {
     "kind": "HEADER",
@@ -3867,7 +3928,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 8,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -3948,6 +4010,8 @@
    "n": 5,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "004a200000000d",
    "decoded": {
     "kind": "HEADER",
@@ -3965,7 +4029,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 5,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4046,6 +4111,8 @@
    "n": 11,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "184a2000000007",
    "decoded": {
     "kind": "HEADER",
@@ -4063,7 +4130,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 12,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4144,6 +4212,8 @@
    "n": 7,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "184a200000000e",
    "decoded": {
     "kind": "HEADER",
@@ -4161,7 +4231,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 8,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4242,6 +4313,8 @@
    "n": 1,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "204a2000000009",
    "decoded": {
     "kind": "HEADER",
@@ -4259,7 +4332,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 1,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4340,6 +4414,8 @@
    "n": 0,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "404c2000000000",
    "decoded": {
     "kind": "ANSWER",
@@ -4357,7 +4433,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 0,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4438,6 +4515,8 @@
    "n": 24,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "604c200000000f",
    "decoded": {
     "kind": "ANSWER",
@@ -4455,7 +4534,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 24,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4536,6 +4616,8 @@
    "n": 15,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "484c200000000e",
    "decoded": {
     "kind": "ANSWER",
@@ -4553,7 +4635,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 17,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4634,6 +4717,8 @@
    "n": 13,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "404c200000000d",
    "decoded": {
     "kind": "ANSWER",
@@ -4651,7 +4736,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 13,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4732,6 +4818,8 @@
    "n": 14,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "584c2000000007",
    "decoded": {
     "kind": "ANSWER",
@@ -4749,7 +4837,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 15,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4830,6 +4919,8 @@
    "n": 18,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "584c200000000e",
    "decoded": {
     "kind": "ANSWER",
@@ -4847,7 +4938,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 19,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -4928,6 +5020,8 @@
    "n": 13,
    "wide": false,
    "fast": true,
+   "wish": false,
+   "long": false,
    "encoded": "604c2000000009",
    "decoded": {
     "kind": "ANSWER",
@@ -4945,7 +5039,8 @@
     "slot_floor": false,
     "missed": 0,
     "n": 13,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -5026,7 +5121,9 @@
    "n": 6,
    "wide": false,
    "fast": true,
-   "encoded": "004ea000000076",
+   "wish": false,
+   "long": false,
+   "encoded": "004ea000000036",
    "decoded": {
     "kind": "HEADER",
     "session": 39,
@@ -5043,7 +5140,8 @@
     "slot_floor": false,
     "missed": 7,
     "n": 6,
-    "fast": true
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -5124,7 +5222,9 @@
    "n": 3,
    "wide": false,
    "fast": true,
-   "encoded": "785020000000d0",
+   "wish": false,
+   "long": false,
+   "encoded": "785020000000b0",
    "decoded": {
     "kind": "ANSWER",
     "session": 40,
@@ -5139,9 +5239,414 @@
     "bitmap": 0,
     "snr_db": null,
     "slot_floor": true,
-    "missed": 5,
+    "missed": 7,
     "n": 7,
-    "fast": true
+    "fast": true,
+    "wish": false
+   },
+   "received": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "reports": false,
+   "measured": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "kind": "HEADER",
+   "session": 41,
+   "count": 2,
+   "data_floor": false,
+   "level": 0,
+   "fam": false,
+   "flag": false,
+   "ident": false,
+   "measure": false,
+   "base": 0,
+   "bitmap": 0,
+   "snr_db": null,
+   "slot_floor": false,
+   "missed": 2,
+   "n": 15,
+   "wide": false,
+   "fast": true,
+   "wish": true,
+   "long": true,
+   "encoded": "10522000000067",
+   "decoded": {
+    "kind": "HEADER",
+    "session": 41,
+    "count": 2,
+    "data_floor": false,
+    "level": 0,
+    "fam": false,
+    "flag": false,
+    "ident": false,
+    "measure": false,
+    "base": 0,
+    "bitmap": 0,
+    "snr_db": null,
+    "slot_floor": false,
+    "missed": 2,
+    "n": 15,
+    "fast": true,
+    "wish": true
+   },
+   "received": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "reports": false,
+   "measured": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "kind": "ANSWER",
+   "session": 42,
+   "count": 15,
+   "data_floor": false,
+   "level": 0,
+   "fam": false,
+   "flag": false,
+   "ident": false,
+   "measure": false,
+   "base": 0,
+   "bitmap": 0,
+   "snr_db": null,
+   "slot_floor": false,
+   "missed": 0,
+   "n": 15,
+   "wide": false,
+   "fast": true,
+   "wish": true,
+   "long": true,
+   "encoded": "78542000000048",
+   "decoded": {
+    "kind": "ANSWER",
+    "session": 42,
+    "count": 15,
+    "data_floor": false,
+    "level": 0,
+    "fam": false,
+    "flag": false,
+    "ident": false,
+    "measure": false,
+    "base": 0,
+    "bitmap": 0,
+    "snr_db": null,
+    "slot_floor": false,
+    "missed": 0,
+    "n": 15,
+    "fast": true,
+    "wish": true
+   },
+   "received": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "reports": false,
+   "measured": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "kind": "HEADER",
+   "session": 43,
+   "count": 15,
+   "data_floor": false,
+   "level": 0,
+   "fam": false,
+   "flag": false,
+   "ident": false,
+   "measure": false,
+   "base": 0,
+   "bitmap": 0,
+   "snr_db": null,
+   "slot_floor": false,
+   "missed": 3,
+   "n": 12,
+   "wide": false,
+   "fast": true,
+   "wish": false,
+   "long": true,
+   "encoded": "3856200000003f",
+   "decoded": {
+    "kind": "HEADER",
+    "session": 43,
+    "count": 15,
+    "data_floor": false,
+    "level": 0,
+    "fam": false,
+    "flag": false,
+    "ident": false,
+    "measure": false,
+    "base": 0,
+    "bitmap": 0,
+    "snr_db": null,
+    "slot_floor": false,
+    "missed": 7,
+    "n": 15,
+    "fast": true,
+    "wish": false
+   },
+   "received": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "reports": false,
+   "measured": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "kind": "ANSWER",
+   "session": 44,
+   "count": 1,
+   "data_floor": false,
+   "level": 0,
+   "fam": false,
+   "flag": false,
+   "ident": false,
+   "measure": false,
+   "base": 0,
+   "bitmap": 0,
+   "snr_db": null,
+   "slot_floor": false,
+   "missed": 1,
+   "n": 16,
+   "wide": false,
+   "fast": true,
+   "wish": false,
+   "long": true,
+   "encoded": "48582000000017",
+   "decoded": {
+    "kind": "ANSWER",
+    "session": 44,
+    "count": 1,
+    "data_floor": false,
+    "level": 0,
+    "fam": false,
+    "flag": false,
+    "ident": false,
+    "measure": false,
+    "base": 0,
+    "bitmap": 0,
+    "snr_db": null,
+    "slot_floor": false,
+    "missed": 1,
+    "n": 16,
+    "fast": true,
+    "wish": false
    },
    "received": [
     false,
@@ -5213,7 +5718,7 @@
     "level": 0,
     "snr_db": null,
     "bandwidth": 0,
-    "version": 13,
+    "version": 14,
     "turnaround_s": 0.0,
     "identifier_s": 0.0,
     "compression": false,
@@ -5221,14 +5726,14 @@
     "fast": false,
     "capabilities": 0
    },
-   "encoded": "4000200d000100",
+   "encoded": "4000200e000100",
    "decoded": {
     "caller": 0,
     "session": 1,
     "level": 0,
     "snr_db": null,
     "bandwidth": 0,
-    "version": 13,
+    "version": 14,
     "turnaround_s": 0.0,
     "identifier_s": 0.0,
     "compression": false,
@@ -5244,7 +5749,7 @@
     "level": 3,
     "snr_db": 31.6,
     "bandwidth": 1,
-    "version": 13,
+    "version": 14,
     "turnaround_s": 0.25,
     "identifier_s": 6.3,
     "compression": true,
@@ -5252,14 +5757,14 @@
     "fast": false,
     "capabilities": 67
    },
-   "encoded": "43011f4dffff3d",
+   "encoded": "43011f4effff3d",
    "decoded": {
     "caller": 127,
     "session": 255,
     "level": 3,
     "snr_db": 31.0,
     "bandwidth": 1,
-    "version": 13,
+    "version": 14,
     "turnaround_s": 0.3,
     "identifier_s": 6.5,
     "compression": true,
@@ -5275,7 +5780,7 @@
     "level": 1,
     "snr_db": -12.5,
     "bandwidth": 2,
-    "version": 13,
+    "version": 14,
     "turnaround_s": 2.0,
     "identifier_s": 9.0,
     "compression": false,
@@ -5283,14 +5788,14 @@
     "fast": false,
     "capabilities": 4
    },
-   "encoded": "4100348dd2c8ff",
+   "encoded": "4100348ed2c8ff",
    "decoded": {
     "caller": 105,
     "session": 200,
     "level": 1,
     "snr_db": -12.0,
     "bandwidth": 2,
-    "version": 13,
+    "version": 14,
     "turnaround_s": 1.5,
     "identifier_s": 7.5,
     "compression": false,
@@ -104289,6 +104794,8 @@
   null,
   null,
   null,
+  null,
+  null,
   null
  ],
  "ident_frames": [
@@ -104426,7 +104933,7 @@
     "80fe2000000000",
     "c0022000000000",
     "c0fe2000000000",
-    "4000200d000100"
+    "4000200e000100"
    ],
    "empty": "80000000000000"
   }

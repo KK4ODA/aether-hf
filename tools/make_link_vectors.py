@@ -372,9 +372,17 @@ def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
         GrantFrame(GrantKind.HEADER, 39, flag=True, n=6, missed=9, fast=True),
         GrantFrame(GrantKind.ANSWER, 40, count=7, n=3, missed=5, slot_floor=True, fast=True),
     ]
-    for frame in cases:
+    # protocol 14's (ADR-0170): the grid wish in byte 6 bit 6, missed in two bits, and a
+    # 2 300 Hz session's largest room of fifteen frames
+    longs = [
+        GrantFrame(GrantKind.HEADER, 41, count=2, n=15, wish=True, missed=2, fast=True),
+        GrantFrame(GrantKind.ANSWER, 42, count=15, n=15, wish=True, missed=0, fast=True),
+        GrantFrame(GrantKind.HEADER, 43, count=15, n=12, missed=3, fast=True),
+        GrantFrame(GrantKind.ANSWER, 44, count=1, n=16, wish=False, missed=1, fast=True),
+    ]
+    for frame, long in [(f, False) for f in cases] + [(f, True) for f in longs]:
         encoded = frame.encode()
-        decoded = GrantFrame.decode(encoded, fast=frame.fast)
+        decoded = GrantFrame.decode(encoded, fast=frame.fast, long=long)
         out.append(
             {
                 "kind": frame.kind.name,
@@ -394,6 +402,8 @@ def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
                 "n": frame.n,
                 "wide": frame.wide,
                 "fast": frame.fast,
+                "wish": frame.wish,
+                "long": long,
                 "encoded": encoded.hex(),
                 "decoded": {
                     "kind": decoded.kind.name,
@@ -412,6 +422,7 @@ def grant_frame_cases() -> list[dict]:  # type: ignore[type-arg]
                     "missed": decoded.missed,
                     "n": decoded.n,
                     "fast": decoded.fast,
+                    "wish": decoded.wish,
                 },
                 "received": [decoded.received(q) for q in range(0, 256, 13)]
                 + [decoded.received((decoded.base + d) % 256) for d in range(17)],

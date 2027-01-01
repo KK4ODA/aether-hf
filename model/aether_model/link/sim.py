@@ -210,6 +210,7 @@ class TwoStationSim:
         others: Sequence[object] = (),
         hears: Callable[[int, int], bool] | None = None,
         link_snr: Callable[[int, int, float], float] | None = None,
+        doppler_hz: float | None = None,
     ) -> None:
         self.st = [_Station(a), _Station(b), *(_Station(cast("GrantedEngine", o)) for o in others)]
         self.hears = hears
@@ -218,6 +219,9 @@ class TwoStationSim:
         self.link_snr = link_snr
         """The SNR a station hears another at, at a time (receiver, sender, time), in place of
         :attr:`snr_db` and :attr:`snr_schedule`. Unset, every path is the one channel."""
+        self.doppler_hz = doppler_hz
+        """The Doppler pick a LONG OFDM data frame carries (ADR-0170), as the real receiver makes
+        it; unset, the pipe makes none and no station asks for the grid."""
         self.on_deliver = on_deliver
         """Called with (station, data, time) for every delivery to a station's program: a
         program that answers what it was handed, a moment later, with :meth:`send_at`."""
@@ -288,6 +292,13 @@ class TwoStationSim:
         Unset, every count is read as sent; drawn only when set, so a run without it is the
         run it always was."""
 
+    def _doppler(self, frame: TxFrame, floor: bool, control: bool) -> float | None:
+        """The Doppler pick of a LONG OFDM data frame: not a control, tone, dense or grid one."""
+        if self.doppler_hz is None or control or floor or frame.grid:
+            return None
+        common = self.st[0].engine.timing.common_modes
+        return self.doppler_hz if common is None or frame.mode < common else None
+
     def _synthetic_frame(
         self, frame: TxFrame, snr_db: float, t_start: float, t_end: float
     ) -> SoftFrame | None:
@@ -318,6 +329,7 @@ class TwoStationSim:
             _draw=self.rng.random(),
             floor=floor,
             grid=frame.grid,
+            doppler_hz=self._doppler(frame, floor, control),
             _decode_snr_db=decode_snr_db,
             _threshold=threshold,
             _judge_snr_db=judge_snr_db,

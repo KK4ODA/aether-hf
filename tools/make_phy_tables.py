@@ -35,6 +35,7 @@ from aether_model.frame.modes import (
     TONE_FAST,
     TONE_NARROW,
     TONE_NUMEROLOGY,
+    TONE_REPLY,
     WIDE,
     AirInterface,
     ToneKind,
@@ -43,6 +44,7 @@ from aether_model.phy import tone
 from aether_model.phy.ofdm import PILOT_ROOT, carrier_map, zadoff_chu
 from aether_model.phy.preamble import (
     DENSE_CHIP_SEED,
+    GRID_CHIP_SEED,
     MODE_CHIP_SEED,
     N_RV,
     SC_SEEDS,
@@ -77,6 +79,8 @@ def waveform_block(air: AirInterface) -> dict[str, object]:
 
     # the dense layout's (ADR-0164): one pilot symbol long, by rv * modes + mode
     dense = [pack_signs(s) for s in pre.dense_sequences]
+    # the grid twins' (ADR-0170): two pilot symbols long, by rv * twins + twin
+    grid = [pack_signs(s) for s in pre.grid_sequences]
 
     return {
         "bandwidth_hz": params.bandwidth.hz,
@@ -92,6 +96,10 @@ def waveform_block(air: AirInterface) -> dict[str, object]:
         "mode_chips": chip_table,
         "dense_modes": len(air.dense_modes),
         "dense_chips": dense,
+        "grid_twins": [[m.index, m.modulation.name, str(m.code_rate)] for m in air.grid_twins],
+        "grid_modes": list(air.grid_modes),
+        "top_rungs": air.top_rungs,
+        "grid_chips": grid,
         "control_mode_index": air.control_mode_index,
         # the ladder (ADR-0013, ADR-0014, ADR-0015): the tone kinds, then these OFDM modes
         "tone_data": [k.name for k in air.tone_data],
@@ -103,6 +111,9 @@ def waveform_block(air: AirInterface) -> dict[str, object]:
                 "preamble_symbols": layout.preamble_symbols,
                 "pilot_smoothing": layout.pilot_smoothing,
                 "dense": layout.dense,
+                "comb": layout.comb,
+                "step": layout.step or layout.comb // 2,
+                "plain": layout.plain,
             }
             for layout in air.layouts
         ],
@@ -141,6 +152,7 @@ def tone_block() -> dict[str, object]:
         "sync_symbols": SYNC_SYMBOLS,
         "sync_patterns": [list(p) for p in SYNC_PATTERNS],
         "control": tone_kind(TONE_CONTROL),
+        "reply": tone_kind(TONE_REPLY),
         "data": [tone_kind(k) for k in TONE_DATA],
         "fast": [tone_kind(k) for k in TONE_FAST],
         "narrow": [tone_kind(k) for k in TONE_NARROW],
@@ -182,6 +194,7 @@ def main() -> int:
             },
             "mode_chips": MODE_CHIP_SEED,
             "dense_chips": DENSE_CHIP_SEED,
+            "grid_chips": GRID_CHIP_SEED,
         },
         "n_rv": N_RV,
         "pilot_root": PILOT_ROOT,
