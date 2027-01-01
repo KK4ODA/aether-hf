@@ -1,9 +1,10 @@
 """The call (ADR-0126, link protocol 13): each try the connect request, chosen by what was heard,
-``call_tries`` of them with a silent pause before the last, answered by a short control-frame
-acceptance."""
+``call_tries`` of them one after another (ADR-0171: no pause before the last), answered by a
+short control-frame acceptance."""
 
 from __future__ import annotations
 
+import itertools
 from types import SimpleNamespace
 
 import pytest
@@ -23,22 +24,20 @@ from aether_model.link.harness import bandwidth_capabilities, phy_timing
 from aether_model.link.phy import Container, TxFrame
 from aether_model.link.sim import TwoStationSim, control_thresholds_for
 
-PAUSE_S = 15.0
-
 
 def _pair(
     air: AirInterface,
     snr_db: float,
     *,
     seed: int = 17,
-    pause_s: float = PAUSE_S,
+    tries: int = 2,
     quick: int = QUICK_FIRST_TRIES,
 ) -> tuple[GrantedEngine, GrantedEngine, TwoStationSim]:
     timing = phy_timing(air.params)
 
     def config() -> GrantConfig:
         cfg = GrantConfig(max_mode=air.n_rungs - 1, capabilities=bandwidth_capabilities(air.params))
-        cfg.call_pause_s = pause_s
+        cfg.call_tries = tries
         cfg.quick_first_tries = quick
         return cfg
 
@@ -106,31 +105,38 @@ def test_a_call_connects_and_the_called_station_knows_who_called(
 
 @pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
 @pytest.mark.parametrize("heard", [None, 15.0, -14.0], ids=["unheard", "strong", "weak"])
-def test_a_call_nobody_hears_holds_the_channel_30_s_at_most(
-    air: AirInterface, heard: float | None
+@pytest.mark.parametrize("tries", [2, 6])
+def test_a_call_nobody_hears_leaves_no_long_silence(
+    air: AirInterface, heard: float | None, tries: int
 ) -> None:
-    """ADR-0126 §7.2, R1′: the pause before the last try is silence, not channel time; §9: it
-    has a random part of up to that try's length on top of its 15 s; §10: the last try grants
-    the top gap level, so its listening is that level (2 s) longer. ADR-0169: a call to a station
-    not heard lately starts with quick tries, and holds the channel 30 s at most."""
-    a, b, sim = _pair(air, -60.0)
+    """ADR-0171: each try follows the one before once its acceptance's slot has closed, with no
+    pause before the last (ADR-0126 §7's pause made the longest silence of a call 22 to 24 s).
+    The longest silence is an acceptance's slot and the wait after it, 7 s at most; §10: the last
+    try still grants the top gap level."""
+    a, b, sim = _pair(air, -60.0, tries=tries)
     a.connect("KK4XYZ", heard_db=heard)
-    t, pause = 0.0, 0.0
+    t = 0.0
     while a.state is State.CONNECTING:
         t += 0.1
         sim.run(until=t)
-        if a._connect_tries == len(a._call_plan) - 1:
-            pause = a._call_jitter
-    last_try = a._try_s(a._call_plan[-1])
-    assert PAUSE_S <= pause <= PAUSE_S + last_try
-    assert t <= 30.0 + PAUSE_S + last_try
-    assert t - pause <= (34.0 if heard is None else 24.5)
     assert b.state is State.IDLE
     assert sim.radiated(1) == []
-    tries = sim.radiated(0)
-    assert len(tries) == len(a._call_plan)
-    # the last try waits the pause after the one before it has stopped listening
-    assert tries[-1][0] - tries[-2][1] >= pause
+    sent = sim.radiated(0)
+    assert len(sent) == len(a._call_plan)
+    silences = [nxt[0] - end for (_, end), nxt in itertools.pairwise(sent)]
+    assert max(silences) <= 7.0
+    if tries == 2:
+        # §3: each gap's random part, 1.5 s at most
+        drawn = a.cfg.call_jitter_s * (len(a._call_plan) - 1)
+        assert t <= (31.0 if heard is None else 21.5) + drawn
+
+
+def test_a_call_makes_six_tries_by_default() -> None:
+    """ADR-0171: **Call tries** is 6 unless the operator sets another."""
+    assert GrantConfig().call_tries == 6
+    a, _, _ = _pair(WIDE, 15.0, tries=GrantConfig().call_tries)
+    a.connect("KK4XYZ")
+    assert a._call_plan == "C" * QUICK_FIRST_TRIES + "H" * 6
 
 
 @pytest.mark.parametrize(("snr_db", "floor"), [(15.0, False), (-2.0, True)])
@@ -237,21 +243,6 @@ def test_a_quick_try_heard_again_is_still_answered_in_ofdm() -> None:
     answers = sim.radiated(1)
     assert len(answers) >= 2
     assert all(end - start == pytest.approx(ofdm, abs=1e-6) for start, end in answers[:2])
-
-
-def test_two_callers_draw_their_pauses_apart() -> None:
-    """ADR-0126 §9: the random part comes from each engine's own draws."""
-    pauses = set()
-    for seed in (1, 2, 3, 4):
-        a, _, sim = _pair(WIDE, -60.0, seed=seed)
-        a.connect("KK4XYZ")
-        t = 0.0
-        while a._connect_tries < len(a._call_plan) - 1 or "connect" not in a._deadlines:
-            t += 0.1
-            sim.run(until=t)
-        pauses.add(round(a._call_jitter, 3))
-        assert PAUSE_S <= a._call_jitter <= PAUSE_S + a._try_s("H")
-    assert len(pauses) == 4
 
 
 @pytest.mark.parametrize(("caller", "called"), [(True, False), (False, True), (True, True)])

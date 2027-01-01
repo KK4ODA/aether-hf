@@ -1,7 +1,7 @@
 # Calls without the long silence: harness results
 
 Status: results, 2027-01-01. Plan and pass lines: `04-plan-silences.md` (agreed with the author
-before any run). Nothing here is shipped.
+before any run). R was built as ADR-0171 (see *Outcome*).
 
 ## Verdict
 
@@ -75,3 +75,8 @@ the result, the rule is fixed here before the fresh draws are read: the fresh 20
 (`--variant 1`, seeds + 1000) are pooled with the first 20 for both today and R, and R passes
 the cell if it connects at least today's count less 4 of the 40 (the same 10 % allowance as
 S4's 2 of 20). Both the first and the fresh 20 are reported whichever way it goes.
+
+## Outcome
+
+The rerun was not made. The author chose R as it stood ("build R, no more testing"), with six
+tries by default and a random part in each gap, and it was built as ADR-0171.

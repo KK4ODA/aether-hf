@@ -1097,6 +1097,97 @@ def fig_test() -> Plate:
 
 
 # ------------------------------------------------------------------------------------------------
+# How a call goes: its tries in time, by how well the station called was heard
+# ------------------------------------------------------------------------------------------------
+
+
+@figure("calls")
+def fig_calls() -> Plate:
+    from aether_model.frame.modes import WIDE
+    from aether_model.link.granted import GrantConfig, GrantedEngine
+    from aether_model.link.harness import bandwidth_capabilities, phy_timing
+
+    cfg = GrantConfig(
+        max_mode=WIDE.n_rungs - 1,
+        capabilities=bandwidth_capabilities(WIDE.params),
+        call_jitter_s=0.0,
+    )
+    engine = GrantedEngine("W4ODA", phy_timing(WIDE.params), cfg, seed=1)
+    quick = engine._try_s("C")
+    rows = [
+        ("Not heard lately", engine._plan_for(None, cfg.call_tries), False),
+        ("Heard strong", engine._plan_for(15.0, cfg.call_tries), False),
+        ("Heard weak", engine._plan_for(-14.0, cfg.call_tries), False),
+        ("Before, two tries", engine._plan_for(None, 2), True),
+    ]
+    f = Plate(1000, 352, "The tries of a call in time, by how well the station called was heard")
+    x0, w, span = 176.0, 800.0, 100.0
+
+    def px(t: float) -> float:
+        return x0 + t / span * w
+
+    top, pitch, bar = 28.0, 56.0, 22.0
+    ticks = [(px(t), f"{t:.0f} s") for t in range(0, 101, 10)]
+    f.axes((x0, top - 12, w, pitch * len(rows) + 4), ticks, [], xlabel="Time from Connect")
+    for i, (label, plan, paused) in enumerate(rows):
+        y = top + i * pitch
+        color = MUTED if paused else INK
+        f.text(x0 - 12, y + 16, label, size=13, weight=700, color=color, anchor="end")
+        starts = engine.call_offsets(plan, paused=paused)
+        for kind, start in zip(plan, starts, strict=True):
+            length = engine._try_s(kind)
+            opacity = 0.45 if paused else 1.0
+            if kind in "CH":
+                f.rect(px(start), y, px(quick) - x0, bar, TEAL, "none", rx=2, sw=0, opacity=opacity)
+            if kind in "SH":
+                tone = start + (quick if kind == "H" else 0.0)
+                f.rect(
+                    px(tone),
+                    y,
+                    px(start + length) - px(tone),
+                    bar,
+                    ORANGE,
+                    "none",
+                    rx=2,
+                    sw=0,
+                    opacity=opacity,
+                )
+        end = starts[-1] + engine._try_s(plan[-1])
+        f.text(px(end) + 8, y + 16, f"{len(plan)} tries, {end:.0f} s", size=12, color=MUTED)
+        if paused:
+            gap_at = starts[-2] + engine._try_s(plan[-2])
+            f.line(px(gap_at) + 4, y + bar / 2, px(starts[-1]) - 4, y + bar / 2, MUTED, 1.2, "4 4")
+            f.text(
+                (px(gap_at) + px(starts[-1])) / 2,
+                y - 4,
+                "the pause, now gone",
+                size=11.5,
+                color=MUTED,
+                anchor="middle",
+            )
+    y = top + len(rows) * pitch + 46
+    f.rect(24, y - 11, 22, 12, TEAL, "none", rx=2, sw=0)
+    f.text(54, y, f"quick try: the fast OFDM frame, {quick:.1f} s", size=12, color=MUTED)
+    f.rect(344, y - 11, 22, 12, ORANGE, "none", rx=2, sw=0)
+    f.text(
+        374,
+        y,
+        f"tone frame: reaches a weak station, {engine._try_s('S'):.1f} s",
+        size=12,
+        color=MUTED,
+    )
+    f.text(
+        24,
+        y + 24,
+        "Six tries, the default; each try waits only for its answer's slot. "
+        "The gaps vary by up to 1.5 s at random, so two callers drift apart.",
+        size=12,
+        color=MUTED,
+    )
+    return f
+
+
+# ------------------------------------------------------------------------------------------------
 # Every transmission is judged against the rules first
 # ------------------------------------------------------------------------------------------------
 

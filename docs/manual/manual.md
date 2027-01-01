@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.118.0 |
+| **Version** | 1.119.0 |
 | **Updated** | 2027-01-01 |
 | **Describes** | Aether 0.3.0-beta.47 |
 | **Licence** | CC BY 4.0 |
@@ -785,12 +785,13 @@ quiet leaves the signal inside the sound card's own noise.
   cap the link. The rules may hold it lower on some frequencies.
 - **Compress**: off by default. It compresses the whole session, so on a weak path one lost frame
   can spoil the rest. Use it only on a solid link.
-- **Call tries**: how many tries a call makes before it gives up: 2 (the default), 6, 8, 10 or
-  15. Two reach most stations and give the frequency back in about 50 s when nobody answers. A
-  call to a station you have not heard lately makes three quick tries first, which this setting
-  does not count. More
-  tries keep calling a weak or busy station longer, and hold the frequency longer: fifteen take
-  about three minutes. A call of six or more that four full tries at 2300 Hz have not had answered goes
+- **Call tries**: how many tries a call makes before it gives up: 2, 6 (the default), 8, 10 or
+  15. Six call for about a minute when nobody answers, 57 to 77 s by the plan ([Call](#call)
+  shows them); two give the frequency back in 15 to 27 s. A call to a station you have not heard
+  lately makes three quick tries first, which this setting does not count. More tries keep
+  calling a weak or busy station longer, and hold the frequency longer: fifteen take about two
+  and a half minutes. A station updated from an earlier version that had 2, the old default, now
+  has 6; another number stays. A call of six or more that four full tries at 2300 Hz have not had answered goes
   on at 500 Hz. An external program can set its own calls' tries with `RETRIES`, as linbpq does
   from its port's `RETRIES` line: up to 15, a larger count taken as 15. This setting then decides
   only the other calls.
@@ -1038,16 +1039,22 @@ frequency in the program.
 
 ### Call
 
+![Four rows of tries on a time line from 0 to 100 s. Not heard lately: three short quick tries, then six tries each a short OFDM frame and a long tone frame, ending at 77 s. Heard strong: three quick tries, then five tone tries, ending at 59 s. Heard weak: six tone tries, ending at 57 s. Before, faded: three quick tries, two full tries with a long dashed pause between them, ending at 49 s](fig/calls.svg)
+
+*Figure 23. The tries of a six-try call at 2300 Hz (500 Hz is the same), and the two-try call of earlier versions with its pause. Each gap varies by up to 1.5 s at random, so two stations that start calling together, as when both waited for a busy channel to clear, drift apart.*
+
 Type the other station's callsign, with its SSID if it uses one. Then:
 
-- **Connect**: call it and start a session. A call is two tries by default (**Call tries**, Setup
+- **Connect**: call it and start a session. A call is six tries by default (**Call tries**, Setup
   step 4), chosen by how well you last heard the station: when you have not heard it lately, three
   quick tries of the fast OFDM frame (about 3 s apart), then the tries of the OFDM frame and the
   robust tone frame together; quick tries first when you heard it strong,
   tone frames when you heard it weak. A 500 Hz call makes quick tries only to a station heard
-  running 500 Hz in the last 15 minutes: a 2300 Hz station cannot read them. The last try comes after a 15 to 21 s pause. If nobody
-  answers, the call ends in 40 to 50 s; press **Connect** again to call again. The quick tries
-  reach a gateway that scans its channels within seconds of its visit to yours.
+  running 500 Hz in the last 15 minutes: a 2300 Hz station cannot read them. Each try waits only
+  for the slot its answer would take, then the next goes: there is no long silence in a call.
+  If nobody answers, the default call ends in 57 to 77 s; press **Connect** again to call again.
+  The quick tries reach a gateway that scans its channels within seconds of its visit to yours,
+  and the tone tries reach a weak one.
 - **Disconnect**: send what is still queued, then close. It waits a minute at most; past that the
   session closes anyway. While it waits, the banner and the line under the buttons say how much is
   left and the seconds left: *Disconnecting from N2CALL: sending the last 1.2 kB (45 s at most).
@@ -1082,7 +1089,7 @@ Click the box's heading to open it.
 
 ![The Keying and drive box open: Key 1 s, Tuner tone, Set drive, the transmit level slider and the last transmit peak](screens/drive.png)
 
-*Figure 23. Keying and drive, open.*
+*Figure 24. Keying and drive, open.*
 
 - **Key 1 s**: keys the radio for one second with no audio, to check the keying. The Log then says
   whether the radio's receive audio changed while it was keyed. A radio that transmits goes quiet
@@ -1152,7 +1159,7 @@ session. The window has three parts:
 
 ![The chat window during an exercise: the striped EXERCISE bar naming the incident Ice storm and this station's tactical call SHELTER-2, the conversations on the left, and the conversation with W4ARES (EOC): a priority request answered Understood, a priority reply acknowledged by the operator at W4ARES, an ICS 213 form received by W4ARES's chat, and a message waiting for a session](screens/chat.png)
 
-*Figure 24. The chat window during an exercise.*
+*Figure 25. The chat window during an exercise.*
 
 
 - **Stations** on the left: **Find** filters the conversations, a callsign typed in the box with
@@ -1329,7 +1336,7 @@ the air should carry ([Reporting a problem](#29-reporting-a-problem)).
 
 ![The Status tab during a session: Link and Channel readings, the History chart with the speed, the Channel and activity chart, and the counters](screens/status.png)
 
-*Figure 25. The Status tab during a session.*
+*Figure 26. The Status tab during a session.*
 
 - **Link**: the mode, the SNR, the throughput and the session (who, and for how long). **Mode**
   has a row each way: **Sending**, the rung and frame of your data, and **Receiving**, the other
@@ -1365,7 +1372,7 @@ the air should carry ([Reporting a problem](#29-reporting-a-problem)).
 
 ![The Link card while your station sends and the other only answers: Receiving says Control, tone floor](screens/answering.png)
 
-*Figure 26. The Link card while the other station only answers.*
+*Figure 27. The Link card while the other station only answers.*
 
 What each reading means is in [What the readings mean](#27-what-the-readings-mean).
 
@@ -1373,7 +1380,7 @@ What each reading means is in [What the readings mean](#27-what-the-readings-mea
 
 ![The Stations tab: the stations heard, with their bandwidth, and the sessions with each](screens/stations.png)
 
-*Figure 27. The stations heard, and the sessions.*
+*Figure 28. The stations heard, and the sessions.*
 
 - **Stations heard**: every station whose frame carried a callsign (a beacon, a call, a probe, an
   answer, a KISS frame, or the other end of a session), one line per callsign, the 200 most recent.
@@ -1394,7 +1401,7 @@ touched.
 
 ![The Diagnostics tab: the constellation, the spectrum with two red lines at the signal's edges, the waterfall, the receiver's readings and the frames table](screens/diagnostics.png)
 
-*Figure 28. Diagnostics: the signal as the receiver sees it.*
+*Figure 29. Diagnostics: the signal as the receiver sees it.*
 
 - **Signal analysis**: the constellation, the spectrum and the waterfall.
   - The **constellation** shows the last OFDM frame's points. A tone frame has none.
@@ -1427,7 +1434,7 @@ Compact and Mini, the small button after **Tune** does the same.
 
 ![The undocked signal window: constellation, spectrum and waterfall, with a Busy lamp and a Tune button](screens/signal.png)
 
-*Figure 29. The signal window, undocked.*
+*Figure 30. The signal window, undocked.*
 
 - It has its own **Full** (the whole card), **Compact** (the spectrum and the waterfall) and
   **Mini** (the waterfall alone, with a frequency scale, for a corner of the screen while another
@@ -1441,7 +1448,7 @@ Compact and Mini, the small button after **Tune** does the same.
 
 ![The Log tab: one entry a line, with tags and filters](screens/log.png)
 
-*Figure 30. The Log tab.*
+*Figure 31. The Log tab.*
 
 The **Log** is everything the modem and the window reported since the window opened, newest last,
 one entry a line. Hold the mouse over a line for the whole of it. Filters: *All*, *Problems*,
@@ -1478,7 +1485,7 @@ nothing you typed in Send or Received is included.
 
 ![The Send files form, set to send my files to the Aether project: which station, how far back, and whether to include the audio](screens/share.png)
 
-*Figure 31. Send files: one zip of your logs and recordings.*
+*Figure 32. Send files: one zip of your logs and recordings.*
 
 Choose what to do:
 
@@ -1499,7 +1506,7 @@ that offer them: RadioPost and RadioPost Gateway do (`radiopost.log`, `gateway.l
 
 ![The Help tab: About with the version and folders, and short guides](screens/help.png)
 
-*Figure 32. The Help tab.*
+*Figure 33. The Help tab.*
 
 - **About** shows the version, the modem, the update channel and the latest release, and where
   this station keeps its settings, logs and recordings.
@@ -1533,7 +1540,7 @@ without the log.
 
 ![Report a problem: the station's setup and the Log tab's last lines, before GitHub opens](screens/report.png)
 
-*Figure 33. Report a problem.*
+*Figure 34. Report a problem.*
 
 A report on GitHub is public, and sending it needs a free GitHub account. A link cannot carry a
 recording or the full logs: send those with **Log › Send files… › Send my files to the Aether
@@ -1579,7 +1586,7 @@ You do not need this to operate, but it explains what you see on the lamps and i
 
 ![Two lanes over time: N1CALL calls on the tone floor, N2CALL accepts; N1CALL sends a header and data, N2CALL answers in its slot; at the end each says goodbye and the Morse IDs come last](fig/session.svg)
 
-*Figure 34. A session, transmission by transmission.*
+*Figure 35. A session, transmission by transmission.*
 
 - **The call** goes on the tone floor, which gets through the weakest paths. If it is not
   answered, Aether calls again. The called station accepts it.
@@ -1601,7 +1608,7 @@ the fast ones need a clean path.
 
 ![A chart of data rate against the signal each rung needs, for both bandwidths: the tone rungs on the left under the noise, the OFDM rungs climbing to the right](fig/ladder.svg)
 
-*Figure 35. Every rung's data rate against the signal it needs.*
+*Figure 36. Every rung's data rate against the signal it needs.*
 
 - The **SNR it needs** is where nine frames in ten get through on a steady path, in a 3 kHz noise
   bandwidth. A fading path needs several decibels more.
@@ -1685,7 +1692,7 @@ The tables below are made from the modem's own figures every time the manual is 
 
 ![Two strips over the radio's audio from 0 to 3500 Hz: the 2300 Hz signal fills most of a 2.4 kHz SSB filter, the 500 Hz signal sits in its middle](fig/bandwidth.svg)
 
-*Figure 36. Where Aether's two signals sit in the radio's audio.*
+*Figure 37. Where Aether's two signals sit in the radio's audio.*
 
 - **2300 Hz** carries the most data: use it for Winlink and Pat, and whenever both stations can.
   It needs a receive filter 2.4 kHz or wider, centred.
@@ -1696,8 +1703,9 @@ The tables below are made from the modem's own figures every time the manual is 
   500 Hz moves there first. A call of six or more tries (**Call tries**, Setup step 4) that four
   full tries at 2300 Hz have not had answered goes on at 500 Hz, to a station not known to run
   2300 Hz (the three quick tries do not count).
-  With the default two tries it stays at 2300 Hz: a station running 500 Hz hears the call and
-  tells its operator, and a probe tells you the bandwidth it runs.
+  With the default six tries a call to a station that may run 500 Hz goes on at 500 Hz for its
+  last two tries; a call of two tries stays at 2300 Hz, and a station running 500 Hz hears it and
+  tells its operator. A probe tells you the bandwidth a station runs.
 - **The Stations tab's Hz column** shows what your station remembers of each station. A probe's
   answer says the bandwidth a station really runs.
 - **An external program's bandwidth wins.** With External programs on, the program's `BW` command sets the
@@ -1732,7 +1740,7 @@ press **Test session**. The other station only has to be listening.
 
 ![Six steps in a row: probe, call, message, file, ladder, disconnect, over a time bar of about five minutes](fig/test.svg)
 
-*Figure 37. The six steps of a Test session.*
+*Figure 38. The six steps of a Test session.*
 
 1. **Probe.** If you probed the same station on the same dial in the last minute and were answered,
    that probe counts and no new one goes.
@@ -1747,7 +1755,7 @@ press **Test session**. The other station only has to be listening.
 
 ![The Session tab during a Test session: the progress bar, the step, and the rung under test](screens/session-test.png)
 
-*Figure 38. A Test session in progress.*
+*Figure 39. A Test session in progress.*
 
 The message and file go first, so the speeds the Test reports are the speeds you would get. It
 takes about five minutes and stops itself at ten. If you wait for a clear channel, the probe and the
@@ -1760,7 +1768,7 @@ bandwidths: the Test then runs at 500 Hz. The result is saved as two files endin
 
 ![A transmission goes to the rules check (licence class, band segment, both edges of the signal, control, its width); legal, the radio is keyed; not allowed, nothing goes out and the badge says why](fig/rules.svg)
 
-*Figure 39. Every transmission is judged against the rules before the radio is keyed.*
+*Figure 40. Every transmission is judged against the rules before the radio is keyed.*
 
 With *United States — FCC Part 97* chosen in Setup step 1, Aether judges every transmission before
 it keys the radio: your licence class, the band segment at the dial, both edges of the signal, the
@@ -1805,7 +1813,7 @@ Programs reach Aether through ports on the same computer. Each kind has its own.
 
 ![Aether's window and RadioPost on the control port 8515; Winlink Express, Pat, VarAC and RMS Trimode on the external programs port 8300 and 8301; packet programs on the KISS port 8100; all into the modem, then the radio](fig/programs.svg)
 
-*Figure 40. The programs that use Aether and the ports they connect to.*
+*Figure 41. The programs that use Aether and the ports they connect to.*
 
 | Port | What it is | Who uses it |
 |---|---|---|
@@ -1911,7 +1919,7 @@ stay as they are, and VARA HF stays one click away.
 
 ![Setup with the offer under the header, VarAC is on this computer, with Set up and ×; step 5 ends with the VarAC row (its folder, the profile to copy and Set up) and the VarAC profile row, not set up](screens/varac.png)
 
-*Figure 41. The offer to set VarAC up, and Setup step 5's VarAC rows.*
+*Figure 42. The offer to set VarAC up, and Setup step 5's VarAC rows.*
 
 1. Install Aether and do Setup steps 1 to 3 as usual: callsign, sound card, receive level.
 2. A banner says VarAC is on this computer. Press **Set up** (or use Setup step 5, **VarAC**).
@@ -1971,11 +1979,11 @@ says what will change before anything does. Untick the row to go back to VARA.
 
 ![Setup step 5's Winlink programs: Find, Add folder, and a table of four installs. Winlink Express in C:\RMS Express, set up for N1CALL and N2CALL, is ticked: set up for Aether, keyed by Winlink Express. A test copy of Winlink Express in D:\Radio\WLE test pointing at port 8310, and the RMS Trimode gateway N1CALL-1 are not ticked, each with a Keying list naming the program. RMS Packet's VARA FM channel and packet port for N1CALL-10 cannot be ticked](screens/hostapps.png)
 
-*Figure 42. Winlink's programs found. Winlink Express in C:\RMS Express is set up for Aether.*
+*Figure 43. Winlink's programs found. Winlink Express in C:\RMS Express is set up for Aether.*
 
 ![The window for the test copy of Winlink Express in D:\Radio\WLE test: an amber warning that Winlink Express's settings in that folder will change and the file is kept as RMS Express.ini.aether.bak; In Winlink Express, Auto Launch Vara True to False; the Aether profile Winlink Express WLE test with its callsign N1CALL, External programs on, bandwidth 2300 Hz, external programs port 8310, keyed by Winlink Express, sideband USB, and two notes; Switch to it now and set the dial to 7.082 MHz, ticked; the buttons Set up, Make a copy first and Cancel; and a line saying a copy goes to D:\Radio\WLE test Aether](screens/hostapps-setup.png)
 
-*Figure 43. What setting up the test copy will change.*
+*Figure 44. What setting up the test copy will change.*
 
 1. Setup step 5, **Winlink programs**. The list fills by itself when the window opens: one row per
    install, with the program, its callsigns (the one in use first), the version, whether it is
@@ -1994,7 +2002,7 @@ says what will change before anything does. Untick the row to go back to VARA.
      its radio is set to *Manual* too, because only one program can hold a port. The program then
      no longer tunes the radio, and a Trimode gateway no longer scans.
    - **as it is**: the program keys by VOX or controls no radio, and Aether's keying is left alone.
-3. Tick the row. A window shows what will happen ([Figure 43](#finding-winlinks-programs)):
+3. Tick the row. A window shows what will happen ([Figure 44](#finding-winlinks-programs)):
    - **In** *the program*: each of its settings Aether will change, as it is and as it will be.
      *Nothing to change* means it reaches Aether as it is.
    - **Aether profile** *name*: what the profile holds. It is named for the program and the
@@ -2038,7 +2046,7 @@ screen by screen.
 
 ![Two rows. Winlink: your station with Winlink Express and Aether, by radio to a gateway with RMS Trimode and Aether, then the Internet to Winlink's servers. RadioPost: your station with RadioPost and Aether, by radio to RadioPost Gateway and Aether, then the Internet to your post office](fig/mail.svg)
 
-*Figure 44. Mail by radio, through a gateway: Winlink above, RadioPost below.*
+*Figure 45. Mail by radio, through a gateway: Winlink above, RadioPost below.*
 
 An Aether gateway runs RMS Trimode beside Aether; a station in the field runs Winlink Express with
 Aether. Set the gateway's Aether to *Automatic* control (Setup step 1) when nobody is at its radio.
@@ -2303,7 +2311,7 @@ the two stations setting their own levels. This is one path on one evening, not 
 
 ![Aether FM as planned: simplex between two FM radios through the voice path or a 9600 data port; the far station measuring your level and telling you; through a repeater, off by default; and packet radio](fig/fm.svg)
 
-*Figure 45. Aether FM as planned.*
+*Figure 46. Aether FM as planned.*
 
 What has been decided:
 
@@ -2438,7 +2446,7 @@ frames at a good SNR, check the receive level, the drive and the receive filter.
 
 ![Three panels: the radio's filter passing all of Aether's signal; a filter moved down that cuts the top; a filter moved up that cuts the bottom, with the knob to turn for each](fig/filter.svg)
 
-*Figure 46. When the radio's receive filter cuts the signal.*
+*Figure 47. When the radio's receive filter cuts the signal.*
 
 **Checking the radio's receive filter.** Open the Diagnostics tab and look at the waterfall. The red lines
 are the edges of Aether's signal, and the band's noise should look even between them. Aether does not
@@ -2779,3 +2787,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.116.0 | 2027-01-01 | [The rungs](#16-speeds-the-rungs) for link protocol 14 (ADR-0170): two rungs at the top of the 500 Hz ladder, the layout with fewer pilots on a steady path, and rungs 17 to 19 at 2300 Hz never asked for, since every station that connects has the dense rungs. |
 | 1.117.0 | 2027-01-01 | [The header](#the-header) and [Banners](#banners): the rules badge says *TX disabled* in solid red when nothing may go out, *Scan refused* or *TX refused* outlined in red when a request was refused and the dial still transmits, and *TX limited* in amber; a red banner says it on every tab, in Compact and Mini too. The small views keep the header on one row and the chips whole, leaving out the port, the callsign and **Light** in turn. |
 | 1.118.0 | 2027-01-01 | [Radio dial](#radio-dial) and Setup's **Bandwidth**: a scan runs each channel at the bandwidth its program gives it, and the rules judge each dial at it (ADR-0129 §22); the header's *500 Hz · scan*. |
+| 1.119.0 | 2027-01-01 | [Call](#call)'s **Connect**, with a figure of a call's tries, and [Step 4](#step-4-modem-settings)'s **Call tries**: a call no longer pauses 15 to 21 s before its last try, each try goes as soon as its answer's slot is over, with a small random part, and **Call tries** is 6 by default (ADR-0171). A station that had 2 now has 6. |

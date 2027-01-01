@@ -225,8 +225,9 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         options: &["2", "6", "8", "10", "15"],
-        why: "two tries reach most stations and give the channel back soon; the others call a \
-              weak or busy station longer (ADR-0126)",
+        why: "six tries call for about a minute and reach a scanning gateway or a weak station; \
+              two give the channel back soon; more call a weak or busy station longer \
+              (ADR-0126, ADR-0171)",
         ..rule("radio.call_tries")
     },
     Rule {

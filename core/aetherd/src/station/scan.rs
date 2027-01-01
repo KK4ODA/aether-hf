@@ -602,7 +602,7 @@ impl<P: Ptt> Station<P> {
         let linger_s = before + self.engine.call_deferral_s() + move_deaf_s();
         let longest_call = self
             .engine
-            .call_offsets(&[b'H'; aether_link::MAX_CALL_TRIES])
+            .call_offsets(&[b'H'; aether_link::MAX_CALL_TRIES], true)
             .last()
             .copied()
             .unwrap_or(0.0);
@@ -2410,11 +2410,13 @@ mod tests {
     #[test]
     fn a_call_asked_to_last_makes_the_tries_it_needs() {
         let (mut station, _) = scanning_station();
+        // two tries, fewer than a 54 s call needs (six without a pause nearly fill it)
+        station.engine.set_call_tries(2);
         station
             .connect_keeping("KK4XYZ", None, false, Some(54.0), None)
             .expect("idle");
         let want = station.engine().tries_lasting(Some(54.0), None, None);
-        assert!(want > station.config.link.call_tries);
+        assert!(want > 2, "{want}");
         assert_eq!(
             station.engine().call_plan().len(),
             station.engine().call_quick_tries() + want

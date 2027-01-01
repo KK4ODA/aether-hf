@@ -44,18 +44,15 @@ def _pair(
 
 def _call_nobody_answers(
     a: GrantedEngine, sim: TwoStationSim, heard: float | None, call_s: float | None = None
-) -> tuple[list[float], float]:
-    """Each try's start on the air, and the pause's random part as the engine drew it."""
+) -> list[float]:
+    """Each try's start on the air."""
     first = len(sim.radiated(0))
     a.connect("KK4XYZ", heard_db=heard, call_s=call_s)
-    t, jitter = sim.t, 0.0
+    t = sim.t
     while a.state is not State.IDLE and t < sim.t + 400.0:
         t += 0.05
         sim.run(until=t)
-        if a._connect_tries == len(a._call_plan) - 1:
-            jitter = a._call_jitter
-    starts = [s for s, _ in sim.radiated(0)[first:]]
-    return starts, jitter
+    return [s for s, _ in sim.radiated(0)[first:]]
 
 
 @pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
@@ -64,19 +61,40 @@ def _call_nobody_answers(
 def test_the_offsets_are_the_tries_the_engine_makes(
     air: AirInterface, heard: str, tries: int
 ) -> None:
-    """Every gap before the pause to a microsecond; the pause's, which has a random part of up
-    to the last try's length, at most the offset's (its longest) and at least that less the
-    random part's room."""
-    a, _, sim = _pair(air, call_tries=tries, turnaround_s=0.2, answer_gap_s=0.4)
-    starts, jitter = _call_nobody_answers(a, sim, HEARD[heard])
+    """Every gap is the offsets' to a microsecond without the tries' random parts, no pause before
+    the last try (ADR-0171)."""
+    a, _, sim = _pair(air, call_tries=tries, turnaround_s=0.2, answer_gap_s=0.4, call_jitter_s=0.0)
+    starts = _call_nobody_answers(a, sim, HEARD[heard])
     want = a.call_offsets(a._call_plan)
     assert len(starts) == len(want) == len(a._call_plan)
     got = [s - starts[0] for s in starts]
-    assert got[:-1] == pytest.approx(want[:-1], abs=1e-6)
-    room = a._try_s(a._call_plan[-1])
-    pause = want[-1] - got[-2]
-    drawn = jitter - a.cfg.call_pause_s
-    assert got[-1] - got[-2] == pytest.approx(pause - room + drawn, abs=1e-6)
+    assert got == pytest.approx(want, abs=1e-6)
+    # an earlier version's call is the same but for its pause, at its longest
+    paused = a.call_offsets(a._call_plan, paused=True)
+    assert paused[:-1] == pytest.approx(want[:-1], abs=1e-9)
+    if len(want) > 1:
+        extra = a.cfg.call_pause_s + a._try_s(a._call_plan[-1])
+        assert paused[-1] - want[-1] == pytest.approx(extra, abs=1e-9)
+
+
+@pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
+@pytest.mark.parametrize("heard", list(HEARD))
+def test_a_try_goes_later_by_its_random_part_alone(air: AirInterface, heard: str) -> None:
+    """ADR-0171 §3: each gap is its offset's and at most ``call_jitter_s`` more, no gap longer
+    than the longest of any call without the pause, no silence longer than its longest."""
+    a, _, sim = _pair(air, call_tries=15, turnaround_s=0.2, answer_gap_s=0.4)
+    starts = _call_nobody_answers(a, sim, HEARD[heard])
+    plan = a._call_plan
+    want = [y - x for x, y in itertools.pairwise(a.call_offsets(plan))]
+    got = [y - x for x, y in itertools.pairwise(starts)]
+    longest_gap, longest_silence = a._jitter_room()
+    extra = [g - w for g, w in zip(got, want, strict=True)]
+    assert min(extra) >= -1e-6
+    assert max(extra) <= a.cfg.call_jitter_s + 1e-6
+    assert max(extra) > 0.1  # the random part is drawn
+    assert max(got) <= longest_gap + 1e-6
+    silences = [g - a._try_s(k) for g, k in zip(got, plan, strict=False)]
+    assert max(silences) <= longest_silence + 1e-6 <= 7.0
 
 
 def test_the_gaps_are_the_longest_of_every_call() -> None:
@@ -85,13 +103,14 @@ def test_the_gaps_are_the_longest_of_every_call() -> None:
     seen_before = seen = 0.0
     for n in range(2, MAX_CALL_TRIES + 1):
         for heard in HEARD.values():
-            starts = a.call_offsets(a._plan_for(heard, n))
+            starts = a.call_offsets(a._plan_for(heard, n), paused=True)
             gaps = [y - x for x, y in itertools.pairwise(starts)]
             seen = max(seen, *gaps)
             if len(gaps) > 1:
                 seen_before = max(seen_before, *gaps[:-1])
     assert (before, longest) == (seen_before, seen)
-    # a gap before the pause is a try and its slot; the pause's holds the 15 s silence
+    # a gap before the pause is a try and its slot; the pause's holds the 15 s silence: a
+    # scanning station lingers for an earlier version's caller (ADR-0171)
     assert before < a.cfg.call_pause_s < longest
 
 
@@ -103,7 +122,7 @@ def test_a_call_asked_to_last_makes_the_fewest_tries_that_do(call_s: float) -> N
     assert starts[-2] - starts[0] >= call_s
     fewer = a.call_offsets(a._plan_for(None, n - 1))
     assert n == a.cfg.call_tries or fewer[-2] - fewer[0] < call_s
-    tried, _ = _call_nobody_answers(a, sim, None, call_s=call_s)
+    tried = _call_nobody_answers(a, sim, None, call_s=call_s)
     assert len(tried) == QUICK_FIRST_TRIES + n  # ADR-0169: the quick tries come first
     assert tried[-2] - tried[0] >= call_s - 1e-6
 

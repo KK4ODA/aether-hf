@@ -369,21 +369,27 @@ pub struct GrantConfig {
     pub max_burst_s: Option<f64>,
     /// Silent slots in a row before a master gives the session up ("no response").
     pub max_retries: usize,
-    /// A call's tries (ADR-0126 §7.4, the operator's setting: 2, 6, 8, 10 or 15): that many
+    /// A call's tries (ADR-0126 §7.4, the operator's setting: 2, 6, 8, 10 or 15; 6 by default
+    /// since ADR-0171): that many
     /// both-ways tries when the station called was not heard lately, floor tries when it was
     /// heard weak; three quick tries and one fewer floor try when it was heard strong. Each try
     /// is the connect request in the robust OFDM data frame, tone-24 or both back to back
-    /// ([`GrantedEngine::connect_heard`]), with no random wait; the acceptance is a control frame
-    /// ([`AcceptFrame`]).
+    /// ([`GrantedEngine::connect_heard`]), the next after its acceptance's slot and a small
+    /// random part (ADR-0171); the acceptance is a control frame ([`AcceptFrame`]).
     pub call_tries: usize,
     /// The quick tries before the both-ways ones of a call to a station not heard lately
     /// (ADR-0169), [`QUICK_FIRST_TRIES`]. Tests of the both-ways try set it to 0.
     pub quick_first_tries: usize,
-    /// A call's silent pause before its plan's last try, so that two tries do not fall
-    /// in one slow fade (ADR-0126 §7), and a random part of up to that try's length on top, so
-    /// that two callers who met on one try seldom meet on the next (§9). The caller neither keys
-    /// nor holds a slot in it.
+    /// The silent pause a caller of an earlier version makes before its plan's last try
+    /// (ADR-0126 §7), a random part of up to that try's length on top (§9). This station makes
+    /// none (ADR-0171: its tries follow one another, each after its acceptance's slot); a
+    /// scanning station still lingers long enough for an earlier caller's pause
+    /// ([`GrantedEngine::call_gaps`]).
     pub call_pause_s: f64,
+    /// The most a call's next try goes later than its acceptance's slot allows, drawn at
+    /// random for each try (ADR-0171 §3), and never past the longest gap a scanning station
+    /// lingers for.
+    pub call_jitter_s: f64,
     /// A both-ways try is accepted in OFDM only when its OFDM part was read
     /// this much over the OFDM control frame's threshold, on the floor otherwise; a station last
     /// heard this much over it is called with quick tries first (ADR-0126 §2.2, §2.3).
@@ -546,9 +552,10 @@ impl Default for GrantConfig {
             max_data_frames: WIDE_MAX_DATA,
             max_burst_s: None,
             max_retries: 8,
-            call_tries: 2,
+            call_tries: 6,
             quick_first_tries: QUICK_FIRST_TRIES,
             call_pause_s: 15.0,
+            call_jitter_s: 1.5,
             call_answer_margin_db: 6.0,
             disc_retries: 3,
             disc_patience_exchanges: 2.0,
@@ -1107,7 +1114,14 @@ pub struct GrantedEngine {
     /// told the call is over instead (K3JSJ's bench, 2026-12-20: 141 s).
     withdrawn: Option<(u8, f64)>,
     leave_repeats: usize,
+    /// How much later than its slot's close the next try of a call goes (ADR-0171 §3).
     call_jitter: f64,
+    /// The gaps between the tries of the call under way as [`call_offsets`](Self::call_offsets)
+    /// has them.
+    call_gaps: Vec<f64>,
+    /// The longest gap between tries' starts and the longest silence between tries of any call
+    /// without the pause ([`jitter_room`](Self::jitter_room)), for the call under way.
+    call_room: (f64, f64),
     /// This station's closing identifier's length for the session under way or just ended:
     /// what its call or acceptance declared, so what the other station reckons with.
     my_ident_s: f64,
@@ -1451,6 +1465,8 @@ impl GrantedEngine {
             withdrawn: None,
             leave_repeats: 0,
             call_jitter: 0.0,
+            call_gaps: Vec::new(),
+            call_room: (0.0, 0.0),
             my_ident_s: 0.0,
             id_owed: 0.0,
             id_alone: false,
@@ -2145,6 +2161,9 @@ impl GrantedEngine {
         self.role = Role::None;
         self.connect_tries = 0;
         self.call_plan = self.plan_for(heard_db, Some(self.tries_lasting(call_s, heard_db, tries)));
+        let starts = self.call_offsets(&self.call_plan, false);
+        self.call_gaps = starts.windows(2).map(|w| w[1] - w[0]).collect();
+        self.call_room = self.jitter_room();
         self.left = None;
         self.withdrawn = None;
         self.deadlines.remove(Timer::Leave);
@@ -3767,23 +3786,53 @@ impl GrantedEngine {
         vec![b'S'; n]
     }
 
-    /// The silent pause before the plan's last try (ADR-0126 §7): `call_pause_s` and a uniform
-    /// part of up to that try's length (§9), so that two callers who met on one try seldom meet
-    /// the same way on the next.
-    fn pause_before_next(&mut self) -> f64 {
-        let tries = self.call_plan.len();
-        if tries > 1 && self.connect_tries == tries - 1 {
-            let last = self.try_s(self.call_plan[tries - 1]);
-            self.config.call_pause_s + self.rng.uniform(0.0, last)
-        } else {
-            0.0
+    /// A random part of the gap before the call's next try (ADR-0171 §3): uniform, up to
+    /// `call_jitter_s`, and never past the longest gap a scanning station lingers for
+    /// ([`call_gaps`](Self::call_gaps)), so that two callers who keyed together, as when both
+    /// waited for one busy channel to clear, drift apart over the tries. None after the last
+    /// try.
+    fn jitter_before_next(&mut self) -> f64 {
+        let Some(i) = self.connect_tries.checked_sub(1) else {
+            return 0.0;
+        };
+        let Some(&gap) = self.call_gaps.get(i) else {
+            return 0.0;
+        };
+        let silence = gap - self.try_s(self.call_plan[i]);
+        let (longest_gap, longest_silence) = self.call_room;
+        let room = self
+            .config
+            .call_jitter_s
+            .min(longest_gap - gap)
+            .min(longest_silence - silence);
+        self.rng.uniform(0.0, room.max(0.0))
+    }
+
+    /// Over every call this engine makes without the pause (each plan, 2 to
+    /// [`MAX_CALL_TRIES`] tries), the longest gap between two tries' starts and the longest
+    /// silence between a try's end and the next try's start: the bounds a try's random part
+    /// keeps within (ADR-0171 §3), so that no gap outlasts a scanning station's linger and no
+    /// silence is longer than the longest a call already has.
+    #[must_use]
+    pub fn jitter_room(&self) -> (f64, f64) {
+        let (mut longest_gap, mut longest_silence) = (0.0_f64, 0.0_f64);
+        for n in 2..=MAX_CALL_TRIES {
+            for heard in [None, Some(f64::INFINITY), Some(f64::NEG_INFINITY)] {
+                let plan = self.plan_for(heard, Some(n));
+                let starts = self.call_offsets(&plan, false);
+                for (&kind, w) in plan.iter().zip(starts.windows(2)) {
+                    longest_gap = longest_gap.max(w[1] - w[0]);
+                    longest_silence = longest_silence.max(w[1] - w[0] - self.try_s(kind));
+                }
+            }
         }
+        (longest_gap, longest_silence)
     }
 
     /// How many tries a call makes when its tries are to keep starting for at least `call_s`
     /// seconds (ADR-0129 §2.5): the fewest, from `call_tries` (or the call's own `tries`,
     /// ADR-0126 §12, which the caller keeps within 1 to [`MAX_CALL_TRIES`]) to
-    /// [`MAX_CALL_TRIES`], whose tries before the pause start that far apart, the first to
+    /// [`MAX_CALL_TRIES`], whose tries but the last start that far apart, the first to
     /// the last, in the plan `heard_db` chooses; `call_tries` with no `call_s`, and
     /// [`MAX_CALL_TRIES`] when even that many do not last so long.
     #[must_use]
@@ -3798,7 +3847,7 @@ impl GrantedEngine {
             return least;
         };
         for n in least..=MAX_CALL_TRIES {
-            let starts = self.call_offsets(&self.plan_for(heard_db, Some(n)));
+            let starts = self.call_offsets(&self.plan_for(heard_db, Some(n)), false);
             if starts.len() >= 2 && starts[starts.len() - 2] - starts[0] >= call_s - 1e-9 {
                 return n;
             }
@@ -3808,13 +3857,14 @@ impl GrantedEngine {
 
     /// When each try of a call of `plan` (`C`, `S` and `H` tries) starts, in seconds from the
     /// first's start, as this engine schedules a call nobody answers (ADR-0129 §2.3): each try's
-    /// frames from its own latency, the slot it grants its acceptance at the try's level, the
-    /// wait out of that slot as [`slot_close`](Self::slot_close) reckons it for a session that
-    /// has not begun, and before the last try the pause at its longest. What a scanning station
+    /// frames from its own latency, the slot it grants its acceptance at the try's level, and
+    /// the wait out of that slot as [`slot_close`](Self::slot_close) reckons it for a session
+    /// that has not begun. With `paused`, as a caller of an earlier version schedules it: before
+    /// the last try its pause at its longest (ADR-0126 §7, ADR-0171). What a scanning station
     /// derives its dwell and linger from ([`call_gaps`](Self::call_gaps)), and
     /// [`tries_lasting`](Self::tries_lasting).
     #[must_use]
-    pub fn call_offsets(&self, plan: &[u8]) -> Vec<f64> {
+    pub fn call_offsets(&self, plan: &[u8], paused: bool) -> Vec<f64> {
         let cfg = &self.config;
         let top = cfg.levels_s.len() - 1;
         let turnaround = self.declared_turnaround();
@@ -3836,7 +3886,7 @@ impl GrantedEngine {
             let grant = floors.iter().map(|&f| self.ctl_s(f)).fold(0.0, f64::max);
             let end_max = slot + grant + cfg.slack_s;
             let mut due = self.after(end_max, floors.contains(&true), wait);
-            if i + 2 == plan.len() {
+            if paused && i + 2 == plan.len() {
                 due += cfg.call_pause_s + self.try_s(plan[before_last]);
             }
             starts.push(due);
@@ -3844,16 +3894,18 @@ impl GrantedEngine {
         starts
     }
 
-    /// Over every call this engine makes — each plan, 2 to [`MAX_CALL_TRIES`] tries — the
-    /// longest gap between two tries' starts before the pause, and the longest of all (the
-    /// pause's, at its longest): a scanning station's dwell and linger before its own move's
-    /// deafness (ADR-0129 §2.3, rules 3 and 5).
+    /// Over every call a caller makes — each plan, 2 to [`MAX_CALL_TRIES`] tries, with the
+    /// pause before the last try an earlier version makes — the longest gap between two tries'
+    /// starts before the pause, and the longest of all (the pause's, at its longest): a scanning
+    /// station's dwell and linger before its own move's deafness (ADR-0129 §2.3, rules 3 and
+    /// 5). A station of this version calls without the pause (ADR-0171), but a gateway keeps
+    /// lingering for the callers that still make it.
     #[must_use]
     pub fn call_gaps(&self) -> (f64, f64) {
         let (mut before, mut longest) = (0.0_f64, 0.0_f64);
         for n in 2..=MAX_CALL_TRIES {
             for heard in [None, Some(f64::INFINITY), Some(f64::NEG_INFINITY)] {
-                let starts = self.call_offsets(&self.plan_for(heard, Some(n)));
+                let starts = self.call_offsets(&self.plan_for(heard, Some(n)), true);
                 let gaps: Vec<f64> = starts.windows(2).map(|w| w[1] - w[0]).collect();
                 if let Some((_, first)) = gaps.split_last() {
                     before = first.iter().copied().fold(before, f64::max);
@@ -3913,8 +3965,8 @@ impl GrantedEngine {
     /// A try of the call (ADR-0126 §7, §9): the connect request in a quick try (the robust
     /// OFDM data frame, an OFDM acceptance), a floor try (tone-24, a floor acceptance) or both
     /// back to back (either acceptance), the OFDM part stating one frame to follow; the slot
-    /// sized for the longest acceptance the try allows; no random wait after it, but the pause
-    /// before the last try.
+    /// sized for the longest acceptance the try allows; the next try after that slot and a small
+    /// random part, with no pause before the last (ADR-0171).
     fn send_connect(&mut self) {
         let Some(&kind) = self.call_plan.get(self.connect_tries) else {
             return;
@@ -3976,7 +4028,7 @@ impl GrantedEngine {
             _ => Families::both(),
         };
         self.connect_tries += 1;
-        self.call_jitter = self.pause_before_next();
+        self.call_jitter = self.jitter_before_next();
         let mut slot = Slot::new(
             SlotKind::Connect,
             self.timing.call_lead_s + families.max_of(|f| self.ctl_s(f)),

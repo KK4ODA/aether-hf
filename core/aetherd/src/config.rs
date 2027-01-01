@@ -484,7 +484,7 @@ fn default_busy_threshold() -> f64 {
 }
 
 const fn default_call_tries() -> u32 {
-    2
+    6
 }
 
 fn default_max_mode() -> usize {
@@ -1142,7 +1142,7 @@ pub struct Config {
 /// step that changes nothing) so that version starts from the copy kept before the file was
 /// brought forward, and the shell's restore puts that copy back (beta.57), rather than the
 /// station refusing to start.
-pub const SCHEMA_VERSION: u32 = 24;
+pub const SCHEMA_VERSION: u32 = 25;
 
 /// The version a file is when it does not say: the first one shipped.
 pub(crate) const fn first_schema() -> u32 {
@@ -1178,6 +1178,7 @@ pub const MIGRATIONS: &[Migration] = &[
     agw_port,
     serial_invert,
     narrow_grid_rungs,
+    six_call_tries,
 ];
 
 /// Schema 1 → 2, the tone floor (ADR-0013): `radio.max_mode` numbers the rungs of the air's
@@ -1396,6 +1397,19 @@ fn narrow_grid_rungs(table: &mut toml::Table) {
         && *mode == 14
     {
         *mode = 16;
+    }
+}
+
+/// Schema 24 → 25, six tries by default (ADR-0171): a call no longer pauses before its last try,
+/// so six tries take about as long as two did with the pause, and 6 is the new default. A file
+/// that names 2, the old default, gets 6: Setup writes every setting, so a file saying 2 is
+/// nearly always a station that never chose. Any other number was chosen and stays.
+fn six_call_tries(table: &mut toml::Table) {
+    if let Some(toml::Value::Table(radio)) = table.get_mut("radio")
+        && let Some(toml::Value::Integer(tries)) = radio.get_mut("call_tries")
+        && *tries == 2
+    {
+        *tries = 6;
     }
 }
 
@@ -2133,7 +2147,7 @@ pub const EXAMPLE: &str = r#"# Aether HF station configuration.
 # station on the default sound card, which is a good way to listen before transmitting.
 
 # The shape of this file. Leave it: a newer aetherd uses it to bring the file forward.
-schema_version = 24
+schema_version = 25
 
 # Up to nine characters of letters, digits, - and /: an SSID (KK4ODA-1) or a suffix
 # (KK4ODA/P) is part of it. A host program that names its own callsign is answered to too.
@@ -2207,10 +2221,11 @@ answer_only = false
 # waits that long before answering. 0 for a radio keyed by CAT, a serial line or a host program;
 # with VOX, the delay time plus 100. Up to 1500.
 turnaround_ms = 0
-# How many tries a call makes before it gives up: 2, 6, 8, 10 or 15. Two reach most stations and
-# give the channel back in about 40 s when nobody answers; more tries keep calling a weak or busy
-# station longer, and hold the channel longer.
-call_tries = 2
+# How many tries a call makes before it gives up: 2, 6, 8, 10 or 15. Six call for about a
+# minute when nobody answers (a call to a station not heard lately opens with three quick tries
+# as well, about 77 s); two give the channel back in about 15-27 s. A call of more than four goes
+# on at 500 Hz after four unanswered at 2300 Hz.
+call_tries = 6
 # The least time between the end of another station's frames and this station transmitting, in
 # milliseconds, for a station keyed by VOX that has not set its own turnaround: 500-800 suits
 # a SignaLink. 0 waits for nothing more than the other station says it needs.
@@ -2842,6 +2857,22 @@ mod tests {
             "the temporary file was left behind"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_with_the_old_default_of_two_tries_gets_six() {
+        // schema 24 → 25 (ADR-0171): 2 was the default, now 6; another number was chosen
+        let read = |text: &str| {
+            Config::parse_migrating(text)
+                .expect("parse")
+                .0
+                .radio
+                .call_tries
+        };
+        let head = "schema_version = 24\ncallsign = \"W4ODA\"\n[radio]\n";
+        assert_eq!(read(&format!("{head}call_tries = 2\n")), 6);
+        assert_eq!(read(&format!("{head}call_tries = 10\n")), 10);
+        assert_eq!(read(head), 6);
     }
 
     #[test]

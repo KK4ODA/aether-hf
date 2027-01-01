@@ -481,7 +481,7 @@ def test_a_call_reaches_a_station_that_decodes_late(air: str) -> None:
     OFDM part is decoded while its floor part is still on the air. The quick tries before it
     (ADR-0169) miss the slot as a floor try does."""
     for heard, tries in ((-14.0, 2), (None, QUICK_FIRST_TRIES + 1)):
-        a, b = _pair(AIRS[air], latency=KEY_S)
+        a, b = _pair(AIRS[air], latency=KEY_S, call_tries=2)
 
         def latency(rx: int, frame: TxFrame, _end: float) -> float:
             return 1.35 if rx == 1 else 0.1

@@ -127,6 +127,7 @@ def config_doc(c: GrantConfig) -> dict[str, Any]:
         "call_tries": c.call_tries,
         "quick_first_tries": c.quick_first_tries,
         "call_pause_s": bits(c.call_pause_s),
+        "call_jitter_s": bits(c.call_jitter_s),
         "call_answer_margin_db": bits(c.call_answer_margin_db),
         "disc_retries": c.disc_retries,
         "disc_patience_exchanges": bits(c.disc_patience_exchanges),
@@ -1671,8 +1672,9 @@ def call_lasting() -> list[Recorder]:
 
 def call_timing() -> list[dict[str, Any]]:
     """Each air's call timing (ADR-0129), at the defaults and with a turnaround, an answer gap
-    and a keying latency: when each try of every plan starts (``call_offsets``), the longest
-    gaps (``call_gaps``), and the tries a call asked to last makes (``tries_lasting``)."""
+    and a keying latency: when each try of every plan starts (``call_offsets``, without and with
+    an earlier version's pause), the longest gaps (``call_gaps``) and the bounds of a try's
+    random part (``_jitter_room``, ADR-0171), and the tries a call asked to last makes (``tries_lasting``)."""
     out = []
     for air, extra in (
         (WIDE, {}),
@@ -1689,7 +1691,9 @@ def call_timing() -> list[dict[str, Any]]:
                 "config": config_doc(a.cfg),
                 "call": a.my_call,
                 "offsets": {p: [bits(x) for x in a.call_offsets(p)] for p in plans},
+                "paused": {p: [bits(x) for x in a.call_offsets(p, paused=True)] for p in plans},
                 "gaps": [bits(x) for x in a.call_gaps()],
+                "room": [bits(x) for x in a._jitter_room()],
                 "deferral": bits(a.call_deferral_s()),
                 "lasting": [
                     {"call_s": s, "heard": h, "tries": a.tries_lasting(s, h)}

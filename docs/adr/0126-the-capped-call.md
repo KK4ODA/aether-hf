@@ -589,3 +589,11 @@ port (`answer_withdrawn`). The granted vectors' `caller-stops` session now has a
 first call (ADR-0146's case); `call-withdrawn` is new, appended last. Tests:
 `test_a_call_withdrawn_after_it_was_answered_is_closed_at_once` (both airs, −4 and 12 dB). No wire
 change.
+
+## 15. Amendment: no pause, six tries (2027-01-01)
+
+ADR-0171 removes §7's pause before the last try, and with it §9's random part of up to one try's
+length. Each try now goes after its acceptance's slot and a random part of up to 1.5 s, bounded so
+that no gap outlasts a scanning station's linger. **Call tries** is 6 by default, and schema 25
+turns a file's 2 into 6. A scanning station still lingers for an earlier caller's pause
+(`call_gaps`).

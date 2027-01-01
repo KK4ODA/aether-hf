@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 352" width="1000" height="352" role="img" aria-label="The tries of a call in time, by how well the station called was heard">
+<defs><marker id="ah-radio" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#c2410c"/></marker><marker id="ah-audio" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#0f766e"/></marker><marker id="ah-key" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#b45309"/></marker><marker id="ah-local" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker><marker id="ah-internet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/></marker><marker id="ah-cable" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/></marker><marker id="ah-fail" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#b91c1c"/></marker><marker id="ah-plan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/></marker></defs>
+<rect x="0" y="0" width="1000" height="352" fill="#ffffff"/>
+<line x1="176" y1="16" x2="176" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="176" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">0 s</text>
+<line x1="256" y1="16" x2="256" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="256" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">10 s</text>
+<line x1="336" y1="16" x2="336" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="336" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">20 s</text>
+<line x1="416" y1="16" x2="416" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="416" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">30 s</text>
+<line x1="496" y1="16" x2="496" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="496" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">40 s</text>
+<line x1="576" y1="16" x2="576" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="576" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">50 s</text>
+<line x1="656" y1="16" x2="656" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="656" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">60 s</text>
+<line x1="736" y1="16" x2="736" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="736" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">70 s</text>
+<line x1="816" y1="16" x2="816" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="816" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">80 s</text>
+<line x1="896" y1="16" x2="896" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="896" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">90 s</text>
+<line x1="976" y1="16" x2="976" y2="244" stroke="#cbd5e1" stroke-width="0.8"/>
+<text xml:space="preserve" x="976" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">100 s</text>
+<rect x="176" y="16" width="800" height="228" rx="0" fill="none" stroke="#94a3b8" stroke-width="1"/>
+<text xml:space="preserve" x="576" y="284" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#1e293b" text-anchor="middle">Time from Connect</text>
+<text xml:space="preserve" x="164" y="44" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#1e293b" text-anchor="end">Not heard lately</text>
+<rect x="176" y="28" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="199.1" y="28" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="222.2" y="28" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="249.3" y="28" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="257.7" y="28" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="341.4" y="28" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="349.9" y="28" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="437.5" y="28" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="446" y="28" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="533.6" y="28" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="542.1" y="28" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="637.8" y="28" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="646.2" y="28" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="741.9" y="28" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="750.3" y="28" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<text xml:space="preserve" x="801.2" y="44" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="start">9 tries, 77 s</text>
+<text xml:space="preserve" x="164" y="100" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#1e293b" text-anchor="end">Heard strong</text>
+<rect x="176" y="84" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="199.1" y="84" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="222.2" y="84" width="8.4" height="22" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<rect x="249.3" y="84" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="333" y="84" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="420.7" y="84" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="508.4" y="84" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="604" y="84" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<text xml:space="preserve" x="654.9" y="100" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="start">8 tries, 59 s</text>
+<text xml:space="preserve" x="164" y="156" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#1e293b" text-anchor="end">Heard weak</text>
+<rect x="176" y="140" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="255.7" y="140" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="335.4" y="140" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="419" y="140" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="502.7" y="140" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<rect x="590.4" y="140" width="42.9" height="22" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<text xml:space="preserve" x="641.3" y="156" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="start">6 tries, 57 s</text>
+<text xml:space="preserve" x="164" y="212" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#475569" text-anchor="end">Before, two tries</text>
+<rect x="176" y="196" width="8.4" height="22" rx="2" fill="#0f766e" fill-opacity="0.45" stroke="none" stroke-width="0"/>
+<rect x="199.1" y="196" width="8.4" height="22" rx="2" fill="#0f766e" fill-opacity="0.45" stroke="none" stroke-width="0"/>
+<rect x="222.2" y="196" width="8.4" height="22" rx="2" fill="#0f766e" fill-opacity="0.45" stroke="none" stroke-width="0"/>
+<rect x="249.3" y="196" width="8.4" height="22" rx="2" fill="#0f766e" fill-opacity="0.45" stroke="none" stroke-width="0"/>
+<rect x="257.7" y="196" width="42.9" height="22" rx="2" fill="#c2410c" fill-opacity="0.45" stroke="none" stroke-width="0"/>
+<rect x="512.7" y="196" width="8.4" height="22" rx="2" fill="#0f766e" fill-opacity="0.45" stroke="none" stroke-width="0"/>
+<rect x="521.2" y="196" width="42.9" height="22" rx="2" fill="#c2410c" fill-opacity="0.45" stroke="none" stroke-width="0"/>
+<text xml:space="preserve" x="572" y="212" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="start">5 tries, 49 s</text>
+<line x1="304.6" y1="207" x2="508.7" y2="207" stroke="#475569" stroke-width="1.2" stroke-dasharray="4 4"/>
+<text xml:space="preserve" x="406.7" y="192" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">the pause, now gone</text>
+<rect x="24" y="287" width="22" height="12" rx="2" fill="#0f766e" stroke="none" stroke-width="0"/>
+<text xml:space="preserve" x="54" y="298" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="start">quick try: the fast OFDM frame, 1.1 s</text>
+<rect x="344" y="287" width="22" height="12" rx="2" fill="#c2410c" stroke="none" stroke-width="0"/>
+<text xml:space="preserve" x="374" y="298" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="start">tone frame: reaches a weak station, 5.4 s</text>
+<text xml:space="preserve" x="24" y="322" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="start">Six tries, the default; each try waits only for its answer's slot. The gaps vary by up to 1.5 s at random, so two callers drift apart.</text>
+</svg>

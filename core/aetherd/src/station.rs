@@ -13379,6 +13379,8 @@ mod tests {
         let mut air = Air::new(1.0, 0.0005);
         air.a = caller_on(WIDE_2300);
         air.a.learn_bandwidth("KK4XYZ", 500);
+        // two tries: a call of six plans its 500 Hz fallback (ADR-0058), tested below
+        air.a.engine.set_call_tries(2);
         assert_eq!(air.a.host_bandwidth(Some(2300)), Ok(2300));
         air.a
             .connect_keeping("KK4XYZ", None, true, None, None)

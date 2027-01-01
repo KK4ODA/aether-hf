@@ -124,6 +124,7 @@ fn config(doc: &Value) -> GrantConfig {
         call_tries: int(&doc["call_tries"]),
         quick_first_tries: int(&doc["quick_first_tries"]),
         call_pause_s: num(&doc["call_pause_s"]),
+        call_jitter_s: num(&doc["call_jitter_s"]),
         call_answer_margin_db: num(&doc["call_answer_margin_db"]),
         disc_retries: int(&doc["disc_retries"]),
         disc_patience_exchanges: num(&doc["disc_patience_exchanges"]),
@@ -806,17 +807,22 @@ fn the_port_times_a_call_as_the_model_does() {
     for (k, case) in cases.iter().enumerate() {
         let call = case["call"].as_str().expect("call");
         let engine = GrantedEngine::new(call, timing(&case["timing"]), config(&case["config"]), 1);
-        for (plan, want) in case["offsets"].as_object().expect("offsets") {
-            let got = engine.call_offsets(plan.as_bytes());
-            let want: Vec<f64> = want.as_array().expect("starts").iter().map(num).collect();
-            assert_eq!(got.len(), want.len(), "case {k}, plan {plan}");
-            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-                assert!(
-                    close(*g, *w),
-                    "case {k}, plan {plan}, try {i}: {g} against {w}"
-                );
+        for (key, paused) in [("offsets", false), ("paused", true)] {
+            for (plan, want) in case[key].as_object().expect("offsets") {
+                let got = engine.call_offsets(plan.as_bytes(), paused);
+                let want: Vec<f64> = want.as_array().expect("starts").iter().map(num).collect();
+                assert_eq!(got.len(), want.len(), "case {k}, {key}, plan {plan}");
+                for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                    assert!(
+                        close(*g, *w),
+                        "case {k}, {key}, plan {plan}, try {i}: {g} against {w}"
+                    );
+                }
             }
         }
+        let (gap, silence) = engine.jitter_room();
+        assert!(close(gap, num(&case["room"][0])), "case {k}: {gap}");
+        assert!(close(silence, num(&case["room"][1])), "case {k}: {silence}");
         let (before, longest) = engine.call_gaps();
         assert!(close(before, num(&case["gaps"][0])), "case {k}: {before}");
         assert!(close(longest, num(&case["gaps"][1])), "case {k}: {longest}");

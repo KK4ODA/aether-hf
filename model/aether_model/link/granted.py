@@ -424,20 +424,25 @@ class GrantConfig:
     keying's lead and tail (ADR-0017). Unset, the frame count alone decides."""
     max_retries: int = 8
     """Silent slots in a row before a master gives the session up ("no response")."""
-    call_tries: int = 2
-    """A call's tries (ADR-0126 §7.4, the operator's setting: 2, 6, 8, 10 or 15): that many
+    call_tries: int = 6
+    """A call's tries (ADR-0126 §7.4, the operator's setting: 2, 6, 8, 10 or 15; 6 by default
+    since ADR-0171): that many
     both-ways tries when the station called was not heard lately, floor tries when it was heard
     weak; three quick tries and one fewer floor try when it was heard strong. Each try is the
-    connect request in the robust OFDM data frame, tone-24 or both back to back, with no random
-    wait; the acceptance is a control frame (:class:`AcceptFrame`)."""
+    connect request in the robust OFDM data frame, tone-24 or both back to back, the next after
+    its acceptance's slot and a small random part (ADR-0171); the acceptance is a control frame
+    (:class:`AcceptFrame`)."""
     quick_first_tries: int = QUICK_FIRST_TRIES
     """The quick tries before the both-ways ones of a call to a station not heard lately
     (ADR-0169). Tests of the both-ways try set it to 0."""
     call_pause_s: float = 15.0
-    """A call's silent pause before its plan's last try, so that two tries do not fall
-    in one slow fade (ADR-0126 §7), and a random part of up to that try's length on top, so that
-    two callers who met on one try seldom meet on the next (§9). The caller neither keys nor holds
-    a slot in it."""
+    """The silent pause a caller of an earlier version makes before its plan's last try
+    (ADR-0126 §7), a random part of up to that try's length on top (§9). This station makes none
+    (ADR-0171: its tries follow one another, each after its acceptance's slot); a scanning
+    station still lingers long enough for an earlier caller's pause (:meth:`call_gaps`)."""
+    call_jitter_s: float = 1.5
+    """The most a call's next try goes later than its acceptance's slot allows, drawn at random
+    for each try (ADR-0171 §3), and never past the longest gap a scanning station lingers for."""
     call_answer_margin_db: float = 6.0
     """A both-ways try is accepted in OFDM only when its OFDM part was read this
     much over the OFDM control frame's threshold, on the floor otherwise; a station last heard
@@ -855,6 +860,12 @@ class GrantedEngine:
         told the call is over instead (K3JSJ's bench, 2026-12-20: 141 s)."""
         self._leave_repeats = 0
         self._call_jitter = 0.0
+        """How much later than its slot's close the next try of a call goes (ADR-0171 §3)."""
+        self._call_gaps: list[float] = []
+        """The gaps between the tries of the call under way as :meth:`call_offsets` has them."""
+        self._call_room: tuple[float, float] = (0.0, 0.0)
+        """The longest gap between tries' starts and the longest silence between tries of any
+        call without the pause (:meth:`_jitter_room`), for the call under way."""
         self._my_ident_s = 0.0
         """This station's closing identifier's length for the session under way or just ended:
         what its call or acceptance declared, so what the other station reckons with."""
@@ -1174,6 +1185,9 @@ class GrantedEngine:
         self.role = Role.NONE
         self._connect_tries = 0
         self._call_plan = self._plan_for(heard_db, self.tries_lasting(call_s, heard_db, tries))
+        starts = self.call_offsets(self._call_plan)
+        self._call_gaps = [b - a for a, b in itertools.pairwise(starts)]
+        self._call_room = self._jitter_room()
         self._left = None
         self._withdrawn = None
         self._disarm("leave")
@@ -2464,21 +2478,42 @@ class GrantedEngine:
             return "CCC" + "S" * max(1, n - 1)
         return "S" * n
 
-    def _pause_before_next(self) -> float:
-        """The silent pause before the plan's last try (ADR-0126 §7): ``call_pause_s`` and a
-        uniform part of up to that try's length (§9), so that two callers who met on one try
-        seldom meet the same way on the next."""
-        plan = self._call_plan
-        if len(plan) > 1 and self._connect_tries == len(plan) - 1:
-            return self.cfg.call_pause_s + self.rng.uniform(0.0, self._try_s(plan[-1]))
-        return 0.0
+    def _jitter_before_next(self) -> float:
+        """A random part of the gap before the call's next try (ADR-0171 §3): uniform, up to
+        ``call_jitter_s``, and never past the longest gap a scanning station lingers for
+        (:meth:`call_gaps`), so that two callers who keyed together, as when both waited for
+        one busy channel to clear, drift apart over the tries. None after the last try."""
+        i = self._connect_tries - 1
+        if i >= len(self._call_gaps):
+            return 0.0
+        gap = self._call_gaps[i]
+        silence = gap - self._try_s(self._call_plan[i])
+        longest_gap, longest_silence = self._call_room
+        room = min(self.cfg.call_jitter_s, longest_gap - gap, longest_silence - silence)
+        return self.rng.uniform(0.0, max(0.0, room))
+
+    def _jitter_room(self) -> tuple[float, float]:
+        """Over every call this engine makes without the pause (each plan, 2 to
+        :data:`MAX_CALL_TRIES` tries), the longest gap between two tries' starts and the longest
+        silence between a try's end and the next try's start: the bounds a try's random part
+        keeps within (ADR-0171 §3), so that no gap outlasts a scanning station's linger and no
+        silence is longer than the longest a call already has."""
+        longest_gap = longest_silence = 0.0
+        for n in range(2, MAX_CALL_TRIES + 1):
+            for heard in (None, math.inf, -math.inf):
+                plan = self._plan_for(heard, n)
+                starts = self.call_offsets(plan)
+                for kind, (a, b) in zip(plan, itertools.pairwise(starts), strict=False):
+                    longest_gap = max(longest_gap, b - a)
+                    longest_silence = max(longest_silence, b - a - self._try_s(kind))
+        return longest_gap, longest_silence
 
     def tries_lasting(
         self, call_s: float | None, heard_db: float | None = None, tries: int | None = None
     ) -> int:
         """How many tries a call makes when its tries are to keep starting for at least
         ``call_s`` seconds (ADR-0129 §2.5): the fewest, from ``call_tries`` (or the call's own
-        ``tries``, ADR-0126 §12) to :data:`MAX_CALL_TRIES`, whose tries before the pause start
+        ``tries``, ADR-0126 §12) to :data:`MAX_CALL_TRIES`, whose tries but the last start
         that far apart, the first to the last, in the plan ``heard_db`` chooses; ``call_tries``
         with no ``call_s``, and :data:`MAX_CALL_TRIES` when even that many do not last so
         long."""
@@ -2492,12 +2527,13 @@ class GrantedEngine:
                 return n
         return max(least, MAX_CALL_TRIES)
 
-    def call_offsets(self, plan: str) -> list[float]:
+    def call_offsets(self, plan: str, paused: bool = False) -> list[float]:
         """When each try of a call of ``plan`` (``C``, ``S`` and ``H`` tries) starts, in seconds
         from the first's start, as this engine schedules a call nobody answers (ADR-0129 §2.3):
         each try's frames from its own latency, the slot it grants its acceptance at the try's
-        level, the wait out of that slot as :meth:`_slot_close` reckons it for a session that
-        has not begun, and before the last try the pause at its longest. What a scanning station
+        level, and the wait out of that slot as :meth:`_slot_close` reckons it for a session that
+        has not begun. With ``paused``, as a caller of an earlier version schedules it: before
+        the last try its pause at its longest (ADR-0126 §7, ADR-0171). What a scanning station
         derives its dwell and linger from (:meth:`call_gaps`), and :meth:`tries_lasting`."""
         cfg = self.cfg
         top = len(cfg.levels_s) - 1
@@ -2511,20 +2547,22 @@ class GrantedEngine:
             slot = self._slot_start(end, kind != "C", level, turnaround)
             end_max = slot + max(self._ctl_s(f) for f in floors) + cfg.slack_s
             due = self._after(end_max, any(floors), wait)
-            if i == len(plan) - 2:
+            if paused and i == len(plan) - 2:
                 due += cfg.call_pause_s + self._try_s(plan[-1])
             starts.append(due)
         return starts
 
     def call_gaps(self) -> tuple[float, float]:
-        """Over every call this engine makes — each plan, 2 to :data:`MAX_CALL_TRIES` tries —
-        the longest gap between two tries' starts before the pause, and the longest of all (the
-        pause's, at its longest): a scanning station's dwell and linger before its own move's
-        deafness (ADR-0129 §2.3, rules 3 and 5)."""
+        """Over every call a caller makes — each plan, 2 to :data:`MAX_CALL_TRIES` tries, with
+        the pause before the last try an earlier version makes — the longest gap between two
+        tries' starts before the pause, and the longest of all (the pause's, at its longest): a
+        scanning station's dwell and linger before its own move's deafness (ADR-0129 §2.3, rules
+        3 and 5). A station of this version calls without the pause (ADR-0171), but a gateway
+        keeps lingering for the callers that still make it."""
         before = longest = 0.0
         for n in range(2, MAX_CALL_TRIES + 1):
             for heard in (None, math.inf, -math.inf):
-                starts = self.call_offsets(self._plan_for(heard, n))
+                starts = self.call_offsets(self._plan_for(heard, n), paused=True)
                 gaps = [b - a for a, b in itertools.pairwise(starts)]
                 if len(gaps) > 1:
                     before = max(before, *gaps[:-1])
@@ -2574,8 +2612,8 @@ class GrantedEngine:
         """A try of the call (ADR-0126 §7, §9): the connect request in a quick try (the
         robust OFDM data frame, an OFDM acceptance), a floor try (tone-24, a floor acceptance) or
         both back to back (either acceptance), the OFDM part stating one frame to follow; the
-        slot sized for the longest acceptance the try allows; no random wait after it, but the
-        pause before the last try."""
+        slot sized for the longest acceptance the try allows; the next try after that slot and a
+        small random part, with no pause before the last (ADR-0171)."""
         kind = self._call_plan[self._connect_tries]
         level = self._call_level()
         body = ConnectBody(
@@ -2614,7 +2652,7 @@ class GrantedEngine:
             frames = [frame(False, 1), frame(True, 0)]
             families = frozenset({False, True})
         self._connect_tries += 1
-        self._call_jitter = self._pause_before_next()
+        self._call_jitter = self._jitter_before_next()
         self._key_granting(
             _Slot(
                 kind="connect",

@@ -4126,7 +4126,7 @@ async function loadConfig() {
   configuredMaxMode = radio.max_mode ?? null;
   selectMaxMode(String(radio.max_mode ?? FASTEST_MODE));
   $("radio-compress").checked = radio.compress === true;
-  select($("radio-call-tries"), String(radio.call_tries ?? 2));
+  select($("radio-call-tries"), String(radio.call_tries ?? 6));
   $("radio-wait").checked = radio.wait_for_clear !== false;
   $("radio-busy-db").value = String(radio.busy_threshold_db ?? 6);
   busyThresholdDb = Number(radio.busy_threshold_db ?? 6);
