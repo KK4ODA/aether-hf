@@ -73,12 +73,21 @@
 //!     true}`), so a scan held for another modem's call does not tune away from it. Only a
 //!     keying that can ask the radio (CAT, rigctld, `FLRig`) knows; the radio is asked twice a
 //!     second (ADR-0141).
+//! 15. **Each channel may have a bandwidth of its own** (§22): a program names one for each
+//!     dial, and the station runs it while the radio is there, moving its air as it moves the
+//!     radio, so a 500 Hz channel in a 2 300 Hz scan sends nothing wider than 500 Hz. Each dial
+//!     is judged by the rules at its own bandwidth. A move that needs another air waits until
+//!     nothing is queued or on the air, and no program's request takes the station wider than
+//!     the channel while the radio is there. Rule 11 of ADR-0129 §2.3 (one bandwidth, the
+//!     station's own) held until 2027-01-01: KK4ODA-1's 40 m channel, crowded with 500 Hz
+//!     stations at 2 300 Hz, moved to 7.0990 MHz at 500 Hz beside 80 m and 20 m at 2 300 Hz.
 //!
 //! [`GrantedEngine::call_gaps`]: aether_link::GrantedEngine::call_gaps
 //! [`GrantedEngine::call_deferral_s`]: aether_link::GrantedEngine::call_deferral_s
 
 use serde_json::{Value, json};
 
+use super::bandwidth::{Why, params_for};
 use super::{FrameReport, RegulatoryQuery, State, Station};
 use crate::control::protocol::ConnectionId;
 use crate::ptt::{Ptt, PttError};
@@ -257,6 +266,9 @@ pub(super) struct Scan {
     app: String,
     /// The dials, the first the home dial.
     dials: Vec<u64>,
+    /// The bandwidth the station runs on each dial, in the order of `dials`; `None` where the
+    /// program named none, which leaves the station's bandwidth as it is (§22).
+    bandwidths: Vec<Option<usize>>,
     /// The dial the radio is on, or going to, as an index into `dials`.
     at: usize,
     /// Whether the radio has been put on `dials[at]` yet.
@@ -493,14 +505,40 @@ pub(super) struct RulesRefusal {
     pub(super) at_s: f64,
 }
 
+/// A scan's dials as a list: 2 to 4, none 0 Hz, none twice.
+fn check_dials(dials: &[u64]) -> Result<(), ScanRefusal> {
+    if dials.len() < MIN_SCAN_DIALS || dials.len() > MAX_SCAN_DIALS {
+        return Err(ScanRefusal::BadDials(format!(
+            "a scan takes {MIN_SCAN_DIALS} to {MAX_SCAN_DIALS} dials, not {}",
+            dials.len()
+        )));
+    }
+    if dials.contains(&0) {
+        return Err(ScanRefusal::BadDials("a dial of 0 Hz".to_owned()));
+    }
+    for (i, dial) in dials.iter().enumerate() {
+        if dials[..i].contains(dial) {
+            return Err(ScanRefusal::BadDials(format!("{dial} Hz is given twice")));
+        }
+    }
+    Ok(())
+}
+
 impl<P: Ptt> Station<P> {
     /// The rules check of each dial a scan would answer on: the first it refuses refuses the
     /// scan, and is kept for the panel as the scan's refusal.
-    fn scan_rules(&mut self, owner: ConnectionId, dials: &[u64]) -> Result<(), ScanRefusal> {
-        for &dial_hz in dials {
+    fn scan_rules(
+        &mut self,
+        owner: ConnectionId,
+        dials: &[u64],
+        bandwidths: &[Option<usize>],
+    ) -> Result<(), ScanRefusal> {
+        for (&dial_hz, &bandwidth_hz) in dials.iter().zip(bandwidths) {
+            // each channel at the bandwidth the station will run there (§22)
             let check = self.regulatory_check(&RegulatoryQuery {
                 dial_hz: Some(dial_hz as f64),
                 direction: Some(Direction::Respond),
+                bandwidth_hz,
                 ..RegulatoryQuery::default()
             });
             if check["decision"]["verdict"] == "blocked" {
@@ -530,29 +568,32 @@ impl<P: Ptt> Station<P> {
     /// [`ScanRefusal`]: a radio that cannot be tuned, a list out of bounds, another program's
     /// scan, or a dial where the rules would refuse this station's answer.
     pub fn scan_start(&mut self, owner: ConnectionId, dials: &[u64]) -> Result<Value, ScanRefusal> {
+        self.scan_start_with(owner, dials, None)
+    }
+
+    /// [`Self::scan_start`] with a bandwidth for each dial, in the order of `dials` (§22): the
+    /// station runs it while the radio is on that dial. 2 750 Hz is 2 300 Hz.
+    ///
+    /// # Errors
+    /// As [`Self::scan_start`], and a list of bandwidths not as long as the dials, a bandwidth
+    /// this version does not run, or bandwidths that differ on an air of one width (FM's).
+    pub fn scan_start_with(
+        &mut self,
+        owner: ConnectionId,
+        dials: &[u64],
+        bandwidths: Option<&[usize]>,
+    ) -> Result<Value, ScanRefusal> {
+        let bandwidths = self.scan_bandwidths(dials, bandwidths)?;
         if !self.ptt.can_tune() {
             return Err(ScanRefusal::CannotTune);
         }
-        if dials.len() < MIN_SCAN_DIALS || dials.len() > MAX_SCAN_DIALS {
-            return Err(ScanRefusal::BadDials(format!(
-                "a scan takes {MIN_SCAN_DIALS} to {MAX_SCAN_DIALS} dials, not {}",
-                dials.len()
-            )));
-        }
-        if dials.contains(&0) {
-            return Err(ScanRefusal::BadDials("a dial of 0 Hz".to_owned()));
-        }
-        for (i, dial) in dials.iter().enumerate() {
-            if dials[..i].contains(dial) {
-                return Err(ScanRefusal::BadDials(format!("{dial} Hz is given twice")));
-            }
-        }
+        check_dials(dials)?;
         if let Some(scan) = &self.scanner.scan
             && scan.owner != owner
         {
             return Err(ScanRefusal::Claimed(scan.app.clone()));
         }
-        self.scan_rules(owner, dials)?;
+        self.scan_rules(owner, dials, &bandwidths)?;
         // a quiet dial is left after a listen; a try under way keeps the radio until the
         // caller's next one has begun: the gap its engine leaves before it, a try moved past a
         // frame heard arriving (a tone arrival on noise is heeded), and the move
@@ -580,6 +621,7 @@ impl<P: Ptt> Station<P> {
             owner,
             app: app.clone(),
             dials: dials.to_vec(),
+            bandwidths: bandwidths.clone(),
             at: on.unwrap_or(0),
             placed: on.is_some(),
             dwell_s,
@@ -609,7 +651,24 @@ impl<P: Ptt> Station<P> {
         });
         self.scanner.home = None;
         self.scanner.ended = None;
-        let list: Vec<String> = dials.iter().map(|&d| mhz(d)).collect();
+        // the radio already on one of the dials: the station runs that channel's bandwidth, now
+        // if it can, or once idle (`advance_bandwidth`)
+        self.bandwidth.scan_hz = on.and_then(|i| bandwidths[i]);
+        if let Some(hz) = self.bandwidth.scan_hz
+            && hz != self.bandwidth_hz()
+            && self.air.moves_bandwidth()
+            && self.movable().is_ok()
+        {
+            self.move_to(hz, Why::Scan);
+        }
+        let list: Vec<String> = dials
+            .iter()
+            .zip(&bandwidths)
+            .map(|(&d, bw)| match bw {
+                Some(hz) => format!("{} at {hz} Hz", mhz(d)),
+                None => mhz(d),
+            })
+            .collect();
         self.note(
             "scan",
             &format!(
@@ -623,6 +682,42 @@ impl<P: Ptt> Station<P> {
             ),
         );
         Ok(self.scan_status())
+    }
+
+    /// The bandwidths a scan asked for, one for each dial, checked (§22); all `None` when it
+    /// named none.
+    fn scan_bandwidths(
+        &self,
+        dials: &[u64],
+        bandwidths: Option<&[usize]>,
+    ) -> Result<Vec<Option<usize>>, ScanRefusal> {
+        let Some(bandwidths) = bandwidths else {
+            return Ok(vec![None; dials.len()]);
+        };
+        if bandwidths.len() != dials.len() {
+            return Err(ScanRefusal::BadDials(format!(
+                "{} bandwidths for {} dials",
+                bandwidths.len(),
+                dials.len()
+            )));
+        }
+        let mut out = Vec::with_capacity(bandwidths.len());
+        for &hz in bandwidths {
+            let hz = if hz == 2750 { 2300 } else { hz };
+            if params_for(hz).is_none() {
+                return Err(ScanRefusal::BadDials(format!(
+                    "this modem runs 2300 or 500 Hz, not {hz}"
+                )));
+            }
+            if !self.air.moves_bandwidth() && hz != self.bandwidth_hz() {
+                return Err(ScanRefusal::BadDials(format!(
+                    "this air runs {} Hz only, not {hz}",
+                    self.bandwidth_hz()
+                )));
+            }
+            out.push(Some(hz));
+        }
+        Ok(out)
     }
 
     /// Stop a scan for `connection`: whether one stopped. Its owner's stop sends the radio to
@@ -663,6 +758,12 @@ impl<P: Ptt> Station<P> {
             "owner": scan.owner.id,
             "app": scan.app,
             "dials": scan.dials,
+            // the bandwidth run on each dial, when the program named them (§22)
+            "bandwidths": scan
+                .bandwidths
+                .iter()
+                .any(Option::is_some)
+                .then_some(&scan.bandwidths),
             "at_hz": scan.dials.get(scan.at),
             "dwell_s": round3(scan.dwell_s),
             "dwell_jitter_s": DWELL_JITTER_S,
@@ -1018,6 +1119,14 @@ impl<P: Ptt> Station<P> {
         let Some(&dial) = scan.dials.get(index) else {
             return;
         };
+        let wanted = scan.bandwidths.get(index).copied().flatten();
+        // a channel of another bandwidth needs the air moved with the radio: not while anything
+        // is queued or on the air in this one; the scan tries again the next pass (§22)
+        let moves_air =
+            wanted.is_some_and(|hz| hz != self.bandwidth_hz() && self.air.moves_bandwidth());
+        if moves_air && self.movable().is_err() {
+            return;
+        }
         self.scanner.moved = true;
         if let Err(error) = self.ptt.inner_mut().set_frequency_hz(dial) {
             self.move_failed(index, dial, &error, now);
@@ -1025,6 +1134,11 @@ impl<P: Ptt> Station<P> {
         }
         self.radio_answered(now);
         self.end_silence(now);
+        self.bandwidth.scan_hz = wanted;
+        if let Some(hz) = wanted.filter(|_| moves_air) {
+            // the air rebuilt in the move's own deafness, before the receiver starts on this dial
+            self.move_to(hz, Why::Scan);
+        }
         let deaf = move_deaf_s();
         // the receiver keeps nothing heard on the dial the radio has left: a call whose end it
         // was still settling would be answered on this one
@@ -1183,6 +1297,7 @@ impl<P: Ptt> Station<P> {
             ),
         };
         scan.dials.remove(index);
+        scan.bandwidths.remove(index);
         scan.unanswered.remove(index);
         scan.or_at = None;
         scan.dropped.push((dial, why));
@@ -1362,6 +1477,8 @@ impl<P: Ptt> Station<P> {
             return;
         };
         self.scanner.ended = Some(why);
+        // the station goes back to its own bandwidth, or a program's, once idle
+        self.bandwidth.scan_hz = None;
         // the receiver starts again if a move's restart was still to come
         if scan.restart_at.is_some() {
             self.restart_receiver();
@@ -2192,6 +2309,102 @@ mod tests {
         station
             .scan_start(gateway(), &[7_101_000, 14_105_000])
             .expect("both automatic segments");
+    }
+
+    /// KK4ODA-1's scan of 2027-01-01: 40 m at 500 Hz beside 80 m and 20 m at 2 300 Hz.
+    const MIXED: [u64; 3] = [7_099_000, 3_590_000, 14_107_000];
+    const MIXED_HZ: [usize; 3] = [500, 2300, 2300];
+
+    #[test]
+    fn each_channel_runs_the_bandwidth_named_for_it() {
+        // §22: the air follows the radio, so nothing wider than 500 Hz goes out on 7.0990 MHz
+        let (mut station, rig) = scanning_station();
+        rig.lock().expect("rig").dial = MIXED[0];
+        listen(&mut station, 1.5);
+        assert_eq!(station.bandwidth_hz(), 2300);
+        let scan = station
+            .scan_start_with(gateway(), &MIXED, Some(&MIXED_HZ))
+            .expect("a scan");
+        assert_eq!(scan["bandwidths"], json!([500, 2300, 2300]));
+        assert_eq!(station.bandwidth_hz(), 500, "on the 500 Hz channel at once");
+        assert_eq!(station.bandwidth_status()["why"], "scan");
+        for round in 0..2 {
+            for (&dial, &hz) in MIXED.iter().zip(&MIXED_HZ).skip(usize::from(round == 0)) {
+                until(&mut station, 30.0, |s| s.scan_status()["at_hz"] == dial);
+                assert_eq!(station.bandwidth_hz(), hz, "{dial} Hz");
+            }
+            until(&mut station, 30.0, |s| s.scan_status()["at_hz"] == MIXED[0]);
+            assert_eq!(station.bandwidth_hz(), 500, "back on 40 m");
+        }
+        // on the 500 Hz channel no program takes the station wider; listening waits under it
+        assert!(
+            station
+                .host_bandwidth_for(Some(gateway()), Some(2300), false)
+                .is_err()
+        );
+        station
+            .host_bandwidth_for(Some(gateway()), Some(2300), true)
+            .expect("a listening request is never refused");
+        listen(&mut station, 1.0);
+        assert_eq!(station.bandwidth_hz(), 500, "the channel holds it");
+        // the scan's end gives the station back to the program's request, once idle
+        station.scan_stop(gateway(), true);
+        until(&mut station, 5.0, |s| s.bandwidth_hz() == 2300);
+    }
+
+    #[test]
+    fn a_scan_without_bandwidths_keeps_the_stations_own() {
+        let (mut station, _) = scanning_from_home(&MIXED);
+        assert_eq!(station.scan_status()["bandwidths"], Value::Null);
+        for &dial in &MIXED[1..] {
+            until(&mut station, 30.0, |s| s.scan_status()["at_hz"] == dial);
+            assert_eq!(station.bandwidth_hz(), 2300);
+        }
+    }
+
+    #[test]
+    fn the_rules_judge_each_channel_at_its_own_bandwidth() {
+        // 7.0990 MHz at 2 300 Hz reaches under 7.100 MHz, the automatic segment's edge
+        // (2027-01-01, the gateway's "Scan refused"); at 500 Hz it fits inside
+        let (mut station, _) = scanning_station();
+        station.set_regulatory(crate::regulatory::Settings {
+            profile: "us-fcc-part97".to_owned(),
+            control: Some(crate::regulatory::ControlMode::Automatic),
+            license: Some(crate::regulatory::LicenseClass::EXTRA),
+            ..crate::regulatory::Settings::unchecked()
+        });
+        let refused = station
+            .scan_start(gateway(), &MIXED)
+            .expect_err("7.0990 MHz at 2300 Hz");
+        assert_eq!(refused.code(), "regulatory");
+        assert!(
+            refused.message().contains("7.0990"),
+            "{}",
+            refused.message()
+        );
+        station
+            .scan_start_with(gateway(), &MIXED, Some(&MIXED_HZ))
+            .expect("7.0990 MHz at 500 Hz");
+    }
+
+    #[test]
+    fn bandwidths_must_match_the_dials_and_the_modem() {
+        let (mut station, _) = scanning_station();
+        for (bandwidths, says) in [
+            (&[500, 2300][..], "2 bandwidths for 3 dials"),
+            (&[500, 2300, 1000][..], "not 1000"),
+        ] {
+            let refused = station
+                .scan_start_with(gateway(), &MIXED, Some(bandwidths))
+                .expect_err("refused");
+            assert_eq!(refused.code(), "bad_params");
+            assert!(refused.message().contains(says), "{}", refused.message());
+        }
+        // 2 750 Hz, which Winlink Express asks for, is the 2 300 Hz air
+        let scan = station
+            .scan_start_with(gateway(), &MIXED, Some(&[500, 2750, 2300]))
+            .expect("a scan");
+        assert_eq!(scan["bandwidths"], json!([500, 2300, 2300]));
     }
 
     #[test]

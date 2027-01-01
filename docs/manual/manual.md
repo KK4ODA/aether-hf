@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.117.0 |
+| **Version** | 1.118.0 |
 | **Updated** | 2027-01-01 |
-| **Describes** | Aether 0.3.0-beta.46 |
+| **Describes** | Aether 0.3.0-beta.47 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -776,7 +776,9 @@ quiet leaves the signal inside the sound card's own noise.
   the same way for its session (*In use: 500 Hz · answering N2CALL*, or *· calling N2CALL*). While RadioPost listens it runs the station
   at 2300 Hz, because a 2300 Hz station answers 500 Hz calls too: with this set to 500 the header
   says *2300 Hz · listening*, and your setting comes back when RadioPost stops listening or
-  closes. An external program's own bandwidth outranks RadioPost's listening.
+  closes. An external program's own bandwidth outranks RadioPost's listening. A scan whose
+  program gives each channel a bandwidth runs the channel the radio is on at it: the header says
+  *500 Hz · scan* on a 500 Hz channel, and your setting comes back when the scan ends.
 - **Answer only**: take calls and answer probes, but make no call and send no beacon.
 - **Fastest mode**: the highest rung the link may climb to. The last entry is the fastest your
   bandwidth has, and it stays the fastest when you change bandwidth. Choose a lower one only to
@@ -1015,7 +1017,12 @@ The Session tab is where you operate ([Figure 6](#6-the-window-at-a-glance)). It
   the scan keeps all its dials and waits: the row says **radio not answering** in amber, and the
   scan goes on by itself as soon as the radio answers again. **Stop** ends the scan and leaves the radio where it
   is; so does turning the radio's knob, or tuning from anywhere else. The program is told, and
-  does not start the scan again by itself. The dial list is held while a scan runs.
+  does not start the scan again by itself. The dial list is held while a scan runs. A program
+  may give each dial a bandwidth of its own, as RadioPost Gateway does from its channels: on a
+  500 Hz channel beside 2300 Hz ones, Aether runs 500 Hz while the radio is there, answers and
+  identifier included, and moves to 2300 Hz with the radio. The rules check judges each dial at
+  its own bandwidth, so a 500 Hz channel may sit nearer a segment's edge, such as 7.0990 MHz on
+  40 m. An older RadioPost Gateway gives none, and every dial runs Aether's bandwidth.
 
 ![The Radio dial box while RadioPost Gateway scans three dials: the radio on the second](screens/scanning.png)
 
@@ -2771,3 +2778,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.115.0 | 2027-01-01 | [Call](#call)'s **Connect** and [Step 4](#step-4-modem-settings)'s **Call tries**: a call to a station not heard lately makes three quick tries first (ADR-0169), which reach a gateway that scans its channels in about 6 s where the full tries took 11. **Call tries** counts the full tries. |
 | 1.116.0 | 2027-01-01 | [The rungs](#16-speeds-the-rungs) for link protocol 14 (ADR-0170): two rungs at the top of the 500 Hz ladder, the layout with fewer pilots on a steady path, and rungs 17 to 19 at 2300 Hz never asked for, since every station that connects has the dense rungs. |
 | 1.117.0 | 2027-01-01 | [The header](#the-header) and [Banners](#banners): the rules badge says *TX disabled* in solid red when nothing may go out, *Scan refused* or *TX refused* outlined in red when a request was refused and the dial still transmits, and *TX limited* in amber; a red banner says it on every tab, in Compact and Mini too. The small views keep the header on one row and the chips whole, leaving out the port, the callsign and **Light** in turn. |
+| 1.118.0 | 2027-01-01 | [Radio dial](#radio-dial) and Setup's **Bandwidth**: a scan runs each channel at the bandwidth its program gives it, and the rules judge each dial at it (ADR-0129 §22); the header's *500 Hz · scan*. |

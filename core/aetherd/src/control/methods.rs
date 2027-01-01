@@ -2155,7 +2155,29 @@ fn scan_start<P: Ptt>(station: &mut Station<P>, request: &Request) -> Response {
             ),
         );
     };
-    match station.scan_start(owner, &dials) {
+    // a bandwidth for each dial, in the same order (ADR-0129 §22); absent, the station's own
+    let bandwidths: Option<Vec<usize>> = match request.params.get("bandwidths") {
+        None | Some(Value::Null) => None,
+        Some(list) => {
+            let read: Option<Vec<usize>> = list.as_array().and_then(|list| {
+                list.iter()
+                    .map(|hz| hz.as_u64().and_then(|hz| usize::try_from(hz).ok()))
+                    .collect()
+            });
+            let Some(read) = read else {
+                return Response::failed(
+                    id,
+                    ApiError::new(
+                        "bad_params",
+                        "Bandwidths in hertz, one for each dial: {\"bandwidths\": [2300, 500]}.",
+                        false,
+                    ),
+                );
+            };
+            Some(read)
+        }
+    };
+    match station.scan_start_with(owner, &dials, bandwidths.as_deref()) {
         Ok(scan) => Response::ok(id, scan),
         Err(refusal) => {
             Response::failed(id, ApiError::new(refusal.code(), refusal.message(), false))
@@ -2375,6 +2397,10 @@ fn regulatory_check<P: Ptt>(station: &mut Station<P>, params: &Value) -> Value {
             .get("rung")
             .and_then(Value::as_u64)
             .and_then(|r| usize::try_from(r).ok()),
+        bandwidth_hz: params
+            .get("bandwidth_hz")
+            .and_then(Value::as_u64)
+            .and_then(|hz| usize::try_from(hz).ok()),
     };
     station.regulatory_check(&query)
 }
@@ -3166,6 +3192,9 @@ pub fn capabilities(params: aether_phy::waveform::WaveformParams) -> Value {
         // a program's beacon (ADR-0139): its callsign, reference, window and dial, whether its
         // callsign is answered (ADR-0140) and a position (ADR-0142)
         "beacon": { "program": true, "answers": true, "position": true },
+        // `scan.start` takes a bandwidth for each dial, and the station runs it there
+        // (ADR-0129 §22)
+        "scan_bandwidths": true,
     })
 }
 

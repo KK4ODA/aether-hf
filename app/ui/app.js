@@ -4476,7 +4476,9 @@ function applyBandwidthInUse(bandwidth) {
         ? `calling ${bandwidth.callee ?? "a station"}`
         : why === "listening"
           ? `${bandwidth.by ? chipName(bandwidth.by) : "a program"} listening`
-          : movedBy(bandwidth);
+          : why === "scan"
+            ? "the scan's channel"
+            : movedBy(bandwidth);
   note.textContent = `In use: ${hz} Hz · ${source}`;
   note.classList.add("in-use");
   note.title = `${$("bw-chip").title || `The station runs ${hz} Hz for now`}. This setting, ${bandwidth.home_hz} Hz, comes back then`;
@@ -6030,6 +6032,10 @@ function renderBandwidth(bandwidth) {
     const by = bandwidth.by ? chipName(bandwidth.by) : "A program";
     chip.replaceChildren(chipText(`${hz} Hz · listening`));
     chip.title = `${by} listens in ${hz} Hz, which answers calls in 500 and 2300 Hz alike; the station goes back to its own ${bandwidth.home_hz} Hz when it stops listening`;
+  } else if (bandwidth.why === "scan") {
+    // a scan whose program named each channel's bandwidth (ADR-0129 §22)
+    chip.replaceChildren(chipText(`${hz} Hz · scan`));
+    chip.title = `The scan runs the channel the radio is on at ${hz} Hz, and sends nothing wider there; the station goes back to its own ${bandwidth.home_hz} Hz when the scan ends`;
   } else {
     // short enough to fit the header beside the apps chip, which says "external program"
     const by = movedBy(bandwidth);

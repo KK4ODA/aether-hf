@@ -117,7 +117,8 @@ radio. That thread already knows everything that should keep the radio where it 
     and the radio goes home once the dial is free.
 11. **One bandwidth: the station's own.** A 2 300 Hz station answers a 500 Hz call by moving
     (ADR-0026). A 500 Hz station is reached by a 2 300 Hz caller that moves after its tries
-    (ADR-0058). The scan never changes the bandwidth.
+    (ADR-0058). The scan never changes the bandwidth. *Amended in §22:* a program may name a
+    bandwidth for each dial, and the station runs it while the radio is there.
 
 ### 2.4 What the program publishes
 
@@ -846,3 +847,41 @@ the diagnostic bundle's `loop.scan_moves` and `loop.scan_move_slowest_ms`) and i
 slow. The move itself is unchanged: the card holds the capture meanwhile, and the 119 capture skips
 of that day fell within 3 s of a move no more often than chance (43 of 119). Tested in
 `each_move_and_its_restart_are_told_to_the_run_loop_once`. No wire change, no configuration key.
+
+## 22. Amended: each channel may run a bandwidth of its own (2027-01-01)
+
+KK4ODA-1 scans 7.1021, 3.590 and 14.107 MHz at 2 300 Hz. On 2027-01-01 ND1J reported 7.1021 MHz
+crowded with 500 Hz stations, and the author moved the 40 m channel to 7.0990 MHz at 500 Hz. Aether
+refused the scan: *automatic station using a 2520 Hz emission outside the §97.221(b) segments*. Rule
+11 ran every dial at the station's own bandwidth, 2 300 Hz, and at that width a signal on a
+7.0990 MHz dial reaches under 7.100 MHz. RadioPost Gateway's channel bandwidth only told callers
+how to call.
+
+Now `scan.start` takes `bandwidths`, one for each dial in the order of `dials` (500 or 2 300 Hz;
+2 750 is read as 2 300, as `bandwidth.set` reads it). Absent, every dial runs the station's
+bandwidth as before. `capabilities.scan_bandwidths` says an Aether takes it, and `status.scan`
+carries `bandwidths`.
+
+1. **The rules judge each dial at its own bandwidth.** `regulatory.check` takes `bandwidth_hz`,
+   and judges with that air's occupancy and timing (`RegulatoryQuery.bandwidth_hz`).
+2. **The air follows the radio.** The station keeps the channel's bandwidth
+   (`Bandwidth.scan_hz`) and moves its air (`move_to`, `Why::Scan`) as it moves the radio, before
+   the receiver starts again. A move that needs another air waits, the radio with it, while
+   anything is queued or on the air in this one.
+3. **Nothing wider than the channel goes out on it.** While the radio is on a dial with a
+   bandwidth, it is the station's: the answers to calls, the control frames, the identifier and
+   beacons all go at it or narrower. A 2 300 Hz station on a 500 Hz channel answers a 500 Hz
+   call there. A program's request for a wider bandwidth for its call or mode is refused
+   (`bandwidth.set`), and a listening program's waits under it. A narrower request holds.
+4. **The end.** When the scan ends, the station goes back to its own bandwidth, or a program's
+   request, once idle (ADR-0026).
+
+RadioPost passes the bandwidths on from RP-4 1.14.0 (`scan`'s `bandwidths`,
+`caps.scan_bandwidths`) and RadioPost Gateway 0.1.0-beta.95 sends the bandwidth of each scanned
+channel's record. A gateway that sends none, and an Aether that reads none, scan as before.
+
+Tested in `each_channel_runs_the_bandwidth_named_for_it`, `a_scan_without_bandwidths_keeps_the_stations_own`,
+`the_rules_judge_each_channel_at_its_own_bandwidth` and `bandwidths_must_match_the_dials_and_the_modem`
+(`station/scan.rs`), and on the RPMI side in `rpmi_bridge.rs`. Not checked: the harness, and the
+air. No wire change, no configuration key.
+
