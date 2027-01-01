@@ -1555,6 +1555,11 @@ const SCENES = {
   report: {timeline: "ended", after: [tab("help"), "hideEndedBanner()",
     `document.getElementById("btn-report-bug").click()`], height: 900},
   compact: {storage: {"aether.view": "compact"}, view: "compact"},
+  // the rules refused a program's scan (KK4ODA-1, 2026-12-31): Scan refused, and the banner
+  "rules-refused": {width: 1100, clip: ["header.bar", "#txoff-banner"], rules: (r) => ({...r,
+    limited: null, indicator: {...r.indicator, verdict: "legal"},
+    refusal: {what: "scan", app: "RadioPost Gateway", dial_hz: 7102200, age_s: 42,
+      summary: "TX BLOCKED: automatic station using a 2520 Hz emission outside the §97.221(b) segments"}})},
   // the Link card while this station sends and the other only answers with control frames
   answering: {answering: true, clip: ["#readings-link"]},
   mini: {storage: {"aether.view": "mini"}, view: "mini"},

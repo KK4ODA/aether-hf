@@ -78,7 +78,7 @@ callsign Trimode hands the modem in `MYCALL`; the client calls that one.
 
 The gateway runs with nobody at it, so it is under **automatic control** (§97.221, Setup
 step 1). Every Aether signal measures more than 500 Hz, so an automatic station transmits only
-inside the §97.221(b) sub-bands; anywhere else the rules badge says *TX blocked* and nothing goes
+inside the §97.221(b) sub-bands; anywhere else the rules badge says *TX disabled* and nothing goes
 out ([fcc-regulatory-controls.md](fcc-regulatory-controls.md), *Automatic control*). The dial list
 on the Session tab proposes one gateway dial on each band inside them, named *gateway, automatic
 control* ([frequency-plan.md](frequency-plan.md)). Its *P2P, attended* dials are outside them, for
@@ -175,7 +175,7 @@ click to come back to.
 6. **Save** (Setup step 6). Then *Save as…* in the Profile bar: *Gateway*.
 
 Tune to the dial from the Session tab's dial list (3.590 MHz). The rules badge in the header
-must say **Legal**. Under automatic control it says *TX blocked* at any dial outside the
+must say **Legal**. Under automatic control it says *TX disabled* at any dial outside the
 sub-bands — that is the rule working, not a fault; move the dial.
 
 For the first run, log every line Trimode and Aether exchange: with Aether closed, open the
@@ -314,7 +314,7 @@ gateway being open to the public, nothing to do with the service code; Aether an
 | Winlink Express cannot reach the TNC | Aether running? *External programs* on, port 8300, saved? Another program on 8300? |
 | Trimode says the VARA program stopped, or keeps launching it | Trimode's log: `Restart Vara` after `Vara command wasn't acknowledged` is Trimode giving up on a command; Aether's Log tab shows each new connection (*replaces it*). Before 0.2.0-beta.125 the second connection was refused with `WRONG` until Trimode was restarted, and each restart closed Aether's window and opened another. Otherwise the program path (§3.2): try the next of the three ways |
 | Aether's window closes when Winlink Express closes | Winlink Express's *auto-launch* is on and it started Aether: it ends what it started. Untick the launch in its Vara TNC Setup and start Aether yourself (§4.2) |
-| The call goes out and nobody answers (*no response*) | The gateway's dial and bandwidth (the Stations tab and the mismatch banner, at either end); Trimode running and listening (its window: under automatic control Aether answers calls only while a program holds the callsign, and the header's chip says *calls to* the callsign *not answered* when none does); the gateway's rules badge — *TX blocked* means the dial is outside the sub-band, or the radio's dial is not read (a serial line without *Dial is at*) |
+| The call goes out and nobody answers (*no response*) | The gateway's dial and bandwidth (the Stations tab and the mismatch banner, at either end); Trimode running and listening (its window: under automatic control Aether answers calls only while a program holds the callsign, and the header's chip says *calls to* the callsign *not answered* when none does); the gateway's rules badge — *TX disabled* means the dial is outside the sub-band, or the radio's dial is not read (a serial line without *Dial is at*) |
 | *Connected*, then nothing, then the session times out | Trimode's log: `Ignoring CONNECTED while LISTEN=FALSE` or `… in scan state Deaf` is the race 0.2.0-beta.90 and 0.2.0-beta.125 closed (ADR-0051, ADR-0096); `Connect pending received` and nothing more until `Pending Vara connection cancelled` is the wait 0.2.0-beta.137 closed (ADR-0100) — update the gateway; otherwise the Log tab's *host* lines and the host trace (§3.1) say what Trimode was told and when |
 | *Connected*, and Trimode drops the session at once | Trimode's log: `No PTT from Vara. Connection appears to be hung` in the second of `CONNECTED` — it had not been told of the answer's keying, and the last keying it knew of was minutes old. 0.2.0-beta.141 tells it first (ADR-0103): update the gateway |
 | *Connected* and the session ends with nothing sent | An SSID in Winlink Express's callsign; the message not posted to the outbox |

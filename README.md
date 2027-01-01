@@ -610,7 +610,7 @@ cover everything else it does.
 * ★ **Local, remote or automatic control**, which Aether never guesses; under automatic control
   every transmission stays inside the §97.221(b) sub-bands (or on 6 m), and an **answer-only**
   mode takes calls and makes none.
-* A **rules badge** in the header (*Legal*, *Warning*, *TX blocked*) with its reasoning, a
+* A **rules badge** in the header (*Legal*, *Warning*, *TX limited*, *Scan refused*, *TX disabled*) with its reasoning, a
   Rules card in Diagnostics, and band-plan guidance where a legal transmission sits outside
   the band plan's digital areas.
 * **Safe mode** for a country with no rules file yet: the operator checks every transmission,

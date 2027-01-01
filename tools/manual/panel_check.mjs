@@ -118,6 +118,39 @@ const DEBUG_LOST = `(async () => {
 })()`;
 
 /// Problems found by an expression run in the page: each returns a list of sentences.
+// the rules states of the TX warning (2027-01-01): a scan refused while the dial is legal,
+// and the dial itself blocked
+const SCAN_REFUSED = (r) => ({...r, limited: null,
+  indicator: {...r.indicator, verdict: "legal"},
+  refusal: {what: "scan", app: "RadioPost Gateway", dial_hz: 7102200, age_s: 42,
+            summary: "TX BLOCKED: automatic station using a 2520 Hz emission outside the §97.221(b) segments"}});
+const DIAL_BLOCKED = (r) => ({...r, limited: null, refusal: null,
+  indicator: {...r.indicator, verdict: "blocked", summary: "TX BLOCKED: the radio is in LSB, not USB"}});
+/// The page's check for a rules state: the badge's words (the short word in a small view that
+/// needed it), the red banner's text, the header on one row with no chip cut and nothing past
+/// the window's edge.
+const RULES_PAGE = (word, short, banner) => `(async () => {
+  const out = [], $ = (id) => document.getElementById(id), bar = document.querySelector("header.bar");
+  await new Promise((r) => setTimeout(r, 1500));
+  const badge = $("reg-badge-text"), shown = bar.classList.contains("sm-short-badge") ? badge.dataset.short : badge.textContent.trim();
+  if (shown !== (bar.classList.contains("sm-short-badge") ? ${JSON.stringify(short)} : ${JSON.stringify(word)}))
+    out.push("the badge reads '" + shown + "' (" + bar.className + ")");
+  if (badge.dataset.full !== ${JSON.stringify(word)}) out.push("the badge's full word is '" + badge.dataset.full + "'");
+  if ($("txoff-banner").hidden) out.push("the red banner is hidden");
+  const text = $("txoff-banner-text").textContent;
+  if (!${banner}.test(text)) out.push("the banner reads '" + text + "'");
+  const past = [...bar.querySelectorAll("*")].filter((e) => e.offsetParent && e.getBoundingClientRect().right > innerWidth + 0.5);
+  if (past.length) out.push("past the window's edge: " + past.map((e) => e.id || e.className).join(", "));
+  const cut = [...bar.querySelectorAll(".chip-text")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1);
+  if (cut.length) out.push("a chip is cut short: '" + cut.map((e) => e.textContent).join("', '") + "'");
+  if (document.body.classList.contains("compact")) {
+    const tops = [...bar.querySelectorAll(".brand, .head-right > *")].filter((e) => e.offsetParent)
+      .map((e) => e.getBoundingClientRect().top);
+    if (Math.max(...tops) - Math.min(...tops) > 2) out.push("the small header took more than one row (" + bar.className + ")");
+  }
+  return out;
+})()`;
+
 const CHECKS = [
   {
     scene: "setup-rules",
@@ -556,6 +589,49 @@ const CHECKS = [
       if (!document.getElementById("dial").offsetParent) out.push("the dial is hidden: " + bar.className);
       const chip = document.querySelector("#apps-chip .chip-text");
       if (chip.scrollWidth > chip.clientWidth + 1) out.push("the chip is cut short: '" + chip.textContent + "'");
+      return out;
+    })()`,
+  },
+  {
+    // KK4ODA-1, 2026-12-31: the rules refused RadioPost Gateway's scan of 7.1022 MHz three
+    // times and the header stayed green. A refused scan leaves the radio on its dial, which
+    // still transmits, so the badge says Scan refused, not TX disabled
+    scene: "a scan the rules refused",
+    define: {width: 1100, rules: SCAN_REFUSED},
+    what: "Scan refused in the badge and a red banner that says the dial still transmits",
+    page: RULES_PAGE("Scan refused", "Refused", /^Scan refused by the rules check: RadioPost Gateway asked to scan 7\.1022 MHz: .* still transmits on the radio's dial, 7\.101 MHz\.$/),
+  },
+  {
+    scene: "the dial blocked by the rules",
+    define: {width: 1114, timeline: "idle", rules: DIAL_BLOCKED},
+    what: "TX disabled in solid red and a banner naming the rule",
+    page: RULES_PAGE("TX disabled", "TX off", /^Modem TX disabled by the rules check: the radio is in LSB, not USB$/),
+  },
+  {
+    scene: "a refused scan in Compact",
+    define: {timeline: "idle", rules: SCAN_REFUSED, storage: {"aether.view": "compact"}, view: "compact"},
+    what: "Compact keeps the header on one row with every chip whole and the banner shown",
+    page: RULES_PAGE("Scan refused", "Refused", /^Scan refused by the rules check/),
+  },
+  {
+    scene: "the dial blocked in Mini",
+    define: {timeline: "idle", rules: DIAL_BLOCKED, storage: {"aether.view": "mini"}, view: "mini"},
+    what: "Mini keeps the header on one row, the badge in its short word, the banner shown",
+    page: RULES_PAGE("TX disabled", "TX off", /^Modem TX disabled by the rules check/),
+  },
+  {
+    scene: "TX limited",
+    define: {width: 1280, timeline: "idle", rules: (r) => ({...r, refusal: null,
+      indicator: {...r.indicator, verdict: "warning",
+        summary: "FCC: rungs 0–5 only here: automatic station using a 2520 Hz emission outside the §97.221(b) segments"},
+      limited: {rung: 5, name: "tone100-153"}})},
+    what: "TX limited in amber, no red banner",
+    page: `(async () => {
+      const out = [], $ = (id) => document.getElementById(id);
+      await new Promise((r) => setTimeout(r, 1500));
+      if ($("reg-badge-text").textContent.trim() !== "TX limited") out.push("the badge reads '" + $("reg-badge-text").textContent + "'");
+      if ($("reg-badge").dataset.verdict !== "limited") out.push("the badge's verdict is " + $("reg-badge").dataset.verdict);
+      if (!$("txoff-banner").hidden) out.push("the red banner shows for a limit");
       return out;
     })()`,
   },
