@@ -105,10 +105,36 @@ def _air(params: WaveformParams, seed: int) -> dict[str, Any]:
                 **_measure(bursts, params),
             }
         )
+    # a rung with a grid twin (ADR-0170) sends either form under its number, so it occupies
+    # both; the twins draw their payloads after everything else, so the rest of the table is
+    # measured as before
+    twins = np.random.default_rng(seed + 100)
+    for entry in rungs:
+        twin = modem.air.grid_twin(entry["rung"])
+        if twin is None or twin is modem.air.ladder[entry["rung"]].mode:
+            continue
+        size = modem.codec(twin, modem.air.mode_layout(twin)).payload_bytes
+        bursts = [
+            modem.data_burst(twins.integers(0, 256, size, dtype=np.uint8).tobytes(), twin, rv % 4)
+            for rv in range(FRAMES)
+        ]
+        grid = _measure(bursts, params)
+        for reading in ("power", "spectral"):
+            entry[reading] = [
+                min(entry[reading][0], grid[reading][0]),
+                max(entry[reading][1], grid[reading][1]),
+            ]
     control = {
-        family: _measure([modem.control_burst(payload(7), 0, floor) for _ in range(FRAMES)], params)
-        for family, floor in (("ordinary", False), ("floor", True))
+        family: _measure(
+            [modem.control_burst(payload(7), 0, floor, reply) for _ in range(FRAMES)], params
+        )
+        for family, floor, reply in (("ordinary", False, False), ("floor", True, False))
     }
+    if modem.air.tone_reply is not None:
+        # the air's reply frame R1 (ADR-0170): a session's floor control frames on this air
+        control["reply"] = _measure(
+            [modem.control_burst(payload(7), 0, True, True) for _ in range(FRAMES)], params
+        )
     return {
         "centre_hz": params.centre_hz,
         "nominal_hz": params.occupied_bandwidth_hz,

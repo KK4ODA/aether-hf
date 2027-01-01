@@ -111,7 +111,9 @@ pub struct AirOccupancy {
     pub rungs: Vec<RungOccupancy>,
     /// The ordinary family's control frame.
     pub control_ordinary: Edges,
-    /// The tone floor's control frame.
+    /// The tone floor's control frame, with the air's reply frame R1 where it has one: a
+    /// session on the floor answers in R1 (ADR-0170), so the floor family's control frames
+    /// occupy both.
     pub control_floor: Edges,
 }
 
@@ -164,6 +166,9 @@ struct EdgesFile {
 struct ControlFile {
     ordinary: EdgesFile,
     floor: EdgesFile,
+    /// The air's reply frame R1 (ADR-0170), on the 2 300 Hz air only.
+    #[serde(default)]
+    reply: Option<EdgesFile>,
 }
 
 const FILE: &str = include_str!("../../data/occupancy.json");
@@ -189,12 +194,17 @@ fn parse(text: &str) -> Result<Vec<AirOccupancy>, String> {
                 edges: edges(rung.power, rung.spectral),
             });
         }
+        let floor = edges(air.control.floor.power, air.control.floor.spectral);
+        let control_floor = air
+            .control
+            .reply
+            .map_or(floor, |r| floor.union(edges(r.power, r.spectral)));
         airs.push(AirOccupancy {
             bandwidth_hz,
             centre_hz: centre,
             rungs,
             control_ordinary: edges(air.control.ordinary.power, air.control.ordinary.spectral),
-            control_floor: edges(air.control.floor.power, air.control.floor.spectral),
+            control_floor,
         });
     }
     Ok(airs)
@@ -226,7 +236,7 @@ mod tests {
 
     #[test]
     fn the_measured_table_describes_both_airs_rung_by_rung() {
-        for (bandwidth, rungs) in [(2300, 26), (500, 15)] {
+        for (bandwidth, rungs) in [(2300, 26), (500, 17)] {
             let air = air(bandwidth).expect("measured");
             assert_eq!(air.rungs.len(), rungs);
             assert!((air.centre_hz - 1500.0).abs() < 1e-9);

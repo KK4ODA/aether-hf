@@ -342,10 +342,11 @@ fn an_automatic_answer_never_climbs_past_500_hz() {
     let wide = occupancy::air(2300).expect("measured");
     let literal = us_power_reading();
     let ceiling = literal.ceiling(&s, wide, Direction::Respond, &is_floor(2300));
+    // a session on the 2 300 Hz air's floor answers in its reply frame R1, 2 kHz wide
+    // (ADR-0170), so even the floor's two rungs are over 500 Hz there: nothing
     assert_eq!(
-        ceiling.rung,
-        Some(1),
-        "the tone floor's two rungs, and no further"
+        ceiling.rung, None,
+        "the wide air's floor sessions answer in R1"
     );
     assert_eq!(
         ceiling.limit.as_ref().map(|d| d.code),
@@ -372,11 +373,9 @@ fn an_automatic_answer_never_climbs_past_500_hz() {
         Direction::Originate,
         &is_floor(2300),
     );
-    assert_eq!(
-        edge.rung,
-        Some(3),
-        "the fast tones up to 1.1 kHz fit, the 1.6 kHz ones do not"
-    );
+    // the fast tones up to 1.1 kHz fit, but a session's floor control frames are R1, 2 kHz
+    // wide (ADR-0170), and they do not
+    assert_eq!(edge.rung, None, "R1 does not fit");
     assert_eq!(edge.limit.map(|d| d.code), Some("outside_data_segment"));
 }
 

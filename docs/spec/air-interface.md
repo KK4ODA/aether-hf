@@ -135,6 +135,7 @@ wide one and a link layer's timers do not know which waveform is under them:
 |---|---|---|---|---|---|
 | LONG | 2 + 32 = 34 | 1054 ms | 8432 | 0, 8, 16, 24 | 224 |
 | SHORT | 2 + 12 = 14 | 434 ms | 3472 | 0, 8 | 80 |
+| NARROW-GRID | 2 + 32 = 34 | 1054 ms | 8432 | 0, 16 | 270 |
 <!-- END:layouts500 -->
 
 The ordinary preamble uses the same PN seeds drawn to the six even carriers (the two frame
@@ -353,6 +354,7 @@ in time-major order.
 | LONG | 2 + 32 = 34 | 1054 ms | 8432 | 0, 8, 16, 24 | 1176 |
 | SHORT | 2 + 12 = 14 | 434 ms | 3472 | 0, 8 | 420 |
 | DENSE | 2 + 32 = 34 | 1054 ms | 8432 | 0 | 1503 |
+| GRID12 | 2 + 32 = 34 | 1054 ms | 8432 | 0, 16 | 1520 |
 <!-- END:layouts -->
 
 LONG carries every DATA-container frame sent at rungs 6–19, DENSE those at rungs 20–25, which
@@ -510,6 +512,8 @@ floor's rates and the control mode. Rung 8 (8-PSK ⅔, OFDM mode 6) is never sel
 | 12 | QAM64-2/3 (OFDM mode 10) | LONG | 6 | 2/3 | BG2 | 96 | 896 | 1344 | 109 | 827 | +6.9 |
 | 13 | QAM64-3/4 (OFDM mode 11) | LONG | 6 | 3/4 | BG1 | 48 | 1008 | 1344 | 123 | 934 | +8.8 |
 | 14 | QAM64-5/6 (OFDM mode 12) | LONG | 6 | 5/6 | BG1 | 52 | 1120 | 1344 | 137 | 1040 | +10.4 |
+| 15 | QAM256-3/4 (OFDM mode 23) | NARROW-GRID | 8 | 3/4 | BG1 | 80 | 1616 | 2160 | 199 | 1510 | +14.7 |
+| 16 | QAM256-7/8 (OFDM mode 24) | NARROW-GRID | 8 | 7/8 | BG1 | 88 | 1888 | 2160 | 233 | 1769 | +17.7 |
 <!-- END:modes500 -->
 
 ---

@@ -10795,11 +10795,14 @@ mod tests {
     fn an_automatic_answer_never_climbs_past_500_hz_however_good_the_path() {
         use crate::regulatory::ControlMode;
         // the rules read as a ratio of powers, under which the tone floor's rungs are 500 Hz
-        // or less: the automatic station answers outside §97.221(b) and stays on them
+        // or less: the automatic station answers outside §97.221(b) and stays on them. On the
+        // 500 Hz air: a session on the 2 300 Hz air's floor answers in its reply frame R1,
+        // 2 kHz wide (ADR-0170), so a wide station has nothing to answer with there
         let mut profile = crate::regulatory::profile::load("us-fcc-part97").expect("loads");
         profile.bandwidth.reading = crate::regulatory::Reading::Power;
         let policy = crate::regulatory::Policy::Rules(std::sync::Arc::new(profile));
         let mut air = Air::with(1.0, 0.0005, |config| StationConfig {
+            params: aether_phy::waveform::NARROW_500,
             regulatory: if config.callsign == "KK4XYZ" {
                 under_us_rules(14_080_000, ControlMode::Automatic)
             } else {
@@ -10824,8 +10827,8 @@ mod tests {
         );
         assert_eq!(
             air.b.engine.ceiling(),
-            Some(1),
-            "the ceiling: the tone floor's two rungs"
+            Some(4),
+            "the ceiling: the 500 Hz air's tone rungs, four-tone kinds included"
         );
         let permitted = air.b.take_regulatory_reports();
         assert!(!permitted.is_empty(), "permitted is empty");
