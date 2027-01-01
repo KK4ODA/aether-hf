@@ -67,3 +67,11 @@ R sends the same tries as today, only sooner. The cell that missed (10 against 1
 mean difference of +33.5 s with an interval of −11.1 to +77.8 s, and the Good cell, the slow
 fade the pause was written for, went the other way (13 against 10). Twenty draws a cell give a
 spread of about ±2 calls. Fresh draws of that cell would say whether the miss holds.
+
+## Rerun of R's missed cell (rule written before reading)
+
+This cell is rerun because R missed it; the other cells are not rerun. To keep that from tilting
+the result, the rule is fixed here before the fresh draws are read: the fresh 20 draws
+(`--variant 1`, seeds + 1000) are pooled with the first 20 for both today and R, and R passes
+the cell if it connects at least today's count less 4 of the 40 (the same 10 % allowance as
+S4's 2 of 20). Both the first and the fresh 20 are reported whichever way it goes.
