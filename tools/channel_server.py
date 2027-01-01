@@ -95,12 +95,14 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench" / "open"))
-from txstats import TxStats  # noqa: E402  the open benchmark's transmit statistics (§2.3-§2.5)
 from scipy.signal import butter, sosfilt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
+# the open benchmark's transmit statistics (docs/spec/modem-benchmark.md §2.3-§2.5)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench" / "open"))
+
+from txstats import TxStats
 
 from aether_model.channel import HfChannel, SampleRateOffset, noise_power_for_snr
 from aether_model.qrm import (

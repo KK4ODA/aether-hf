@@ -1571,11 +1571,15 @@ def step(run: Run, text: str) -> bool:
         data = incompressible(int(size), salt=len(run.notes) + int(size))
         # the control API reads a request body of 1 MiB at most: queue it in pieces
         for at in range(0, len(data), 50_000):
-            said = call(sender.control, "send", {"data": base64.b64encode(data[at : at + 50_000]).decode()})
+            said = call(
+                sender.control, "send", {"data": base64.b64encode(data[at : at + 50_000]).decode()}
+            )
             if said.get("ok") is False:
                 raise RuntimeError(f"window: send refused at {at} B: {said}")
         start = getattr(run, "call_at", 0.0)
-        run.wait("window", lambda: run.air_s() - start >= float(seconds), float(seconds) + 60, note=False)
+        run.wait(
+            "window", lambda: run.air_s() - start >= float(seconds), float(seconds) + 60, note=False
+        )
         got = receiver.counter("bytes_delivered") - before
         run.transfers.append(f"window {got} B {run.air_s() - start:.2f} s")
         return True

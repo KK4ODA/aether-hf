@@ -44,7 +44,15 @@ def gain_db(path: str) -> float:
     return float(cal["gain"][path]["gain_db"])
 
 
-def scenario(path: str, k: int, calls: tuple[str, str], noise: float | None, bw: int, max_mode: int | None = None) -> str:
+def scenario(
+    path: str,
+    k: int,
+    calls: tuple[str, str],
+    noise: float | None,
+    *,
+    bw: int,
+    max_mode: int | None = None,
+) -> str:
     sender = "a" if k % 2 else "b"
     connect = "connect" if sender == "a" else "connect from=b"
     noise_line = "" if noise is None else f"noise_power = {noise!r}\n"
@@ -73,7 +81,7 @@ def run(files: list[Path], args: argparse.Namespace, out: Path) -> None:
     )  # fmt: skip
 
 
-def trial_row(run_dir: Path, arm: str, path: str, point: float | None, k: int, calls) -> dict:
+def trial_row(run_dir: Path, arm: str, path: str, point: float | None, *, k: int, calls) -> dict:
     sender = "a" if k % 2 else "b"
     row = {"route": "lockstep", "arm": arm, "path": path, "point_db": point, "seed": k,
            "sender": sender, "calls": "/".join(calls), "valid": False}  # fmt: skip
@@ -97,7 +105,8 @@ def trial_row(run_dir: Path, arm: str, path: str, point: float | None, k: int, c
     transfers = ""
     if res_file.exists():
         res = json.loads(res_file.read_text(encoding="utf-8"))
-        transfers = " | ".join(res.get("transfers", [])) if isinstance(res.get("transfers"), list) else str(res.get("transfers", ""))
+        raw = res.get("transfers", "")
+        transfers = " | ".join(raw) if isinstance(raw, list) else str(raw)
     m = re.search(r"window (\d+) B ([\d.]+) s", transfers)
     c = re.search(r"call [ab] ([\d.]+) s", transfers)
     row["connect_s"] = float(c[1]) if c else None
@@ -160,7 +169,7 @@ def main() -> int:
         if args.what == "level":
             k = 1
             f = scen / f"level-{args.bw}-{path}.toml"
-            text = scenario(path, k, calls, None, args.bw).replace(
+            text = scenario(path, k, calls, None, bw=args.bw).replace(
                 f'name = "open-{args.bw}-{path}"', f'name = "level-{args.bw}-{path}"'
             )
             f.write_text(text, encoding="utf-8")
@@ -174,7 +183,7 @@ def main() -> int:
             for k in seeds:
                 tag = f"{args.calls.replace('/', '-')}"
                 f = scen / f"open-{args.bw}-{path}-{snr:+g}-k{k}-{tag}.toml"
-                text = scenario(path, k, calls, noise, args.bw, args.max_mode).replace(
+                text = scenario(path, k, calls, noise, bw=args.bw, max_mode=args.max_mode).replace(
                     f'name = "open-{args.bw}-{path}"',
                     f'name = "open-{args.bw}-{path}-{snr:+g}-k{k}-{tag}"',
                 )
@@ -185,7 +194,7 @@ def main() -> int:
         for f, path, point, k in jobs:
             name = f.stem
             d = find_run(out, name)
-            row = trial_row(d, args.arm, path, point, k, calls) if d else {
+            row = trial_row(d, args.arm, path, point, k=k, calls=calls) if d else {
                 "arm": args.arm, "path": path, "point_db": point, "seed": k, "valid": False,
                 "why": "no run"}  # fmt: skip
             row["bw"] = args.bw
