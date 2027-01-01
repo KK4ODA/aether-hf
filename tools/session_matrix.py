@@ -1538,6 +1538,11 @@ def step(run: Run, text: str) -> bool:
         return True
     if word == "connect":
         began = run.air_s()
+        run.call_at = began
+        # `connect from=b`: b calls a (the open benchmark's even seeds, §4.4)
+        caller = "b" if "from=b" in arg.split() else "a"
+        if caller == "b":
+            a, b = b, a
         params: dict = {"remote": b.callsign}
         # `connect call_s=54`, or `connect call_s=scan`: as long as the station scanned says;
         # `connect via=WD5EMA-5`: through that digipeater (ADR-0152)
@@ -1553,8 +1558,27 @@ def step(run: Run, text: str) -> bool:
             lambda: a.status()["state"] == "connected" and b.status()["state"] == "connected",
             float(run.scenario.get("connect_within_s", 180)),
         )
-        run.note_call("a", began)
+        run.note_call(caller, began)
         return run.connected
+    if word == "window":
+        # `window a 600 800000`: the open benchmark's trial (docs/spec/modem-benchmark.md §4):
+        # station a queues more bytes than it can send, and what the other station has been
+        # handed in order by 600 s of air after the call is the trial's bytes (`window N B`)
+        who, seconds, size = arg.split()
+        sender = run.stations[who]
+        receiver = next(st for name, st in run.stations.items() if name != who)
+        before = receiver.counter("bytes_delivered")
+        data = incompressible(int(size), salt=len(run.notes) + int(size))
+        # the control API reads a request body of 1 MiB at most: queue it in pieces
+        for at in range(0, len(data), 50_000):
+            said = call(sender.control, "send", {"data": base64.b64encode(data[at : at + 50_000]).decode()})
+            if said.get("ok") is False:
+                raise RuntimeError(f"window: send refused at {at} B: {said}")
+        start = getattr(run, "call_at", 0.0)
+        run.wait("window", lambda: run.air_s() - start >= float(seconds), float(seconds) + 60, note=False)
+        got = receiver.counter("bytes_delivered") - before
+        run.transfers.append(f"window {got} B {run.air_s() - start:.2f} s")
+        return True
     if word in ("message", "reply"):
         sender, receiver = (a, b) if word == "message" else (b, a)
         n = int(arg)

@@ -95,6 +95,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench" / "open"))
+from txstats import TxStats  # noqa: E402  the open benchmark's transmit statistics (§2.3-§2.5)
 from scipy.signal import butter, sosfilt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -330,11 +332,13 @@ class IonosPath:
         self.signal_n = 0
         self.noise_sum = 0.0
         self.noise_n = 0
+        self.stats = TxStats()
 
     def process(self, audio: np.ndarray, keyed: bool = True) -> np.ndarray:
         x = np.ascontiguousarray(audio, dtype="<f4")
         if len(x) != TICK:
             raise ValueError(f"IONOS paths run on {TICK}-sample blocks")
+        self.stats.feed(x)
         assert self.proc.stdin is not None and self.proc.stdout is not None
         self.proc.stdin.write(x.tobytes())
         self.proc.stdin.flush()
@@ -367,6 +371,7 @@ class IonosPath:
             "noise_dbfs": noise,
             "snr_db": None if signal is None or noise is None else round(signal - noise, 2),
             "signal_s": round(self.signal_n / AUDIO_RATE, 1),
+            "open_benchmark": self.stats.summary(),
         }
 
 
