@@ -1473,8 +1473,10 @@ fn seed_from_heard(station: &mut Station<Box<dyn Ptt>>, heard: &crate::heard::He
         if let Some(hz) = heard.bandwidth_hz {
             station.learn_bandwidth(&heard.callsign, hz as usize);
         }
-        if let Some(ms) = heard.answer_gap_ms {
-            station.remember_gap(&heard.callsign, f64::from(ms) / 1000.0);
+        let lost_s = heard.answer_gap_lost_ms.map(|ms| f64::from(ms) / 1000.0);
+        if heard.answer_gap_ms.is_some() || lost_s.is_some() {
+            let gap_s = f64::from(heard.answer_gap_ms.unwrap_or(0)) / 1000.0;
+            station.remember_gap(&heard.callsign, gap_s, lost_s);
         }
     }
 }
@@ -2397,7 +2399,11 @@ fn report_frames(
     // the answer gaps learned (ADR-0054) are kept with the stations heard
     for learned in station.take_gap_changes() {
         let gap_ms = (learned.gap_s > 0.0).then(|| (learned.gap_s * 1000.0).round() as u32);
-        if daemon.heard.set_answer_gap(&learned.callsign, gap_ms) {
+        let lost_ms = learned.lost_s.map(|lost| (lost * 1000.0).round() as u32);
+        if daemon
+            .heard
+            .set_answer_gap(&learned.callsign, gap_ms, lost_ms)
+        {
             heard_changed_at.get_or_insert_with(std::time::Instant::now);
         }
     }
@@ -2932,8 +2938,8 @@ fn watch_levels(control: &crate::control::ControlChannel, daemon: &mut DaemonSta
                         Level::Warn,
                         "levels",
                         &format!(
-                            "{}. Windows resets a USB sound card's volume after an update or a \
-                             replug: the panel offers to put it back",
+                            "{}. Moved by hand, or reset by Windows after an update or a \
+                             replug: the panel offers to put it back or keep it",
                             change.sentence()
                         ),
                         "Idle",

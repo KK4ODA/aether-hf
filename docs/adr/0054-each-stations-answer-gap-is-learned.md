@@ -118,3 +118,60 @@ gap. Its acceptances are lost to the path as much as to its hold, and a longer g
 it through. A gap already raised on a weak path is not taken back by this change; clean sessions
 ease it 25 ms each. No wire change, no configuration
 key.
+
+## 7. Amendment (2026-12-31): a gap with no loss on record comes down a step a session
+
+KK4ODA-1 still kept 1950 ms for KG9NI on 2026-12-30. The gap was learned on 2026-12-10 from
+acceptances lost on a -18 dB path, before §6 could take such a raise back, and clean sessions
+eased it 25 ms each. KG9NI declares a 700 ms turnaround and keys in 0 ms, so the gap cost about
+2 s in every exchange with it, and it needed 48 more clean sessions to stop. W9SSJ (2000 ms,
+2026-12-26), KV5R and IZ5FSA hold gaps of the same kind. K4NWX's radio does need about 1 s: its
+acceptance was lost at 750 ms and heard at 1000 ms on 2026-12-15.
+
+Now each station's gap remembers the largest gap its acceptance was lost at (`lost`, raised by
+every raise, taken back with a raise §6 takes back). A clean session eases the gap by a whole step
+(`FAST_EASE_S`, 250 ms) down to one step above that mark, and by 25 ms below it, as before. With
+no loss on record the gap comes down 250 ms a session to nothing: 1950 ms is under 750 ms, where
+a station declaring 700 ms is asked no wait at all, after five clean sessions. K4NWX's 1000 ms
+over a loss at 750 ms eases 25 ms a session, as before.
+
+* `LearnedGaps.lost`, `lost_s`; `Learned.lost_s`; `remember(callsign, gap_s, lost_s)`.
+* The stations-heard list keeps the mark as `answer_gap_lost_ms` beside `answer_gap_ms`; an older
+  build reads the file and ignores it. A gap remembered from before this change has no mark, so it
+  comes down fast. If the station still needs it, its next lost acceptance raises it a step and
+  records the mark.
+* Tests in `gaps.rs`: `a_gap_with_no_loss_on_record_comes_down_a_step_a_clean_session`,
+  `a_gap_a_step_above_its_loss_eases_slowly`, `a_lost_answer_marks_the_gap_it_was_lost_at`.
+* The harness writes a remembered gap into a station's stations-heard list
+  (`remembered_gaps`, `session_matrix.py`). Scenarios `40m-unneeded-learned-gap-2300` (1950 ms
+  kept for a caller that needs none) and `80m-vox-caller-old-gap-500` (1000 ms kept, no mark, for a
+  caller whose VOX holds 900 ms).
+
+What it costs: a gap remembered without a mark for a station that needs it comes down fast once,
+and may lose an acceptance on the way; the caller's next try is answered, and the mark then holds
+the gap. No wire change, no configuration key.
+
+### Measured
+
+The pass lines were agreed with the author before any run. Harness, today's build (beta.40)
+against this one, paired by draw:
+
+* 1950 ms kept for a caller that needs none (`40m-unneeded-learned-gap-2300`, 12 draws): the gap
+  came down 1950, 1700, 1450 ms and on to nothing by the eighth session in every draw. The called
+  station's wait before its answers fell from 2.37 to 0.37 s, its waits over ten sessions from a
+  median 80 to 36 s, and the run's air from 491 to 442 s. The median session time of sessions 6
+  to 10 fell from 20.1 to 17.8 s, past the line's 1.5 s. A first pass of 4 draws had missed it:
+  the data's fading moves one session by 5 to 15 s.
+* The VOX caller of §3 (`80m-vox-caller-learned-gap-500`, two passes of 4 draws): 20 acceptances
+  lost against 18, which misses the line "no more lost". The new rule did not act in any run:
+  every decrease was 25 ms or a take-back, as before. Today's build lost 3, then 1, on the same
+  draw in the two passes.
+* 1000 ms kept with no mark for a caller whose VOX holds 900 ms (`80m-vox-caller-old-gap-500`):
+  at 4 dB the path lost acceptances in both builds alike (21 and 20 raises); at 12 dB both builds
+  lost the first acceptance of every session and climbed alike, 1250 to 2000 ms. A strong call is
+  answered at a fixed time, which the learned gap does not move, so neither case judges the rule;
+  its line, at most one acceptance lost after the first session, missed in both builds.
+* Every run passed the harness: 32 runs a build.
+
+A first build logged "now 2000 ms" again when only the loss mark moved at the ceiling; such a
+change is now kept and not said (`Learned.why` empty).

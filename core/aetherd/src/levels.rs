@@ -159,6 +159,10 @@ pub struct LevelGuard {
 #[derive(Serialize, Deserialize)]
 struct File {
     kept: Vec<Kept>,
+    /// The changes already said, kept across a restart: K2MO's log said one volume again at
+    /// each of six starts of the daemon (2026-12-27). Absent in a file written before.
+    #[serde(default)]
+    said: Vec<(Side, String, i32)>,
 }
 
 impl LevelGuard {
@@ -169,11 +173,13 @@ impl LevelGuard {
             .as_ref()
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|text| serde_json::from_str::<File>(&text).ok())
-            .map(|file| file.kept)
+            .map(|file| (file.kept, file.said))
             .unwrap_or_default();
+        let (kept, said) = kept;
         Self {
             path,
             kept,
+            said,
             ..Self::default()
         }
     }
@@ -184,6 +190,7 @@ impl LevelGuard {
         };
         let text = serde_json::to_string_pretty(&File {
             kept: self.kept.clone(),
+            said: self.said.clone(),
         })
         .map_err(std::io::Error::other)?;
         std::fs::write(path, text)
@@ -235,6 +242,8 @@ impl LevelGuard {
         }
         self.said.retain(|(s, d, _)| !(*s == side && d == device));
         self.said.push(mark);
+        // a write that fails only means the change may be said again after a restart
+        let _ = self.save();
         Some(change)
     }
 
@@ -503,9 +512,19 @@ mod tests {
         guard
             .remember(None, 7, "after a session with WD5EMA")
             .expect("written");
-        let mut again = LevelGuard::open(Some(path));
+        let mut again = LevelGuard::open(Some(path.clone()));
         assert_eq!(again.kept(Side::Playback, CODEC).map(|k| k.at_ms), Some(7));
         assert!(again.read(Side::Playback, CODEC, level(1.0, 0.0)).is_some());
+        // said once across a restart too (K2MO's six starts, 2026-12-27), and again when the
+        // volume moves on
+        let mut third = LevelGuard::open(Some(path));
+        assert!(third.read(Side::Playback, CODEC, level(1.0, 0.0)).is_none());
+        assert_eq!(third.changed().len(), 1);
+        assert!(
+            third
+                .read(Side::Playback, CODEC, level(0.5, -6.0))
+                .is_some()
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 

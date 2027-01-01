@@ -29,7 +29,8 @@
     <header class="bar">
       <h1 class="brand">
         <img class="brand-mark" src="mark.png" alt="" width="20" height="20" />
-        <span class="brand-name">Aether <span class="brand-hf" id="brand-air" title="The air this window's modem runs: HF or FM">HF</span> <span class="brand-port" id="brand-port" title="The control port this radio's modem listens on: RadioPost's Modem or Radio for this radio is ws://127.0.0.1 and this number, /v1. External programs and KISS programs use other ports (Setup step 5)" hidden></span></span>
+        <span class="brand-name"><span class="brand-word">Aether</span> <span class="brand-hf" id="brand-air" title="The air this window's modem runs: HF or FM">HF</span></span>
+        <span class="brand-port" id="brand-port" title="The control port this radio's modem listens on: RadioPost's Modem or Radio for this radio is ws://127.0.0.1 and this number, /v1. External programs and KISS programs use other ports (Setup step 5)" hidden></span>
       </h1>
       <!-- the display well: what an operator reads at a glance, on every tab; in Compact and
            Mini the tuner tone and the signal window's button beside it -->
@@ -890,7 +891,7 @@
               </div>
               <div class="row">
                 <label for="wz-air" title="What this radio is: an HF radio on SSB, or an FM radio on VHF or UHF">Air</label>
-                <select id="wz-air" class="narrow" title="HF: Aether HF's air, through an SSB radio. FM: Aether FM, through an FM radio's data port (beta: tried on a TM-D710, an FTM-6000 and an IC-9700). Saving a change restarts the modem on the new air; choosing FM sets the rules in step 1 to None, since the US rules Aether carries cover HF and 6 m only. A station with both radios runs the other with + Add a radio">
+                <select id="wz-air" class="narrow" title="HF: Aether HF's air, through an SSB radio. FM: Aether FM, through an FM radio's data port (beta: tried on a TM-D710, an FTM-6000 and an IC-9700). Saving a change restarts the modem on the new air, and a profile keeps it: switching to a profile of the other air restarts the modem there. Choosing FM sets the rules in step 1 to None, since the US rules Aether carries cover HF and 6 m only. A station with both radios runs the other with + Add a radio">
                   <option value="hf">HF</option>
                   <option value="fm">FM (beta)</option>
                 </select>

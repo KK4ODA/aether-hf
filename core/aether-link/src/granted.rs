@@ -234,6 +234,10 @@ fn check_tries(tries: Option<usize>) -> Result<(), &'static str> {
     }
 }
 
+/// How a called station's session ends when the caller's identifier is read before anything of
+/// the session but the call (ADR-0146 §5): the caller has given up. Not in [`LEFT_UNHEARD`]: the
+/// caller never came into the session, so nothing of it is answered afterwards.
+pub const CALLER_IDENTIFIED: &str = "caller identified";
 /// The reasons a session ends that leave the other station in it: its frames are answered with
 /// a DISC for a link timeout after (ADR-0052).
 const LEFT_UNHEARD: [&str; 4] = [
@@ -1068,6 +1072,11 @@ pub struct GrantedEngine {
     /// slave (only a master sends headers: to a station that was the master, a header with the
     /// number is another session's — ADR-0098).
     left: Option<(u8, f64, bool, bool)>,
+    /// The session in `left` was a fast one (ADR-0165): the other station, still in it, sends
+    /// and reads its control frames that way, so this one does until the leaving is over. Read
+    /// as an ordinary session's, a header's count lost its fourth bit, and the leaving DISC
+    /// answering it keyed into the master's next transmission.
+    left_fast: bool,
     /// A call this station withdrew after a try of it had gone out: its session number, and
     /// until when an acceptance of it is answered with a DISC. The station called may have
     /// answered already, and would sit in a session with nobody until its link timeout; it is
@@ -1093,6 +1102,13 @@ pub struct GrantedEngine {
     /// The callsign of the station whose closing this station's owed identifier follows: its
     /// identification frames, decoded, say where its transmission ended (ADR-0127).
     id_peer: String,
+    /// A slave's ended session's master, whose closing identifier its closing hold waits for:
+    /// that identifier, decoded, ends the hold (ADR-0127 §12).
+    closing_peer: String,
+    /// A master's ended session's slave, and until when that slave's closing hold may refuse
+    /// its calls: a call back to it waits, unless the slave's identifier was decoded in the data
+    /// signal, which says it ends its hold on this station's (ADR-0127 §12).
+    recall: (String, f64),
     /// Where the ended session's last granting transmission of this station's ended: the other
     /// station's identification frames after it are its closing's.
     id_after: f64,
@@ -1395,6 +1411,7 @@ impl GrantedEngine {
             in_flight: VecDeque::new(),
             hold_until: 0.0,
             left: None,
+            left_fast: false,
             withdrawn: None,
             leave_repeats: 0,
             call_jitter: 0.0,
@@ -1404,6 +1421,8 @@ impl GrantedEngine {
             id_listen: false,
             id_call: String::new(),
             id_peer: String::new(),
+            closing_peer: String::new(),
+            recall: (String::new(), f64::NEG_INFINITY),
             id_after: 0.0,
             sent_floor: true,
             ident_heard: None,
@@ -2078,11 +2097,17 @@ impl GrantedEngine {
         self.my_ident_s = self.ident_for(&self.my_call.clone());
         self.cause = "connect";
         // an identifier still owed to another station's session goes first: the call waits
-        // for it, as for the last slot this station granted
-        if self.now >= self.hold_until - 1e-9 && self.deadlines.get(Timer::Ident).is_none() {
+        // for it, as for the last slot this station granted, and a call back to the slave just
+        // closed waits out that slave's closing hold unless it ends on this station's identifier
+        let mut start = self.hold_until;
+        if ident_callsign(&self.remote_call) == ident_callsign(&self.recall.0) {
+            // VarAC pings `<call>-T` and chats with `<call>`: one station, one hold
+            start = start.max(self.recall.1);
+        }
+        if self.now >= start - 1e-9 && self.deadlines.get(Timer::Ident).is_none() {
             self.send_connect();
         } else {
-            self.deadlines.set(Timer::Connect, self.hold_until);
+            self.deadlines.set(Timer::Connect, start);
         }
         Ok(())
     }
@@ -2350,9 +2375,14 @@ impl GrantedEngine {
     }
 
     /// Whether both stations of this session offer the dense rungs and the longer transmissions
-    /// (ADR-0165): its control frames count otherwise ([`GrantFrame::decode_fast`]).
+    /// (ADR-0165): its control frames count otherwise ([`GrantFrame::decode_fast`]). Idle,
+    /// whether the session this station left was such one, whose control frames it still reads
+    /// and sends while the leaving lasts.
     #[must_use]
     pub const fn fast(&self) -> bool {
+        if matches!(self.state, State::Idle) && self.left.is_some() {
+            return self.left_fast;
+        }
         self.config.capabilities & self.peer_capabilities & CAP_FAST != 0
     }
 
@@ -4154,12 +4184,14 @@ impl GrantedEngine {
                     // declared (ADR-0075): its transmission ends there, and the master's
                     // identifier goes after it, whatever the slot's latest end
                     self.state_end(frame.t_end + self.peer_identifier_s, frame.floor);
+                    let recall = self.slave_hold_end(frame.t_start);
                     let reason = if self.peer_left {
                         "peer disconnected"
                     } else {
                         "closed"
                     };
                     self.end_session(reason, false);
+                    self.recall = (self.remote_call.clone(), recall);
                 }
                 return;
             }
@@ -5197,6 +5229,17 @@ impl GrantedEngine {
         let latest = start + cfg.slack_s + self.ctl_s(true) + self.my_ident_s;
         let wait = self.budget(true).max(cfg.turnaround_s) + cfg.guard_s + cfg.levels_s[3];
         latest + wait + cfg.key_s + cfg.slack_s + self.peer_identifier_s
+    }
+
+    /// The latest the slave's closing hold can end, reckoned as the slave reckons it
+    /// ([`Self::closing_hold`]) from its `DISC_ACK`'s start: this station's identifiers stand in
+    /// for the slave's and the other way round. A slave on a build before ADR-0127 §12, or one
+    /// that lost this station's identifier, refuses a call until then.
+    fn slave_hold_end(&self, start: f64) -> f64 {
+        let cfg = &self.config;
+        let latest = start + cfg.slack_s + self.ctl_s(true) + self.peer_identifier_s;
+        let wait = self.budget(true).max(cfg.turnaround_s) + cfg.guard_s + cfg.levels_s[3];
+        latest + wait + cfg.key_s + cfg.slack_s + self.my_ident_s
     }
 
     /// A `DISC_ACK` to a DISC, or a DISC to a left session's header: in the slot the frame
@@ -6265,6 +6308,7 @@ impl GrantedEngine {
         self.peer_turnaround_s = acc.turnaround_s;
         self.peer_identifier_s = acc.identifier_s;
         self.left = Some((session, self.now + self.link_timeout(), false, false));
+        self.left_fast = self.config.capabilities & CAP_FAST != 0 && acc.fast;
         self.leave_repeats = self.config.leave_repeats;
         self.deadlines
             .set(Timer::Leave, self.now.max(self.hold_until));
@@ -6341,7 +6385,32 @@ impl GrantedEngine {
             && self.id_owed > 0.0
             && !self.id_alone
             && heard.t_start >= self.id_after - 1e-9;
+        if text == self.id_peer && text == ident_callsign(&self.recall.0) {
+            self.recall = (String::new(), f64::NEG_INFINITY); // the slave identifies in data
+        }
+        if text == self.closing_peer
+            && self.state == State::Idle
+            && self.id_owed <= 0.0
+            && self.hold_until > heard.t_end
+        {
+            // the master's closing identifier is over: nothing of that session follows it, so
+            // a call this station answers or makes need not wait out the worst case any longer
+            self.closing_peer.clear();
+            self.hold_until = self.now.max(heard.t_end);
+        }
+        let caller_gone = self.state == State::Connected
+            && self.role == Role::Slave
+            && !self.caller_heard
+            && text == ident_callsign(&self.remote_call)
+            && self.up_since.is_some_and(|up| heard.t_start >= up);
         self.event("ident_heard", text);
+        if caller_gone {
+            // the caller identified with nothing of the session read here but the call: it gave
+            // the call up without reading the acceptance, and nothing of the session follows
+            // (ADR-0146 §5). This station identifies now, listening first.
+            self.end_session(CALLER_IDENTIFIED, false);
+            return;
+        }
         if !pull {
             return;
         }
@@ -6440,6 +6509,7 @@ impl GrantedEngine {
             && self.my_ident_s > 0.0
             && !reason.ends_with(" called again");
         let was_master = self.role == Role::Master;
+        let fast = self.fast();
         self.ended_peer_snr_db = self.peer_snr_db;
         self.ended_undelivered = self.tx_undelivered_bytes();
         let kept = (
@@ -6460,12 +6530,18 @@ impl GrantedEngine {
             self.silence_level,
         ) = kept;
         self.left = left;
+        self.left_fast = fast;
         self.id_owed = if owes { self.my_ident_s } else { 0.0 };
         self.id_call.clone_from(&self.my_call);
         self.id_peer = if was_master {
             ident_callsign(&self.remote_call)
         } else {
             String::new()
+        };
+        self.closing_peer = if was_master {
+            String::new()
+        } else {
+            ident_callsign(&self.remote_call)
         };
         self.id_after = granted_until;
         self.event("disconnected", reason.to_owned());

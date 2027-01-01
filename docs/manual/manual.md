@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.107.0 |
-| **Updated** | 2026-12-28 |
-| **Describes** | Aether 0.3.0-beta.32 |
+| **Version** | 1.114.0 |
+| **Updated** | 2026-12-31 |
+| **Describes** | Aether 0.3.0-beta.43 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -342,33 +342,41 @@ attention, and seven **tabs**: Status, Session, Stations, Diagnostics, Setup, Lo
    the channel carries a signal.
 6. **The rules badge**: *Legal*, *Warning* or *TX blocked*, for your widest signal where the dial
    is now. Click it to see why.
-7. **Programs**: a chip shows each program using the station, with a green check and its name: an
-   external program such as Winlink Express, a RadioPost program, a KISS program.
-   - *answers* and a callsign after a name, such as *RadioPost Gateway · answers KK4ODA-1*, means
-     the program answers calls to that callsign. *…* after it means it holds more; the tooltip
-     lists them.
+7. **Programs**: a chip shows each program using the station, with a green check and a short
+   name: *Gateway* for RadioPost Gateway, *RadioPost* for the RadioPost client, *External* for an
+   external program such as Winlink Express, or the name a KISS program gives. The tooltip gives
+   the whole name and version.
+   - A callsign after a name, such as *✓ Gateway KK4ODA-1*, means the program answers calls to
+     that callsign. *+* after it means it holds more; the tooltip lists them.
    - A name alone means the program can call out, but calls to its callsign go unanswered until
      it listens. That is normal for a program that only calls, such as the RadioPost client.
    - A program that scans, as RMS Trimode does, keeps its *answers* through its short gaps.
    - A program on more than one connection, such as the RadioPost client open twice, is named
      once. Its tooltip says how many: *(2 connections)*.
-   - *KK4ODA-1 not answered*, in amber, means calls to your own callsign (Setup step 1) go
+   - *KK4ODA-1 unanswered*, in amber, means calls to your own callsign (Setup step 1) go
      unanswered, and its tooltip says why: under automatic control only a program answers calls,
-     and while a program holds callsigns your own rests. With no program there, it reads *calls
-     to KK4ODA-1 not answered*.
+     and while a program holds callsigns your own rests. With no program there, the tooltip says
+     so.
    - A second chip shows the **bandwidth** when the station is running one that is not its own
-     setting, and why: the program that asked for it (*500 Hz · VarAC*), *listening* when
+     setting, and why: the program that asked for it (*500 Hz · VarAC*, *2300 Hz · External*), *listening* when
      RadioPost listens in 2300 Hz, or the station that called.
-   - When the header is short of room, the chips shorten and end in *…*; the tooltip says all of
-     it. Widen the window to see them whole.
-8. **Modem**: quiet when the window is talking to the modem, red when it is not. In Compact and
-   Mini, and in a narrow Full window, it shows only when it is red.
+   - In Compact and Mini, short of room, the chips shorten and end in *…*; the tooltip says all
+     of it. Widen the window to see them whole.
+8. **Modem**: a green light while the window is talking to the modem, a red one when it is not.
+   In a narrow window the word *Modem* goes first and the light stays.
 9. **Full**, **Compact** and **Mini**: how much of the window to show (below).
 10. **Light**: black on white, for a screen in daylight (below).
 11. **Your callsign**: the one the station is using now. During a session it is the session's.
     While a program answers for the station, it is the program's
     ([Several programs on one station](#25-several-programs-on-one-station)). Otherwise it is
     Setup's.
+
+Every box in the header is one height, and its words one size. When the window is too narrow
+for all of it, the header gives up the least needed things first, one at a time, only as far
+as it must: the word *Modem* beside the light, the word *Aether*, the rung, the SNR, the state's
+word while the other station's callsign shows, and last the dial. The programs' chip is never
+cut short to make room. If that is still not enough, the display moves to a row of its own and
+shows all of its readings again.
 
 ### Full, Compact and Mini
 
@@ -600,7 +608,9 @@ refuse, but you remain the control operator.
 
 - **Air**: **HF** for an SSB radio, **FM (beta)** for an FM radio on its data port. A station
   with only an FM radio picks FM here and never sets up an HF one. Saving a change restarts the
-  modem on the new air. Choosing FM sets the rules in step 1 to **None**: the rules check
+  modem on the new air. A profile keeps the air with the sound card and keying, so switching to
+  a profile saved on the other air restarts the modem on that air. A profile saved before
+  version 0.3.0-beta.35 names no air and leaves the air as it runs; save it once to keep its air. Choosing FM sets the rules in step 1 to **None**: the rules check
   knows how much spectrum the HF signals occupy, and not yet the FM ones. On FM, step 4 has no **Bandwidth** and this step no **Radio
   mode**; put the radio in FM or its data FM mode yourself. On an Icom use FM-D: in plain FM an
   Icom transmits the input its DATA OFF MOD menu names, often the microphone, and the Log says
@@ -745,7 +755,7 @@ quiet leaves the signal inside the sound card's own noise.
   stations and VarAC. Both stations of a session use the same. A change takes effect once the
   station is idle, with no restart. An external program can move the station to another
   bandwidth while it is connected (its `BW500` or `BW2300`): the header then says *2300 Hz ·
-  external*, the box is greyed, the note beside it says *In use: 2300 Hz · external program*, and
+  External*, the box is greyed, the note beside it says *In use: 2300 Hz · external program*, and
   your setting comes back when the program leaves. A call in the other bandwidth moves the station
   the same way for its session (*In use: 500 Hz · answering N2CALL*, or *· calling N2CALL*). While RadioPost listens it runs the station
   at 2300 Hz, because a 2300 Hz station answers 500 Hz calls too: with this set to 500 the header
@@ -775,18 +785,26 @@ quiet leaves the signal inside the sound card's own noise.
   Leave it at 0 unless the other station keys by VOX and has not set its own turnaround; then
   500 to 800 ms gives its radio time to get back to receive. Aether also learns a gap for each
   station that keeps calling again after being answered, and takes it back when that station then
-  reports hearing yours too weakly: its answer was lost to the path, not to the gap.
+  reports hearing yours too weakly: its answer was lost to the path, not to the gap. A learned
+  gap comes down a quarter second with each clean session, until one step above the longest gap
+  at which that station's answer was ever lost; from there it comes down 25 ms a session.
 - **Longest key**: the watchdog's limit on one transmission, 30 s by default. Aether sizes its
   transmissions to fit inside it.
 - **Identify by**: how your station sends its callsign at the end of each session, the last thing
   it sends for it. **On** says whether it does.
-  - **Morse**, the default: your callsign as a tone, at the **Morse speed** below. It takes
-    several seconds.
-  - **Data signal**: your callsign in plain ASCII inside Aether's own signal, which anyone with
-    the published specification can read. It takes under half a second on a good path and about
-    three seconds on a weak one, so each session ends sooner. The Morse speed is hidden. Under
-    US rules this is identification "by a RTTY emission using a specified digital code"
-    (§97.119(b)(3)); see [Identifying in the data signal](../user/fcc-regulatory-controls.md#identifying-in-the-data-signal).
+  - **Data signal**, the default since 0.3.0-beta.34: your callsign in plain ASCII inside
+    Aether's own signal, which anyone with the published specification can read. It takes under
+    half a second on a good path and about three seconds on a weak one, so each session ends
+    about 7 s sooner than with Morse. The Morse speed is hidden. Under US rules this is
+    identification "by a RTTY emission using a specified digital code" (§97.119(b)(3)); see
+    [Identifying in the data signal](../user/fcc-regulatory-controls.md#identifying-in-the-data-signal).
+    When your station decodes the other station's closing identifier, it knows that session is
+    over and can answer or make the next call at once, where it would otherwise wait about 10 s.
+    Calling back a station whose identifier came in Morse, Aether waits out that station's 10 s,
+    as before.
+  - **Morse**: your callsign as a tone, at the **Morse speed** below. It takes several seconds.
+    To go back to Morse, choose **Morse** here and press **Save**. A station whose settings were
+    saved with **Morse** keeps Morse after the update.
   - Never both: the setting is one choice.
   - It sends your callsign without its SSID: `N1CALL-1` goes out as `N1CALL`, and a `-T` or `-R`
     is dropped too. The rules ask for your assigned call sign (§97.119), and the SSID is not part
@@ -917,8 +935,10 @@ on, up to eight radios. A program that drives a radio, RadioPost for one, connec
 radio's port, and its external programs and KISS ports move up by ten the same way (8310 and
 8110 for the first radio added).
 
-In the full view, each window's top bar shows its radio's control port beside the air, *Aether HF · 8515* or
-*Aether FM · 8525*: the port that window's modem listens on, read from its own connection. In
+Each window's top bar shows its radio's control port in a box beside the air, *Aether HF*
+**Port 8515** or *Aether FM* **Port 8525**: the port that window's modem listens on, read from its own
+connection. Compact shows the box beside the mark, and a full view narrower than about 1180
+pixels leaves out the word Aether to give the display the room. Mini leaves the port out. In
 RadioPost's **Modem** for that radio it is `ws://127.0.0.1:8525/v1`. A program that says it
 cannot reach the modem there is pointed at the wrong radio, or that radio's window is closed:
 closing a radio's window stops its modem. The top bar's tooltip says the same, and that external
@@ -1773,6 +1793,20 @@ control port.
 Leave the numbers as they are unless another program needs one. Never give the external programs port
 8515 or 8514: Aether then refuses to start.
 
+Aether's window uses port 8515 unless its settings name another. ARDOP (ardopcf and ardop2)
+uses 8515 by default, and so may a program you run beside Aether, such as a BPQ node. If another
+program holds the port when Aether starts, Aether says *Port 8515 on this computer is in use by
+another program* and offers a free port in its place, such as 8595, with the button **Use port
+8595**. Aether writes it into its settings (`[control] bind` in `station.toml`), starts the
+modem there and keeps it from then on; the window's **Port** box shows the new number. Its RPMI
+port moves with it, 85 above (8680). Programs that reach Aether by its port need the new number:
+in RadioPost and RadioPost Gateway, set **Modem** to `ws://127.0.0.1:8595/v1` (Getting started
+looks only on 8515 to 8585). **Not now** starts no modem. You can also choose the port yourself:
+with Aether closed, set `bind = "127.0.0.1:<port>"` under `[control]` in `station.toml`, which
+**Help > Open the configuration folder** shows. Keep clear of 8525 to 8585, which radios added
+with **+ Add a radio** take. Or move the other program (`ardopcf 8615`, with the same number in
+BPQ's ARDOP port). On Linux, `ss -ltnp` names the program on each port.
+
 ## 21. Winlink Express, Pat and VarAC
 
 Turn on **External programs** in Setup step 5, then point the program's VARA HF settings at
@@ -2047,8 +2081,8 @@ Aether is the modem. Each is set up in its own window, and each has its own manu
 - **Callsigns.** RadioPost calls and answers as the callsign it was enrolled with. Do not copy it into
   Aether. While a RadioPost program holds a callsign, Setup step 1 shows it greyed, such as
   *N1CALL-10 · RadioPost Gateway*, and your own comes back when it stops.
-- **The header** shows *✓ RadioPost client* between calls, and *✓ RadioPost client · answers
-  N1CALL* while it listens. RadioPost Gateway shows there too, *answers N1CALL-10* while it answers.
+- **The header** shows *✓ RadioPost* between calls, and *✓ RadioPost N1CALL* while it listens.
+  RadioPost Gateway shows there too, as *✓ Gateway N1CALL-10* while it answers.
 - **A gateway** runs RadioPost Gateway beside Aether, set to *Automatic* control. It can share the
   radio with RMS Trimode ([Several programs on one station](#25-several-programs-on-one-station)).
 - **RadioPost's logs** travel in the zips Aether sends ([Sending files](#sending-files)).
@@ -2701,3 +2735,10 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.105.0 | 2026-12-27 | [Step 5](#step-5-application-settings): **Interface size**, 80 % to 200 %, and **Ctrl +**, **Ctrl −** and **Ctrl 0**, for a window that looks small on a high-DPI screen (issue #73). |
 | 1.106.0 | 2026-12-28 | [Radios](#radios): each window's top bar shows its radio's control port beside the air (*Aether FM · 8525*), the number a program such as RadioPost needs for that radio. |
 | 1.107.0 | 2026-12-28 | [Step 1](#step-1-callsign-and-rules): the table of bands under *What this station may do* is folded under **Band by band**, closed until clicked, so the field log stays in view. |
+| 1.108.0 | 2026-12-28 | [Step 4](#step-4-modem-settings): **Identify by** is **Data signal** by default for a new station, and says how to go back to Morse; a decoded closing identifier ends the wait before the next call (ADR-0127 §12). |
+| 1.109.0 | 2026-12-29 | [Step 2. Radio interface](#step-2-radio-interface): a profile keeps the **Air**, and switching to a profile of the other air restarts the modem on it; a profile saved before names none and leaves the air as it runs. |
+| 1.110.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program, such as ARDOP, holds port 8515, Aether says so and starts no modem; Aether's window had loaded a blank page saying *Could not parse HTTP response*. |
+| 1.111.0 | 2026-12-30 | [Radios](#radios): the control port shows in a box, **Port 8515**, in the full view and in Compact. |
+| 1.112.0 | 2026-12-30 | [The programs and their ports](#20-the-programs-and-their-ports): when another program holds port 8515, Aether offers a free port and keeps it; the window follows `[control] bind` in the settings. |
+| 1.113.0 | 2026-12-31 | [Step 4](#step-4-modem-settings)'s **Answer gap**: a learned gap comes down a quarter second a clean session, until one step above the longest gap the station's answer was lost at. KK4ODA-1 had kept 1950 ms for a station that needed none for three weeks. |
+| 1.114.0 | 2026-12-31 | [The header](#the-header): every box one height and its words one size; the Modem light is green while connected; the programs' chip uses short names (*✓ Gateway KK4ODA-1*, *✓ RadioPost*, *External*) and is never cut short; the header gives up its least needed words first, measured, as the window narrows. |

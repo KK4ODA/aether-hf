@@ -47,6 +47,7 @@ from aether_model.link.frames import (
     GrantKind,
     IdentFrame,
     decode_data,
+    identification_frames,
     is_identification,
 )
 from aether_model.link.granted import Deliver, Event, GrantConfig, GrantedEngine, State, Transmit
@@ -1818,6 +1819,36 @@ def caller_stops() -> list[Recorder]:
     return [ra, rb]
 
 
+def caller_identified() -> list[Recorder]:
+    """A caller that gave its call up without reading the acceptance and identified in data
+    (ADR-0146 §5, KG9NI's call of 2026-12-28): the called station, having read nothing of the
+    session but the call, leaves at once on the identifier and identifies, listening first."""
+    a, b, ra, rb = _pair(WIDE, identify_by="data", identifier_s=3.5)
+    sim = TwoStationSim(a, b, snr_db=-4.0, seed=3, hears=lambda rx, _tx: rx != 0)
+    a.connect("KK4XYZ")
+    t = sim.t
+    while b.state is not State.CONNECTED and t < 200.0:
+        t += 0.1
+        sim.run(until=t)
+    a.abort()
+    b.drain()
+    now = sim.t + 5.0
+    b.tick(now)
+    b.drain()
+    length = b.timing.control_frame_s_for(True)
+    for ident in identification_frames("W4ODA"):
+        frame = SimFrame(
+            Container.CONTROL, 0, 0, -6.0, now, now + length, ident.encode(), 0.0, floor=True
+        )
+        b.on_frame(frame, now + length)
+        now += length
+    b.tick(now + 1.0)
+    b.drain()
+    b.tick(now + 30.0)
+    b.drain()
+    return [ra, rb]
+
+
 def _one_family_pair(**cfg: Any) -> tuple[GrantedEngine, GrantedEngine, Recorder, Recorder]:
     """Two stations on an air of one family (ADR-0119 §2.1): :mod:`aether_model.link.bpsk_air`,
     the throwaway stand-in for FM's, ``floor_*`` empty."""
@@ -2029,6 +2060,54 @@ def fm_relayed(
     return run
 
 
+def closing_hold_ends(morse_slave: bool = False) -> list[Recorder]:
+    """ADR-0127 §12: the slave decodes its master's closing identifier and its closing hold ends
+    there, so the master's next call, made once its identifier is over, is answered at its first
+    quick try. With a slave in Morse the master cannot tell it ends its hold, and its call back
+    waits out the slave's worst case."""
+    if morse_slave:
+        a, b, ra, rb = _pair(WIDE, identifier_s=5.5, sender={"identify_by": "data"})
+    else:
+        a, b, ra, rb = _pair(WIDE, identifier_s=5.5, identify_by="data")
+    rng = random.Random(61)
+    sim = TwoStationSim(a, b, snr_db=10.0, seed=61)
+    a.connect("KK4XYZ")
+    a.send(_message(rng, 800))
+    sim.run(until=40.0)
+    a.disconnect()
+    t = sim.t
+    while (a.state is not State.IDLE or a.identifier_owed) and t < 200.0:
+        t += 0.05
+        sim.run(until=t)
+    sim.run(until=t + 0.5)
+    a.connect("KK4XYZ", heard_db=10.0)
+    a.send(_message(rng, 400))
+    sim.run(until=sim.t + 60.0)
+    a.disconnect()
+    sim.run(until=sim.t + 60.0)
+    return [ra, rb]
+
+
+def fast_slave_aborts() -> list[Recorder]:
+    """The called station aborts a fast session (ADR-0165) mid-transfer: still idle, it reads
+    the master's next header with the session's counts and answers it with a DISC in its slot
+    (ADR-0052); then a master aborts one, its leaving DISCs going as the session's."""
+    a, b, ra, rb = _pair(WIDE, seeds=(111, 112), fast=(True, True), reply_wait_s=0.0)
+    rng = random.Random(111)
+    sim = TwoStationSim(a, b, snr_db=25.0, seed=111)
+    a.connect("KK4XYZ")
+    a.send(_message(rng, 200000))
+    sim.run(until=60.0)
+    b.abort()
+    sim.run(until=200.0)
+    a.connect("KK4XYZ")
+    a.send(_message(rng, 200000))
+    sim.run(until=260.0)
+    a.abort()
+    sim.run(until=400.0)
+    return [ra, rb]
+
+
 SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "clean-wide": clean_wide,
     "weak-narrow": weak_narrow,
@@ -2114,6 +2193,16 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "fast-weak": fast_session((True, True), -4.0, 105, 500, 200),
     "fast-calls-older": fast_session((True, False), 20.0, 107, 6000, 600),
     "older-calls-fast": fast_session((False, True), 20.0, 109, 6000, 600),
+    # a decoded closing identifier ends the slave's closing hold (ADR-0127 §12); last, for the
+    # same reason
+    "closing-hold-ends": closing_hold_ends,
+    "closing-hold-morse-slave": lambda: closing_hold_ends(morse_slave=True),
+    # a called station whose caller identifies before anything of the session is read (ADR-0146
+    # §5); last, for the same reason
+    "caller-identified": caller_identified,
+    # a leaving station reads and sends a fast session's control frames as the session did; last,
+    # for the same reason
+    "fast-slave-aborts": fast_slave_aborts,
 }
 
 

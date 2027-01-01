@@ -1,0 +1,40 @@
+diff --git a/core/aether-link/src/granted.rs b/core/aether-link/src/granted.rs
+index 45e19ac2..0af72b55 100644
+--- a/core/aether-link/src/granted.rs
++++ b/core/aether-link/src/granted.rs
+@@ -6341,6 +6341,17 @@ impl GrantedEngine {
+             && self.id_owed > 0.0
+             && !self.id_alone
+             && heard.t_start >= self.id_after - 1e-9;
++        // session-overhead study, bench only: the other station's closing identifier, decoded,
++        // ends this station's closing hold; nothing of that session follows it
++        if !pull
++            && std::env::var_os("AETHER_SO_HOLD_ENDS").is_some()
++            && self.state == State::Idle
++            && self.id_owed <= 0.0
++            && text == ident_callsign(&self.remote_call)
++            && self.hold_until > heard.t_end
++        {
++            self.hold_until = heard.t_end;
++        }
+         self.event("ident_heard", text);
+         if !pull {
+             return;
+diff --git a/core/aetherd/src/station.rs b/core/aetherd/src/station.rs
+index 9404f12e..37bfe8b9 100644
+--- a/core/aetherd/src/station.rs
++++ b/core/aetherd/src/station.rs
+@@ -7542,6 +7542,13 @@ impl<P: Ptt> Station<P> {
+     fn other_session(&self, control: bool, payload: &[u8]) -> Option<reserve::Heard> {
+         let ours = self.engine.session();
+         if control {
++            // session-overhead study, bench only: a data identifier (a DISC with session field 0,
++            // ADR-0127) belongs to no session and holds nothing
++            if std::env::var_os("AETHER_SO_IDENT_FREE").is_some()
++                && IdentFrame::decode(payload).is_ok()
++            {
++                return None;
++            }
+             if let Ok(accept) = AcceptFrame::decode(payload) {
+                 // a call's acceptance: a session starting between two other stations
+                 return (accept.session != ours).then_some(reserve::Heard::Session);

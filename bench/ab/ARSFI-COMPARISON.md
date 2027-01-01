@@ -91,3 +91,17 @@ read only against this text; a change to it is a new decision, written here with
   ARDOP's trials count as run; its results stay unpublished as decided at 13:09Z on 2026-12-27.
   A first attempt at the patched run was not patched (the batch restores each copy from its
   template) and is kept as `runs/split-patch.not-patched`.
+- 2026-12-29 02:03Z, Facundo's decision (a decision card, relayed): **0 dB is set from the clean
+  path, before the test**, for every modem. It replaces the per-point calibration of 2026-12-27
+  04:15Z and the three-draw proposal of 2026-12-28. Read here as the rule of 2026-12-26 03:47Z:
+  each modem's level measured once with no noise (its level run), the noise set from it and held
+  fixed for all its trials; the equal-peak figures are published beside the results. So:
+  VARA HF's and Aether's trials of 2026-12-26 (speed and weak) count as run; their weak-point
+  reruns of 2026-12-28 (`count-vara-calib`, `count-aether-calib`) used the replaced rule and are
+  kept in the record, not used. Every ARDOP trial (`count-ardop`) used the replaced rule, its noise
+  set 0.15 to 3.06 dB away from what its level run gives (A -13.10, B -14.35 dBFS, mean -13.73),
+  so ARDOP's eleven points run again under this rule into `count-ardop-clean`, weak points first.
+- 2026-12-29 09:23Z: ARDOP's eleven points under the clean-path rule are done (`count-ardop-clean`,
+  55 counted trials, 52 delivered; the three not delivered each ran their whole deadline). Not
+  published, as decided on 2026-12-27: its bursts fail with no noise and no channel tool in the
+  path (2026-12-28 03:50Z).

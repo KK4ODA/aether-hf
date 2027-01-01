@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter as _, Manager as _};
 
-/// The first radio's control port, which `CONTROL` names.
+/// The first radio's control port unless its settings name another (`port.rs`).
 pub const FIRST_PORT: u16 = 8515;
 /// How far apart the radios' ports are.
 const PORT_STEP: u16 = 10;
@@ -107,7 +107,7 @@ pub fn config_of(home: &Path, id: &str) -> PathBuf {
 
 /// The ports every radio's modem answers on, the first's included: what an update stops.
 pub fn every_control() -> Vec<String> {
-    let mut all = vec![crate::CONTROL.to_owned()];
+    let mut all = vec![crate::port::control()];
     if let Some(home) = home() {
         all.extend(load(&home).iter().map(Radio::control));
     }
@@ -119,7 +119,10 @@ pub fn every_control() -> Vec<String> {
 fn next_place(home: &Path, radios: &[Radio]) -> Option<(u16, String)> {
     let port = (1..MOST)
         .map(|n| FIRST_PORT + PORT_STEP * u16::try_from(n).unwrap_or(0))
-        .find(|port| radios.iter().all(|r| r.port != *port))?;
+        .find(|port| {
+            radios.iter().all(|r| r.port != *port)
+                && crate::port::port_of(&crate::port::control()) != Some(*port)
+        })?;
     let mut id = 2;
     while radios.iter().any(|r| r.id == id.to_string())
         || home.join("radios").join(id.to_string()).exists()
@@ -315,7 +318,7 @@ impl Radios {
     pub fn control_of(&self, label: &str) -> String {
         let owner = owner_of(label);
         self.radio_of_window(&owner)
-            .map_or_else(|| crate::CONTROL.to_owned(), |r| r.control())
+            .map_or_else(crate::port::control, |r| r.control())
     }
 
     /// The controls of the radios whose modems run here.
@@ -834,6 +837,7 @@ mod tests {
         let capability = include_str!("../capabilities/panel.json");
         assert!(capability.contains(&format!("http://127.0.0.1:{last}/*")));
         let hooks = include_str!("../windows/hooks.nsh");
-        assert!(hooks.contains(&format!("[8525-{last}:10]")));
+        // the range goes on past the radios to the ports a moved first radio takes (`port.rs`)
+        assert!(hooks.contains("[8525-8695:10]") && last < 8695);
     }
 }

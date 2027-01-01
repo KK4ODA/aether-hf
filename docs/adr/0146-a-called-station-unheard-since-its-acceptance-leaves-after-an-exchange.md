@@ -3,7 +3,9 @@
 **Status:** accepted, 2026-12-05 (report 24 §4, the author: "go ahead with 1, 2, 3 and 4"). Model
 first, then the port and the granted vectors; judged on the harness (§4). **No wire change:** each station decides its own
 silence, so a station of 0.2.0-beta.191 and one with this rule connect as before. No
-configuration key, no schema bump.
+configuration key, no schema bump. **Amended 2026-12-29** (§5, the daily session review of
+2026-12-28, the author: "implement the first fix"): the caller's identifier ends the session at
+once.
 
 ## 1. Context
 
@@ -88,3 +90,29 @@ draw failed with the rule switched off too (its first call once, its message onc
 the build before failed it twice of three. The scenario is at the edge of its budget on that
 path, as the working notes record; the rule is not what breaks it.
 
+## 5. The caller's identifier ends the session
+
+On 2026-12-28 at 23:18:17Z KG9NI called `KK4ODA-1` on 3.590 MHz at 2300 Hz. The gateway decoded
+the call at −15.6 dB and accepted it. It decoded nothing more of the session: a tone frame at
+−15.9 dB failed, two floor frames were announced and not decoded. At 23:18:34–37Z, 20 s into
+the session, it decoded KG9NI's data identifier (ADR-0127) at −13.9 dB. KG9NI had most likely
+missed the acceptance and given the call up: a station's identifier is its last transmission
+for a contact (ADR-0075). The gateway still waited until its silence ran out at 23:19:23Z, 46 s
+after the identifier.
+
+A called station that has decoded nothing of its caller but the call (§2's condition) and then
+decodes an identification frame naming the caller (`ident_callsign`, the SSID dropped), begun
+after the session came up, now ends the session at once, with the reason `caller identified`
+(`CALLER_IDENTIFIED`). The caller never came into the session, so the reason is not in
+`LEFT_UNHEARD`: nothing of the session is answered with a DISC afterwards. The called station
+identifies as soon as its closing hold allows, listening first (ADR-0075 §2, *No closing exchange*). A station that
+has read any other frame of the session keeps the session: an identifier then is not proof that
+the caller left, and the session's own ending covers it. The daemon's RPMI bridge tells the
+program the ending as `remote`.
+
+Only a data identifier can do this: a Morse identifier is not decoded. Judged by the model's test
+`test_a_called_station_whose_caller_identifies_leaves_at_once` (both airs, a station that has
+heard its caller and one that has not) and the granted vectors' new session
+`caller-identified`, which the port without the rule fails. No harness run: the harness's
+caller identifies only after a contact, where this rule does not act, and the case needs a
+caller that gives up a call it missed, which the daemon's setup identifier (ADR-0055) does.

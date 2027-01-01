@@ -195,6 +195,11 @@ outermost parity. The order was 0, 1, 2, 3, under which a frame whose first copy
 could not decode until its fourth: RV 1 and RV 2 decode alone at no SNR, and RV 3 not at all on
 the 36 bit/s tone rung (85 s of tone frames at +5 dB on a 500 Hz path, the scenario harness)."""
 
+CALLER_IDENTIFIED = "caller identified"
+"""How a called station's session ends when the caller's identifier is read before anything of
+the session but the call (ADR-0146 §5): the caller has given up. Not in :data:`LEFT_UNHEARD`:
+the caller never came into the session, so nothing of it is answered afterwards."""
+
 LEFT_UNHEARD = frozenset({"aborted", "closed (no DISC_ACK)", "no response", "link timeout"})
 """How a session ends without the other station's word that it is over: frames of it heard
 afterwards are answered with a DISC (ADR-0052). Each is the reason a session's end is given,
@@ -822,6 +827,11 @@ class GrantedEngine:
         DISC_ACK; otherwise a header is answered with a DISC — ADR-0052), and whether this
         station was its slave (only a master sends headers: to a station that was the master, a
         header with the number is another session's — ADR-0098)."""
+        self._left_fast = False
+        """The session in :attr:`_left` was a fast one (ADR-0165): the other station, still in
+        it, sends and reads its control frames that way, so this one does until the leaving is
+        over — read as an ordinary session's, a header's count lost its fourth bit, and the
+        leaving DISC answering it keyed into the master's next transmission."""
         self._withdrawn: tuple[int, float] | None = None
         """A call this station withdrew after a try of it had gone out: its session number, and
         until when an acceptance of it is answered with a DISC. The station called may have
@@ -847,6 +857,13 @@ class GrantedEngine:
         self._id_peer = ""
         """The callsign of the station whose closing this station's owed identifier follows:
         its identification frames, decoded, say where its transmission ended (ADR-0127)."""
+        self._recall: tuple[str, float] = ("", -math.inf)
+        """A master's ended session's slave, and until when that slave's closing hold may refuse
+        its calls: a call back to it waits, unless the slave's identifier was decoded in the
+        data signal, which says it ends its hold on this station's (ADR-0127 §12)."""
+        self._closing_peer = ""
+        """A slave's ended session's master, whose closing identifier its closing hold waits
+        for: that identifier, decoded, ends the hold (ADR-0127 §12)."""
         self._sent_floor = True
         """The family of the last frame this station sent: an identification frame alone goes
         in it (ADR-0127 §2.2)."""
@@ -1137,11 +1154,15 @@ class GrantedEngine:
         self._my_ident_s = self._ident_for(self.my_call)
         self._cause = "connect"
         # an identifier still owed to another station's session goes first: the call waits
-        # for it, as for the last slot this station granted
-        if self.now >= self._hold_until - 1e-9 and "ident" not in self._deadlines:
+        # for it, as for the last slot this station granted, and a call back to the slave just
+        # closed waits out that slave's closing hold unless it ends on this station's identifier
+        start = self._hold_until
+        if ident_callsign(remote) == ident_callsign(self._recall[0]):  # -T, SSIDs alike
+            start = max(start, self._recall[1])
+        if self.now >= start - 1e-9 and "ident" not in self._deadlines:
             self._send_connect()
         else:
-            self._arm_at("connect", self._hold_until)
+            self._arm_at("connect", start)
 
     def _new_session_number(self) -> int:
         # 1–255, and never 0 in the control frame's seven bits: a header with no counts, at
@@ -1489,7 +1510,10 @@ class GrantedEngine:
     @property
     def _fast(self) -> bool:
         """Whether both stations of this session offer the dense rungs and the longer
-        transmissions (ADR-0165)."""
+        transmissions (ADR-0165) — or, idle, whether the session this station left was such
+        one, whose control frames it still reads and sends while the leaving lasts."""
+        if self.state is State.IDLE and self._left is not None:
+            return self._left_fast
         return bool(self.cfg.capabilities & self.peer_capabilities & CAP_FAST)
 
     @property
@@ -2767,7 +2791,9 @@ class GrantedEngine:
                 # (ADR-0075): its transmission ends there, and the master's identifier goes
                 # after it, whatever the slot's latest end
                 self._state_end(frame.t_end + self._peer_identifier_s, frame.floor)
+                recall = self._slave_hold_end(frame.t_start)
                 self._end_session("peer disconnected" if self._peer_left else "closed")
+                self._recall = (self.remote_call, recall)
             return
         if ctl.kind is GrantKind.DISC:
             # the slave has left (an abort, a left session's answer). The master closes with a
@@ -3569,6 +3595,16 @@ class GrantedEngine:
         wait = max(self._budget(True), cfg.turnaround_s) + cfg.guard_s + cfg.levels_s[-1]
         return latest + wait + cfg.key_s + cfg.slack_s + self._peer_identifier_s
 
+    def _slave_hold_end(self, start: float) -> float:
+        """The latest the slave's closing hold can end, reckoned as the slave reckons it
+        (:meth:`_closing_hold`) from its DISC_ACK's start: this station's identifiers stand in
+        for the slave's and the other way round. A slave on a build before ADR-0127 §12, or one
+        that lost this station's identifier, refuses a call until then."""
+        cfg = self.cfg
+        latest = start + cfg.slack_s + self._ctl_s(True) + self._peer_identifier_s
+        wait = max(self._budget(True), cfg.turnaround_s) + cfg.guard_s + cfg.levels_s[-1]
+        return latest + wait + cfg.key_s + cfg.slack_s + self._my_ident_s
+
     def _answer_disc(self, ctl: GrantFrame, frame: SoftFrame, kind: GrantKind) -> None:
         """A DISC_ACK to a DISC, or a DISC to a left session's header: in the slot the frame
         grants, or not at all."""
@@ -4323,6 +4359,7 @@ class GrantedEngine:
         self._peer_turnaround_s = acc.turnaround_s
         self._peer_identifier_s = acc.identifier_s
         self._left = (session, self.now + self._link_timeout(), False, False)
+        self._left_fast = bool(self.cfg.capabilities & CAP_FAST) and acc.fast
         self._leave_repeats = self.cfg.leave_repeats
         self._arm_at("leave", max(self.now, self._hold_until))
         self.actions.append(
@@ -4388,6 +4425,31 @@ class GrantedEngine:
         if heard is not None and 0.0 <= frame.t_start - heard[1] <= 0.25:
             text = heard[0] + text
         self.actions.append(Event("ident_heard", text))
+        if (
+            self.state is State.CONNECTED
+            and self.role is Role.SLAVE
+            and not self._caller_heard
+            and text == ident_callsign(self.remote_call)
+            and self._up_since is not None
+            and frame.t_start >= self._up_since
+        ):
+            # the caller identified with nothing of the session read here but the call: it gave
+            # the call up without reading the acceptance, and nothing of the session follows
+            # (ADR-0146 §5). This station identifies now, listening first.
+            self._end_session(CALLER_IDENTIFIED)
+            return
+        if (
+            text == self._closing_peer
+            and self.state is State.IDLE
+            and self._id_owed <= 0.0
+            and self._hold_until > frame.t_end
+        ):
+            # the master's closing identifier is over: nothing of that session follows it, so a
+            # call this station answers or makes need not wait out the worst case any longer
+            self._closing_peer = ""
+            self._hold_until = max(self.now, frame.t_end)
+        if text == self._id_peer and text == ident_callsign(self._recall[0]):
+            self._recall = ("", -math.inf)  # the slave identifies in data: it ends its hold
         if (
             text == self._id_peer
             and self._id_owed > 0.0
@@ -4460,6 +4522,7 @@ class GrantedEngine:
             and not reason.endswith(" called again")
         )
         was_master = self.role is Role.MASTER
+        fast = self._fast
         self.ended_peer_snr_db = self.peer_snr_db
         self.ended_undelivered = self.tx_undelivered_bytes
         kept = (self._peer_turnaround_s, self._peer_identifier_s, self._silence_level)
@@ -4472,9 +4535,11 @@ class GrantedEngine:
         # what answering or leaving the old session in its slots still needs
         self._peer_turnaround_s, self._peer_identifier_s, self._silence_level = kept
         self._left = left
+        self._left_fast = fast
         self._id_owed = self._my_ident_s if owes else 0.0
         self._id_call = self.my_call
         self._id_peer = ident_callsign(self.remote_call) if was_master else ""
+        self._closing_peer = "" if was_master else ident_callsign(self.remote_call)
         self._id_after = granted_until
         self.actions.append(Event("disconnected", reason))
         if not owes:

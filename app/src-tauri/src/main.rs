@@ -28,6 +28,7 @@ mod aside;
 mod chat;
 mod close;
 mod logs;
+mod port;
 mod portable;
 mod radios;
 mod signal;
@@ -53,8 +54,8 @@ use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons, MessageDialogKin
 use tauri_plugin_opener::OpenerExt as _;
 use tauri_plugin_window_state::StateFlags;
 
-/// Where the daemon listens by default. The shell does not currently offer to change it;
-/// an operator who has moved it can run the daemon themselves and the shell will attach.
+/// Where the daemon listens unless its settings say otherwise: the first radio's address is
+/// `port::control()`, which reads `[control] bind` (issue #82).
 pub(crate) const CONTROL: &str = "127.0.0.1:8515";
 
 /// How long to wait for a freshly started daemon to answer before giving up on it.
@@ -158,6 +159,8 @@ fn main() {
             window.create = false;
         }
     }
+    // the panel is loaded from the port the settings name (issue #82)
+    port::point_main_window(&mut context.config_mut().app.windows, &port::control());
     let windows = context.config().app.windows.clone();
     // Where the bundler put the panel: beside the binary on Windows, under /usr/lib on a
     // Debian package, inside the mounted image for an AppImage. Tauri's own resolver knows
@@ -225,6 +228,9 @@ fn main() {
                         .build()?;
                 }
             }
+            if let Some(port) = port::port_of(&port::control()) {
+                port::allow_panel_at(app.handle(), port);
+            }
             install_menu(app)?;
             listen_to_panel(app);
             watch_daemon(app.handle().clone());
@@ -235,10 +241,18 @@ fn main() {
             // explained on screen: the panel would otherwise sit at "not connected" for ever,
             // with the reason — a sound card at the wrong rate, a serial port that is held —
             // written somewhere nobody is looking.
-            if let Some(message) = &app.state::<StartupError>().0 {
+            let failure = app.state::<StartupError>().0.clone();
+            if failure
+                .as_deref()
+                .is_some_and(|m| port::offer(app.handle(), m))
+            {
+                // another program holds the port, and a free one is offered in its place
+            } else if let Some(message) = &failure {
                 // going back is the wrong advice when the settings are a newer version's:
                 // that is what going back did (beta.56 to beta.52, 2026-09-25)
-                let hint = if message.contains("written by a newer aetherd") {
+                let hint = if message.contains("in use by another program") {
+                    "On Linux, `ss -ltnp` lists which program holds each port."
+                } else if message.contains("written by a newer aetherd") {
                     "Your settings were written by a newer version of Aether than this one. \
                      Install that version again: Help > Releases on GitHub."
                 } else {
@@ -578,7 +592,7 @@ fn ask_for_report(app: &tauri::AppHandle, kind: &str) {
 
 /// Start the daemon unless one is already listening.
 fn ensure_daemon(resources: Option<&std::path::Path>) -> Result<Option<Child>, String> {
-    ensure_daemon_at(resources, CONTROL, &config_path()?)
+    ensure_daemon_at(resources, &port::control(), &config_path()?)
 }
 
 /// Start a daemon on `config`, whose control port is `control`, and wait for it to answer
@@ -590,7 +604,12 @@ pub(crate) fn ensure_daemon_at(
 ) -> Result<Option<Child>, String> {
     if reachable_at(control) {
         // Somebody is already running one — a service, or a terminal. Attaching is right:
-        // two modems on one sound card is not a situation to invent behaviour for.
+        // two modems on one sound card is not a situation to invent behaviour for. But only
+        // to an Aether modem: ARDOP's command port is 8515 too, and a window loaded from it
+        // said only "Could not parse HTTP response" (issue #82).
+        if !answers_as_aether(control) {
+            return Err(port_taken(control));
+        }
         return Ok(None);
     }
 
@@ -902,10 +921,35 @@ pub(crate) fn tail_of(path: &std::path::Path, lines: usize) -> String {
 }
 
 fn reachable() -> bool {
-    reachable_at(CONTROL)
+    reachable_at(&port::control())
 }
 
-/// Whether a daemon answers on the control port `control`.
+/// Whether what listens on `control` is an Aether modem: it answers the control API's
+/// `status`. Asked three times over about three seconds, since a modem that has only just
+/// started listening may be slow to answer its first request.
+pub(crate) fn answers_as_aether(control: &str) -> bool {
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        if daemon_status_at(control).is_some_and(|status| status.is_object()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// What the operator is told when another program holds a modem's control port.
+pub(crate) fn port_taken(control: &str) -> String {
+    let port = control.rsplit(':').next().unwrap_or(control);
+    format!(
+        "Port {port} on this computer is in use by another program, so Aether's modem cannot \
+         start there. ARDOP (ardopcf and ardop2) uses port 8515 by default. Stop that program \
+         or move it, or give Aether another port: [control] bind in its settings."
+    )
+}
+
+/// Whether anything listens on the control port `control`.
 pub(crate) fn reachable_at(control: &str) -> bool {
     control.parse().is_ok_and(|address| {
         TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
@@ -1147,7 +1191,7 @@ fn daemon_binary_on_port() -> Option<PathBuf> {
 /// The daemon's `status`, if one answers on the control port: `POST /v1/status` over
 /// loopback, which needs no token, hand-written like `ask_to_stop`.
 fn daemon_status() -> Option<serde_json::Value> {
-    daemon_status_at(CONTROL)
+    daemon_status_at(&port::control())
 }
 
 /// The `status` of the daemon on the control port `control`, if one answers.
@@ -1184,7 +1228,7 @@ pub(crate) fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
 
 /// `POST /v1/shutdown`, hand-written so the shell carries no HTTP client of its own.
 fn ask_to_stop() {
-    ask_to_stop_at(CONTROL);
+    ask_to_stop_at(&port::control());
 }
 
 /// `POST /v1/shutdown` to the daemon on the control port `control`.
@@ -1213,8 +1257,40 @@ pub(crate) fn ask_to_stop_at(control: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{RESTART_SAID, plain_path};
+    use super::{RESTART_SAID, answers_as_aether, plain_path, port_taken};
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
     use std::path::PathBuf;
+
+    /// A listener on a free port that answers every connection with `reply`.
+    fn listener_saying(reply: &'static [u8]) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let address = listener.local_addr().expect("its address").to_string();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut request = [0_u8; 512];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(reply);
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn a_program_that_is_not_aether_on_the_port_is_not_attached_to() {
+        // ardopcf answers a stray line on its command port with a FAULT, never HTTP (#82)
+        let ardop = listener_saying(b"FAULT Command not recognized\r");
+        assert!(!answers_as_aether(&ardop));
+        let other_web_server = listener_saying(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        assert!(!answers_as_aether(&other_web_server));
+        let aether = listener_saying(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 27\r\n\r\n{\"result\":{\"state\":\"idle\"}}",
+        );
+        assert!(answers_as_aether(&aether));
+        let said = port_taken("127.0.0.1:8515");
+        assert!(said.starts_with("Port 8515 on this computer is in use by another program"));
+    }
 
     #[test]
     fn a_canonical_windows_path_opens_without_its_prefix() {

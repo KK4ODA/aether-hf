@@ -43,6 +43,7 @@ from aether_model.link.frames import (
     data_capacity,
     decode_data,
     encode_data,
+    identification_frames,
     is_acceptance,
     is_identification,
     level_of,
@@ -1478,6 +1479,82 @@ def test_the_data_identifier_closes_sooner_than_morse(air: str, snr_db: float, s
         assert data < 4.0, data
 
 
+@pytest.mark.parametrize("air", ["2300", "500"])
+@pytest.mark.parametrize("method", ["morse", "data"])
+def test_a_call_after_a_decoded_closing_identifier_is_answered_at_its_first_try(
+    air: str, method: str
+) -> None:
+    """ADR-0127 §12: a slave whose master's closing identifier it decoded knows the session is
+    over and answers the master's next call at once. Under Morse neither decodes the other's: the
+    master waits out the slave's closing hold before its first try, which is answered too, later."""
+    a, b = _pair(AIRS[air], identifier_s=5.5, identify_by=method)
+    sim = TwoStationSim(a, b, snr_db=10.0, seed=31)
+    sent = _on_air(sim)
+    a.connect("KK4XYZ")
+    sim.run(until=40.0)
+    a.disconnect()
+    t = sim.t
+    while (a.state is not State.IDLE or a.identifier_owed) and t < 200.0:
+        t += 0.05
+        sim.run(until=t)
+    t += 0.5
+    sim.run(until=t)
+    b_hold = b._hold_until
+    before = len(sent[0])
+    a.connect("KK4XYZ", heard_db=10.0)  # heard strong a minute ago: quick OFDM tries
+    while a.state is not State.CONNECTED and t < sim.t + 120.0:
+        t += 0.05
+        sim.run(until=t)
+    assert a.state is State.CONNECTED
+    tries = [tx for tx in sent[0][before:] if _kind(tx) == "data"]
+    assert len(tries) == 1, len(tries)
+    first = sim.radiated(0)[before]
+    id_end = sim.radiated(0)[before - 1][1]
+    if method == "data":
+        assert first[0] < id_end + 2.0, (first, id_end)
+    else:
+        assert first[0] >= b_hold - 1.0, (first, b_hold)
+    assert sim.overlaps() == []
+
+
+@pytest.mark.parametrize("air", ["2300", "500"])
+@pytest.mark.parametrize("first", ["KK4XYZ", "KK4XYZ-T"])
+def test_a_call_back_to_a_morse_slave_waits_out_its_closing_hold(air: str, first: str) -> None:
+    """ADR-0127 §12: a master whose slave's identifier it did not decode in the data signal
+    (Morse, an older build, a lost frame) calls it back only once that slave's closing hold can
+    be over, so the first try is not refused."""
+    a, b = _pair(AIRS[air], identifier_s=5.5, identify_by="data")
+    b.set_identify_by("morse")
+    b.set_callsigns(["KK4XYZ", "KK4XYZ-T"])  # VarAC pings the -T alias, then chats
+    sim = TwoStationSim(a, b, snr_db=10.0, seed=31)
+    sent = _on_air(sim)
+    a.connect(first)
+    sim.run(until=40.0)
+    a.disconnect()
+    t = sim.t
+    while b.state is not State.IDLE and t < 200.0:
+        t += 0.05
+        sim.run(until=t)
+    b._closing_peer = ""  # a slave on a build before ADR-0127 §12 keeps its hold whole
+    b_hold = b._hold_until
+    while (a.state is not State.IDLE or a.identifier_owed) and t < 200.0:
+        t += 0.05
+        sim.run(until=t)
+    t += 0.5
+    sim.run(until=t)
+    before = len(sent[0])
+    a.connect("KK4XYZ", heard_db=10.0)
+    while a.state is not State.CONNECTED and t < sim.t + 120.0:
+        t += 0.05
+        sim.run(until=t)
+    assert a.state is State.CONNECTED
+    tries = [tx for tx in sent[0][before:] if _kind(tx) == "data"]
+    assert len(tries) == 1, len(tries)
+    assert b.state is State.CONNECTED
+    assert b._hold_until == b_hold or sim.radiated(0)[before][0] >= b_hold - 1.0
+    assert sim.overlaps() == []
+
+
 @pytest.mark.parametrize("call", ["W4/G4ABC", "G4ABC/W4", "VK2ABCD"])
 def test_a_long_callsign_goes_as_two_frames_back_to_back(call: str) -> None:
     """Seven to twelve characters: two frames, the first saying one more follows; the other
@@ -2535,6 +2612,48 @@ def test_a_called_station_whose_caller_stopped_leaves_after_unheard_caller_s(
 
 
 @pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
+@pytest.mark.parametrize("heard_first", [False, True], ids=["unheard", "heard"])
+def test_a_called_station_whose_caller_identifies_leaves_at_once(
+    air: AirInterface, heard_first: bool
+) -> None:
+    """KG9NI's call to KK4ODA-1 of 2026-12-28 23:18Z: the gateway accepted it at -15.6 dB, read
+    nothing more of the session, read KG9NI's identifier 20 s later and still waited 46 s for its
+    silence to end the session. A caller's identifier is its last transmission of the contact
+    (ADR-0075, ADR-0127), so a called station that has read nothing of its caller but the call
+    ends the session when it reads it, and identifies itself (ADR-0146 §5). Once it has read its
+    caller, an identifier changes nothing: that rule is the closing exchange's."""
+    a, b = _pair(air, identify_by="data", identifier_s=3.5)
+    sim = TwoStationSim(a, b, snr_db=-4.0, seed=3, hears=lambda rx, _tx: rx != 0)
+    a.connect("KK4XYZ")
+    _step_until(sim, lambda: b.state is State.CONNECTED, 120.0)
+    assert b.state is State.CONNECTED, "the call was answered"
+    a.abort()
+    b.drain()
+    now = sim.t + 5.0
+    b.tick(now)
+    if heard_first:
+        b._caller_heard = True  # a frame of the session other than the call was read
+    length = a.timing.control_frame_s_for(True)
+    for ident in identification_frames("W4ODA"):
+        frame = SimFrame(
+            Container.CONTROL, 0, 0, -6.0, now, now + length, ident.encode(), 0.0, floor=True
+        )
+        b.on_frame(frame, now + length)
+        now += length
+    b.tick(now + 1.0)
+    actions = b.drain()
+    events = [f"{x.name}:{x.detail}" for x in actions if isinstance(x, Event)]
+    if heard_first:
+        assert b.state is State.CONNECTED, events
+        return
+    assert b.state is State.IDLE, events
+    assert "disconnected:caller identified" in events, events
+    # its own identifier goes at once, listening first: the caller has left the channel
+    sent = [x for x in actions if isinstance(x, SlotTransmit)]
+    assert sent and sent[0].identifier and sent[0].listen_first, sent
+
+
+@pytest.mark.parametrize("air", [WIDE, NARROW], ids=["2300", "500"])
 @pytest.mark.parametrize("snr", [-4.0, 12.0])
 def test_a_call_withdrawn_after_it_was_answered_is_closed_at_once(
     air: AirInterface, snr: float
@@ -2750,3 +2869,26 @@ def test_a_fast_session_keeps_its_slots_apart_both_ways(snr_db: float) -> None:
         done = _exchange(sim, a, b, _message(rng, size), _message(rng, size))
         assert done is not None
         assert not sim.overlaps()
+
+
+@pytest.mark.parametrize("snr_db", [12.0, 25.0])
+def test_an_aborting_slave_of_a_fast_session_answers_its_headers_in_their_slots(
+    snr_db: float,
+) -> None:
+    """A slave that aborts a fast session answers the master's next header with a DISC
+    (ADR-0052). It ended the session, but the master is still in it and counts its frames the
+    fast way: read as an ordinary session's, a count of eight or more lost its fourth bit, and
+    the DISC keyed into the master's own transmission (beta.40 on the harness, a third of the
+    runs whose called station aborted). The leaving station reads them as the session did."""
+    for seed in range(6):
+        a, b = _pair(WIDE, reply_wait_s=0.0)
+        sim = TwoStationSim(a, b, snr_db=snr_db, seed=seed)
+        a.connect("KK4XYZ")
+        a.send(_message(random.Random(seed), 200000))
+        sim.run(until=60.0)
+        assert a.connected
+        b.abort()
+        sim.run(until=sim.t + 120.0)
+        assert a.state is State.IDLE, seed
+        assert b.stats.left_answered >= 1, seed
+        assert sim.overlaps() == [], seed

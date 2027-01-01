@@ -1370,6 +1370,64 @@ function watchPlotSizes() {
   }
 }
 
+// The header keeps to one row in Full by giving up its least needed words, measured rather than
+// guessed from the window's width (KK4ODA, 2026-12-31: a chip cut to "✓ Ra…", a dial dropped
+// with room to spare). Each step adds one class; the first step at which nothing runs past the
+// bar's edge and no box is cut to "…" is kept. Past the last, the well takes a row of its own.
+const HEADER_DROPS = ["drop-modem-word", "drop-brand", "drop-rung", "drop-snr", "drop-state", "drop-dial"];
+let headerFitting = null;
+
+function headerFits(bar) {
+  const edge = bar.getBoundingClientRect().right + 0.5;
+  for (const el of bar.querySelectorAll(".chip-text, .strip-state, .strip-who, #dial")) {
+    if (el.offsetParent && el.scrollWidth > el.clientWidth + 1) return false;
+  }
+  for (const el of bar.children) {
+    if (el.offsetParent && el.getBoundingClientRect().right > edge) return false;
+  }
+  return true;
+}
+
+function fitHeader() {
+  const bar = document.querySelector("header.bar");
+  if (!bar) return;
+  bar.classList.remove(...HEADER_DROPS, "two-rows");
+  if (document.body.classList.contains("compact") || headerFits(bar)) return;
+  for (const drop of HEADER_DROPS) {
+    bar.classList.add(drop);
+    if (headerFits(bar)) return;
+  }
+  // two rows: the well has the whole width, so it shows all it can again
+  bar.classList.remove(...HEADER_DROPS);
+  bar.classList.add("two-rows", "drop-modem-word");
+  if (headerFits(bar)) return;
+  for (const drop of HEADER_DROPS.slice(1)) {
+    bar.classList.add(drop);
+    if (headerFits(bar)) return;
+  }
+}
+
+function watchHeader() {
+  const bar = document.querySelector("header.bar");
+  if (!bar) return;
+  const soon = () => {
+    cancelAnimationFrame(headerFitting);
+    headerFitting = requestAnimationFrame(fitHeader);
+  };
+  // what is shown changes its words, its hidden parts or the view; the bar's own classes are
+  // not watched, so fitting cannot feed itself
+  const theirs = (records) => records.some((r) => !(r.target === bar && r.attributeName === "class"));
+  new MutationObserver((records) => theirs(records) && soon()).observe(bar, {
+    subtree: true, childList: true, characterData: true, attributes: true,
+    attributeFilter: ["hidden", "class", "data-state"],
+  });
+  new MutationObserver(soon).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  if (typeof ResizeObserver === "function") new ResizeObserver(soon).observe(document.documentElement);
+  window.addEventListener("resize", soon);
+  document.fonts?.ready.then(soon);
+  soon();
+}
+
 /// The frame both charts draw in: the surface, the tokens, and the y scale. `right` is the
 /// margin the plot leaves on its right: the channel chart's holds its scale sliders.
 function chartFrame(id, fallbackWidth, height, low, high, legend = null, right = CHART_RIGHT) {
@@ -4051,7 +4109,7 @@ async function loadConfig() {
   $("radio-turnaround").value = String(radio.turnaround_ms ?? 0);
   cwidSetting = radio.cw_id === true;
   $("radio-cwid-wpm").value = String(radio.cw_id_wpm ?? 20);
-  select($("radio-identify-by"), radio.identify_by ?? "morse");
+  select($("radio-identify-by"), radio.identify_by ?? "data");
   showIdentifyBy();
   cwidChecked = null;
   showCwid();
@@ -5100,7 +5158,8 @@ function describeMissing(missing) {
 }
 
 /// The changes a profile load made that matter on the air, said with their values: the
-/// transmit level (in dB), the radio control, the bandwidth, the devices, the callsign and the rules.
+/// transmit level (in dB), the radio control, the air, the bandwidth, the devices, the callsign
+/// and the rules.
 function profileChanges(before, after, changed) {
   if (!before || !after) return "";
   const get = (config, key) => key.split(".").reduce((node, part) => node?.[part], config);
@@ -5123,6 +5182,7 @@ function profileChanges(before, after, changed) {
   if (level[0] !== level[1]) said.push(`transmit level ${db(level[0])} → ${db(level[1])}`);
   if (changed.some((key) => key.startsWith("ptt."))) said.push(`radio control ${keying(before)} → ${keying(after)}`);
   for (const [key, name] of [
+    ["radio.air", "air"],
     ["radio.bandwidth", "bandwidth"],
     ["audio.input", "capture"],
     ["audio.output", "playback"],
@@ -5802,7 +5862,7 @@ function applyKiss(kiss, host, datagrams) {
     if (claim.listening) listenedAt.set(claim.id, now);
     const listening = now - (listenedAt.get(claim.id) ?? -Infinity) < LISTEN_HOLD_MS;
     const name = programName(claim);
-    const shown = chipName(name);
+    const shown = shortName(name);
     using.set(shown, (using.get(shown) ?? false) || listening);
     if (listening && claim.callsigns?.length) {
       // the callsign it answers to, on the chip itself: with two callsigns on one station (the
@@ -5821,12 +5881,12 @@ function applyKiss(kiss, host, datagrams) {
   }
   for (const program of named) {
     if (claims.some((c) => c.id === program.id)) continue;
-    const shown = chipName(program.app);
+    const shown = shortName(program.app);
     if (!using.has(shown)) using.set(shown, false);
     said.push(`${program.app} is using the station and answers for no callsign of its own now`);
   }
   // an external program from before its claim reaches the status
-  if (host?.connected && !claims.some((c) => c.kind === "host")) using.set("external program", false);
+  if (host?.connected && !claims.some((c) => c.kind === "host")) using.set(shortName("external program"), false);
   if (count > 0) using.set(`${count} KISS`, false);
   // the station's own callsign unanswered while no program holds it: under automatic control
   // only a program answers calls (ADR-0107), and while a program holds another callsign it
@@ -5843,22 +5903,30 @@ function applyKiss(kiss, host, datagrams) {
   }
 
   const chip = $("apps-chip");
+  // Each program in a few words, so the chip reads whole at most window sizes: a green check,
+  // the program's short name and, while it listens, the callsign it answers ("✓ Gateway
+  // KK4ODA-1"). The tooltip says it all in sentences (KK4ODA, 2026-12-31: "radiopost-gatew…").
   const parts = [...using].map(([name, listening]) => {
     const part = document.createElement("span");
     part.className = "app-on";
     const calls = answersAs.get(name) ?? [];
-    const answers = calls.length ? `answers ${calls[0]}${calls.length > 1 ? " …" : ""}` : "listening";
-    part.textContent = `✓ ${listening ? `${name} · ${answers}` : name}`;
+    part.append(`✓ ${name}`);
+    if (listening && calls.length) {
+      const call = document.createElement("span");
+      call.className = "app-call";
+      call.textContent = `${calls[0]}${calls.length > 1 ? "+" : ""}`;
+      part.append(" ", call);
+    }
     return part;
   });
   if (unanswered) {
     const part = document.createElement("span");
     part.className = "app-unanswered";
-    part.textContent = parts.length === 0 ? `calls to ${first} not answered` : `${first} not answered`;
+    part.textContent = `${first} unanswered`;
     parts.push(part);
   }
   chip.hidden = parts.length === 0;
-  const separator = () => Object.assign(document.createElement("span"), { textContent: " · " });
+  const separator = () => Object.assign(document.createElement("span"), { className: "app-gap", textContent: " " });
   chip.replaceChildren(chipText(...parts.flatMap((part, i) => (i ? [separator(), part] : [part]))));
   const who = clients.map((c) => `${c.app} (${c.peer})`);
   chip.title = [
@@ -5890,6 +5958,18 @@ function chipName(name) {
   return name.replace(/\s+v?\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.-]+)?$/, "") || name;
 }
 
+/// A program's name as the header's chip shows it: a word or two, so the chip reads whole in a
+/// narrow window. RadioPost's programs and an external program have names of their own; any
+/// other program is its name without the version. The tooltip keeps the whole name.
+function shortName(name) {
+  const plain = chipName(name);
+  const key = plain.toLowerCase().replace(/[-_]+/g, " ").trim();
+  if (key === "radiopost gateway") return "Gateway";
+  if (key === "radiopost client" || key === "radiopost") return "RadioPost";
+  if (key === "external program" || key === "the host program") return "External";
+  return plain;
+}
+
 /// Who moved the bandwidth, as the header and Setup say it: an external program is "external
 /// program" (the daemon names it "the host program"), anything else its name without a version.
 function movedBy(bandwidth) {
@@ -5918,7 +5998,7 @@ function renderBandwidth(bandwidth) {
     chip.replaceChildren(chipText(`${hz} Hz · ${bandwidth.caller ?? "a call"}`));
     chip.title = `${bandwidth.caller ?? "A station"} called in ${hz} Hz, and the station answered in it; it goes back to its own ${bandwidth.home_hz} Hz after the session`;
   } else if (bandwidth.why === "calling") {
-    chip.replaceChildren(chipText(`${hz} Hz · calling ${bandwidth.callee ?? "a station"}`));
+    chip.replaceChildren(chipText(`${hz} Hz · ${bandwidth.callee ?? "calling"}`));
     chip.title = `${bandwidth.callee ?? "The station called"} was last heard running ${hz} Hz, so the call went out in it; the station goes back to its own ${bandwidth.home_hz} Hz after the session`;
   } else if (bandwidth.why === "listening") {
     const by = bandwidth.by ? chipName(bandwidth.by) : "A program";
@@ -5927,7 +6007,7 @@ function renderBandwidth(bandwidth) {
   } else {
     // short enough to fit the header beside the apps chip, which says "external program"
     const by = movedBy(bandwidth);
-    chip.replaceChildren(chipText(`${hz} Hz · ${by === "external program" ? "external" : by}`));
+    chip.replaceChildren(chipText(`${hz} Hz · ${shortName(by)}`));
     chip.title = `${by[0].toUpperCase()}${by.slice(1)} asked for ${hz} Hz; the station goes back to its own ${bandwidth.home_hz} Hz when the program goes`;
   }
   applyBandwidthInUse(bandwidth);
@@ -7064,7 +7144,7 @@ function showControlPort() {
   }
   shown.hidden = port == null;
   if (port == null) return;
-  shown.textContent = `· ${port}`;
+  shown.textContent = `Port ${port}`;
   shown.title = `The control port this radio's modem listens on: in RadioPost, this radio is ws://127.0.0.1:${port}/v1. External programs and KISS programs use other ports (Setup step 5)`;
 }
 
@@ -10161,6 +10241,7 @@ function splash() {
 
 splash();
 wire();
+watchHeader();
 setLink(false);
 connect();
 // under the splash, once the first status has laid the tab out

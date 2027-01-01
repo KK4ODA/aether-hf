@@ -105,3 +105,21 @@ transmission ended. The hold now begins after the frames the last one read says 
 - A longer transmission meets more of a fade before its answer. The rate controller hears of a
   change half as often.
 - An FM session is not touched: its own wide transmissions are ADR-0151's.
+
+## 5. Amendment: the leaving station reads the session's frames (2026-12-31)
+
+A station that leaves a fast session still reads and sends that session's control frames the fast
+way until the leaving is over. Found in 0.3.0-beta.40 on the lockstep harness: when the called
+station aborted, its session ended and its reading of the fast session went with it, so it read the
+master's next header as an ordinary session's. A count of eight or more lost its fourth bit, and the
+DISC that answers the header (ADR-0052) keyed 0.455 s into the master's next transmission. The engine
+now keeps the left session's fast bit (`_left_fast`, `left_fast`) beside `_left`, from the session's
+end or from the acceptance of a withdrawn call, and `fast()` answers with it while the station is idle
+and remembers a left session. The daemon's recordings read control frames through the same call.
+
+Measured before the change on ten draws of a 2300 Hz session at 25 dB, 600 kB from the caller, the
+called station aborting after 90 s: 9 of 10 overlapped by 0.455 s on 0.3.0-beta.41 and none with
+the change; every run ended with both stations idle and the caller's "peer disconnected". The model
+test `test_an_aborting_slave_of_a_fast_session_answers_its_headers_in_their_slots` and the granted
+vectors' `fast-slave-aborts` session hold it; the port without the change fails that session at the
+DISC.

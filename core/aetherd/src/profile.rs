@@ -33,6 +33,12 @@ use crate::{
     settings,
 };
 
+/// Portable settings a profile that does not name them leaves as they run, where every other
+/// one goes to its default. The air came into profiles after profiles existed (ADR-0112 §2.5):
+/// a profile saved before then says nothing of it, and its default would move an FM radio's
+/// modem to HF on a switch.
+const KEPT_UNLESS_NAMED: &[&str] = &["radio.air"];
+
 /// What the `format` field of a profile says.
 pub const FORMAT: &str = "aether-hf-profile";
 /// The shape of the profile file this version writes — the envelope around the settings.
@@ -548,7 +554,10 @@ impl Profile {
         // every portable setting starts at its default; the keying section is one kind
         // at a time, so it is rebuilt from what the profile says below
         for setting in &schema {
-            if setting.scope.is_portable() && !setting.key.starts_with("ptt.") {
+            if setting.scope.is_portable()
+                && !setting.key.starts_with("ptt.")
+                && !KEPT_UNLESS_NAMED.contains(&setting.key.as_str())
+            {
                 settings::set_leaf(document, &setting.key, setting.default.clone());
             }
         }
@@ -1315,6 +1324,38 @@ mod tests {
                 .restart_required()
                 .contains(&"radio.max_mode".to_owned())
         );
+    }
+
+    #[test]
+    fn a_profile_carries_the_air_and_a_switch_to_it_restarts_the_modem_there() {
+        let mut fm = station();
+        fm.radio.air = crate::config::AirKind::Fm;
+        let profile = Profile::capture("FM", &fm, &[], None, &now());
+        assert_eq!(profile.settings["radio"]["air"], "fm");
+        let hf = station();
+        let applied = profile.apply(&hf, None).expect("apply");
+        assert_eq!(applied.config.radio.air, crate::config::AirKind::Fm);
+        assert!(applied.restart_required().contains(&"radio.air".to_owned()));
+        let back = Profile::capture("HF", &hf, &[], None, &now())
+            .apply(&applied.config, None)
+            .expect("apply");
+        assert_eq!(back.config.radio.air, crate::config::AirKind::Hf);
+    }
+
+    #[test]
+    fn a_profile_saved_before_it_carried_the_air_leaves_the_air_running() {
+        // an older profile says nothing of the air; its default, HF, would move an FM radio's
+        // modem to HF on a switch
+        let mut fm = station();
+        fm.radio.air = crate::config::AirKind::Fm;
+        let mut profile = Profile::capture("Old", &fm, &[], None, &now());
+        profile.settings["radio"]
+            .as_object_mut()
+            .expect("radio")
+            .remove("air");
+        let applied = profile.apply(&fm, None).expect("apply");
+        assert_eq!(applied.config.radio.air, crate::config::AirKind::Fm);
+        assert!(!applied.changed.contains(&"radio.air".to_owned()));
     }
 
     #[test]

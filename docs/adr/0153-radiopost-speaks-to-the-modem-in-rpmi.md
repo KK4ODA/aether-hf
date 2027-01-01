@@ -103,3 +103,13 @@ asked, and one naming one is the control API's `connect {via}`. The bridge and i
 as RadioPost's adapter has them (`rpmi_bridge.rs`'s
 `a_call_goes_through_one_digipeater_on_the_fm_air`). Asked for by RadioPost for Android, whose
 handheld calls reach a station through a digipeater on a hill.
+
+## Amendment, 2026-12-29: changes made in Aether's own window
+
+RP-4 1.13.0 lets an adapter tell a host a `status` without an `id` when the station changes
+outside the hosts' requests. The port asks the station's `status` again at each `bandwidth` and
+`profile` event and tells a host that has said `hello` when the dial, the bandwidths a call is
+answered in, the dials scanned or the repeating beacon moved. A bandwidth or profile picked in
+Aether's window had reached RadioPost only at its next ask, every 30 s while it listens. The bridge
+and its test are kept as RadioPost's adapter has them (`rpmi_bridge.rs`'s
+`a_change_in_aethers_window_is_told_as_status`).

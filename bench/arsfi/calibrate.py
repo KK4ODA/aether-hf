@@ -69,7 +69,7 @@ def main() -> int:
         "seconds_each": args.seconds,
     }
     gains: dict[str, dict[str, float]] = {}
-    for mode in ("WGN", "MPG", "MPP"):
+    for mode in ("WGN", "MPG", "MPP", "MPM"):  # MPM last: the draws of the first three stay
         ratios = []
         for seed in range(1, args.seeds + 1):
             x = sosfilt(shape, rng.standard_normal(n))

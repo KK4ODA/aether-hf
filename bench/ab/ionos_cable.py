@@ -37,6 +37,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 from channel_cable import AUDIO_RATE, Direction, find_device, list_devices  # noqa: E402
 from channel_server import TICK, IonosPath  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "bench" / "open"))
+from txstats import TxStats  # noqa: E402
+
 CALIBRATION = ROOT / "bench" / "arsfi" / "calibration.json"
 
 
@@ -55,11 +58,13 @@ class IonosCable:
         self.tx_sum = 0.0
         self.tx_n = 0
         self.tx_peak = 0.0
+        self.stats = TxStats()
 
     def process(self, audio: np.ndarray) -> np.ndarray:
         if len(audio) != TICK:
             raise ValueError(f"blocks of {TICK} samples only")
         self.last_input_power = float(np.mean(np.square(audio))) / 2.0
+        self.stats.feed(audio)
         if self.last_input_power > TX_ACTIVE:
             self.tx_sum += float(np.dot(audio, audio))
             self.tx_n += len(audio)
@@ -73,13 +78,19 @@ class IonosCable:
         over the blocks it was on (above ``TX_ACTIVE``), so a trial can be read at equal peak
         power as well as at A2's mean-square S:N."""
         if not self.tx_n:
-            return {"tx_peak_dbfs": None, "tx_rms_dbfs": None, "tx_papr_db": None}
+            return {
+                "tx_peak_dbfs": None,
+                "tx_rms_dbfs": None,
+                "tx_papr_db": None,
+                "open_benchmark": self.stats.summary(),
+            }
         rms = 10 * np.log10(self.tx_sum / self.tx_n)
         peak = 20 * np.log10(self.tx_peak) if self.tx_peak > 0 else float("-inf")
         return {
             "tx_peak_dbfs": round(float(peak), 2),
             "tx_rms_dbfs": round(float(rms), 2),
             "tx_papr_db": round(float(peak - rms), 2),
+            "open_benchmark": self.stats.summary(),
         }
 
 
@@ -100,10 +111,11 @@ def main() -> int:
     ap.add_argument("--a-rx", help="playback device: what modem A receives from")
     ap.add_argument("--b-tx", help="capture device: what modem B transmits into")
     ap.add_argument("--b-rx", help="playback device: what modem B receives from")
-    ap.add_argument("--profile", choices=("WGN", "MPG", "MPP"), default="WGN")
+    ap.add_argument("--profile", choices=("WGN", "MPG", "MPM", "MPP"), default="WGN")
     ap.add_argument("--snr", type=float, help="dB, A2's S:N; leave out for no noise")
     ap.add_argument("--signal-dbfs", type=float, default=-15.0, help="the senders' RMS")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--return-seed", type=int, help="B to A's seed; default --seed + 1000")
     ap.add_argument("--duration", type=float, default=0.0, help="seconds; 0 runs until Ctrl-C")
     ap.add_argument("--report", type=Path, help="write each direction's measured S:N here")
     ap.add_argument("--stop-file", type=Path, help="end, and write the report, when it appears")
@@ -125,7 +137,9 @@ def main() -> int:
         "B to A",
         find_device(args.b_tx, "input"),
         find_device(args.a_rx, "output"),
-        IonosCable(args.profile, noise, args.seed + 1000),  # type: ignore[arg-type]
+        IonosCable(
+            args.profile, noise, args.seed + 1000 if args.return_seed is None else args.return_seed
+        ),  # type: ignore[arg-type]
     )
     print(
         f"IONOS {args.profile}, S:N {'off' if noise is None else f'{args.snr:+.1f} dB'}, "

@@ -202,7 +202,7 @@ const CHECKS = [
       if ($("brand-air")?.textContent !== "HF") out.push("the header names the air " + $("brand-air")?.textContent + " on an HF station");
       if (!$("brand-air")?.title) out.push("the header's air has no tooltip");
       if ($("brand-port")?.hidden) out.push("the header does not show the control port");
-      if ($("brand-port")?.textContent !== "· " + location.port) out.push("the header's port reads " + $("brand-port")?.textContent + ", the page is on " + location.port);
+      if ($("brand-port")?.textContent !== "Port " + location.port) out.push("the header's port reads " + $("brand-port")?.textContent + ", the page is on " + location.port);
       if (!$("brand-port")?.title.includes("ws://127.0.0.1:" + location.port + "/v1")) out.push("the port's tooltip does not give RadioPost's address");
       $("wz-air").value = "fm";
       $("wz-air").dispatchEvent(new Event("change", { bubbles: true }));
@@ -265,7 +265,7 @@ const CHECKS = [
       if (bw.value !== "500") out.push("the bandwidth shows " + bw.value + ", not Aether's own 500");
       if (bwNote.hidden || !bwNote.textContent.trim().startsWith("In use: 2300 Hz"))
         out.push("the bandwidth's note reads '" + bwNote.textContent.trim() + "'");
-      if (!$("bw-chip").textContent.includes("external"))
+      if (!$("bw-chip").textContent.includes("External"))
         out.push("the header's chip reads '" + $("bw-chip").textContent.trim() + "'");
       return out;
     })()`,
@@ -480,7 +480,7 @@ const CHECKS = [
       if (times !== 1) out.push("the client's sentence is said " + times + " times: '" + said + "'");
       if (!said.includes(sentence + " (2 connections)")) out.push("the count is not said: '" + said + "'");
       if (!said.includes("radiopost-gateway 0.1.0-beta.40 answers calls to KK4ODA-1")) out.push("the gateway is not named: '" + said + "'");
-      if ((chip.textContent.match(/RadioPost client/g) || []).length !== 1) out.push("the chip names the client other than once: '" + chip.textContent + "'");
+      if ((chip.textContent.match(/✓ RadioPost/g) || []).length !== 1) out.push("the chip names the client other than once: '" + chip.textContent + "'");
       return out;
     })()`,
   },
@@ -502,10 +502,60 @@ const CHECKS = [
       const out = [], chip = document.getElementById("apps-chip");
       await new Promise((r) => setTimeout(r, 1500));
       const text = chip.textContent;
-      if (!text.includes("RadioPost client")) out.push("the client is not named: '" + text + "'");
+      if (!text.includes("✓ RadioPost")) out.push("the client is not named: '" + text + "'");
       const own = [...chip.querySelectorAll(".app-unanswered")].map((e) => e.textContent);
-      if (own.length !== 1 || !/ not answered$/.test(own[0])) out.push("the own callsign's part is " + JSON.stringify(own));
+      if (own.length !== 1 || !/ unanswered$/.test(own[0])) out.push("the own callsign's part is " + JSON.stringify(own));
       if (!chip.title.includes(" are not answered: RadioPost client")) out.push("the tooltip does not say why: '" + chip.title + "'");
+      return out;
+    })()`,
+  },
+  {
+    // the header at a mid-size window (KK4ODA, 2026-12-31): nothing past the edge, every box
+    // one height, the Modem lamp green while the modem is connected
+    scene: "the header in a session at 1100 px",
+    define: {
+      width: 1100,
+      claims: [{id: 5, app: "radiopost-gateway 0.1.0-beta.98", kind: "control",
+                callsigns: ["KK4ODA-1"], listening: true, since_ms: Date.now() - 600_000},
+               {id: 6, app: "RadioPost client 0.1.0-beta.91", kind: "control",
+                callsigns: ["KK4ODA"], listening: true, since_ms: Date.now() - 600_000}],
+    },
+    what: "the header fits a 1100 px window, its boxes are one height and Modem is green",
+    page: `(async () => {
+      const out = [];
+      await new Promise((r) => setTimeout(r, 1500));
+      const past = [...document.querySelectorAll("header.bar *")]
+        .filter((e) => e.offsetParent && e.getBoundingClientRect().right > innerWidth + 0.5);
+      if (past.length) out.push("past the window's edge: " + past.map((e) => e.id || e.className).join(", "));
+      const heights = ["brand-port", "strip", "reg-badge", "apps-chip", "view-switch", "btn-theme"]
+        .map((id) => document.getElementById(id)).filter((e) => e && e.offsetParent)
+        .map((e) => Math.round(e.getBoundingClientRect().height));
+      if (new Set(heights).size !== 1) out.push("the boxes' heights are " + heights.join(", "));
+      const cut = [...document.querySelectorAll("header.bar .chip-text")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1);
+      if (cut.length) out.push("a chip is cut short: '" + cut.map((e) => e.textContent).join("', '") + "'");
+      const lamp = document.getElementById("lamp-link"), root = getComputedStyle(document.documentElement);
+      if (!lamp.classList.contains("on")) out.push("the Modem lamp is not lit");
+      else if (getComputedStyle(lamp).getPropertyValue("--lit").trim() !== root.getPropertyValue("--status-rx").trim())
+        out.push("the Modem lamp is lit " + getComputedStyle(lamp).getPropertyValue("--lit"));
+      return out;
+    })()`,
+  },
+  {
+    // idle at about the width of KK4ODA's own window: the dial stays while there is room
+    scene: "the header idle at 1114 px",
+    define: {
+      width: 1114, timeline: "idle", programs: [],
+      claims: [{id: 5, app: "radiopost-gateway 0.1.0-beta.98", kind: "control",
+                callsigns: ["KK4ODA-1"], listening: true, since_ms: Date.now() - 600_000}],
+    },
+    what: "idle at 1114 px with the gateway listening: one row, the dial shown, the chip whole",
+    page: `(async () => {
+      const out = [], bar = document.querySelector("header.bar");
+      await new Promise((r) => setTimeout(r, 1500));
+      if (bar.classList.contains("two-rows")) out.push("the header took two rows");
+      if (!document.getElementById("dial").offsetParent) out.push("the dial is hidden: " + bar.className);
+      const chip = document.querySelector("#apps-chip .chip-text");
+      if (chip.scrollWidth > chip.clientWidth + 1) out.push("the chip is cut short: '" + chip.textContent + "'");
       return out;
     })()`,
   },
@@ -522,7 +572,7 @@ const CHECKS = [
     page: `(async () => {
       const out = [], chip = document.getElementById("apps-chip");
       await new Promise((r) => setTimeout(r, 1500));
-      if (!chip.textContent.includes("radiopost-gateway · answers KK4ODA-1")) out.push("the chip reads '" + chip.textContent + "'");
+      if (!chip.textContent.includes("✓ Gateway KK4ODA-1")) out.push("the chip reads '" + chip.textContent + "'");
       if (chip.querySelector(".app-unanswered")) out.push("an own callsign is said not answered while the gateway holds it");
       return out;
     })()`,

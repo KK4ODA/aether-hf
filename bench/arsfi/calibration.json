@@ -19,6 +19,10 @@
   "MPP": {
    "gain_db": 1.054,
    "spread_db": 0.6
+  },
+  "MPM": {
+   "gain_db": 1.056,
+   "spread_db": 1.16
   }
  },
  "noise_in_band": 0.9946

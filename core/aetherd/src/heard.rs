@@ -80,6 +80,11 @@ pub struct HeardStation {
     /// written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer_gap_ms: Option<u32>,
+    /// The largest answer gap at which this station's answer was lost, milliseconds
+    /// (ADR-0054 §6): the gap comes down a step a clean session until a step above it, and
+    /// slowly below. None when no loss is on record, and in a list written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_gap_lost_ms: Option<u32>,
     /// What its last beacon that said so said of calls to it: answered then, or not
     /// (ADR-0140). None until one has, and in a list written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -256,6 +261,7 @@ impl HeardList {
                 last_beacon_ms: (sighting.activity == Activity::Beacon).then_some(sighting.at_ms),
                 bandwidth_hz: sighting.bandwidth_hz,
                 answer_gap_ms: None,
+                answer_gap_lost_ms: None,
                 answering: sighting.answering,
                 chat: sighting.chat,
                 position: sighting.position,
@@ -272,15 +278,22 @@ impl HeardList {
 
     /// Keep the answer gap learned for a station (ADR-0054), under its base callsign's every
     /// entry: the gap belongs to the radio, and the radio answers to each of its names. None
-    /// forgets it. Returns whether anything changed.
-    pub fn set_answer_gap(&mut self, callsign: &str, gap_ms: Option<u32>) -> bool {
+    /// forgets it; `lost_ms` is the largest gap its answer was lost at (ADR-0054 §6). Returns
+    /// whether anything changed.
+    pub fn set_answer_gap(
+        &mut self,
+        callsign: &str,
+        gap_ms: Option<u32>,
+        lost_ms: Option<u32>,
+    ) -> bool {
         let base = crate::station::base_callsign(callsign).to_ascii_uppercase();
         let mut changed = false;
         for entry in &mut self.stations {
             if crate::station::base_callsign(&entry.callsign).eq_ignore_ascii_case(&base)
-                && entry.answer_gap_ms != gap_ms
+                && (entry.answer_gap_ms != gap_ms || entry.answer_gap_lost_ms != lost_ms)
             {
                 entry.answer_gap_ms = gap_ms;
+                entry.answer_gap_lost_ms = lost_ms;
                 changed = true;
             }
         }
