@@ -1091,6 +1091,33 @@ const CHECKS = [
     })()`,
   },
   {
+    // K2MO called K4NWX 16 s after aborting a session, before its DISC and identifier had
+    // gone, and the call wiped both (2027-01-01): the call now waits, and the banner says so
+    scene: "a call waiting for the last one's sign-off",
+    define: {timeline: "idle", signingOff: {call_held: "N3CALL"}},
+    what: "a call held for an aborted session's sign-off: the banner says it finishes the last call first",
+    page: `(() => {
+      const out = [], $ = (id) => document.getElementById(id);
+      if ($("session-banner").hidden) out.push("the session banner is hidden");
+      const text = $("session-banner-text").textContent;
+      const wanted = "Finishing the last call, then calling N3CALL";
+      if (text !== wanted) out.push("the banner reads '" + text + "'");
+      return out;
+    })()`,
+  },
+  {
+    scene: "signing off after an abort",
+    define: {timeline: "idle", signingOff: {call_held: null}},
+    what: "an aborted session still signing off: the banner says the station is finishing the last call",
+    page: `(() => {
+      const out = [], $ = (id) => document.getElementById(id);
+      const text = $("session-banner-text").textContent;
+      const wanted = "Finishing the last call: disconnect and callsign";
+      if (text !== wanted) out.push("the banner reads '" + text + "'");
+      return out;
+    })()`,
+  },
+  {
     scene: "sound card gone",
     define: {timeline: "idle",
       audioFault: "the playback device went away (The requested device is no longer available)",

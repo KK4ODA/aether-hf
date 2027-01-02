@@ -249,6 +249,10 @@ def digest(e: GrantedEngine) -> dict[str, Any]:
     # many frames of its last transmission the other station said it never detected (ADR-0099)
     out["families"] = None if e.rate.families is None else list(e.rate.families)
     out["peer_missed"] = e.peer_missed
+    if e.call_held is not None:
+        out["call_held"] = e.call_held  # a call waiting for the last session's sign-off
+    if e.signing_off:
+        out["signing_off"] = True
     if e.relayed:
         out["relayed"] = True  # a session through a digipeater (ADR-0152)
     if e.peer_capabilities & CAP_CHAT:
@@ -1816,6 +1820,63 @@ def call_withdrawn() -> list[Recorder]:
     return [ra, rb]
 
 
+def call_after_abort() -> list[Recorder]:
+    """K2MO's case (2027-01-01): a master aborts while its slave sends, and calls another
+    station before its DISC could go. The call is held behind the DISC and the closing
+    identifier; a second call is then stopped while held, and a third's identifier ahead of it
+    is dropped by the keying gate, so the call waits again and the identifier goes first."""
+    a, b, ra, rb = _pair(WIDE, identifier_s=5.5)
+    sim = TwoStationSim(a, b, snr_db=8.0, seed=24)
+
+    def step(done: Callable[[], bool], until: float) -> None:
+        t = sim.t
+        while not done() and t < until:
+            t += 0.1
+            sim.run(until=t)
+            sim.t = max(sim.t, t)
+
+    def session_then_abort() -> None:
+        a.tick(sim.t)
+        a.connect("KK4XYZ")
+        step(lambda: a.state is State.CONNECTED, sim.t + 60.0)
+        b.send(b"w" * 3000)
+        step(lambda: False, sim.t + 5.0)
+        a.disconnect()
+        step(lambda: False, sim.t + 0.5)
+        a.abort()
+
+    session_then_abort()
+    a.connect("K4NWX")
+    step(lambda: a.connect_tries > 0, sim.t + 120.0)
+    a.abort()
+    step(lambda: b.state is State.IDLE and a.next_deadline() is None, sim.t + 300.0)
+
+    session_then_abort()
+    a.connect("K4NWX")
+    step(lambda: False, sim.t + 2.0)
+    a.abort()
+    step(lambda: b.state is State.IDLE and a.next_deadline() is None, sim.t + 300.0)
+
+    session_then_abort()
+    orig = sim._launch
+    dropped: list[float] = []
+
+    def drop_first_id(who: int, at: float, tx: Any) -> None:
+        if who == 0 and not dropped and not tx.frames and tx.identifier_s > 0:
+            dropped.append(at)
+            sim.st[0].dropped.append(at)
+            sim._push(at, "dropped", 0)
+            return
+        orig(who, at, tx)
+
+    sim._launch = drop_first_id  # type: ignore[method-assign]
+    a.connect("K4NWX")
+    step(lambda: a.connect_tries > 0, sim.t + 200.0)
+    a.abort()
+    step(lambda: b.state is State.IDLE and a.next_deadline() is None, sim.t + 300.0)
+    return [ra, rb]
+
+
 def caller_stops() -> list[Recorder]:
     """A caller that stops as its call is answered, and one whose first transmission the called
     station reads none of (ADR-0146): the first called station leaves one exchange after the last
@@ -2251,6 +2312,9 @@ SESSIONS: dict[str, Callable[[], list[Any]]] = {
     "grid-narrow": grid_session(NARROW, 26.0, 1.0, 123, 6000, 1500),
     "long-on-flutter": grid_session(WIDE, 6.0, 10.0, 125, 8000, 3000),
     "grid-weak-narrow": grid_session(NARROW, 2.0, 3.0, 127, 800, 300),
+    # a call held behind an aborted session's sign-off (K2MO, 2027-01-01); last, for the same
+    # reason
+    "call-after-abort": call_after_abort,
 }
 
 

@@ -235,6 +235,17 @@ pub const QUICK_FIRST_TRIES: usize = 3;
 
 /// A call's own try count is 1 to [`MAX_CALL_TRIES`] (ADR-0126 §12): the daemon brings a host
 /// program's `RETRIES` into that range before it calls.
+/// A call's arguments, kept while it waits for the last session's sign-off.
+#[derive(Clone, Debug)]
+struct HeldCall {
+    remote: String,
+    as_call: Option<String>,
+    heard_db: Option<f64>,
+    call_s: Option<f64>,
+    tries: Option<usize>,
+    via: Option<String>,
+}
+
 fn check_tries(tries: Option<usize>) -> Result<(), &'static str> {
     match tries {
         Some(n) if !(1..=MAX_CALL_TRIES).contains(&n) => Err("a call's tries are 1 to 15"),
@@ -1114,6 +1125,9 @@ pub struct GrantedEngine {
     /// told the call is over instead (K3JSJ's bench, 2026-12-20: 141 s).
     withdrawn: Option<(u8, f64)>,
     leave_repeats: usize,
+    /// A call placed while the last session was still signing off: it goes once the leaving
+    /// DISC and the closing identifier have gone. A new call had wiped both (K2MO, 2027-01-01).
+    held: Option<HeldCall>,
     /// How much later than its slot's close the next try of a call goes (ADR-0171 §3).
     call_jitter: f64,
     /// The gaps between the tries of the call under way as [`call_offsets`](Self::call_offsets)
@@ -1464,6 +1478,7 @@ impl GrantedEngine {
             left_fast: false,
             withdrawn: None,
             leave_repeats: 0,
+            held: None,
             call_jitter: 0.0,
             call_gaps: Vec::new(),
             call_room: (0.0, 0.0),
@@ -2145,15 +2160,36 @@ impl GrantedEngine {
         if pack_callsign(&remote).is_err() {
             return Err("the callsign cannot be packed");
         }
+        if remote != self.remote_call && self.signing_off() {
+            // the last session is still signing off: its DISC and its closing identifier go
+            // first, and the call after them. Until then the station is calling, not idle
+            let saved = self.my_call.clone();
+            let checked = self.calling_as(as_call); // refused now, not when the call starts
+            self.my_call = saved;
+            checked?;
+            self.event(
+                "call_held",
+                format!("{remote}: calling once the last session has signed off"),
+            );
+            self.held = Some(HeldCall {
+                remote,
+                as_call: as_call.map(str::to_owned),
+                heard_db,
+                call_s,
+                tries,
+                via,
+            });
+            self.state = State::Connecting;
+            self.role = Role::None;
+            self.connect_tries = 0;
+            self.cause = "connect";
+            return Ok(());
+        }
         self.calling_as(as_call)?;
         if self.id_owed > 0.0 && remote == self.remote_call {
             // the station calls back the one it just lost: the communication goes on, and is
             // identified at the end of the session this call opens (ADR-0055 §4, ADR-0075)
             self.drop_identifier();
-        } else if self.id_owed > 0.0 {
-            // another station: the last communication's identifier goes now, ahead of the call
-            self.deadlines
-                .set(Timer::Ident, self.now.max(self.hold_until));
         }
         self.remote_call = remote;
         self.session = self.new_session_number();
@@ -2186,6 +2222,47 @@ impl GrantedEngine {
             self.deadlines.set(Timer::Connect, start);
         }
         Ok(())
+    }
+
+    /// Whether the last session is still signing off: an aborting master's DISC still to say,
+    /// or a closing identifier still owed. A call waits for it, and the station keeps to the
+    /// dial it goes on.
+    #[must_use]
+    pub fn signing_off(&self) -> bool {
+        self.deadlines.get(Timer::Leave).is_some() || self.id_owed > 0.0
+    }
+
+    /// The station a call waits for the last session's sign-off to call, if one does.
+    #[must_use]
+    pub fn call_held(&self) -> Option<&str> {
+        self.held.as_ref().map(|h| h.remote.as_str())
+    }
+
+    /// Idle, or calling with nothing of the call sent: a call held for the last session's
+    /// sign-off, which goes on as an idle station's would.
+    const fn idle_now(&self) -> bool {
+        matches!(self.state, State::Idle) || self.held.is_some()
+    }
+
+    /// The sign-off is over: the held call starts.
+    fn begin_held(&mut self) {
+        if self.held.is_none() || self.signing_off() {
+            return;
+        }
+        let Some(call) = self.held.take() else {
+            return;
+        };
+        self.state = State::Idle;
+        self.remote_call.clear(); // a new station: not a call back to the last one
+        // checked when the call was held: it cannot be refused now
+        let _ = self.connect_via(
+            &call.remote,
+            call.as_call.as_deref(),
+            call.heard_db,
+            call.call_s,
+            call.tries,
+            call.via.as_deref(),
+        );
     }
 
     fn new_session_number(&mut self) -> u8 {
@@ -2252,6 +2329,13 @@ impl GrantedEngine {
         if self.state == State::Idle {
             return;
         }
+        if self.held.take().is_some() {
+            // nothing of the call has gone out: it is dropped, and the last session's sign-off
+            // goes on
+            self.state = State::Idle;
+            self.event("disconnected", "stopped".to_owned());
+            return;
+        }
         self.disc_requested = true;
         if let Some(drain) = drain_s {
             self.leave_drain_s = drain.max(0.0);
@@ -2305,6 +2389,21 @@ impl GrantedEngine {
     /// keys outside a slot, answers the old session's next header with a DISC in its slot
     /// (ADR-0052).
     pub fn abort(&mut self) {
+        if self.held.is_some() || (self.state == State::Idle && self.signing_off()) {
+            // an abort during an aborted session's sign-off: nothing more is sent, neither the
+            // DISC still to say nor the closing identifier, and a call waiting for them goes
+            // too (the author's decision, 2027-01-02)
+            let held = self.held.take().is_some();
+            self.deadlines.remove(Timer::Leave);
+            self.leave_repeats = 0;
+            self.drop_identifier();
+            self.state = State::Idle;
+            self.event("identifier", "not sent: aborted".to_owned());
+            if held {
+                self.event("disconnected", "aborted".to_owned());
+            }
+            return;
+        }
         if self.state == State::Idle {
             return;
         }
@@ -2456,7 +2555,7 @@ impl GrantedEngine {
     /// and sends while the leaving lasts.
     #[must_use]
     pub const fn fast(&self) -> bool {
-        if matches!(self.state, State::Idle) && self.left.is_some() {
+        if self.idle_now() && self.left.is_some() {
             return self.left_fast;
         }
         self.config.capabilities & self.peer_capabilities & CAP_FAST != 0
@@ -4100,6 +4199,9 @@ impl GrantedEngine {
             // a call through a digipeater is answered in its relay only, and a relay of a call
             // that names none is nobody's (ADR-0152 §2.5)
             return;
+        }
+        if self.held.is_some() {
+            return; // signing off, with a call of its own to make
         }
         let mut turnaround = req.turnaround_s;
         let (both, end) = if relayed {
@@ -6571,7 +6673,7 @@ impl GrantedEngine {
             self.identify_after_leaving();
             return;
         }
-        if self.state == State::Connecting {
+        if self.state == State::Connecting && self.held.is_none() {
             return; // a call of this station's is out: its slot is the one that matters
         }
         if self.id_owed > 0.0 && self.id_alone {
@@ -6626,7 +6728,7 @@ impl GrantedEngine {
             self.identify_after_leaving();
             return;
         };
-        if self.state != State::Idle || self.leave_repeats == 0 {
+        if !self.idle_now() || self.leave_repeats == 0 {
             self.identify_after_leaving();
             return;
         }
@@ -6689,7 +6791,7 @@ impl GrantedEngine {
             self.recall = (String::new(), f64::NEG_INFINITY); // the slave identifies in data
         }
         if text == self.closing_peer
-            && self.state == State::Idle
+            && self.idle_now()
             && self.id_owed <= 0.0
             && self.hold_until > heard.t_end
         {
@@ -6727,9 +6829,11 @@ impl GrantedEngine {
     /// An aborting master's leaving is over — its DISC answered, or the last one's slot past:
     /// its closing identifier goes once that slot can no longer be in use.
     fn identify_after_leaving(&mut self) {
-        if self.id_owed > 0.0 && !self.id_alone && self.state == State::Idle {
+        if self.id_owed > 0.0 && !self.id_alone && self.idle_now() {
             self.deadlines
                 .set(Timer::Ident, self.now.max(self.hold_until));
+        } else if self.deadlines.get(Timer::Leave).is_none() {
+            self.begin_held();
         }
     }
 
@@ -6759,6 +6863,9 @@ impl GrantedEngine {
         let end = self.transmit(Vec::new(), keying, None);
         // a call or a probe of this station's, and an answer to another's, waits for it
         self.hold_until = self.hold_until.max(end);
+        if self.deadlines.get(Timer::Leave).is_none() {
+            self.begin_held();
+        }
     }
 
     /// No identifier for the session just ended: the communication goes on in a new one.

@@ -2278,7 +2278,9 @@ impl<P: Ptt> Station<P> {
                 .callsigns
                 .contains(&call.trim().to_ascii_uppercase())
         });
-        let idle = ours && self.engine.state() == State::Idle;
+        // a call placed while the last session signs off waits for it in the engine, on the
+        // bandwidth the sign-off goes in
+        let idle = ours && self.engine.state() == State::Idle && !self.engine.signing_off();
         if idle && !keep_bandwidth {
             self.move_for_call(remote);
         }
@@ -3194,6 +3196,10 @@ impl<P: Ptt> Station<P> {
         }
         if self.probing() {
             return Err("a probe is out".into());
+        }
+        // the last session's DISC and closing identifier go on its frequency (K2MO, 2027-01-01)
+        if self.engine.signing_off() {
+            return Err("the last session is still signing off on this frequency".into());
         }
         if self.engine.state() == State::Connecting {
             return Err("a call is going out".into());
@@ -10401,6 +10407,82 @@ mod tests {
             !keyed_over,
             "the DISC went over the frame it heard arriving"
         );
+    }
+
+    #[test]
+    fn a_call_after_an_abort_waits_for_the_sign_off_and_the_dial_stays() {
+        // K2MO aborted a session with KK4ODA-1 and called K4NWX 16 s later, before its DISC,
+        // which waited for the slot it had granted, had gone: the call wiped the DISC and the
+        // closing identifier, and KK4ODA-1 sat in the session to its link timeout (2027-01-01).
+        // Now the call waits for both, the radio keeps its dial meanwhile, and they go first
+        let mut air = Air::new(1.0, 0.0005);
+        air.a.connect("KK4XYZ").expect("idle");
+        air.run(60.0, |a, b| a.connected() && b.connected());
+        air.b.send(&[0x5A; 400]);
+        air.run(120.0, |a, b| b.transmitting() && a.receiving());
+        air.a.abort();
+        assert!(
+            air.a.engine.signing_off(),
+            "the abort's DISC is still to go"
+        );
+        air.a
+            .connect("KK4NEW")
+            .expect("the call is taken, to go after the sign-off");
+        assert_eq!(air.a.engine.call_held(), Some("KK4NEW"));
+        let refused = air
+            .a
+            .tune_to(7_101_000)
+            .expect_err("the dial is the sign-off's");
+        assert!(refused.contains("signing off"), "{refused}");
+        let identified_before = air.a.stats.cw_ids;
+        air.run(90.0, |a, _| a.engine.call_held().is_none());
+        assert!(
+            air.a.engine.call_held().is_none(),
+            "the held call never started"
+        );
+        assert!(!air.a.engine.signing_off());
+        // the identifier was handed over ahead of the call's first try: the next keying is it
+        air.run(30.0, |a, _| a.transmitting());
+        assert!(
+            air.a.stats.cw_ids > identified_before,
+            "the call keyed before the closing identifier"
+        );
+        assert!(!air.b.connected(), "the other station never heard the DISC");
+        assert_eq!(air.a.state(), State::Connecting);
+    }
+
+    #[test]
+    fn an_abort_during_the_sign_off_sends_nothing_more() {
+        // Abort keys the radio down at once, during the sign-off too, and nothing more goes:
+        // neither the rest of the identifier nor a new one (the author's decision, 2027-01-02)
+        let mut air = Air::new(1.0, 0.0005);
+        air.a.connect("KK4XYZ").expect("idle");
+        air.run(60.0, |a, b| a.connected() && b.connected());
+        air.a.abort();
+        // the DISC goes and is answered; then the identifier alone, counted as it is rendered
+        let ids = air.a.stats.cw_ids;
+        air.run(120.0, |a, _| a.stats.cw_ids > ids && a.transmitting());
+        assert!(air.a.transmitting(), "the identifier never keyed");
+        assert!(!air.b.connected(), "the DISC was not answered first");
+        air.run(0.5, |_, _| false);
+        let aborted_at = air.a.now();
+        air.a.abort();
+        air.run(5.0, |a, _| !a.transmitting());
+        assert!(
+            air.a.now() - aborted_at < 0.3,
+            "the key stayed down {:.1} s after the second abort",
+            air.a.now() - aborted_at
+        );
+        assert!(
+            !air.a.engine.signing_off(),
+            "the sign-off goes on after a second abort"
+        );
+        let mut keyed = false;
+        air.run(60.0, |a, _| {
+            keyed |= a.transmitting();
+            false
+        });
+        assert!(!keyed, "the station keyed again after the second abort");
     }
 
     #[test]

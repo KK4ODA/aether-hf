@@ -865,6 +865,8 @@ function world(scene) {
          lingering_until_ms: null, hops: 41, dropped: [], since_ms: NOW - 520 * MS}
       : null,
     queued_bytes: kind === "session" ? 54 : 0,
+    // an aborted session still signing off, and the call waiting for it (K2MO, 2027-01-01)
+    signing_off: scene.signingOff ?? null,
     version: VERSION,
     recording: kind === "session" || kind === "test"
       ? {path: `${DATA_DIR}\\recordings\\20261114-151730_N1CALL_N2CALL.wav`, seconds: 390,

@@ -2848,6 +2848,13 @@ fn status_object<P: Ptt>(
     status["air"] = json!(station.air_name());
     // recordings stopped whose files are still being written (ADR-0168)
     status["recordings_writing"] = json!(station.recordings_writing());
+    // an aborted session still saying its DISC or its closing identifier, and the call that
+    // waits for it, if one does (K2MO, 2027-01-01): the panel says "finishing the last call"
+    status["signing_off"] = if station.engine().signing_off() {
+        json!({ "call_held": station.engine().call_held() })
+    } else {
+        json!(null)
+    };
     status
 }
 

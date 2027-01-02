@@ -859,6 +859,12 @@ class GrantedEngine:
         answered already, and would sit in a session with nobody until its link timeout; it is
         told the call is over instead (K3JSJ's bench, 2026-12-20: 141 s)."""
         self._leave_repeats = 0
+        self._held: tuple[str, str | None, float | None, float | None, int | None, str | None] | (
+            None
+        ) = None
+        """A call placed while the last session was still signing off: its arguments to
+        :meth:`connect`. It goes once the leaving DISC and the closing identifier have gone; a new
+        call had wiped both (K2MO, 2027-01-01)."""
         self._call_jitter = 0.0
         """How much later than its slot's close the next try of a call goes (ADR-0171 §3)."""
         self._call_gaps: list[float] = []
@@ -1163,6 +1169,17 @@ class GrantedEngine:
         ``tries``: this call's tries, 1 to :data:`MAX_CALL_TRIES`, in place of ``call_tries``:
         the count a host program gave with ``RETRIES`` (ADR-0126 §12).
         ``via``: the digipeater the session goes through (ADR-0152), FM only."""
+        self._connect(remote_call, as_call, heard_db, call_s, tries, via=via)
+
+    def _connect(  # noqa: PLR0917 (connect's own arguments, in its order)
+        self,
+        remote_call: str,
+        as_call: str | None,
+        heard_db: float | None,
+        call_s: float | None,
+        tries: int | None,
+        via: str | None,
+    ) -> None:
         if self.state is not State.IDLE:
             raise RuntimeError("already in a session")
         if via is not None:
@@ -1170,15 +1187,27 @@ class GrantedEngine:
             if self.timing.floor_modes > 0:
                 raise ValueError("a digipeater relays FM sessions only (ADR-0152)")
         _check_tries(tries)
-        self._calling_as(as_call)
         remote = remote_call.upper()
+        if remote != self.remote_call and self.signing_off:
+            # the last session is still signing off: its DISC and its closing identifier go
+            # first, and the call after them. Until then the station is calling, not idle
+            saved = self.my_call
+            self._calling_as(as_call)  # refused now, not when the call starts
+            self.my_call = saved
+            self._held = (remote, as_call, heard_db, call_s, tries, via)
+            self.state = State.CONNECTING
+            self.role = Role.NONE
+            self._connect_tries = 0
+            self._cause = "connect"
+            self.actions.append(
+                Event("call_held", f"{remote}: calling once the last session has signed off")
+            )
+            return
+        self._calling_as(as_call)
         if self._id_owed > 0.0 and remote == self.remote_call:
             # the station calls back the one it just lost: the communication goes on, and is
             # identified at the end of the session this call opens (ADR-0055 §4, ADR-0075)
             self._drop_identifier()
-        elif self._id_owed > 0.0:
-            # another station: the last communication's identifier goes now, ahead of the call
-            self._arm_at("ident", max(self.now, self._hold_until))
         self.remote_call = remote
         self.session = self._new_session_number()
         self.state = State.CONNECTING
@@ -1206,6 +1235,33 @@ class GrantedEngine:
             self._send_connect()
         else:
             self._arm_at("connect", start)
+
+    @property
+    def signing_off(self) -> bool:
+        """Whether the last session is still signing off: an aborting master's DISC still to
+        say, or a closing identifier still owed. A call waits for it, and the station keeps to
+        the dial it goes on."""
+        return "leave" in self._deadlines or self._id_owed > 0.0
+
+    @property
+    def call_held(self) -> str | None:
+        """The station a call waits for the last session's sign-off to call, if one does."""
+        return None if self._held is None else self._held[0]
+
+    def _idle_now(self) -> bool:
+        """Idle, or calling with nothing of the call sent: a call held for the last session's
+        sign-off, which goes on as an idle station's would."""
+        return self.state is State.IDLE or self._held is not None
+
+    def _begin_held(self) -> None:
+        """The sign-off is over: the held call starts."""
+        if self._held is None or self.signing_off:
+            return
+        remote, as_call, heard_db, call_s, tries, via = self._held
+        self._held = None
+        self.state = State.IDLE
+        self.remote_call = ""  # a new station: not a call back to the last one
+        self._connect(remote, as_call, heard_db, call_s, tries, via=via)
 
     def _new_session_number(self) -> int:
         # 1–255, and never 0 in the control frame's seven bits: a header with no counts, at
@@ -1244,6 +1300,13 @@ class GrantedEngine:
         nothing moving (ADR-0039), then sends DISC; the slave asks to leave in its next answer
         and the master closes the session."""
         if self.state is State.IDLE:
+            return
+        if self._held is not None:
+            # nothing of the call has gone out: it is dropped, and the last session's sign-off
+            # goes on
+            self._held = None
+            self.state = State.IDLE
+            self.actions.append(Event("disconnected", "stopped"))
             return
         self._disc_requested = True
         if drain_s is not None:
@@ -1308,6 +1371,20 @@ class GrantedEngine:
         opportunities, until one is answered or :attr:`GrantConfig.leave_repeats` have gone; a
         slave, which never keys outside a slot, answers the old session's next header with a
         DISC in its slot (ADR-0052)."""
+        if self._held is not None or (self.state is State.IDLE and self.signing_off):
+            # an abort during an aborted session's sign-off: nothing more is sent, neither the
+            # DISC still to say nor the closing identifier, and a call waiting for them goes
+            # too (the author's decision, 2027-01-02)
+            held = self._held is not None
+            self._held = None
+            self._disarm("leave")
+            self._leave_repeats = 0
+            self._drop_identifier()
+            self.state = State.IDLE
+            self.actions.append(Event("identifier", "not sent: aborted"))
+            if held:
+                self.actions.append(Event("disconnected", "aborted"))
+            return
         if self.state is State.IDLE:
             return
         was_master = self.role is Role.MASTER
@@ -1556,7 +1633,7 @@ class GrantedEngine:
         """Whether both stations of this session offer the dense rungs and the longer
         transmissions (ADR-0165) — or, idle, whether the session this station left was such
         one, whose control frames it still reads and sends while the leaving lasts."""
-        if self.state is State.IDLE and self._left is not None:
+        if self._idle_now() and self._left is not None:
             return self._left_fast
         return bool(self.cfg.capabilities & self.peer_capabilities & CAP_FAST)
 
@@ -2715,6 +2792,8 @@ class GrantedEngine:
             # a call through a digipeater is answered in its relay only, and a relay of a call
             # that names none is nobody's (ADR-0152 §2.5)
             return
+        if self._held is not None:
+            return  # signing off, with a call of its own to make
         turnaround = req.turnaround_s
         if relayed:
             # the try is the connect request and the frame naming the digipeater (ADR-0152)
@@ -4527,7 +4606,7 @@ class GrantedEngine:
                 self._state_end(frame.t_end + self._peer_identifier_s, frame.floor)
             self._identify_after_leaving()
             return
-        if self.state is State.CONNECTING:
+        if self.state is State.CONNECTING and self._held is None:
             return  # a call of this station's is out: its slot is the one that matters
         if self._id_owed > 0.0 and self._id_alone:
             # the other station is still there: its next words may close the session properly,
@@ -4569,7 +4648,7 @@ class GrantedEngine:
     def _repeat_leave(self) -> None:
         """An aborting master's DISC, from idle: on the floor, granting the DISC_ACK's slot, up
         to :attr:`GrantConfig.leave_repeats` times, each once the last one's slot is over."""
-        if self._left is None or self.state is not State.IDLE or self._leave_repeats <= 0:
+        if self._left is None or not self._idle_now() or self._leave_repeats <= 0:
             self._identify_after_leaving()
             return
         if self.now < self._hold_until - 1e-9:
@@ -4637,7 +4716,7 @@ class GrantedEngine:
             return
         if (
             text == self._closing_peer
-            and self.state is State.IDLE
+            and self._idle_now()
             and self._id_owed <= 0.0
             and self._hold_until > frame.t_end
         ):
@@ -4662,8 +4741,10 @@ class GrantedEngine:
     def _identify_after_leaving(self) -> None:
         """An aborting master's leaving is over — its DISC answered, or the last one's slot
         past: its closing identifier goes once that slot can no longer be in use."""
-        if self._id_owed > 0.0 and not self._id_alone and self.state is State.IDLE:
+        if self._id_owed > 0.0 and not self._id_alone and self._idle_now():
             self._arm_at("ident", max(self.now, self._hold_until))
+        elif "leave" not in self._deadlines:
+            self._begin_held()
 
     def _send_identifier(self) -> None:
         """The closing identifier on its own: a master's, once the last slot it granted is
@@ -4683,6 +4764,8 @@ class GrantedEngine:
         end = self._transmit([], identifier_s=length, listen_first=self._id_listen)
         # a call or a probe of this station's, and an answer to another's, waits for it
         self._hold_until = max(self._hold_until, end)
+        if "leave" not in self._deadlines:
+            self._begin_held()
 
     def _drop_identifier(self) -> None:
         """No identifier for the session just ended: the communication goes on in a new one."""

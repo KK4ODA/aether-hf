@@ -2904,3 +2904,91 @@ def test_an_aborting_slave_of_a_fast_session_answers_its_headers_in_their_slots(
         assert a.state is State.IDLE, seed
         assert b.stats.left_answered >= 1, seed
         assert sim.overlaps() == [], seed
+
+
+def _aborted_mid_session(
+    air: str, method: str = "morse"
+) -> tuple[GrantedEngine, GrantedEngine, TwoStationSim, list[list[SlotTransmit]]]:
+    """K2MO's case (2027-01-01): the master asks to disconnect while the slave is sending, and
+    aborts half a second later. Its DISC must wait for the end of the slot it granted."""
+    a, b = _pair(AIRS[air], identifier_s=5.5, identify_by=method)
+    sim = TwoStationSim(a, b, snr_db=8.0, seed=24)
+    sent = _on_air(sim)
+    a.connect("KK4XYZ")
+    _step_until(sim, lambda: a.state is State.CONNECTED, 60.0)
+    b.send(b"w" * 3000)
+    _step_until(sim, lambda: False, sim.t + 5.0)
+    a.disconnect()
+    _step_until(sim, lambda: False, sim.t + 0.5)
+    a.abort()
+    assert a.signing_off
+    return a, b, sim, sent
+
+
+def _tries(tx: SlotTransmit) -> bool:
+    first = tx.frames[0] if tx.frames else None
+    if first is None or first.container is not Container.DATA:
+        return False
+    return decode_data(first.payload)[0].kind is DataKind.CONNECT_REQ
+
+
+@pytest.mark.parametrize("air", ["2300", "500"])
+@pytest.mark.parametrize("method", ["morse", "data"])
+def test_a_call_after_an_abort_waits_for_the_disc_and_the_identifier(air: str, method: str) -> None:
+    """A call placed while the aborted session is still signing off is held: the DISC goes,
+    then the closing identifier, then the call's first try. The new call had wiped the DISC,
+    and the slave waited for its link timeout (K2MO, 2027-01-01)."""
+    a, b, sim, sent = _aborted_mid_session(air, method)
+    before = len(sent[0])
+    _step_until(sim, lambda: False, sim.t + 1.0)
+    a.tick(sim.t)
+    a.connect("K4NWX")
+    assert a.state is State.CONNECTING and a.call_held == "K4NWX"
+    _step_until(sim, lambda: a.connect_tries > 0, sim.t + 120.0)
+    after = sent[0][before:]
+    kinds = ["call" if _tries(t) else _kind(t) for t in after]
+    assert kinds[:3] == ["disc", "id", "call"], kinds
+    assert a.call_held is None and not a.signing_off
+    _step_until(sim, lambda: b.state is State.IDLE, sim.t + 60.0)
+    assert _ended(sim, 1) == "disconnected:peer disconnected"
+
+
+@pytest.mark.parametrize("air", ["2300", "500"])
+def test_a_held_call_stopped_leaves_the_sign_off_to_finish(air: str) -> None:
+    """A program stops its held call before the sign-off is over (its DISCONNECT): the call
+    goes, the DISC and the callsign still do (K2MO stopped his call at 23:02:26 and the
+    identifier was lost)."""
+    a, _b, sim, sent = _aborted_mid_session(air)
+    before = len(sent[0])
+    a.connect("K4NWX")
+    _step_until(sim, lambda: False, sim.t + 2.0)
+    a.disconnect()
+    assert a.state is State.IDLE and a.call_held is None and a.signing_off
+    _step_until(sim, lambda: False, sim.t + 120.0)
+    kinds = ["call" if _tries(t) else _kind(t) for t in sent[0][before:]]
+    assert kinds == ["disc", "id"], kinds
+    assert a.connect_tries == 0
+    assert _ended(sim, 1) == "disconnected:peer disconnected"
+
+
+@pytest.mark.parametrize("air", ["2300", "500"])
+def test_an_abort_during_the_sign_off_sends_nothing_more(air: str) -> None:
+    """A second abort during the sign-off stops it: no DISC repeat, no identifier, and the call
+    waiting for them goes too (the author's decision, 2027-01-02)."""
+    a, _b, sim, sent = _aborted_mid_session(air)
+    before = len(sent[0])
+    a.connect("K4NWX")
+    _step_until(sim, lambda: False, sim.t + 0.5)
+    a.abort()
+    assert a.state is State.IDLE and a.call_held is None and not a.signing_off
+    _step_until(sim, lambda: False, sim.t + 120.0)
+    kinds = [_kind(t) for t in sent[0][before:]]
+    assert "id" not in kinds and not any(_tries(t) for t in sent[0][before:]), kinds
+
+
+def test_a_call_back_to_the_station_just_left_is_not_held() -> None:
+    """Calling the station just aborted goes on as before: the communication continues in the
+    session the call opens (ADR-0055 §4), and the other station takes it as called again."""
+    a, _b, _sim, _sent = _aborted_mid_session("2300")
+    a.connect("KK4XYZ")
+    assert a.call_held is None

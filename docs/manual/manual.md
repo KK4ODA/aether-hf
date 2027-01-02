@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.119.0 |
-| **Updated** | 2027-01-01 |
+| **Version** | 1.120.0 |
+| **Updated** | 2027-01-02 |
 | **Describes** | Aether 0.3.0-beta.48 |
 | **Licence** | CC BY 4.0 |
 
@@ -1063,7 +1063,13 @@ Type the other station's callsign, with its SSID if it uses one. Then:
   When the session ends, the banner says what did not get through. While calling, the button reads
   **Stop calling**.
 - **Abort**: drop the session at once. Aether sends no more data: it only tells the other station
-  it has gone, then sends your Morse ID if you identify.
+  it has gone, then sends your Morse ID if you identify. That goodbye can take half a minute,
+  since it waits for the end of the time the other station was given to transmit. Until it has
+  gone, the banner says *Finishing the last call: disconnect and callsign*, the radio stays on its
+  frequency, and a new call waits: the banner then says *Finishing the last call, then calling
+  N3CALL*, and the call starts once your callsign has gone out. Pressing **Abort** again during
+  the goodbye stops it at once: nothing more is sent, not even your callsign, and the waiting
+  call is dropped. An external program that stops its waiting call lets the goodbye finish.
 - **Probe**: one frame and one answer, no session. It tells you whether the other station hears
   you and how well, both ways. If the first probe gets no answer, Aether sends a second; the line
   under the buttons says *Probing N2CALL… 1/2*, then *2/2*, and *N2CALL: no answer to 2 probes*
@@ -2788,3 +2794,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.117.0 | 2027-01-01 | [The header](#the-header) and [Banners](#banners): the rules badge says *TX disabled* in solid red when nothing may go out, *Scan refused* or *TX refused* outlined in red when a request was refused and the dial still transmits, and *TX limited* in amber; a red banner says it on every tab, in Compact and Mini too. The small views keep the header on one row and the chips whole, leaving out the port, the callsign and **Light** in turn. |
 | 1.118.0 | 2027-01-01 | [Radio dial](#radio-dial) and Setup's **Bandwidth**: a scan runs each channel at the bandwidth its program gives it, and the rules judge each dial at it (ADR-0129 §22); the header's *500 Hz · scan*. |
 | 1.119.0 | 2027-01-01 | [Call](#call)'s **Connect**, with a figure of a call's tries, and [Step 4](#step-4-modem-settings)'s **Call tries**: a call no longer pauses 15 to 21 s before its last try, each try goes as soon as its answer's slot is over, with a small random part, and **Call tries** is 6 by default (ADR-0171). A station that had 2 now has 6. |
+| 1.120.0 | 2027-01-02 | [Call](#call)'s **Abort**: after an abort, a new call waits for the disconnect and the callsign to go out, the radio keeps its frequency until then, and the banner says *Finishing the last call*; a second **Abort** stops the goodbye and sends nothing more (K2MO, 2027-01-01). |

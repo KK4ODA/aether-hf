@@ -450,6 +450,16 @@ fn check_digest(e: &GrantedEngine, want: &Value, at: &str) {
         want["relayed"].as_bool().unwrap_or(false) == e.relayed(),
         e.relayed().to_string(),
     );
+    check(
+        "call_held",
+        want["call_held"].as_str() == e.call_held(),
+        format!("{:?}", e.call_held()),
+    );
+    check(
+        "signing_off",
+        want["signing_off"].as_bool().unwrap_or(false) == e.signing_off(),
+        e.signing_off().to_string(),
+    );
     let grid = [e.expects_grid(), e.grid_tx()];
     let want_grid = want.get("grid").map_or([false, false], |g| {
         [g[0].as_bool().expect("grid"), g[1].as_bool().expect("grid")]
@@ -680,7 +690,7 @@ fn replay_station(replay: &Replay<'_>, session: &str, doc: &Value) {
                         .and_then(|n| usize::try_from(n).ok()),
                     entry["via"].as_str(),
                 )
-                .expect("connect"),
+                .unwrap_or_else(|e| panic!("{at}: {e}")),
             "probe" => engine
                 .probe(
                     entry["remote"].as_str().expect("remote"),

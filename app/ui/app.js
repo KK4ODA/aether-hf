@@ -489,6 +489,13 @@ function bannerFor(status) {
   const test = status.test;
   // a program's call or session, said with the program's name (ADR-0106)
   const forProgram = ownerSuffix(status);
+  // an aborted session still sends its disconnect and the callsign, and a new call waits for
+  // them: without a word the station looked stuck (K2MO, 2027-01-01)
+  const signingOff = status.signing_off;
+  if (signingOff?.call_held) {
+    return ["calling", `Finishing the last call, then calling ${signingOff.call_held}${forProgram}`];
+  }
+  if (signingOff && status.state === "idle") return ["closing", "Finishing the last call: disconnect and callsign"];
   if (status.state === "connecting") {
     return ["calling", test ? `Test session: calling ${who}…` : `Calling ${who}…${forProgram}`];
   }
