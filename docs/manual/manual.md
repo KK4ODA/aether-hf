@@ -7,7 +7,7 @@
 | **Status** | Current |
 | **Version** | 1.122.0 |
 | **Updated** | 2027-01-02 |
-| **Describes** | Aether 0.3.0-beta.49 |
+| **Describes** | Aether 0.3.0-beta.50 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -1840,6 +1840,12 @@ says `rpmi: listening on 127.0.0.1:8600` at the start, and a line each time a Ra
 connects or leaves. If another program already holds 8600, the log says so and RadioPost uses the
 control port.
 
+RadioPost Gateway also asks Aether's rules about each channel to scan when its operator registers,
+on either port: whether an unattended station may answer there at the channel's bandwidth, and
+where on that band it may. Aether answers from the same rules that judge every transmission
+([The rules](#19-the-rules)), and transmits nothing to answer. Aether 0.3.0-beta.50 and
+later answer it on the RPMI port.
+
 Leave the numbers as they are unless another program needs one. Never give the external programs port
 8515 or 8514: Aether then refuses to start.
 
@@ -2798,4 +2804,5 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.118.0 | 2027-01-01 | [Radio dial](#radio-dial) and Setup's **Bandwidth**: a scan runs each channel at the bandwidth its program gives it, and the rules judge each dial at it (ADR-0129 §22); the header's *500 Hz · scan*. |
 | 1.119.0 | 2027-01-01 | [Call](#call)'s **Connect**, with a figure of a call's tries, and [Step 4](#step-4-modem-settings)'s **Call tries**: a call no longer pauses 15 to 21 s before its last try, each try goes as soon as its answer's slot is over, with a small random part, and **Call tries** is 6 by default (ADR-0171). A station that had 2 now has 6. |
 | 1.120.0 | 2027-01-02 | [Radio dial](#radio-dial): a dial of the other air is refused before it reaches the radio (above 54 MHz on HF, below 28 MHz on FM), for a tune and for a scan; a program had sent 145.530 MHz to an HF station, whose FTDX10 refused it. |
+| 1.121.0 | 2027-01-02 | [The ports](#20-the-programs-and-their-ports): RadioPost Gateway asks Aether's rules about each channel to scan when it registers (RP-4 1.15.0 §4.5 `check`), on the RPMI port as on the control port. |
 | 1.122.0 | 2027-01-02 | [Call](#call)'s **Abort**: after an abort, a new call waits for the disconnect and the callsign to go out, the radio keeps its frequency until then, and the banner says *Finishing the last call*; a second **Abort** stops the goodbye and sends nothing more (K2MO, 2027-01-01). |
