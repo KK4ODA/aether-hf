@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.119.0 |
-| **Updated** | 2027-01-01 |
+| **Version** | 1.120.0 |
+| **Updated** | 2027-01-02 |
 | **Describes** | Aether 0.3.0-beta.48 |
 | **Licence** | CC BY 4.0 |
 
@@ -1831,6 +1831,12 @@ says `rpmi: listening on 127.0.0.1:8600` at the start, and a line each time a Ra
 connects or leaves. If another program already holds 8600, the log says so and RadioPost uses the
 control port.
 
+RadioPost Gateway also asks Aether's rules about each channel to scan when its operator registers,
+on either port: whether an unattended station may answer there at the channel's bandwidth, and
+where on that band it may. Aether answers from the same rules that judge every transmission
+([The rules](#19-the-rules)), and transmits nothing to answer. Aether 0.3.0-beta.49 and
+later answer it on the RPMI port.
+
 Leave the numbers as they are unless another program needs one. Never give the external programs port
 8515 or 8514: Aether then refuses to start.
 
@@ -2788,3 +2794,4 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.117.0 | 2027-01-01 | [The header](#the-header) and [Banners](#banners): the rules badge says *TX disabled* in solid red when nothing may go out, *Scan refused* or *TX refused* outlined in red when a request was refused and the dial still transmits, and *TX limited* in amber; a red banner says it on every tab, in Compact and Mini too. The small views keep the header on one row and the chips whole, leaving out the port, the callsign and **Light** in turn. |
 | 1.118.0 | 2027-01-01 | [Radio dial](#radio-dial) and Setup's **Bandwidth**: a scan runs each channel at the bandwidth its program gives it, and the rules judge each dial at it (ADR-0129 §22); the header's *500 Hz · scan*. |
 | 1.119.0 | 2027-01-01 | [Call](#call)'s **Connect**, with a figure of a call's tries, and [Step 4](#step-4-modem-settings)'s **Call tries**: a call no longer pauses 15 to 21 s before its last try, each try goes as soon as its answer's slot is over, with a small random part, and **Call tries** is 6 by default (ADR-0171). A station that had 2 now has 6. |
+| 1.120.0 | 2027-01-02 | [The ports](#20-the-programs-and-their-ports): RadioPost Gateway asks Aether's rules about each channel to scan when it registers (RP-4 1.15.0 §4.5 `check`), on the RPMI port as on the control port. |
