@@ -3145,6 +3145,10 @@ impl<P: Ptt> Station<P> {
     /// # Errors
     /// With the reason, in a sentence for the operator.
     pub fn tune_to(&mut self, hz: u64) -> Result<(), String> {
+        // another air's dial never reaches the radio (2027-01-01: 145.530 MHz to an FTDX10)
+        if let Some(why) = crate::air::dial_outside(self.air_name(), hz) {
+            return Err(why);
+        }
         self.dial_movable_to(Some(hz))?;
         self.ptt
             .inner_mut()
@@ -13562,6 +13566,21 @@ mod tests {
             refused,
             "a keying test is waiting to go out on this frequency"
         );
+    }
+
+    #[test]
+    fn an_fm_dial_never_reaches_an_hf_radio() {
+        // KK4ODA, 2027-01-01: a program sent 145.530 MHz to the HF station, and the FTDX10
+        // refused it. The station refuses it first, in words, before the keying is asked
+        let mut station = idle_station();
+        let refused = station.tune_to(145_530_000).expect_err("a 2 m dial");
+        assert!(
+            refused.starts_with("145.5300 MHz is not an HF dial"),
+            "{refused}"
+        );
+        // an HF dial gets past it, to the test keying's own refusal
+        let refused = station.tune_to(7_082_000).expect_err("no CAT here");
+        assert!(refused.contains("keying interface has no way"), "{refused}");
     }
 
     /// The beacon frames a station has reported hearing, in order.

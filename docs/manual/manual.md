@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.120.0 |
+| **Version** | 1.121.0 |
 | **Updated** | 2027-01-02 |
-| **Describes** | Aether 0.3.0-beta.48 |
+| **Describes** | Aether 0.3.0-beta.49 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to set up Aether, make contacts with it, and use it with Winlink
@@ -993,7 +993,10 @@ The Session tab is where you operate ([Figure 6](#6-the-window-at-a-glance)). It
   **Picking one tunes the radio there** when it is keyed over CAT, rigctld or FLRig. The list is
   held still during a session, a call, a probe, a Test or a transmission. **Add** keeps a dial
   with a name; **Remove** drops the chosen one. When the radio's own dial matches an entry, the
-  list follows it.
+  list follows it. A dial of the other air never reaches the radio, whoever asks for it: an HF
+  radio's station refuses anything above 54 MHz, and an FM radio's anything below 28 MHz, with
+  the reason, such as *145.5300 MHz is not an HF dial, and this station runs Aether HF (up to 54
+  MHz): an FM channel goes through the Aether FM radio.* A scan given such a dial does not start.
 - **Dial is at**: shown when the radio cannot report its dial. Type where it is and press **Set**.
   The rules judge every transmission against it until you change it.
 - **Scanning**: shown while a program, such as RadioPost Gateway, has Aether scan its channels.
@@ -1834,7 +1837,7 @@ control port.
 RadioPost Gateway also asks Aether's rules about each channel to scan when its operator registers,
 on either port: whether an unattended station may answer there at the channel's bandwidth, and
 where on that band it may. Aether answers from the same rules that judge every transmission
-([The rules](#19-the-rules)), and transmits nothing to answer. Aether 0.3.0-beta.49 and
+([The rules](#19-the-rules)), and transmits nothing to answer. Aether 0.3.0-beta.50 and
 later answer it on the RPMI port.
 
 Leave the numbers as they are unless another program needs one. Never give the external programs port
@@ -2794,4 +2797,5 @@ in `CONTRIBUTING.md` and `docs/MAINTAINING.md`.
 | 1.117.0 | 2027-01-01 | [The header](#the-header) and [Banners](#banners): the rules badge says *TX disabled* in solid red when nothing may go out, *Scan refused* or *TX refused* outlined in red when a request was refused and the dial still transmits, and *TX limited* in amber; a red banner says it on every tab, in Compact and Mini too. The small views keep the header on one row and the chips whole, leaving out the port, the callsign and **Light** in turn. |
 | 1.118.0 | 2027-01-01 | [Radio dial](#radio-dial) and Setup's **Bandwidth**: a scan runs each channel at the bandwidth its program gives it, and the rules judge each dial at it (ADR-0129 §22); the header's *500 Hz · scan*. |
 | 1.119.0 | 2027-01-01 | [Call](#call)'s **Connect**, with a figure of a call's tries, and [Step 4](#step-4-modem-settings)'s **Call tries**: a call no longer pauses 15 to 21 s before its last try, each try goes as soon as its answer's slot is over, with a small random part, and **Call tries** is 6 by default (ADR-0171). A station that had 2 now has 6. |
-| 1.120.0 | 2027-01-02 | [The ports](#20-the-programs-and-their-ports): RadioPost Gateway asks Aether's rules about each channel to scan when it registers (RP-4 1.15.0 §4.5 `check`), on the RPMI port as on the control port. |
+| 1.120.0 | 2027-01-02 | [Radio dial](#radio-dial): a dial of the other air is refused before it reaches the radio (above 54 MHz on HF, below 28 MHz on FM), for a tune and for a scan; a program had sent 145.530 MHz to an HF station, whose FTDX10 refused it. |
+| 1.121.0 | 2027-01-02 | [The ports](#20-the-programs-and-their-ports): RadioPost Gateway asks Aether's rules about each channel to scan when it registers (RP-4 1.15.0 §4.5 `check`), on the RPMI port as on the control port. |
