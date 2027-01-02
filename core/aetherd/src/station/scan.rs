@@ -588,6 +588,12 @@ impl<P: Ptt> Station<P> {
             return Err(ScanRefusal::CannotTune);
         }
         check_dials(dials)?;
+        if let Some(why) = dials
+            .iter()
+            .find_map(|&hz| crate::air::dial_outside(self.air_name(), hz))
+        {
+            return Err(ScanRefusal::BadDials(why));
+        }
         if let Some(scan) = &self.scanner.scan
             && scan.owner != owner
         {

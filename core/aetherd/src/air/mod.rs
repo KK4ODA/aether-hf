@@ -203,6 +203,35 @@ pub trait ChannelSense {
     fn retune(&mut self, _now: f64) {}
 }
 
+/// The highest dial the HF air works, hertz: the top of the 6 m band (ITU Region 2), the last
+/// band Aether HF's SSB audio goes on. An FM channel's dial (145.530 MHz) sent to an HF radio's
+/// station had reached the radio, which refused it (KK4ODA, 2027-01-01).
+pub const HF_TOP_HZ: u64 = 54_000_000;
+
+/// The lowest dial the FM air works, hertz: the 10 m band, whose FM segment is the lowest a
+/// data signal on FM goes.
+pub const FM_BOTTOM_HZ: u64 = 28_000_000;
+
+/// Why a dial is outside the air `air` (`hf`, `fm`), in words for the operator, or `None` when it
+/// is a dial of that air. Only the air is judged here: the bands and segments are the rules
+/// check's.
+#[must_use]
+pub fn dial_outside(air: &str, hz: u64) -> Option<String> {
+    let mhz = hz as f64 / 1e6;
+    match air {
+        "fm" if hz < FM_BOTTOM_HZ => Some(format!(
+            "{mhz:.4} MHz is an HF dial, and this station runs Aether FM (28 MHz and up): \
+             an HF channel goes through the Aether HF radio"
+        )),
+        "fm" => None,
+        _ if hz > HF_TOP_HZ => Some(format!(
+            "{mhz:.4} MHz is not an HF dial, and this station runs Aether HF (up to 54 MHz): \
+             an FM channel goes through the Aether FM radio"
+        )),
+        _ => None,
+    }
+}
+
 /// One air: the physical layer and channel sense, as the station sees them (ADR-0113 §2.2).
 pub trait Air {
     /// Its name as `[radio] air` writes it (`hf`, `fm`): the panel's Setup and the window's title
@@ -396,4 +425,21 @@ pub struct DriveReading {
     pub calibrated: bool,
     /// The level the other station asks for, when it is above what the drive allows.
     pub asks_db: Option<f64>,
+}
+
+#[cfg(test)]
+mod dial_tests {
+    use super::dial_outside;
+
+    #[test]
+    fn each_air_refuses_the_other_airs_dials() {
+        assert_eq!(dial_outside("hf", 7_101_000), None);
+        assert_eq!(dial_outside("hf", 50_690_000), None);
+        let said = dial_outside("hf", 145_530_000).expect("a 2 m dial on HF");
+        assert!(said.starts_with("145.5300 MHz is not an HF dial"), "{said}");
+        assert_eq!(dial_outside("fm", 145_530_000), None);
+        assert_eq!(dial_outside("fm", 29_600_000), None);
+        let said = dial_outside("fm", 7_101_000).expect("a 40 m dial on FM");
+        assert!(said.starts_with("7.1010 MHz is an HF dial"), "{said}");
+    }
 }
